@@ -1,6 +1,12 @@
 import tape from 'tape'
 import { select } from 'd3-selection'
-import { renderSwimmerFace, renderSsgqFace, renderScatterFace, zoomRange } from '../sampleView.faces.ts'
+import {
+	renderSwimmerFace,
+	renderSsgqFace,
+	renderScatterFace,
+	zoomRange,
+	renderTrackFace
+} from '../sampleView.faces.ts'
 
 /**
  Tests:
@@ -9,6 +15,8 @@ import { renderSwimmerFace, renderSsgqFace, renderScatterFace, zoomRange } from 
 	- scatter face draws the dots in the plot colors
 	- scatter face zooms into the highlighted samples and rings them
 	- zoomRange spans the highlighted dots, at least a part of the plot, inside the plot
+	- track face lists as many track names as fit the face, and a more line
+	- track face lists all the names of a few tracks, without a more line
  */
 
 const swimmer = {
@@ -38,6 +46,13 @@ const data = {
 
 function getFace() {
 	return select(document.body).append('div')
+}
+
+/** the height of a face, as in sampleView.faces.ts */
+const FACE_H = 172
+
+function getTracks(n: number) {
+	return Array.from({ length: n }, (_, i) => ({ name: `track ${i + 1} with a long name that is cut on the face` }))
 }
 
 tape('\n', function (test) {
@@ -123,5 +138,32 @@ tape('zoomRange spans the highlighted dots, at least a part of the plot, inside 
 	test.ok(a < 40 && b > 80 && b - a < 100, 'Should pad the range of several dots.')
 	test.deepEqual(zoomRange([0, 100], [0, 100]), [0, 100], 'Should not go past the full range.')
 	test.deepEqual(zoomRange([5, 5], [5, 5]), [4.5, 5.5], 'Should give a single-valued axis some width.')
+	test.end()
+})
+
+tape('track face lists as many track names as fit the face, and a more line', function (test) {
+	const face = getFace().style('width', '230px')
+	renderTrackFace(face, getTracks(25))
+	const list = face.select('[data-testid="sjpp-sampleview-tracks-face"]')
+	const lines = list.selectAll(':scope > div').nodes() as HTMLElement[]
+	test.equal(face.selectAll('svg').size(), 0, 'Should not draw a sketch on the face.')
+	test.equal(lines.length, 12, 'Should fill the face with 11 names and the more line.')
+	test.equal(lines[0].title, getTracks(1)[0].name, 'Should show the full name of a track on hover.')
+	test.equal(lines[11].textContent, '+14 more tracks', 'Should count the tracks that are not listed.')
+	test.ok(
+		(list.node() as HTMLElement).getBoundingClientRect().height <= FACE_H,
+		'Should keep the list within the height of the face.'
+	)
+	if (test['_ok']) face.remove()
+	test.end()
+})
+
+tape('track face lists all the names of a few tracks, without a more line', function (test) {
+	const face = getFace().style('width', '230px')
+	renderTrackFace(face, getTracks(12))
+	const lines = face.selectAll('[data-testid="sjpp-sampleview-tracks-face"] > div').nodes() as HTMLElement[]
+	test.equal(lines.length, 12, 'Should list all 12 names, as they fit.')
+	test.notOk(face.text().includes('more tracks'), 'Should not show a more line.')
+	if (test['_ok']) face.remove()
 	test.end()
 })

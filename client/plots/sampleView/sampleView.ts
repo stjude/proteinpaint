@@ -53,10 +53,6 @@ class SampleView extends PlotBase implements RxComponent {
 	dom!: {
 		header: any
 		holder: any
-		/** the button to download the data of the shown samples */
-		controlsDiv: any
-		downloadbt: any
-		messageDiv: any
 		switcherDiv: any
 		loadingDiv: any
 		plotsDiv: any
@@ -77,7 +73,7 @@ class SampleView extends PlotBase implements RxComponent {
 	dictSamples!: Sample[]
 	/** by tool key + sample name(s); cleared when the shown samples change */
 	drawings = new Map<string, Drawing>()
-	/** all values of a sample, for the dictionary tile face; cleared with the drawings */
+	/** all values of a sample, for the dictionary tile face and the download; cleared with the drawings */
 	sampleValues = new Map<string, Promise<any>>()
 	/** the shown samples, to know when the drawings are stale */
 	samplesKey?: string
@@ -97,27 +93,7 @@ class SampleView extends PlotBase implements RxComponent {
 	setDom(opts) {
 		opts.holder.style('position', 'relative')
 		const div = opts.holder.append('div').style('padding', '10px 20px')
-		const headerDiv = div.append('div')
-		const controlsDiv = headerDiv
-			.append('div')
-			.style('display', 'none')
-			.style('vertical-align', 'top')
-			.style('margin-bottom', '5px')
-		const downloadbt = controlsDiv
-			.append('button')
-			.text('Download')
-			.on('click', () => this.downloadData())
-		const messageDiv = controlsDiv
-			.append('div')
-			.style('display', 'none')
-			.style('vertical-align', 'top')
-			.html('&nbsp;&nbsp;Downloading data ...')
-		const switcherDiv = headerDiv
-			.append('div')
-			.attr('data-testid', 'sjpp-sampleview-switcher')
-			.style('display', 'inline-block')
-			.style('margin-left', '20px')
-			.style('vertical-align', 'top')
+		const switcherDiv = div.append('div').attr('data-testid', 'sjpp-sampleview-switcher').style('margin-bottom', '5px')
 		const plotsDiv = div.append('div')
 
 		// loading overlay shown over the sandbox while sample data is fetched;
@@ -128,9 +104,6 @@ class SampleView extends PlotBase implements RxComponent {
 		this.dom = {
 			header: opts.header,
 			holder: opts.holder,
-			controlsDiv,
-			downloadbt,
-			messageDiv,
 			switcherDiv,
 			loadingDiv,
 			plotsDiv
@@ -185,14 +158,10 @@ class SampleView extends PlotBase implements RxComponent {
 			this.renderSamplePrompt()
 			return
 		}
-		this.dom.controlsDiv.style('display', 'inline-block')
-		// enabled once the shown samples are known, and only when there are any
-		this.dom.downloadbt.property('disabled', true)
 		this.dom.loadingDiv.style('display', '')
 		try {
 			await this.setSamples()
 			const samples = this.samples
-			this.dom.downloadbt.property('disabled', !samples.length)
 			// the drawings are of these samples, the filter and the cohort
 			const samplesKey = JSON.stringify([
 				samples.map(s => s.sampleName),
@@ -261,7 +230,6 @@ class SampleView extends PlotBase implements RxComponent {
 
 	/** a plot without a sample, e.g. of a session saved before choosing one: the sample picker */
 	renderSamplePrompt() {
-		this.dom.controlsDiv.style('display', 'none')
 		this.dom.switcherDiv.selectAll('*').remove()
 		this.dom.plotsDiv.node().replaceChildren()
 		this.dom.plotsDiv.append('div').style('color', '#6b7280').text('Choose a sample to view its data.')
@@ -525,17 +493,7 @@ class SampleView extends PlotBase implements RxComponent {
 			expand: { render: holder => this.renderSampleDictionary(holder), ...tileExpandState(this, 'dictionary') }
 		})
 		face.style('font-size', '.8em')
-		const sample = this.activeSample
-		if (!this.sampleValues.has(sample.sampleName))
-			this.sampleValues.set(
-				sample.sampleName,
-				this.vocabApi.getSingleSampleData({
-					sampleId: sample.sampleId,
-					term_ids: [],
-					filter: this.state.termfilter.filter || []
-				})
-			)
-		const values = this.sampleValues.get(sample.sampleName)!
+		const values = this.getSampleValues(this.activeSample)
 		const wait = face.append('div').style('color', '#6b7280').text('Loading…')
 		values
 			.then(data => {
@@ -582,6 +540,24 @@ class SampleView extends PlotBase implements RxComponent {
 					.style('color', '#b91c1c')
 					.text(`Failed to load: ${e?.message || e}`)
 			})
+	}
+
+	/** all values of a sample, requested once for the dictionary tile face and the download */
+	getSampleValues(sample: Sample): Promise<any> {
+		let values = this.sampleValues.get(sample.sampleName)
+		if (!values) {
+			values = this.vocabApi.getSingleSampleData({
+				sampleId: sample.sampleId,
+				term_ids: [],
+				filter: this.state.termfilter.filter || []
+			}) as Promise<any>
+			this.sampleValues.set(sample.sampleName, values)
+			// a failed request is made again on the next use, e.g. a second click on download
+			values.catch(() => {
+				if (this.sampleValues.get(sample.sampleName) === values) this.sampleValues.delete(sample.sampleName)
+			})
+		}
+		return values!
 	}
 
 	getTermsById(state) {
@@ -718,49 +694,50 @@ class SampleView extends PlotBase implements RxComponent {
 		return root
 	}
 
-	async downloadData() {
+	/** downloads the values of all shown samples, a column per sample, as a TSV file. The button is disabled
+	 * until the file is made; a failure is told in `row` */
+	async downloadData(btn: any, row: any) {
 		if (!this.samples?.length) return
-		this.dom.messageDiv.style('display', 'block')
-		this.dom.downloadbt.style('display', 'none')
-		const filename = `samples.tsv`
-		const sampleData = {}
-		let lines = 'Sample'
-		for (const sample of this.samples) {
-			sampleData[sample.sampleId] = await this.vocabApi.getSingleSampleData({
-				sampleId: sample.sampleId,
-				/** term_ids is required for getSingleSampleData but not
-				 * available in this instance. Pass empty array.*/
-				term_ids: [],
-				filter: this.state.termfilter.filter || []
-			})
-			lines += `\t${sample.sampleName}`
-		}
-		lines += '\n'
-
-		const sampleId = this.samples[0].sampleId
-		for (const termId in sampleData[sampleId]) {
-			const term = sampleData[sampleId][termId].term
-			lines += `${term.name}`
-			for (const sampleId in sampleData) {
-				const data = sampleData[sampleId]
-				let value = getTermValue(term, data)
-				if (value == null) value = 'Missing'
-				lines += `\t${value}`
+		btn.property('disabled', true).text('Downloading…')
+		row.select('[data-testid="sjpp-sampleview-dictionary-download-error"]').remove()
+		try {
+			const sampleData = {}
+			let lines = 'Sample'
+			for (const sample of this.samples) {
+				const data = await this.getSampleValues(sample)
+				if ('error' in data) throw data.error
+				sampleData[sample.sampleId] = data
+				lines += `\t${sample.sampleName}`
 			}
 			lines += '\n'
-		}
-		const dataStr = 'data:text/tsv;charset=utf-8,' + encodeURIComponent(lines)
 
-		const link = document.createElement('a')
-		link.setAttribute('href', dataStr)
-		// If you don't know the name or want to use
-		// the webserver default set name = ''
-		link.setAttribute('download', filename)
-		document.body.appendChild(link)
-		link.click()
-		link.remove()
-		this.dom.messageDiv.style('display', 'none')
-		this.dom.downloadbt.style('display', 'inline-block')
+			const sampleId = this.samples[0].sampleId
+			for (const termId in sampleData[sampleId]) {
+				const term = sampleData[sampleId][termId].term
+				lines += `${term.name}`
+				for (const sampleId in sampleData) {
+					const data = sampleData[sampleId]
+					let value = getTermValue(term, data)
+					if (value == null) value = 'Missing'
+					lines += `\t${value}`
+				}
+				lines += '\n'
+			}
+			const link = document.createElement('a')
+			link.setAttribute('href', 'data:text/tsv;charset=utf-8,' + encodeURIComponent(lines))
+			link.setAttribute('download', 'samples.tsv')
+			document.body.appendChild(link)
+			link.click()
+			link.remove()
+		} catch (e: any) {
+			row
+				.append('span')
+				.attr('data-testid', 'sjpp-sampleview-dictionary-download-error')
+				.style('color', '#b91c1c')
+				.text(`Failed to download: ${e?.message || e}`)
+		} finally {
+			btn.property('disabled', false).text('Download')
+		}
 	}
 
 	mayRequireToken() {
@@ -787,9 +764,17 @@ class SampleView extends PlotBase implements RxComponent {
 
 	/** the term tree with the values of the compared samples side by side */
 	renderSampleDictionary(holder) {
-		if (this.dictSamples.length < this.samples.length)
-			holder
-				.append('div')
+		const row = holder.append('div').style('display', 'flex').style('align-items', 'baseline').style('gap', '10px')
+		const n = this.samples.length
+		const btn = row
+			.append('button')
+			.attr('data-testid', 'sjpp-sampleview-dictionary-download')
+			.attr('title', `Download the values of ${n == 1 ? this.samples[0].sampleName : `the ${n} samples`} as a TSV file`)
+			.text('Download')
+			.on('click', () => this.downloadData(btn, row))
+		if (this.dictSamples.length < n)
+			row
+				.append('span')
 				.style('font-size', '.85em')
 				.style('color', '#6b7280')
 				.text(`Showing ${this.activeSample.sampleName} only: up to ${samplesLimit} samples are compared side by side.`)

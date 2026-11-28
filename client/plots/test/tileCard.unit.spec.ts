@@ -1,11 +1,12 @@
 import tape from 'tape'
 import { select } from 'd3-selection'
-import { makeTileGrid, makeAsyncCard } from '../tileCard.ts'
+import { makeTileGrid, makeTileCard, makeAsyncCard } from '../tileCard.ts'
 
 /**
  * Tests
  *  - makeAsyncCard(): a card of data is drawn once the data loads, and left out without data
  *  - makeAsyncCard(): a card started open opens after its async face is drawn
+ *  - makeTileCard(): the border of a collapsed card that can be expanded darkens under the mouse
  */
 
 /**************
@@ -77,5 +78,35 @@ tape('makeAsyncCard(): started open with an async face', async function (test) {
 	)
 	test.ok(slot.select('.expanded').node(), 'Should draw the expanded view.')
 	holder.remove()
+	test.end()
+})
+
+tape('makeTileCard(): border under the mouse', function (test) {
+	const holder = getHolder()
+	const grid = makeTileGrid(holder)
+	const expandable = makeTileCard(grid, { title: 'A', uniform: true, expand: { render: () => {} } })
+	const plain = makeTileCard(grid, { title: 'B', uniform: true })
+	const card = expandable.node().parentNode as HTMLElement
+	const plainCard = plain.node().parentNode as HTMLElement
+	const border = card.style.borderColor
+	const hover = (elem: HTMLElement, on: boolean) => elem.dispatchEvent(new MouseEvent(on ? 'mouseenter' : 'mouseleave'))
+
+	hover(card, true)
+	test.notEqual(card.style.borderColor, border, 'Should darken the border of a collapsed card under the mouse.')
+	hover(card, false)
+	test.equal(card.style.borderColor, border, 'Should restore the border when the mouse leaves.')
+
+	hover(card, true)
+	card.click()
+	test.equal(card.style.borderColor, border, 'Should not darken the border of an expanded card.')
+	;(card.querySelector('[aria-label="Collapse A"]') as HTMLElement).click()
+	test.notEqual(card.style.borderColor, border, 'Should darken the border again when collapsed under the mouse.')
+	hover(card, false)
+
+	const plainBorder = plainCard.style.borderColor
+	hover(plainCard, true)
+	test.equal(plainCard.style.borderColor, plainBorder, 'Should not change the border of a card that cannot expand.')
+
+	if (test['_ok']) holder.remove()
 	test.end()
 })

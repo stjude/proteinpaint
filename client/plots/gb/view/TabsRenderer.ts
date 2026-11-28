@@ -12,6 +12,8 @@ export class TabsRenderer {
 	tabs: any
 	filterUI: any
 	facetData: any[]
+	/** the facet tables with a tab, the first tabs, see getTabFacets() */
+	tabFacets: any[] = []
 	constructor(state, dom, opts, interactions, facetData: any[] = []) {
 		this.state = state
 		this.dom = dom
@@ -57,11 +59,13 @@ export class TabsRenderer {
         thus has to duplicate the logic for computing tabs
         */
 
+		this.tabFacets = []
 		if (this.state.config.trackLst?.facets) {
-			// one tab for each facet table
+			// one tab for each facet table with tracks
 			// quick fix to hardcode showing facet table as first tab. allow customization later
+			this.tabFacets = this.getTabFacets()
 			const activeTracks = this.state.config.trackLst.activeTracks
-			for (const facet of this.facetData) {
+			for (const facet of this.tabFacets) {
 				const shown = facet.tracks?.some(t => activeTracks.includes(t.name))
 				tabs.push({ label: facet.name || 'Facet Table', active: shown })
 			}
@@ -98,7 +102,21 @@ export class TabsRenderer {
 			const shown = this.state.config.ld.tracks.some(t => t.shown)
 			tabs.push({ label: 'LD Map', active: shown })
 		}
+		/* no tab of a shown track, e.g. in a browser of a sample whose tracks are not shown yet: the first tab with content,
+		a facet table with tracks, else a tab of another track type, rather than a facet table telling that it has none */
+		if (!tabs.some(t => t.active)) {
+			const tab = tabs.find((_, i) => i >= this.tabFacets.length || this.tabFacets[i].tracks?.length)
+			if (tab) tab.active = true
+		}
 		this.tabs = tabs
+	}
+
+	/** the facet tables with a tab: those with tracks, as the table of a facet without any is blank, e.g. one of other
+	 * samples than those of the filter; all of them when none has tracks, so that their tabs tell that no track
+	 * matches the filter */
+	getTabFacets() {
+		const withTracks = this.facetData.filter(f => f.tracks?.length)
+		return withTracks.length ? withTracks : this.facetData
 	}
 
 	// the dataset has CpG-level methylation, which the methylation track (client/dnameth) reads
@@ -138,7 +156,7 @@ export class TabsRenderer {
 
 		if (this.state.config.trackLst?.facets) {
 			// (above) quick fix to hardcode showing facet table as first tab. allow customization later
-			for (const facet of this.facetData) {
+			for (const facet of this.tabFacets) {
 				const div = tabs[tabsIdx++].contentHolder.append('div')
 				this.renderFacetTable(facet, div)
 			}

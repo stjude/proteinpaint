@@ -2,6 +2,8 @@ import { Menu } from '#dom'
 import { getOutlierTool } from './sampleView.outliers.ts'
 import { getBrainImagingSampleSet } from '../getBrainImagingSampleSet.ts'
 import { dofetch3 } from '#common/dofetch'
+import { getCombinedTermFilter, getNormalRoot } from '#filter'
+import { fetchFacetData } from '../gb/trackLst.ts'
 import {
 	renderDiscoFace,
 	renderSwimmerFace,
@@ -273,30 +275,43 @@ export function getSampleTools(termdbConfig: any): SampleTool[] {
 }
 
 /** the sample's tracks in the genome browser's track table (queries.trackLst), e.g. its DNA methylation
- * array signal. The face is a static cover; expanded is the genome browser as when launched from the charts,
+ * array signal. The face lists the track names; expanded is the genome browser as when launched from the charts,
  * as a child plot of sample view with a fixed, hidden local filter of the sample. Left out when the sample has no track */
 function getTrackTool(): SampleTool<{ tracks: any[] }> {
 	return {
 		key: 'genomeBrowser',
 		title: 'Genome browser',
 		scope: 'sample',
+		/* the tracks of the expanded browser's track table, requested as the browser requests them: with its filter,
+		which the server resolves (e.g. a patient's tracks are those of its samples). A new browser has no chosen
+		sample types */
 		load: async ([sample], ctx) => {
-			const tracks = (await getFacetTracks(ctx)).filter(t => t.sample == sample.sampleName)
+			const { filter } = await getGbConfig(sample)
+			// joined with the global filter, as the browser joins them (GB.getState())
+			const termfilter = getCombinedTermFilter(ctx.app.getState(), filter)
+			const facets = await fetchFacetData(ctx.app.vocabApi, ctx.termdbConfig.queries.trackLst.facets, {
+				filter: getNormalRoot(termfilter.filter)
+			})
+			const tracks = facets.flatMap(f => f.tracks)
 			return tracks.length ? { tracks } : null
 		},
 		renderFace: (face, data) => renderTrackFace(face, data.tracks),
-		renderExpanded: async (holder, _data, [sample], ctx) => {
-			const { getSampleFilter } = await import('#mass/groups')
-			// as a child plot keyed by the sample, each sample keeps its own browser; its local filter of only the
-			// sample is not shown, so the plot cannot be widened beyond it
-			return ctx.mountChildPlot(holder, 'genomeBrowser:' + sample.sampleName, {
-				chartType: 'genomeBrowser',
-				hidePlotFilter: true,
-				filter: getSampleFilter(sample.sampleId),
-				// the cohort methylation track, of the samples of the filter, does not start on after a gene search
-				noDefaultMethylationTrack: true
-			})
-		}
+		// as a child plot keyed by the sample, each sample keeps its own browser
+		renderExpanded: async (holder, _data, [sample], ctx) =>
+			ctx.mountChildPlot(holder, 'genomeBrowser:' + sample.sampleName, await getGbConfig(sample))
+	}
+}
+
+/** the config of the genome browser of a sample, whose filter also chooses the tracks of the tile face */
+async function getGbConfig(sample: Sample) {
+	const { getSampleFilter } = await import('#mass/groups')
+	return {
+		chartType: 'genomeBrowser',
+		// its local filter of only the sample is not shown, so the plot cannot be widened beyond it
+		hidePlotFilter: true,
+		filter: getSampleFilter(sample.sampleId),
+		// the cohort methylation track, of the samples of the filter, does not start on after a gene search
+		noDefaultMethylationTrack: true
 	}
 }
 
@@ -418,34 +433,6 @@ function getWsiSamples(ctx: ToolContext): Promise<Set<string>> {
 		wsiSamples.set(ctx.app, samples)
 	}
 	return samples
-}
-
-/** the tracks of all facets of queries.trackLst by app, requested once for all samples */
-const facetTracks = new WeakMap<object, Promise<any[]>>()
-
-/** the tracks of all facets, as the genome browser requests them for its track table; no user filter, the
- * samples are already chosen */
-function getFacetTracks(ctx: ToolContext): Promise<any[]> {
-	let tracks = facetTracks.get(ctx.app)
-	if (!tracks) {
-		tracks = (async () => {
-			const vocabApi = ctx.app.vocabApi
-			const headers = await vocabApi.mayGetAuthHeaders('termdb')
-			const lst = await Promise.all(
-				ctx.termdbConfig.queries.trackLst.facets.map(async facet => {
-					const body = { genome: ctx.vocab.genome, dslabel: ctx.vocab.dslabel, facetname: facet.name }
-					const data = await vocabApi.dofetch3('termdb/facet', { headers, body }, vocabApi.opts.fetchOpts)
-					if (data.error) throw data.error
-					return data.tracks || []
-				})
-			)
-			return lst.flat()
-		})()
-		// a failed request is made again for the next sample
-		tracks.catch(() => facetTracks.delete(ctx.app))
-		facetTracks.set(ctx.app, tracks)
-	}
-	return tracks
 }
 
 /** data of a scatter tile: the plot and its sampleScatter response */
