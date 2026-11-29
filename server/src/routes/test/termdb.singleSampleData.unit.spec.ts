@@ -1,5 +1,6 @@
 import tape from 'tape'
 import { getAuthApi, authApi } from '#src/auth.js'
+import { AuthApiOpen } from '#src/auth/AuthApiOpen.ts'
 import { setSupportedChartTypes } from '#src/termdb.server.init.ts'
 import { payload, validRequest, getCohortKey, isCallerChartSupported } from '../termdb.singleSampleData.ts'
 
@@ -12,6 +13,7 @@ Tests:
 	isCallerChartSupported(): a callback by cohort and role
 	isCallerChartSupported(): missing request or ds info
 	termdb/singleSampleData: responses
+	termdb/singleSampleData: a request through the auth middleware of a server without dataset credentials
 */
 
 async function ensureOpenAuth() {
@@ -59,9 +61,12 @@ function mkDs(
 	return ds
 }
 
-/** the query of a request, as the auth middleware sets q.__protected__ */
-function mkQuery(extra: any = {}, __protected__: any = { forbiddenRoutes: [], clientAuthResult: {} }) {
-	return { genome: 'hg38', dslabel: 'ds', sampleId: 41, term_ids: [], __protected__, ...extra }
+/** the auth info of a request with no forbidden routes, as from authApi.getNonsensitiveInfo() */
+const openInfo = { forbiddenRoutes: [], clientAuthResult: {} }
+
+/** the query of a request */
+function mkQuery(extra: any = {}) {
+	return { genome: 'hg38', dslabel: 'ds', embedder: 'localhost', sampleId: 41, term_ids: [], ...extra }
 }
 
 tape('\n', function (test) {
@@ -80,7 +85,12 @@ tape('validRequest()', test => {
 		[],
 		'should allow an empty term_ids[] for all terms'
 	)
-	for (const sampleId of [undefined, '', 'abc', 1.5]) {
+	test.equal(
+		validRequest({ genome: 'hg38', dslabel: 'ds', sampleId: 41, term_ids: [] }).sampleId,
+		41,
+		'should accept a number sampleId'
+	)
+	for (const sampleId of [undefined, null, '', ' ', 'abc', 1.5, '1.5', '0x29', '4.1e1', true, false, [41], []]) {
 		test.throws(
 			() => validRequest({ genome: 'hg38', dslabel: 'ds', sampleId, term_ids: [] }),
 			/sampleId must be an integer/,
@@ -121,14 +131,19 @@ tape('getCohortKey()', test => {
 tape('isCallerChartSupported(): default chart support', test => {
 	const ds = mkDs()
 	const tdb = ds.cohort.termdb
-	test.equal(isCallerChartSupported(mkQuery(), tdb), true, 'should be supported by default')
+	test.equal(isCallerChartSupported(mkQuery(), tdb, openInfo), true, 'should be supported by default')
 	test.equal(
-		isCallerChartSupported(mkQuery({}, { forbiddenRoutes: ['termdb'] }), tdb),
+		isCallerChartSupported(mkQuery(), tdb, { forbiddenRoutes: [] }),
+		true,
+		'should be supported without a clientAuthResult, as on a server without dataset credentials'
+	)
+	test.equal(
+		isCallerChartSupported(mkQuery(), tdb, { forbiddenRoutes: ['termdb'] }),
 		false,
 		'should not be supported when the termdb route is forbidden for the request'
 	)
 	test.equal(
-		isCallerChartSupported(mkQuery({}, { forbiddenRoutes: ['*'] }), tdb),
+		isCallerChartSupported(mkQuery(), tdb, { forbiddenRoutes: ['*'] }),
 		false,
 		'should not be supported when all routes are forbidden for the request'
 	)
@@ -138,34 +153,34 @@ tape('isCallerChartSupported(): default chart support', test => {
 tape('isCallerChartSupported(): ds chart overrides', test => {
 	const off = mkDs({ override: { sampleView: () => false } })
 	test.equal(
-		isCallerChartSupported(mkQuery(), off.cohort.termdb),
+		isCallerChartSupported(mkQuery(), off.cohort.termdb, openInfo),
 		false,
 		'should not be supported when the ds turns off sampleView'
 	)
 
 	const offBool = mkDs({ override: { sampleView: false } })
 	test.equal(
-		isCallerChartSupported(mkQuery(), offBool.cohort.termdb),
+		isCallerChartSupported(mkQuery(), offBool.cohort.termdb, openInfo),
 		false,
 		'should not be supported when the ds sets sampleView to false'
 	)
 
 	const swimmer = mkDs({ override: { sampleView: () => false }, queries: { swimmer: {} } })
 	test.equal(
-		isCallerChartSupported(mkQuery(), swimmer.cohort.termdb),
+		isCallerChartSupported(mkQuery(), swimmer.cohort.termdb, openInfo),
 		true,
 		'should be supported for the swimmer chart when sampleView is off'
 	)
 
 	const curated = mkDs({ commonCharts: { summary: true } })
 	test.equal(
-		isCallerChartSupported(mkQuery(), curated.cohort.termdb),
+		isCallerChartSupported(mkQuery(), curated.cohort.termdb, openInfo),
 		false,
 		'should not be supported when the ds commonCharts{} does not list a caller chart'
 	)
 	const curatedOn = mkDs({ commonCharts: { summary: true }, override: { sampleView: true } })
 	test.equal(
-		isCallerChartSupported(mkQuery(), curatedOn.cohort.termdb),
+		isCallerChartSupported(mkQuery(), curatedOn.cohort.termdb, openInfo),
 		true,
 		'should be supported when a ds override lists a caller chart'
 	)
@@ -180,16 +195,20 @@ tape('isCallerChartSupported(): a callback by cohort and role', test => {
 	})
 	const tdb = ds.cohort.termdb
 	const clientAuthResult = { ABC: { role: 'admin' }, XYZ: { role: 'public' } }
-	const q = (keys?: string[]) =>
-		mkQuery(keys ? { filter: cohortFilter(keys) } : {}, { forbiddenRoutes: [], clientAuthResult })
-	test.equal(isCallerChartSupported(q(['ABC']), tdb), true, 'should be supported for a cohort the role allows')
-	test.equal(isCallerChartSupported(q(['XYZ']), tdb), false, 'should not be supported for a cohort the role denies')
+	const info = { forbiddenRoutes: [], clientAuthResult }
+	const q = (keys?: string[]) => mkQuery(keys ? { filter: cohortFilter(keys) } : {})
+	test.equal(isCallerChartSupported(q(['ABC']), tdb, info), true, 'should be supported for a cohort the role allows')
 	test.equal(
-		isCallerChartSupported(q(['XYZ', 'ABC']), tdb),
+		isCallerChartSupported(q(['XYZ']), tdb, info),
+		false,
+		'should not be supported for a cohort the role denies'
+	)
+	test.equal(
+		isCallerChartSupported(q(['XYZ', 'ABC']), tdb, info),
 		false,
 		'should evaluate the combined cohort key, not one of its subcohorts'
 	)
-	test.equal(isCallerChartSupported(q(), tdb), false, 'should not be supported without a subcohort selection')
+	test.equal(isCallerChartSupported(q(), tdb, info), false, 'should not be supported without a subcohort selection')
 	test.end()
 })
 
@@ -197,29 +216,29 @@ tape('isCallerChartSupported(): missing request or ds info', test => {
 	const ds = mkDs({ cohorts: ['ABC'], selectCohort })
 	const tdb = ds.cohort.termdb
 	test.equal(
-		isCallerChartSupported(mkQuery({ filter: cohortFilter(['ABC']) }), tdb),
+		isCallerChartSupported(mkQuery({ filter: cohortFilter(['ABC']) }), tdb, openInfo),
 		true,
 		'should be supported for a known cohort (control)'
 	)
 	for (const key of ['XYZ', 'constructor', '__proto__']) {
 		test.equal(
-			isCallerChartSupported(mkQuery({ filter: cohortFilter([key]) }), tdb),
+			isCallerChartSupported(mkQuery({ filter: cohortFilter([key]) }), tdb, openInfo),
 			false,
 			`should not be supported for a cohort key='${key}' that is not in termtypeByCohort`
 		)
 	}
 	test.equal(
-		isCallerChartSupported(mkQuery({ filter: cohortFilter(['ABC']) }, null), tdb),
+		isCallerChartSupported(mkQuery({ filter: cohortFilter(['ABC']) }), tdb, undefined),
 		false,
-		'should not be supported without q.__protected__'
+		'should not be supported without auth info'
 	)
 	test.equal(
-		isCallerChartSupported(mkQuery({ filter: cohortFilter(['ABC']) }, { clientAuthResult: {} }), tdb),
+		isCallerChartSupported(mkQuery({ filter: cohortFilter(['ABC']) }), tdb, { clientAuthResult: {} }),
 		false,
-		'should not be supported without q.__protected__.forbiddenRoutes[]'
+		'should not be supported without a forbiddenRoutes[] in the auth info'
 	)
 	test.equal(
-		isCallerChartSupported(mkQuery(), { q: { getSupportedChartTypes: () => ({ '': ['sampleView'] }) } }),
+		isCallerChartSupported(mkQuery(), { q: { getSupportedChartTypes: () => ({ '': ['sampleView'] }) } }, openInfo),
 		false,
 		'should not be supported for a ds that supplies its own getSupportedChartTypes()'
 	)
@@ -266,3 +285,35 @@ tape('termdb/singleSampleData: responses', async test => {
 	)
 	test.end()
 })
+
+tape(
+	'termdb/singleSampleData: a request through the auth middleware of a server without dataset credentials',
+	async test => {
+		await ensureOpenAuth()
+		test.equal(authApi, AuthApiOpen, 'should use the auth api of a server without dataset credentials (control)')
+		let setProtectedProps
+		AuthApiOpen.maySetAuthRoutes({ use: fn => (setProtectedProps = fn) }, {}, '', {})
+		if (!payload.init) throw new Error('singleSampleData route is not initialized')
+		const ds = mkDs({ cohorts: ['ABC'], selectCohort })
+		const handler = payload.init({ app: {}, genome: {}, genomes: { hg38: { datasets: { ds } } } })
+
+		const send = async (query: any) => {
+			const req = { cookies: {}, query }
+			setProtectedProps(req, {}, () => {})
+			let result
+			await handler(req, { send: data => (result = data) })
+			return result
+		}
+		test.deepEqual(
+			await send(mkQuery({ filter: cohortFilter(['ABC']) })),
+			rows,
+			'should return the term values of the sample'
+		)
+		test.deepEqual(
+			await send(mkQuery()),
+			{ status: 403, error: 'not supported on this dataset' },
+			'should still deny a request without a subcohort selection'
+		)
+		test.end()
+	}
+)

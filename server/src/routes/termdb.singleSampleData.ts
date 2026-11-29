@@ -29,10 +29,11 @@ export const api: RouteApi = {
 export const callerChartTypes = ['sampleView', 'swimmer']
 
 export function validRequest(input): TermdbSingleSampleDataRequest {
-	// a GET request carries the id as a string
-	const sampleId = Number(input.sampleId)
-	if (input.sampleId === '' || input.sampleId == null || !Number.isInteger(sampleId))
-		throw 'sampleId must be an integer'
+	// a GET request may carry the id as a string; check the type before converting, since Number() also
+	// converts a boolean, an array, a blank or a hex string
+	const id = input.sampleId
+	const sampleId = typeof id == 'string' && /^-?\d+$/.test(id) ? Number(id) : id
+	if (typeof sampleId != 'number' || !Number.isInteger(sampleId)) throw 'sampleId must be an integer'
 	// an empty array is for all terms
 	const term_ids = validStringArr(input.term_ids, 'term_ids must be an array of term ids')
 	return { ...validGenomeDs(input), sampleId, term_ids }
@@ -46,7 +47,10 @@ function init({ genomes }) {
 			const ds = genomes[q.genome]?.datasets?.[q.dslabel]
 			if (!ds) throw 'invalid genome or dataset'
 			const tdb = ds.cohort?.termdb
-			if (typeof tdb?.q?.getSingleSampleData != 'function' || !isCallerChartSupported(q, tdb))
+			if (
+				typeof tdb?.q?.getSingleSampleData != 'function' ||
+				!isCallerChartSupported(q, tdb, authApi.getNonsensitiveInfo(req))
+			)
 				throw { status: 403, message: 'not supported on this dataset' }
 			if (!authApi.canDisplaySampleIds(req, ds))
 				throw { status: 401, message: 'Requires sign in to access the sample data' }
@@ -60,16 +64,17 @@ function init({ genomes }) {
 	}
 }
 
-/** whether the dataset supports a chart that requests the values of a sample, for the cohort and the auth info of
- * the request, as set in q.__protected__ by the auth middleware from authApi.getNonsensitiveInfo() */
-export function isCallerChartSupported(q, tdb): boolean {
+/** whether the dataset supports a chart that requests the values of a sample, for the cohort of the request and
+ * its auth info from authApi.getNonsensitiveInfo(req), the same as getSupportedChartTypes() uses, on a server with
+ * or without dataset credentials */
+export function isCallerChartSupported(q, tdb, info): boolean {
 	// a ds that supplies its own getSupportedChartTypes() does not have this method
 	if (typeof tdb.q?.isChartSupported != 'function') return false
 	const cohort = getCohortKey(q.filter, tdb)
 	if (cohort === undefined) return false
-	const forbiddenRoutes = q.__protected__?.forbiddenRoutes
+	const forbiddenRoutes = info?.forbiddenRoutes
 	if (!Array.isArray(forbiddenRoutes)) return false
-	const authInfo = { forbiddenRoutes, clientAuthResult: q.__protected__.clientAuthResult || {} }
+	const authInfo = { forbiddenRoutes, clientAuthResult: info.clientAuthResult || {} }
 	return callerChartTypes.some(chartType => tdb.q.isChartSupported(chartType, cohort, authInfo))
 }
 
