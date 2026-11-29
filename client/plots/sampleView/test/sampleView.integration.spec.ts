@@ -10,6 +10,7 @@ import { makeChartBtnMenu } from '../sampleView.ts'
     - Multiple samples
     - Single .sample{}
     - Related samples
+    - Tracks of a patient
     - Sample not passing the filter
     - Whole slide images
  */
@@ -80,7 +81,6 @@ tape('No sample', function (test) {
 		const sv = sampleView.Inner
 
 		test.equal(sv.dom.header.text(), 'Sample View', 'Should not name a sample in the header.')
-		test.equal(sv.dom.controlsDiv.style('display'), 'none', 'Should hide the download button.')
 		test.equal(sv.dom.plotsDiv.selectAll('[data-testid="sjpp-sampleview-tiles"]').size(), 0, 'Should render no tiles.')
 		const options = await detectGte({
 			elem: sv.dom.plotsDiv.node(),
@@ -99,8 +99,6 @@ tape('No sample', function (test) {
 			'Should set config.sample to the chosen sample.'
 		)
 		test.equal(sv.dom.header.text(), 'Sample View: 2646_patient', 'Should name the chosen sample in the header.')
-		test.equal(sv.dom.controlsDiv.style('display'), 'inline-block', 'Should show the download button.')
-		test.equal(sv.dom.downloadbt.property('disabled'), false, 'Should enable the download button.')
 		// TermdbTest enables disco and the methylation array plot
 		const tiles = sv.dom.plotsDiv.select('[data-testid="sjpp-sampleview-tiles"]')
 		for (const key of ['dictionary', 'disco', 'ssgq:MethylationArray']) {
@@ -379,6 +377,38 @@ tape('Single .sample{}', function (test) {
 		})
 		const findSample = [...table.querySelectorAll('th')].some(n => n.textContent === sample.sampleName)
 		test.ok(findSample, `Should render ${sample.sampleName} data on opening.`)
+		const downloadBtn = sv.dom.plotsDiv
+			.select('[data-testid="sjpp-sampleview-tile-dictionary"] [data-testid="sjpp-sampleview-dictionary-download"]')
+			.node()
+		test.ok(downloadBtn && !downloadBtn.disabled, 'Should show the download button in the expanded dictionary tile.')
+		test.equal(
+			sv.dom.holder
+				.selectAll('button')
+				.filter(function (this: HTMLElement) {
+					return this.textContent == 'Download'
+				})
+				.size(),
+			1,
+			'Should have no other download button in sample view.'
+		)
+		// clicking makes the file of the sample's values; the click on its link is canceled, so no file is saved
+		const href = await new Promise<string>(resolve => {
+			const onClick = (event: MouseEvent) => {
+				const link = event.target as HTMLAnchorElement
+				if (!link.matches?.('a[download]')) return
+				event.preventDefault()
+				document.body.removeEventListener('click', onClick, true)
+				resolve(link.href)
+			}
+			document.body.addEventListener('click', onClick, true)
+			downloadBtn.click()
+		})
+		const lines = decodeURIComponent(href.slice(href.indexOf(',') + 1))
+			.trim()
+			.split('\n')
+		test.equal(lines[0], `Sample\t${sample.sampleName}`, 'Should download a column of values for the sample.')
+		test.ok(lines.length > 1 && lines.slice(1).every(l => l.split('\t').length == 2), 'Should download a row per term.')
+		test.equal(downloadBtn.textContent, 'Download', 'Should enable the download button again after the download.')
 
 		if (test['_ok']) sv.app.destroy()
 		test.end()
@@ -464,6 +494,48 @@ tape('Related samples', function (test) {
 	}
 })
 
+tape('Tracks of a patient', function (test) {
+	test.timeoutAfter(20000)
+
+	// the TermdbTest tracks of sample 3416 are named by the sample, not its patient: the server finds them for the
+	// patient, by its samples, for both the tile face and the genome browser it expands to
+	const patient = { sampleId: 184, sampleName: '3416_patient' }
+	runpp({
+		state: { plots: [{ chartType: 'sampleView', samples: [patient] }] },
+		sampleView: {
+			callbacks: {
+				'postRender.test': runTests
+			}
+		}
+	})
+
+	async function runTests(sampleView) {
+		sampleView.on('postRender.test', null)
+		const sv = sampleView.Inner
+		const trackSelector = '[data-testid="sjpp-sampleview-tile-genomeBrowser"]'
+		const trackToggle = await detectOne({
+			elem: sv.dom.plotsDiv.node(),
+			selector: `${trackSelector} [aria-label="Expand Genome browser"]`
+		})
+		const faceNames = [
+			...sv.dom.plotsDiv.node().querySelectorAll(`${trackSelector} [data-testid="sjpp-sampleview-tracks-face"] > div`)
+		].map(n => n.textContent)
+		test.deepEqual(faceNames, ['bw 1', 'bed 1'], 'Should list the tracks of the samples of the patient on the face.')
+
+		trackToggle.click()
+		await detectOne({
+			elem: sv.dom.plotsDiv.node(),
+			selector: `${trackSelector} [data-testid="sja_genesearchinput"]`
+		})
+		const gb = sv.components[`genomeBrowser:${patient.sampleName}`]
+		const gbNames = gb.Inner.interactions.facetData.flatMap(f => f.tracks.map(t => t.name))
+		test.deepEqual(gbNames, faceNames, 'Should list the same tracks in the track table of the genome browser.')
+
+		if (test['_ok']) sv.app.destroy()
+		test.end()
+	}
+})
+
 tape('Sample not passing the filter', function (test) {
 	test.timeoutAfter(10000)
 
@@ -492,7 +564,6 @@ tape('Sample not passing the filter', function (test) {
 			'No accessible data for this sample.',
 			'Should say that the sample has no accessible data.'
 		)
-		test.equal(sv.dom.downloadbt.property('disabled'), true, 'Should disable the download button.')
 		if (test['_ok']) sv.app.destroy()
 		test.end()
 	}

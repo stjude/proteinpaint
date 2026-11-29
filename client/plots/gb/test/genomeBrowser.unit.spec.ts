@@ -322,6 +322,53 @@ tape('opening tab', async test => {
 	test.end()
 })
 
+tape('facet table tabs', async test => {
+	const interactions = { saveActiveTab: () => {} }
+	const opts = { vocabApi: { termdbConfig: { queries: { junction: {} } } } }
+	const facets = [{ name: 'Validated' }, { name: 'Prepilot' }]
+	const track = { name: 'S1 Coverage', assay: 'ATAC', sample: 'S1' }
+	const draw = async (config, facetData) => {
+		const tabsDiv: any = d3s.select('body').append('div')
+		await new TabsRenderer({ config }, { tabsDiv }, opts, interactions, facetData).main()
+		const buttons = tabsDiv.selectAll('button').nodes() as HTMLElement[]
+		const labels = buttons.map(b => b.textContent)
+		return { tabsDiv, labels, active: tabsDiv.select('button.sjpp-active').datum()?.label }
+	}
+
+	// as in the browser of a sample: the tracks of the dataset's default active tracks are not of the sample
+	const some = await draw({ trackLst: { facets, activeTracks: ['S2 chromHMM'] } }, [
+		{ name: 'Validated', tracks: [] },
+		{ name: 'Prepilot', tracks: [track] }
+	])
+	test.deepEqual(some.labels, ['Prepilot'], 'should leave out the tab of a facet table without tracks')
+	test.equal(some.active, 'Prepilot', 'should open at a facet table with tracks')
+	test.ok(some.tabsDiv.text().includes('ATAC'), 'should render the facet table of the tracks in its tab')
+
+	const noneAndJunction = await draw({ trackLst: { facets, activeTracks: [] }, junction: { shown: false } }, [
+		{ name: 'Validated', tracks: [] },
+		{ name: 'Prepilot', tracks: [] }
+	])
+	test.deepEqual(
+		noneAndJunction.labels,
+		['Validated', 'Prepilot', 'Splice Junction'],
+		'should keep the facet tables when none has tracks'
+	)
+	test.equal(noneAndJunction.active, 'Splice Junction', 'should open at a tab of content rather than an empty table')
+
+	const none = await draw({ trackLst: { facets, activeTracks: [] } }, [
+		{ name: 'Validated', tracks: [] },
+		{ name: 'Prepilot', tracks: [] }
+	])
+	test.equal(none.active, 'Validated', 'should open at the first facet table when no tab has content')
+	test.ok(
+		none.tabsDiv.text().includes('No tracks match the current filter.'),
+		'should tell that no track matches the filter'
+	)
+
+	if (test['_ok']) for (const d of [some, noneAndJunction, none]) d.tabsDiv.remove()
+	test.end()
+})
+
 tape('a track shown again goes back to its place', async test => {
 	const block = {
 		tklst: [
