@@ -21,6 +21,18 @@
 				"copyNumber": { "amp": 6, "gain": 3, "del": 1, "deepDel": 0 }
 			}
 		},
-		"hypermutated": { "minSnvindel": 500 }
+		"hypermutated": {
+			"minSnvindel": 500,
+			"ruleIds": [
+				"curated:MLH1-trunc",
+				"curated:MLH1-deepDel",
+				"curated:MSH2-trunc",
+				"curated:MSH2-deepDel",
+				"curated:MSH6-trunc",
+				"curated:MSH6-deepDel",
+				"curated:PMS2-trunc",
+				"curated:PMS2-deepDel"
+			]
+		}
 	}
 }

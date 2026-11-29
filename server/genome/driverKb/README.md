@@ -75,6 +75,19 @@ lineage may disable the rule and add a tier 1 rule of its own in `ds.driverKb.fi
 The cnv thresholds of `match.cnv.calls` are starting values, to be calibrated per value type. Only enhancer rules
 use the `gain` threshold, which is below `amp`, as enhancer duplications are often of one copy.
 
+## Hypermutated samples
+
+A sample with more snvindel events than `match.hypermutated.minSnvindel` is hypermutated, and its tier 2 snvindel
+rules do not count, as its passenger mutations often hit the genes of those rules. The rules of
+`match.hypermutated.ruleIds` count only in a hypermutated sample: those of a likely cause of the hypermutation, such
+as the truncating mutations and homozygous deletions of the mismatch repair genes MLH1, MSH2, MSH6 and PMS2 in
+`curated.txt`. In a sample that is not hypermutated, such an alteration is rarely a driver, and is often a
+heterozygous germline variant. The rules take truncating changes only, as the missense passengers of a hypermutated
+sample hit these genes too, as do common missense polymorphisms. They are tier 1, so that the tier 2 filter of a
+hypermutated sample keeps them, and a tag by one of them has `cause: 'hypermutation'`. A rule id of the list that is
+not a rule is listed in the skipped rules at launch. A dataset that gives `match.hypermutated.ruleIds` replaces the
+list, and may turn off a rule of it with `disable`.
+
 ## Refresh
 
 `cancerHotspot.txt` and `civic.txt` are written by the driverKb intake scripts, from the list downloaded from

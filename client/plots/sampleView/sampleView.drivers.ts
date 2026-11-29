@@ -10,13 +10,19 @@ import type { DriverTag, DriverRankInfo, DriverKbSource } from '#types'
  * driver knowledge base (termdbConfig.queries.singleSampleMutation.driverRank): each driver event has .driver, and
  * the driver events are first in mlst[], ranked by the server.
  *
- * A view of the tags must credit the sources of the rules (the Cancer Hotspots data are under the ODbL), so the face
- * and the table both show driverRank.sources.
+ * A view of the tags must credit the sources of the rules (the Cancer Hotspots data are under the ODbL): the table,
+ * which a click on the face expands to, links driverRank.sources and their licenses, and the face names them in its
+ * tooltip.
  *********************************************************************/
 
 /** a row of the driver table: a driver event, or the same alteration seen as several events, e.g. an sv by both breakpoints */
 export type DriverRow = {
+	/** the gene and the change, e.g. KRAS G12D */
 	label: string
+	/** the gene or genes, e.g. KRAS, BCR::ABL1; '' for an event of no gene, e.g. an sv by its breakpoints */
+	gene: string
+	/** the change, e.g. G12D, fusion, amplification */
+	change: string
 	type: string
 	tier: 1 | 2
 	evidence: string
@@ -27,6 +33,8 @@ export type DriverRow = {
 	/** the id of that vafs[] entry, e.g. tumor_DNA_WGS */
 	vafId?: string
 	origin?: 'somatic' | 'germline'
+	/** 'hypermutation' for a likely cause of the hypermutation of the sample, by the rules of the kb an MMR alteration */
+	cause?: 'hypermutation'
 	/** the number of events of the alteration */
 	count: number
 }
@@ -37,12 +45,15 @@ export type DriverData = { mlst: any[]; driverRank?: DriverRankInfo }
 /** rows on the face of the tile */
 const FACE_ROWS = 5
 
-/** of 4.5:1 contrast or more on white and on the striped rows of the table, for the white text of a badge, and as the
-color of text: 6.5:1 and 5:1 on white */
+/** the background of a badge, of 4.5:1 contrast or more with its white text: 6.5:1 and 5:1 */
 const TIER_COLOR = { 1: '#b91c1c', 2: '#b45309' }
 const TIER_TITLE = { 1: 'Tier 1: a known driver alteration', 2: 'Tier 2: a likely driver' }
+const MMR_TITLE = 'an MMR alteration that likely causes the hypermutation'
 
 const CNV_LABEL = { amp: 'amplification', del: 'deletion', deepDel: 'homozygous deletion' }
+
+/** the color of the change of a label, after the gene in bold: 7.6:1 on white */
+const CHANGE_COLOR = '#4b5563'
 
 /** the evidence of the best rule that matched, by its kind */
 const REASON = {
@@ -69,14 +80,16 @@ export function getDriverRows(data: DriverData): DriverRow[] {
 	for (const m of data.mlst || []) {
 		const tag: DriverTag | undefined = m?.driver
 		if (!tag) continue
-		const { label, key } = describeEvent(m, tag)
+		const { gene, change, key } = describeEvent(m, tag)
 		const seen = byKey.get(key)
 		if (seen) {
 			seen.count++
 			continue
 		}
 		const row: DriverRow = {
-			label,
+			label: [gene, change].filter(Boolean).join(' '),
+			gene,
+			change,
 			type: getEventType(m),
 			tier: tag.tier,
 			evidence: getEvidence(tag),
@@ -90,6 +103,7 @@ export function getDriverRows(data: DriverData): DriverRow[] {
 		}
 		const origin = m.origin ?? m.vorigin
 		if (typeof origin == 'string' && origin) row.origin = isGermlineOrigin(origin) ? 'germline' : 'somatic'
+		if (tag.cause == 'hypermutation') row.cause = tag.cause
 		byKey.set(key, row)
 		rows.push(row)
 	}
@@ -100,10 +114,12 @@ export function getDriverRows(data: DriverData): DriverRow[] {
 export function renderDriverFace(face: any, data: DriverData) {
 	const rows = getDriverRows(data)
 	const div = face.append('div').attr('data-testid', 'sjpp-sampleview-drivers-face').style('padding', '6px 4px 0')
+	const sources = data.driverRank?.sources || []
+	if (sources.length) div.attr('title', `Driver rules from ${sources.map(s => s.label).join(', ')}`)
 	if (!rows.length) {
 		div.append('div').style('color', '#6b7280').text('No known driver alterations recognized')
 		// a hypermutated sample may have no driver left, as its tier 2 snvindel evidence is not used
-		renderHypermutated(div, data.driverRank)
+		renderHypermutated(div, data, true)
 		return
 	}
 	for (const row of rows.slice(0, FACE_ROWS)) {
@@ -116,24 +132,38 @@ export function renderDriverFace(face: any, data: DriverData) {
 			.style('white-space', 'nowrap')
 			.style('overflow', 'hidden')
 			.style('text-overflow', 'ellipsis')
-		renderTierBadge(line, row.tier)
-		line.append('span').style('font-weight', 500).text(row.label)
+		renderTierBadge(line, row)
+		line
+			.append('span')
+			.attr('data-testid', 'sjpp-sampleview-drivers-label')
+			.style('overflow', 'hidden')
+			.style('text-overflow', 'ellipsis')
+			.html(getLabelHtml(row))
 	}
-	if (rows.length > FACE_ROWS) {
-		div
-			.append('div')
-			.style('color', '#6b7280')
-			.text(`+${rows.length - FACE_ROWS} more`)
-	}
-	renderHypermutated(div, data.driverRank)
-	renderAttribution(div, data.driverRank?.sources || [], true)
+	renderHypermutated(div, data, true)
+	renderMore(div, rows.slice(FACE_ROWS))
+}
+
+/** at the bottom of the face, the rows beyond it by their badge, e.g. +3 more (1 MMR, 2 T2), which the table lists */
+function renderMore(holder: any, hidden: DriverRow[]) {
+	if (!hidden.length) return
+	const counts = new Map<string, number>()
+	for (const r of hidden) counts.set(getBadge(r), (counts.get(getBadge(r)) || 0) + 1)
+	const byBadge = ['MMR', 'T1', 'T2'].filter(b => counts.has(b)).map(b => `${counts.get(b)} ${b}`)
+	holder
+		.append('div')
+		.attr('data-testid', 'sjpp-sampleview-drivers-more')
+		.style('color', '#6b7280')
+		.style('font-size', '0.75em')
+		.style('margin', '4px 0')
+		.text(`+${hidden.length} more (${byBadge.join(', ')}), click to see all`)
 }
 
 /** the expanded tile: a table of all the driver events */
 export function renderDriverTable(holder: any, data: DriverData) {
 	const rows = getDriverRows(data)
 	const div = holder.append('div').attr('data-testid', 'sjpp-sampleview-drivers-table').style('padding', '5px')
-	renderHypermutated(div, data.driverRank)
+	renderHypermutated(div, data, false)
 	if (!rows.length) {
 		div
 			.append('div')
@@ -149,7 +179,12 @@ export function renderDriverTable(holder: any, data: DriverData) {
 	const columns: any[] = [
 		{ label: 'Alteration' },
 		{ label: 'Type' },
-		{ label: 'Tier', tooltip: `${TIER_TITLE[1]}. ${TIER_TITLE[2]}.` },
+		{
+			label: 'Tier',
+			tooltip:
+				`${TIER_TITLE[1]}. ${TIER_TITLE[2]}.` +
+				(rows.some(r => r.cause == 'hypermutation') ? ` MMR: ${MMR_TITLE}.` : '')
+		},
 		{ label: 'Evidence' },
 		{ label: 'Sources' }
 	]
@@ -162,9 +197,9 @@ export function renderDriverTable(holder: any, data: DriverData) {
 	if (hasOrigin) columns.push({ label: 'Origin' })
 	const tableRows = rows.map(r => {
 		const cells: any[] = [
-			{ value: r.count > 1 ? `${r.label} (${r.count} events)` : r.label },
+			{ html: getLabelHtml(r) + (r.count > 1 ? ` (${r.count} events)` : '') },
 			{ value: r.type },
-			{ value: `Tier ${r.tier}`, color: TIER_COLOR[r.tier] },
+			{ html: `<span style="white-space:nowrap">${getTableBadgesHtml(r)}</span>` },
 			{ value: r.evidence },
 			{ value: r.sources.join(', ') }
 		]
@@ -181,44 +216,58 @@ export function renderDriverTable(holder: any, data: DriverData) {
 		maxHeight: '60vh',
 		dataTestId: 'sjpp-sampleview-drivers-rows'
 	})
-	renderAttribution(div, data.driverRank?.sources || [], false)
+	renderAttribution(div, data.driverRank?.sources || [])
 }
 
 /** the label of a driver event, and the identity of its alteration, by which the events of one alteration share a
 row: the gene and change of an snvindel; the two genes of a fusion or an sv, in either order, as of the two
 records of a translocation; the breakpoints of an sv of an unknown partner; the segment of a cnv or an itd */
-function describeEvent(m: any, tag: DriverTag): { label: string; key: string } {
+function describeEvent(m: any, tag: DriverTag): { gene: string; change: string; key: string } {
 	const genes = tag.genes || []
 	// a cnv or sv over an enhancer, e.g. 1.4 Mb from MYC, by the gene that it activates
 	if (tag.reason == 'enhancer') {
 		const locus = tag.locus ? ` (${tag.locus})` : ''
-		const label = `${genes.join(', ')} enhancer${locus} ${m.dt == dtsv ? 'duplication' : 'gain'}`
-		return { label, key: m.dt == dtsv ? breakpointsKey(m) : segmentKey(m) }
+		const change = `enhancer${locus} ${m.dt == dtsv ? 'duplication' : 'gain'}`
+		return { gene: genes.join(', '), change, key: m.dt == dtsv ? breakpointsKey(m) : segmentKey(m) }
 	}
 	switch (m.dt) {
-		case dtsnvindel: {
-			const label = `${m.gene} ${m.mname}`
-			return { label, key: `${m.dt}\t${label}` }
-		}
+		case dtsnvindel:
+			return { gene: m.gene, change: m.mname, key: `${m.dt}\t${m.gene} ${m.mname}` }
 		case dtfusionrna: {
 			const pair = [geneName(m.geneA) || genes[0] || '?', geneName(m.geneB) || genes[1] || '?']
-			return { label: `${pair.join('::')} fusion`, key: pairKey(m.dt, pair) }
+			return { gene: pair.join('::'), change: 'fusion', key: pairKey(m.dt, pair) }
 		}
 		case dtsv: {
 			const pair = getSvGenes(m, genes)
-			if (pair) return { label: `${pair.join('::')} rearrangement`, key: pairKey(m.dt, pair) }
-			const where = genes.length ? genes.join('::') : `${m.chrA}:${m.posA}::${m.chrB}:${m.posB}`
-			return { label: `${where} rearrangement`, key: breakpointsKey(m) }
+			if (pair) return { gene: pair.join('::'), change: 'rearrangement', key: pairKey(m.dt, pair) }
+			if (genes.length) return { gene: genes.join('::'), change: 'rearrangement', key: breakpointsKey(m) }
+			const where = `${m.chrA}:${m.posA}::${m.chrB}:${m.posB}`
+			return { gene: '', change: `${where} rearrangement`, key: breakpointsKey(m) }
 		}
 		case dtitd:
-			return { label: `${genes.join(', ') || m.chr} ITD`, key: segmentKey(m) }
+			return genes.length
+				? { gene: genes.join(', '), change: 'ITD', key: segmentKey(m) }
+				: { gene: '', change: `${m.chr} ITD`, key: segmentKey(m) }
 		case dtcnv:
-			return { label: `${genes.join(', ')} ${CNV_LABEL[tag.reason] || 'copy number change'}`, key: segmentKey(m) }
+			return {
+				gene: genes.join(', '),
+				change: CNV_LABEL[tag.reason] || 'copy number change',
+				key: segmentKey(m)
+			}
 		default: {
-			const label = genes.join(', ') || String(dt2label[m.dt] || m.dt)
-			return { label, key: `${m.dt}\t${label}` }
+			const gene = genes.join(', ')
+			const change = gene ? '' : String(dt2label[m.dt] || m.dt)
+			return { gene, change, key: `${m.dt}\t${gene || change}` }
 		}
 	}
+}
+
+/** the label of a row, with the gene in bold and the change in gray, e.g. KRAS G12D, so that they are told apart */
+function getLabelHtml(row: DriverRow): string {
+	const gene = row.gene ? `<span style="font-weight:600">${escapeHtml(row.gene)}</span>` : ''
+	const space = row.gene && row.change ? ' ' : ''
+	const change = row.change ? `<span style="color:${CHANGE_COLOR}">${escapeHtml(row.change)}</span>` : ''
+	return gene + space + change
 }
 
 /** the two genes of an sv: those of its rule, e.g. IGH::MYC of breakpoints in IGHV3-53 and PVT1; else those that the
@@ -258,6 +307,8 @@ function getEventType(m: any): string {
 }
 
 function getEvidence(tag: DriverTag): string {
+	// e.g. a truncating mutation of a mismatch repair gene, by a rule that counts only in a hypermutated sample
+	if (tag.cause == 'hypermutation') return 'Likely cause of hypermutation'
 	// an snv rule of Cancer Hotspots is a recurrently mutated residue
 	if (tag.reason == 'snv' && tag.ruleIds[0]?.startsWith('hotspots:')) return 'Hotspot'
 	if (tag.reason == 'inframe' && tag.ruleIds[0]?.startsWith('hotspots:')) return 'In-frame indel hotspot'
@@ -295,48 +346,65 @@ function getVafCell(r: DriverRow, labelVafId: boolean) {
 	}
 }
 
-function renderTierBadge(holder: any, tier: 1 | 2) {
+/** the tier of a row, e.g. T1, or MMR for an MMR alteration that likely causes the hypermutation of the sample */
+function renderTierBadge(holder: any, row: DriverRow) {
+	const mmr = getBadge(row) == 'MMR'
+	const title = mmr ? `${TIER_TITLE[row.tier]}, ${MMR_TITLE}` : TIER_TITLE[row.tier]
 	holder
 		.append('span')
-		.attr('title', TIER_TITLE[tier])
 		.style('flex', 'none')
-		.style('font-size', '0.75em')
-		.style('font-weight', 600)
-		.style('color', 'white')
-		.style('background', TIER_COLOR[tier])
-		.style('border-radius', '3px')
-		.style('padding', '0 4px')
-		.text(`T${tier}`)
+		.html(getBadgeHtml(getBadge(row), row.tier, title))
 }
 
-function renderHypermutated(holder: any, info?: DriverRankInfo) {
-	const h = info?.hypermutated
+/** the badges of a row in the table: the tier, and MMR after it for a likely cause of the hypermutation */
+function getTableBadgesHtml(row: DriverRow): string {
+	const tier = getBadgeHtml(`T${row.tier}`, row.tier, TIER_TITLE[row.tier])
+	return row.cause == 'hypermutation' ? `${tier} ${getBadgeHtml('MMR', row.tier, `MMR: ${MMR_TITLE}`)}` : tier
+}
+
+/** a badge of white text on the color of the tier; the text and the title are of this module, not of the data */
+function getBadgeHtml(text: string, tier: 1 | 2, title: string): string {
+	return (
+		`<span data-testid="sjpp-sampleview-drivers-badge" title="${title}" style="font-size:0.75em;` +
+		`color:white;background:${TIER_COLOR[tier]};border-radius:3px;padding:0 4px">${text}</span>`
+	)
+}
+
+/** the text of the badge of a row: MMR for a likely cause of the hypermutation, else the tier, e.g. T1 */
+function getBadge(row: DriverRow): 'MMR' | 'T1' | 'T2' {
+	return row.cause == 'hypermutation' ? 'MMR' : row.tier == 1 ? 'T1' : 'T2'
+}
+
+/** notes a hypermutated sample, and whether a driver event is a likely cause of it (DriverTag.cause), which the rules
+of the kb give as a truncating mutation or homozygous deletion of a mismatch repair gene */
+function renderHypermutated(holder: any, data: DriverData, compact: boolean) {
+	const h = data.driverRank?.hypermutated
 	if (!h) return
+	const hasCause = (data.mlst || []).some(m => m?.driver?.cause == 'hypermutation')
 	holder
 		.append('div')
 		.attr('data-testid', 'sjpp-sampleview-drivers-hypermutated')
+		.attr('title', `Above ${h.threshold} SNV/indels, the tier 2 evidence of SNV/indels is not used`)
 		.style('color', '#92400e')
+		.style('font-size', compact ? '0.75em' : '0.85em')
 		.style('margin', '4px 0')
 		.text(
-			`Hypermutated sample (${h.snvindelCount} SNV/indels, above ${h.threshold}): ` +
-				'tier 2 evidence of SNV/indels is not used.'
+			hasCause
+				? `Potential hypermutator (${h.snvindelCount} mutations)`
+				: `${h.snvindelCount} mutations without MMR alteration`
 		)
 }
 
 /** credits the sources of the rules that tagged the events: their names on a face, which a click expands, and
  * links to them and their licenses in the table */
-function renderAttribution(holder: any, sources: DriverKbSource[], compact: boolean) {
+function renderAttribution(holder: any, sources: DriverKbSource[]) {
 	if (!sources.length) return
 	const div = holder
 		.append('div')
 		.attr('data-testid', 'sjpp-sampleview-drivers-sources')
 		.style('color', '#6b7280')
-		.style('font-size', compact ? '0.75em' : '0.85em')
+		.style('font-size', '0.85em')
 		.style('margin-top', '6px')
-	if (compact) {
-		div.text('Rules: ' + sources.map(s => s.label).join(', '))
-		return
-	}
 	div.append('span').text('Driver rules from ')
 	sources.forEach((s, i) => {
 		if (i) div.append('span').text(', ')

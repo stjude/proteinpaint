@@ -101,12 +101,15 @@ export type DriverKb = {
 	itdByChr: Map<string, ItdRule[]>
 	cnvByChr: Map<string, CnvRule[]>
 	enhancerByChr: Map<string, EnhancerRule[]>
+	/** the ids of the rules that count only in a hypermutated sample, from match.hypermutated.ruleIds */
+	hypermutatedOnly: Set<string>
 	/** the gene name of an alias, to match an event that names a gene by an alias */
 	aliasToName: (alias: string) => string | null
 	/** a gene name of the gene db as the gene db has it, e.g. KRAS of kras, or null; a gene name is not changed by
 	an alias lookup, e.g. FLG of filaggrin, an old alias of FGFR1 */
 	canonicalName: (name: string) => string | null
-	/** the rules left out of the compiled kb, e.g. a cnv rule of a gene that the gene db lacks */
+	/** the rules left out of the compiled kb, e.g. a cnv rule of a gene that the gene db lacks, and the ids of
+	match.hypermutated.ruleIds that name no rule */
 	skipped: string[]
 }
 
@@ -266,6 +269,7 @@ export function compileKb(input: KbInput, lookup: GeneLookup): DriverKb {
 		itdByChr: new Map(),
 		cnvByChr: new Map(),
 		enhancerByChr: new Map(),
+		hypermutatedOnly: new Set(input.match.hypermutated.ruleIds || []),
 		aliasToName: lookup.aliasToName,
 		canonicalName: lookup.canonicalName,
 		skipped: []
@@ -365,6 +369,11 @@ export function compileKb(input: KbInput, lookup: GeneLookup): DriverKb {
 	}
 	for (const g of fusionGenes) {
 		for (const r of regionsOf(g)) getOrSet(kb.fusionGenesByChr, r.chr, () => []).push(r)
+	}
+	// e.g. a typo, or a rule that a dataset disables
+	const ids = new Set(input.rows.map(r => r.id))
+	for (const id of kb.hypermutatedOnly) {
+		if (!ids.has(id)) kb.skipped.push(`${id}: listed in match.hypermutated.ruleIds, but no rule has this id`)
 	}
 	return kb
 }
@@ -485,6 +494,9 @@ function checkMatch(m: any, file: string) {
 		}
 	}
 	num(m.hypermutated?.minSnvindel, 'hypermutated.minSnvindel')
+	const ruleIds = m.hypermutated.ruleIds
+	if (ruleIds !== undefined && !(Array.isArray(ruleIds) && ruleIds.every(id => typeof id == 'string' && id)))
+		throw `${file}: match.hypermutated.ruleIds must be an array of rule ids`
 }
 
 function mergeMatch(base: MatchParams, over: DsDriverKb['match']): MatchParams {

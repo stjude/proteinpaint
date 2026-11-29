@@ -9,8 +9,9 @@ import { kbText, match } from './fixture.ts'
 Tests:
 	the kb files of server/genome/driverKb parse, with a license for each source
 	the enhancer rules have the coordinates of each build
+	the rules of a hypermutated sample are tier 1 rules of the kb files
 	compileKb() of the kb files without a gene db keeps the rules that match by name
-	parseIndex() rejects an invalid locus and cnv calls
+	parseIndex() rejects an invalid locus, cnv calls and rule ids of a hypermutated sample
 	parseKbText() rejects invalid files and rows
 */
 
@@ -43,6 +44,14 @@ tape('the kb files of server/genome/driverKb', test => {
 		'should have the hg19 and hg38 coordinates of N-Me'
 	)
 	test.equal(input.build, 'hg38', 'should have the build')
+	const hyperIds = input.match.hypermutated.ruleIds || []
+	test.ok(hyperIds.includes('curated:PMS2-trunc'), 'should count the PMS2 truncating rule in a hypermutated sample')
+	const byId = new Map(input.rows.map(r => [r.id, r]))
+	test.deepEqual(
+		hyperIds.filter(id => byId.get(id)?.tier != 1),
+		[],
+		'each rule id of a hypermutated sample should be a tier 1 rule, as the tier 2 snvindel rules do not count there'
+	)
 
 	const kb = compileKb(input, getGeneLookup(null))
 	test.ok(kb.snv.get('KRAS')?.get(12), 'should index the KRAS G12 hotspot')
@@ -69,7 +78,12 @@ tape('parseIndex() rejects an invalid locus and cnv calls', test => {
 		['an invalid genePattern', index({ E: { genePattern: '(' } }), /not a regular expression/],
 		['a chr that is not a string', index({ E: { genePattern: '^E', chr: 14 } }), /loci.E.chr must be a string/],
 		['a gain above amp', index({}, calls({ amp: 1, gain: 1.5, del: -0.3, deepDel: -1 })), /del < gain <= amp/],
-		['a gain below del', index({}, calls({ amp: 1, gain: -0.5, del: -0.3, deepDel: -1 })), /del < gain <= amp/]
+		['a gain below del', index({}, calls({ amp: 1, gain: -0.5, del: -0.3, deepDel: -1 })), /del < gain <= amp/],
+		[
+			'a blank rule id of a hypermutated sample',
+			index({}, { ...match, hypermutated: { minSnvindel: 500, ruleIds: [''] } }),
+			/ruleIds must be an array of rule ids/
+		]
 	]
 	for (const [name, json, error] of bad) test.throws(() => parseIndex(json, 'f'), error, `should reject ${name}`)
 	test.end()

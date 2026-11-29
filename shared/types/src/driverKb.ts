@@ -51,6 +51,10 @@ export type DriverTag = {
 	sources: string[]
 	/** the locus of an enhancer rule, when that is the best rule, e.g. N-Me of a MYC enhancer gain */
 	locus?: string
+	/** 'hypermutation' when a matched rule of the tier of the tag counts only in a hypermutated sample
+	(DriverKbMatch.hypermutated.ruleIds), e.g. a truncating mutation of a mismatch repair gene, a likely cause of the
+	hypermutation */
+	cause?: 'hypermutation'
 }
 
 /** the matching parameters of a kb, from its index.json */
@@ -74,6 +78,10 @@ export type DriverKbMatch = {
 	hypermutated: {
 		/** above this number of snvindel events in a sample, its tier 2 snvindel rules do not count */
 		minSnvindel: number
+		/** the ids of the rules that count only in a hypermutated sample, e.g. the loss of a mismatch repair gene, a
+		likely cause of the hypermutation, but not a driver of a sample that is not hypermutated; a dataset that gives
+		this list replaces the list of the genome kb */
+		ruleIds?: string[]
 	}
 }
 

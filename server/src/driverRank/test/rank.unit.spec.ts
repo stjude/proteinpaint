@@ -1,6 +1,7 @@
 import tape from 'tape'
 import { dtsnvindel, dtcnv, dtfusionrna, dtsv, dtitd, dtgeneexpression, mclasscnvAmp, mclasscnvgain } from '#shared'
 import { rankEvents, rankMutationResult, parseAaChange } from '../rank.ts'
+import type { RankContext } from '../rank.ts'
 import { compileDsDriverKb, getGeneLookup } from '../kb.ts'
 import { getKb, lookup, match, rules, kbText } from './fixture.ts'
 
@@ -19,6 +20,8 @@ Tests:
 	enhancer: focal gain or amp over the locus, not beside it, not a loss or a long segment, gene amp first,
 		tandem duplication sv, no gain threshold, without coordinates in the build, locus far from its gene
 	hypermutated sample: tier 2 snvindel tags dropped, by dt2total and by count
+	hypermutated sample: rules of a likely cause, e.g. a mismatch repair gene, only there, truncating and deepDel
+	hypermutated sample: a rule id that is not a rule, an invalid list
 	event of another dt, or malformed, is not ranked
 	rankMutationResult(): order, germline, VAF, drivers only, alternativeDataByDt, sources, input not changed
 	rankMutationResult(): germline origin codes, VAF of string counts and of totalCount
@@ -379,6 +382,74 @@ tape('hypermutated sample', test => {
 		'should count the snvindel events without dt2total'
 	)
 	test.equal(rankEvents(mlst, kb, ctx).hypermutated, undefined, 'should not report a sample below the threshold')
+	test.end()
+})
+
+tape('hypermutated sample: rules of a likely cause', test => {
+	const hyper = { ...ctx, snvindelTotal: 1060 }
+	const tag = (m: any, c: RankContext = hyper, k = kb) => rankEvents([m], k, c).tags[0]
+	const frameshift = snv('PMS2', 'E109Gfs*30', 'F')
+	const pms2fs = tag(frameshift)
+	test.equal(pms2fs?.tier, 1, 'a PMS2 frameshift in a hypermutated sample should be tier 1')
+	test.equal(pms2fs?.reason, 'gene', 'should be tagged by the gene rule')
+	test.equal(pms2fs?.cause, 'hypermutation', 'should be a likely cause of the hypermutation')
+	test.equal(tag(frameshift, ctx), null, 'a PMS2 frameshift in a sample that is not hypermutated should not be tagged')
+	test.equal(tag(snv('PMS2', 'R315*', 'N'))?.cause, 'hypermutation', 'a PMS2 nonsense should match')
+	test.equal(tag(snv('PMS2', 'X40_splice', 'L'))?.cause, 'hypermutation', 'a PMS2 splice event should match')
+	test.equal(tag(snv('PMS2', 'G39E', 'M')), null, 'a PMS2 missense should not match a truncating rule')
+	test.equal(tag(snv('KRAS', 'G12D', 'M'))?.cause, undefined, 'another tag should name no cause')
+
+	const cnv = (value: number) => ({ dt: dtcnv, chr: 'chr7', start: 5900000, stop: 6100000, value })
+	test.equal(tag(cnv(-2))?.reason, 'deepDel', 'a homozygous PMS2 deletion in a hypermutated sample should match')
+	test.equal(tag(cnv(-2))?.cause, 'hypermutation', 'should be a likely cause of the hypermutation')
+	test.equal(tag(cnv(-2), ctx), null, 'a homozygous PMS2 deletion in a sample that is not hypermutated should not')
+	test.equal(tag(cnv(-0.5)), null, 'a PMS2 loss above deepDel should not match the deepDel rule')
+
+	const r100 = snv('MLH1', 'R100*', 'N')
+	test.deepEqual(
+		tag(r100)?.ruleIds,
+		['civic:13', 'curated:11'],
+		'MLH1 R100* should be tagged by the residue rule, then the gene rule'
+	)
+	test.equal(tag(r100)?.cause, 'hypermutation', 'should be a likely cause, though the best rule is the residue rule')
+	test.deepEqual(tag(r100, ctx)?.ruleIds, ['civic:13'], 'should match the residue rule only, without hypermutation')
+	test.equal(tag(r100, ctx)?.cause, undefined, 'should then name no cause')
+
+	const everywhere = compileDsDriverKb(kb, { match: { hypermutated: { ruleIds: [] } } }, lookup, '')
+	test.equal(
+		tag(frameshift, ctx, everywhere)?.tier,
+		1,
+		'a dataset that lists no rule should have the rule in every sample'
+	)
+	test.equal(tag(frameshift, hyper, everywhere)?.cause, undefined, 'should then name no cause')
+	test.end()
+})
+
+tape('hypermutated sample: rule ids that are not rules', test => {
+	test.deepEqual(
+		kb.skipped.filter(s => s.includes('ruleIds')),
+		[],
+		'should have the rules of every listed id'
+	)
+	const off = compileDsDriverKb(kb, { disable: ['curated:10'] }, lookup, '')
+	test.deepEqual(
+		off.skipped.filter(s => s.includes('ruleIds')),
+		['curated:10: listed in match.hypermutated.ruleIds, but no rule has this id'],
+		'should list a disabled rule of the list'
+	)
+	test.equal(
+		rankEvents([{ dt: dtcnv, chr: 'chr7', start: 5900000, stop: 6100000, value: -2 }], off, {
+			...ctx,
+			snvindelTotal: 1060
+		}).tags[0],
+		null,
+		'should not match the disabled rule'
+	)
+	test.throws(
+		() => compileDsDriverKb(kb, { match: { hypermutated: { ruleIds: 'curated:9' as any } } }, lookup, ''),
+		/ruleIds must be an array of rule ids/,
+		'should throw on ruleIds that is not an array'
+	)
 	test.end()
 })
 

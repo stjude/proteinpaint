@@ -45,6 +45,9 @@ export const genes: { [name: string]: GeneLoc } = {
 	'IGHV1-2': { name: 'IGHV1-2', isoform: 'IGHV1-2', chr: 'chr14', start: 105986000, stop: 105987000, exons: [] },
 	TERT: { name: 'TERT', isoform: 'NM_198253', chr: 'chr5', start: 1253167, stop: 1295068, exons: [] },
 	CRLF2: { name: 'CRLF2', isoform: 'NM_022148', chr: 'chrX', start: 1190449, stop: 1212815, exons: [] },
+	// mismatch repair genes, whose rules count only in a hypermutated sample
+	PMS2: { name: 'PMS2', isoform: 'NM_000535', chr: 'chr7', start: 5970925, stop: 6009106, exons: [] },
+	MLH1: { name: 'MLH1', isoform: 'NM_000249', chr: 'chr3', start: 36993350, stop: 37050918, exons: [] },
 	// genes that fit a loose IGH pattern but are not of the IGH locus: an unrelated gene, and an orphon; and a
 	// pseudogene that fits the IGH pattern, but is on chr9
 	IGHEP2: { name: 'IGHEP2', isoform: 'IGHEP2', chr: 'chr9', start: 5113548, stop: 5114804, exons: [] },
@@ -102,7 +105,7 @@ export const match: MatchParams = {
 			copyNumber: { amp: 6, gain: 3, del: 1, deepDel: 0 }
 		}
 	},
-	hypermutated: { minSnvindel: 500 }
+	hypermutated: { minSnvindel: 500, ruleIds: ['curated:9', 'curated:10', 'curated:11'] }
 }
 
 type Rule = { [col: string]: string | number }
@@ -125,7 +128,8 @@ export const rules: { [source: string]: Rule[] } = {
 		{ id: 'civic:9', kind: 'del', gene: 'CDKN2A', tier: 1 },
 		{ id: 'civic:10', kind: 'fusion', gene: 'IGH', partner: 'CRLF2', tier: 1 },
 		{ id: 'civic:11', kind: 'fusion', gene: '*', partner: 'FGFR1', tier: 1 },
-		{ id: 'civic:12', kind: 'inframe', gene: 'KRAS', start: 10, ref: 'G', tier: 1 }
+		{ id: 'civic:12', kind: 'inframe', gene: 'KRAS', start: 10, ref: 'G', tier: 1 },
+		{ id: 'civic:13', kind: 'snv', gene: 'MLH1', start: 100, ref: 'R', alt: '*', tier: 1 }
 	],
 	curated: [
 		{ id: 'curated:1', kind: 'itd', gene: 'UBTF', exon: '13', isoform: 'NM_014233', tier: 1 },
@@ -135,6 +139,10 @@ export const rules: { [source: string]: Rule[] } = {
 		{ id: 'curated:5', kind: 'amp', gene: 'MYC', tier: 1 },
 		{ id: 'curated:7', kind: 'sv', gene: 'IGK', partner: 'MYC', window: 1000000, tier: 1 },
 		{ id: 'curated:8', kind: 'sv', gene: 'IGL', partner: 'MYC', window: 1000000, tier: 1 },
+		// of match.hypermutated.ruleIds
+		{ id: 'curated:9', kind: 'gene', gene: 'PMS2', alt: 'trunc', tier: 1 },
+		{ id: 'curated:10', kind: 'deepDel', gene: 'PMS2', tier: 1 },
+		{ id: 'curated:11', kind: 'gene', gene: 'MLH1', alt: 'trunc', tier: 1 },
 		// N-Me, 1.43 Mb 3' of MYC; hg38 is the build of the fake gene db
 		{
 			id: 'curated:6',
