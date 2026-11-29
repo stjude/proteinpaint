@@ -2,7 +2,7 @@ import tape from 'tape'
 import Database from 'better-sqlite3'
 import { getAuthApi, authApi } from '../auth.js'
 import { guardDb } from '../sql.ts'
-import { addParentSamples, getSamplesByName } from '../routes/termdb.getSamplesByName.ts'
+import { addParentSamples, canListSamples, getSamplesByName } from '../routes/termdb.getSamplesByName.ts'
 
 async function ensureOpenAuth() {
 	if (authApi) return
@@ -200,5 +200,79 @@ tape('getSamplesByName(): propagates errors', async t => {
 	} catch (error) {
 		t.equal(error, 'sample lookup failed', 'should propagate the lookup error')
 	}
+	t.end()
+})
+
+tape('canListSamples(): uses authApi.canDisplaySampleIds() without a dataset hook', async t => {
+	await ensureOpenAuth()
+	const req = { query: {} }
+	t.equal(
+		await canListSamples(req, { cohort: { termdb: { displaySampleIds: true } } }),
+		true,
+		'should allow when the dataset displays sample ids'
+	)
+	t.equal(
+		await canListSamples(req, { cohort: { termdb: {} } }),
+		false,
+		'should deny when the dataset does not display sample ids'
+	)
+	t.end()
+})
+
+tape('canListSamples(): the dataset hook decides', async t => {
+	await ensureOpenAuth()
+	const req = { query: { dslabel: 'ds1', __protected__: { isUserLoggedIn: false } } }
+	let hookArg
+	const allowed = await canListSamples(req, {
+		cohort: {
+			termdb: {
+				canGetSamplesByName: q => {
+					hookArg = q
+					return true
+				}
+			}
+		}
+	})
+	t.equal(allowed, true, 'should allow when the hook returns true, without displaySampleIds')
+	t.equal(hookArg, req.query, 'should call the hook with req.query')
+	const asyncDs = { cohort: { termdb: { canGetSamplesByName: async () => true } } }
+	t.equal(await canListSamples(req, asyncDs), true, 'should allow when an async hook resolves to true')
+	t.equal(
+		await canListSamples(req, { cohort: { termdb: { displaySampleIds: true, canGetSamplesByName: () => false } } }),
+		false,
+		'should deny when the hook returns false, even with displaySampleIds'
+	)
+	t.end()
+})
+
+tape('canListSamples(): denies on a non-true hook result or a hook error', async t => {
+	await ensureOpenAuth()
+	const req = { query: {} }
+	const getDs = canGetSamplesByName => ({ cohort: { termdb: { displaySampleIds: true, canGetSamplesByName } } })
+	const truthyDs = getDs(() => 1)
+	t.equal(await canListSamples(req, truthyDs), false, 'should deny a truthy non-boolean')
+	const asyncTruthyDs = getDs(async () => 1)
+	t.equal(await canListSamples(req, asyncTruthyDs), false, 'should deny an async hook that resolves to a non-boolean')
+	const throwingDs = getDs(() => {
+		throw 'hook error'
+	})
+	// throws before its first await, so the returned Promise is already rejected
+	const rejectingDs = getDs(async () => {
+		throw 'hook error'
+	})
+	const lateRejectingDs = getDs(async () => {
+		await null
+		throw 'hook error'
+	})
+	// mute the logged hook errors, and restore console.log before the assertions, which tape prints with it
+	const consoleLog = console.log
+	console.log = () => {}
+	const results = []
+	try {
+		for (const ds of [throwingDs, rejectingDs, lateRejectingDs]) results.push(await canListSamples(req, ds))
+	} finally {
+		console.log = consoleLog
+	}
+	t.deepEqual(results, [false, false, false], 'should deny when a sync hook throws or an async hook rejects')
 	t.end()
 })
