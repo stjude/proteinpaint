@@ -764,7 +764,7 @@ tape('middleware: rejects non-string auth query params with 400 before any crede
 	}
 	const cases: [any, string][] = [
 		[{ dslabel, embedder: [embedder] }, '/termdb/matrix'],
-		[{ dslabel, embedder: [embedder], for: 'getAllSamples' }, '/termdb'],
+		[{ dslabel, embedder: [embedder], for: 'convertSampleId' }, '/termdb'],
 		[{ dslabel: [dslabel], embedder }, '/termdb/matrix'],
 		[{ dslabel, embedder, genome: ['hg38'] }, '/termdb'],
 		[{ dslabel, embedder, route: ['termdb'] }, '/jwt-status']

@@ -120,7 +120,7 @@ tape('getRequiredCred: does not hardcode protection for a termdb data route', fu
 		'should not return a cred for /termdb/matrix without a dsCredentials route pattern for it'
 	)
 	test.equal(
-		auth.getRequiredCred({ dslabel, embedder, for: 'getAllSamples' }, '/termdb'),
+		auth.getRequiredCred({ dslabel, embedder, for: 'convertSampleId' }, '/termdb'),
 		undefined,
 		'should not return a cred based on q.for without a dsCredentials route pattern for it'
 	)

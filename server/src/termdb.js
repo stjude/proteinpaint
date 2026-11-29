@@ -55,7 +55,6 @@ export function handle_request_closure(genomes) {
 			}
 			if (q.for == 'convertSampleId') return get_convertSampleId(q, req, res, ds, tdb)
 			if (q.for == 'getProfileFacilities') return get_ProfileFacilities(q, req, res, ds, tdb)
-			if (q.for == 'getAllSamples') return get_AllSamples(q, req, res, ds)
 			if (q.for == 'getDefaultBins') return trigger_getDefaultBins(q, ds, res)
 
 			throw "termdb: doesn't know what to do"
@@ -304,11 +303,4 @@ async function get_ProfileFacilities(q, req, res, ds, tdb) {
 			res.send({ error: e.message || e })
 		}
 	} else res.send({ error: 'Requires sign in to access the sample data' })
-}
-
-async function get_AllSamples(q, req, res, ds) {
-	const canDisplay = authApi.canDisplaySampleIds(req, ds)
-	let result = []
-	if (canDisplay) result = Object.fromEntries(ds.sampleId2Name)
-	res.send(result)
 }

@@ -1172,23 +1172,6 @@ export class TermdbVocab extends Vocab {
 		return byTermId
 	}
 
-	async getAllSamples() {
-		// the scatter plot may still render when not in session,
-		// but not have an option to list samples
-		const headers = await this.mayGetAuthHeaders('termdb')
-
-		// dofetch* mayAdjustRequest() will automatically
-		// convert to GET query params or POST body, as needed
-		const body = {
-			for: 'getAllSamples',
-			genome: this.state.vocab.genome,
-			dslabel: this.state.vocab.dslabel,
-			embedder: window.location.hostname
-		}
-		const data = await this.dofetch3('termdb', { headers, body })
-		return data
-	}
-
 	async getSamplesByName(opts) {
 		// the scatter plot may still render when not in session,
 		// but not have an option to list samples

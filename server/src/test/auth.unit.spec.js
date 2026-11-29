@@ -486,17 +486,17 @@ tape(`sample-level access without a session`, async test => {
 	})
 
 	test.equal(
-		authApi.canDisplaySampleIds(getReq({ for: 'getAllSamples' }), ds),
+		authApi.canDisplaySampleIds(getReq({ for: 'convertSampleId' }), ds),
 		false,
 		`should not display sample ids for a string q.for that is listed as protected`
 	)
 	test.equal(
-		authApi.canDisplaySampleIds(getReq({ for: ['getAllSamples'] }), ds),
+		authApi.canDisplaySampleIds(getReq({ for: ['convertSampleId'] }), ds),
 		false,
 		`should not display sample ids when q.for is an array`
 	)
 	test.equal(
-		authApi.canDisplaySampleIds(getReq({ for: ['getAllSamples', 'singleSampleData'] }), ds),
+		authApi.canDisplaySampleIds(getReq({ for: ['convertSampleId', 'singleSampleData'] }), ds),
 		false,
 		`should not display sample ids when q.for is a multi-value array`
 	)
