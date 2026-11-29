@@ -15,8 +15,9 @@ Tests:
 	renderDriverFace(): the note of the drivers beyond the face, by MMR, T1 and T2, at the bottom
 	the label of a driver: the gene in bold and the change in gray, on the face and in the table, as text
 	renderDriverFace() and renderDriverTable() of a sample without driver events
-	renderDriverFace() of a hypermutated sample without driver events, and without an MMR alteration
+	renderDriverFace() of a hypermutated sample without driver events, and without a cause of the kb
 	a hypermutated sample with an MMR alteration: MMR badge on the face, note in smaller text on the face and table
+	a cause other than MMR: POL, a label of a dataset as text, a label that the kb does not list, a kb of no causes
 	renderDriverTable(): the color of tier 2, of enough contrast
 	renderDriverTable(): rows, VAF and origin columns, credit links, hypermutated note
 	renderDriverTable(): the VAF of the first field with reads, named when the sample has several fields
@@ -33,6 +34,14 @@ const sources = [
 	},
 	{ id: 'civic', label: 'CIViC', license: 'CC0-1.0', url: 'https://civicdb.org' }
 ]
+
+/** the causes of hypermutation of the kb, as the response of a hypermutated sample lists them */
+const causes = [
+	{ label: 'MMR', title: 'an alteration of a mismatch repair gene' },
+	{ label: 'POL', title: 'a mutation of the proofreading domain of POLE or POLD1' },
+	{ label: 'MBD4', title: 'a loss of MBD4, a DNA glycosylase of base excision repair' }
+]
+const hypermutated = (snvindelCount: number) => ({ snvindelCount, threshold: 500, causes })
 
 function tag(tier: 1 | 2, reason: string, ruleIds: string[], genes: string[] = []) {
 	return { tier, reason, genes, ruleIds, sources: [...new Set(ruleIds.map(id => id.split(':')[0]))] }
@@ -127,13 +136,13 @@ tape('getDriverRows() of enhancer gains', test => {
 })
 
 tape('getDriverRows() of a likely cause of hypermutation', test => {
-	const cause = { ...tag(1, 'gene', ['curated:PMS2-trunc'], ['PMS2']), cause: 'hypermutation' }
+	const cause = { ...tag(1, 'gene', ['curated:PMS2-trunc'], ['PMS2']), cause: 'MMR' }
 	const rows = getDriverRows({
 		mlst: [
 			{ dt: dtsnvindel, gene: 'PMS2', mname: 'E109Gfs*30', class: 'F', driver: cause },
 			{ dt: dtcnv, chr: 'chr7', start: 5900000, stop: 6100000, value: -2, driver: { ...cause, reason: 'deepDel' } }
 		],
-		driverRank: { kbVersion: 'v1', sources: [], hypermutated: { snvindelCount: 1060, threshold: 500 } }
+		driverRank: { kbVersion: 'v1', sources: [], hypermutated: hypermutated(1060) }
 	})
 	test.deepEqual(
 		rows.map(r => r.label),
@@ -240,14 +249,14 @@ tape('renderDriverFace()', test => {
 
 tape('renderDriverFace(): the note of the drivers beyond the face', test => {
 	const t1 = (gene: string) => ({ dt: dtsnvindel, gene, mname: 'R1H', class: 'M', driver: tag(1, 'snv', ['civic:1']) })
-	const mmr = { ...tag(1, 'gene', ['curated:PMS2-trunc'], ['PMS2']), cause: 'hypermutation' }
+	const mmr = { ...tag(1, 'gene', ['curated:PMS2-trunc'], ['PMS2']), cause: 'MMR' }
 	const data = {
 		mlst: [
 			...['A', 'B', 'C', 'D', 'E', 'F'].map(t1),
 			{ dt: dtsnvindel, gene: 'PMS2', mname: 'E109Gfs*30', class: 'F', driver: mmr },
 			{ dt: dtsnvindel, gene: 'NPM1', mname: 'S254Lfs*22', class: 'F', driver: tag(2, 'gene', ['civic:5']) }
 		],
-		driverRank: { kbVersion: 'v1', sources: [], hypermutated: { snvindelCount: 1060, threshold: 500 } }
+		driverRank: { kbVersion: 'v1', sources: [], hypermutated: hypermutated(1060) }
 	}
 	const holder = getHolder()
 	renderDriverFace(holder, data)
@@ -339,14 +348,14 @@ tape('renderDriverFace() of a hypermutated sample without drivers', test => {
 	const holder = getHolder()
 	renderDriverFace(holder, {
 		mlst: [{ dt: dtsnvindel, gene: 'ABC', mname: 'R1H', class: 'M' }],
-		driverRank: { kbVersion: 'v1', sources: [], hypermutated: { snvindelCount: 812, threshold: 500 } }
+		driverRank: { kbVersion: 'v1', sources: [], hypermutated: hypermutated(812) }
 	})
 	test.ok(holder.text().startsWith('No known driver alterations recognized'), 'Should say so')
 	const note = holder.selectAll('[data-testid="sjpp-sampleview-drivers-hypermutated"]')
 	test.equal(note.size(), 1, 'Should note the hypermutated sample')
 	test.equal(
 		note.text(),
-		'812 mutations without MMR alteration',
+		'812 mutations without MMR, POL or MBD4 alteration',
 		'Should say that no driver event is an MMR alteration'
 	)
 	test.equal(
@@ -359,13 +368,13 @@ tape('renderDriverFace() of a hypermutated sample without drivers', test => {
 })
 
 tape('the note of a hypermutated sample with a likely cause', test => {
-	const cause = { ...tag(1, 'gene', ['curated:PMS2-trunc'], ['PMS2']), cause: 'hypermutation' }
+	const cause = { ...tag(1, 'gene', ['curated:PMS2-trunc'], ['PMS2']), cause: 'MMR' }
 	const data = {
 		mlst: [
 			{ dt: dtsnvindel, gene: 'PTPN11', mname: 'Q510L', class: 'M', driver: tag(1, 'snv', ['hotspots:PTPN11:Q510']) },
 			{ dt: dtsnvindel, gene: 'PMS2', mname: 'E109Gfs*30', class: 'F', driver: cause }
 		],
-		driverRank: { kbVersion: 'v1', sources: [], hypermutated: { snvindelCount: 1060, threshold: 500 } }
+		driverRank: { kbVersion: 'v1', sources: [], hypermutated: hypermutated(1060) }
 	}
 	const holder = getHolder()
 	renderDriverFace(holder, data)
@@ -377,7 +386,7 @@ tape('the note of a hypermutated sample with a likely cause', test => {
 	)
 	test.equal(
 		badges[1].title,
-		'Tier 1: a known driver alteration, an MMR alteration that likely causes the hypermutation',
+		'Tier 1: a known driver alteration, an alteration of a mismatch repair gene, a likely cause of the hypermutation',
 		'Should say what MMR means in the tooltip of the badge'
 	)
 	test.deepEqual(
@@ -385,7 +394,7 @@ tape('the note of a hypermutated sample with a likely cause', test => {
 		['400', '400'],
 		'Should not show the badges of the face in bold'
 	)
-	test.equal(getDriverRows(data)[1].cause, 'hypermutation', 'Should give the cause of the row')
+	test.equal(getDriverRows(data)[1].cause, 'MMR', 'Should give the cause of the row')
 	const table = getHolder().style('width', '900px')
 	renderDriverTable(table, data)
 	const trBadges = (table.selectAll('tbody tr').nodes() as HTMLElement[]).map(tr => [
@@ -404,12 +413,12 @@ tape('the note of a hypermutated sample with a likely cause', test => {
 	)
 	test.equal(
 		(mmr as HTMLElement).title,
-		'MMR: an MMR alteration that likely causes the hypermutation',
+		'MMR: an alteration of a mismatch repair gene, a likely cause of the hypermutation',
 		'Should say what MMR means in the tooltip of the badge in the table'
 	)
 	const tierTh = (table.selectAll('thead th').nodes() as HTMLElement[]).find(th => th.textContent?.trim() == 'Tier')
 	test.ok(
-		tierTh?.title.endsWith(' MMR: an MMR alteration that likely causes the hypermutation.'),
+		tierTh?.title.endsWith(' MMR: an alteration of a mismatch repair gene, a likely cause of the hypermutation.'),
 		'Should explain MMR in the tooltip of the tier column'
 	)
 	for (const [where, h] of [
@@ -432,10 +441,77 @@ tape('the note of a hypermutated sample with a likely cause', test => {
 	test.end()
 })
 
+tape('a cause of hypermutation other than MMR', test => {
+	const pol = { ...tag(1, 'snv', ['hotspots:POLE:P286'], ['POLE']), cause: 'POL' }
+	const data = {
+		mlst: [{ dt: dtsnvindel, gene: 'POLE', mname: 'P286R', class: 'M', driver: pol }],
+		driverRank: { kbVersion: 'v1', sources: [], hypermutated: hypermutated(9000) }
+	}
+	const holder = getHolder()
+	renderDriverFace(holder, data)
+	const badge = holder.select('[data-testid="sjpp-sampleview-drivers-badge"]').node() as HTMLElement
+	test.equal(badge.textContent, 'POL', 'Should show the label of the cause, POL, not MMR')
+	test.equal(
+		badge.title,
+		'Tier 1: a known driver alteration, a mutation of the proofreading domain of POLE or POLD1, a likely cause of the hypermutation',
+		'Should give the title of the cause in the tooltip'
+	)
+	test.equal(
+		holder.select('[data-testid="sjpp-sampleview-drivers-hypermutated"]').text(),
+		'Potential hypermutator (9000 mutations)',
+		'Should note a potential hypermutator'
+	)
+	const table = getHolder().style('width', '900px')
+	renderDriverTable(table, data)
+	test.deepEqual(
+		(table.selectAll('tbody [data-testid="sjpp-sampleview-drivers-badge"]').nodes() as HTMLElement[]).map(
+			b => b.textContent
+		),
+		['T1', 'POL'],
+		'Should show the tier and POL in the table'
+	)
+
+	// a label of a dataset, whose title is text, and a label that the kb does not list, after the others
+	const t1 = (gene: string) => ({ dt: dtsnvindel, gene, mname: 'R1H', class: 'M', driver: tag(1, 'snv', ['civic:1']) })
+	const ofCause = (gene: string, cause: string) => ({ ...t1(gene), driver: { ...tag(1, 'gene', ['ds:1']), cause } })
+	const ds = {
+		mlst: [ofCause('A', 'DS1'), ...['B', 'C', 'D', 'E', 'F'].map(t1), ofCause('G', 'XYZ'), ofCause('H', 'DS1')],
+		driverRank: {
+			kbVersion: 'v1',
+			sources: [],
+			hypermutated: { snvindelCount: 600, threshold: 500, causes: [{ label: 'DS1', title: 'a <b>cause</b>' }] }
+		}
+	}
+	const dsHolder = getHolder()
+	renderDriverFace(dsHolder, ds)
+	const dsBadge = dsHolder.select('[data-testid="sjpp-sampleview-drivers-badge"]').node() as HTMLElement
+	test.equal(dsBadge.textContent, 'DS1', 'Should show the label of a cause of a dataset')
+	test.ok(dsBadge.title.includes('a <b>cause</b>'), 'Should give the title as text')
+	test.equal(dsBadge.querySelector('b'), null, 'Should not render the title as html')
+	test.equal(
+		dsHolder.select('[data-testid="sjpp-sampleview-drivers-more"]').text(),
+		'+3 more (1 DS1, 1 XYZ, 1 T1), click to see all',
+		'Should count the causes of the kb, then a cause that it does not list, then the tiers'
+	)
+
+	const none = getHolder()
+	renderDriverFace(none, {
+		mlst: [t1('A')],
+		driverRank: { kbVersion: 'v1', sources: [], hypermutated: { snvindelCount: 600, threshold: 500, causes: [] } }
+	})
+	test.equal(
+		none.select('[data-testid="sjpp-sampleview-drivers-hypermutated"]').text(),
+		'600 mutations',
+		'Should give the count only, of a kb of no causes'
+	)
+	if (test['_ok']) for (const h of [holder, table, dsHolder, none]) h.remove()
+	test.end()
+})
+
 tape('renderDriverTable()', test => {
 	const holder = getHolder().style('width', '900px')
 	const data = getData({
-		driverRank: { kbVersion: 'v1', sources, hypermutated: { snvindelCount: 812, threshold: 500 } }
+		driverRank: { kbVersion: 'v1', sources, hypermutated: hypermutated(812) }
 	})
 	renderDriverTable(holder, data)
 	const table = holder.select('[data-testid="sjpp-sampleview-drivers-rows"]')
@@ -480,7 +556,7 @@ tape('renderDriverTable()', test => {
 	)
 	test.equal(
 		holder.select('[data-testid="sjpp-sampleview-drivers-hypermutated"]').text(),
-		'812 mutations without MMR alteration',
+		'812 mutations without MMR, POL or MBD4 alteration',
 		'Should note a hypermutated sample'
 	)
 

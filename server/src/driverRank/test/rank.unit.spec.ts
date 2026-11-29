@@ -20,8 +20,10 @@ Tests:
 	enhancer: focal gain or amp over the locus, not beside it, not a loss or a long segment, gene amp first,
 		tandem duplication sv, no gain threshold, without coordinates in the build, locus far from its gene
 	hypermutated sample: tier 2 snvindel tags dropped, by dt2total and by count
-	hypermutated sample: rules of a likely cause, e.g. a mismatch repair gene, only there, truncating and deepDel
-	hypermutated sample: a rule id that is not a rule, an invalid list
+	hypermutated sample: MMR, a cause only there, truncating and deepDel, by a residue rule too
+	hypermutated sample: POL, a cause that counts in every sample, and names its cause in a hypermutated one
+	hypermutated sample: the causes of a dataset, none or another label
+	hypermutated sample: invalid causes, a rule id that is not a rule
 	event of another dt, or malformed, is not ranked
 	rankMutationResult(): order, germline, VAF, drivers only, alternativeDataByDt, sources, input not changed
 	rankMutationResult(): germline origin codes, VAF of string counts and of totalCount
@@ -385,23 +387,23 @@ tape('hypermutated sample', test => {
 	test.end()
 })
 
-tape('hypermutated sample: rules of a likely cause', test => {
+tape('hypermutated sample: MMR, a cause only there', test => {
 	const hyper = { ...ctx, snvindelTotal: 1060 }
 	const tag = (m: any, c: RankContext = hyper, k = kb) => rankEvents([m], k, c).tags[0]
 	const frameshift = snv('PMS2', 'E109Gfs*30', 'F')
 	const pms2fs = tag(frameshift)
 	test.equal(pms2fs?.tier, 1, 'a PMS2 frameshift in a hypermutated sample should be tier 1')
 	test.equal(pms2fs?.reason, 'gene', 'should be tagged by the gene rule')
-	test.equal(pms2fs?.cause, 'hypermutation', 'should be a likely cause of the hypermutation')
+	test.equal(pms2fs?.cause, 'MMR', 'should name its cause of hypermutation, MMR')
 	test.equal(tag(frameshift, ctx), null, 'a PMS2 frameshift in a sample that is not hypermutated should not be tagged')
-	test.equal(tag(snv('PMS2', 'R315*', 'N'))?.cause, 'hypermutation', 'a PMS2 nonsense should match')
-	test.equal(tag(snv('PMS2', 'X40_splice', 'L'))?.cause, 'hypermutation', 'a PMS2 splice event should match')
+	test.equal(tag(snv('PMS2', 'R315*', 'N'))?.cause, 'MMR', 'a PMS2 nonsense should match')
+	test.equal(tag(snv('PMS2', 'X40_splice', 'L'))?.cause, 'MMR', 'a PMS2 splice event should match')
 	test.equal(tag(snv('PMS2', 'G39E', 'M')), null, 'a PMS2 missense should not match a truncating rule')
 	test.equal(tag(snv('KRAS', 'G12D', 'M'))?.cause, undefined, 'another tag should name no cause')
 
 	const cnv = (value: number) => ({ dt: dtcnv, chr: 'chr7', start: 5900000, stop: 6100000, value })
 	test.equal(tag(cnv(-2))?.reason, 'deepDel', 'a homozygous PMS2 deletion in a hypermutated sample should match')
-	test.equal(tag(cnv(-2))?.cause, 'hypermutation', 'should be a likely cause of the hypermutation')
+	test.equal(tag(cnv(-2))?.cause, 'MMR', 'should name its cause of hypermutation')
 	test.equal(tag(cnv(-2), ctx), null, 'a homozygous PMS2 deletion in a sample that is not hypermutated should not')
 	test.equal(tag(cnv(-0.5)), null, 'a PMS2 loss above deepDel should not match the deepDel rule')
 
@@ -411,31 +413,60 @@ tape('hypermutated sample: rules of a likely cause', test => {
 		['civic:13', 'curated:11'],
 		'MLH1 R100* should be tagged by the residue rule, then the gene rule'
 	)
-	test.equal(tag(r100)?.cause, 'hypermutation', 'should be a likely cause, though the best rule is the residue rule')
+	test.equal(tag(r100)?.cause, 'MMR', 'should name the cause, though the best rule is the residue rule')
 	test.deepEqual(tag(r100, ctx)?.ruleIds, ['civic:13'], 'should match the residue rule only, without hypermutation')
 	test.equal(tag(r100, ctx)?.cause, undefined, 'should then name no cause')
-
-	const everywhere = compileDsDriverKb(kb, { match: { hypermutated: { ruleIds: [] } } }, lookup, '')
-	test.equal(
-		tag(frameshift, ctx, everywhere)?.tier,
-		1,
-		'a dataset that lists no rule should have the rule in every sample'
-	)
-	test.equal(tag(frameshift, hyper, everywhere)?.cause, undefined, 'should then name no cause')
 	test.end()
 })
 
-tape('hypermutated sample: rule ids that are not rules', test => {
+tape('hypermutated sample: POL, a cause that counts in every sample', test => {
+	const hyper = { ...ctx, snvindelTotal: 1060 }
+	const p286r = snv('POLE', 'P286R', 'M')
+	const inHyper = rankEvents([p286r], kb, hyper).tags[0]
+	test.equal(inHyper?.tier, 1, 'POLE P286R in a hypermutated sample should be tier 1')
+	test.equal(inHyper?.cause, 'POL', 'should name its cause of hypermutation, POL')
+	const elsewhere = rankEvents([p286r], kb, ctx).tags[0]
+	test.equal(elsewhere?.tier, 1, 'POLE P286R in a sample that is not hypermutated should be tier 1 too')
+	test.equal(elsewhere?.cause, undefined, 'should then name no cause')
+	test.equal(rankEvents([snv('POLE', 'A31S', 'M')], kb, hyper).tags[0], null, 'a POLE missense elsewhere should not')
+	test.end()
+})
+
+tape('hypermutated sample: the causes of a dataset', test => {
+	const hyper = { ...ctx, snvindelTotal: 1060 }
+	const frameshift = snv('PMS2', 'E109Gfs*30', 'F')
+	const tag = (k: any, c: RankContext = hyper) => rankEvents([frameshift], k, c).tags[0]
+	const none = compileDsDriverKb(kb, { match: { hypermutated: { causes: [] } } }, lookup, '')
+	test.equal(tag(none, ctx)?.tier, 1, 'a dataset of no causes should have the rule in every sample')
+	test.equal(tag(none)?.cause, undefined, 'should then name no cause')
+	const other = compileDsDriverKb(
+		kb,
+		{
+			match: {
+				hypermutated: {
+					causes: [{ label: 'DS1', title: 'a cause of the dataset', onlyHypermutated: true, ruleIds: ['curated:9'] }]
+				}
+			}
+		},
+		lookup,
+		''
+	)
+	test.equal(tag(other)?.cause, 'DS1', 'should name the label of the cause of the dataset, not MMR')
+	test.equal(tag(other, ctx), null, 'should count the rule only in a hypermutated sample')
+	test.end()
+})
+
+tape('hypermutated sample: invalid causes, rule ids that are not rules', test => {
 	test.deepEqual(
-		kb.skipped.filter(s => s.includes('ruleIds')),
+		kb.skipped.filter(s => s.includes('cause of hypermutation')),
 		[],
 		'should have the rules of every listed id'
 	)
 	const off = compileDsDriverKb(kb, { disable: ['curated:10'] }, lookup, '')
 	test.deepEqual(
-		off.skipped.filter(s => s.includes('ruleIds')),
-		['curated:10: listed in match.hypermutated.ruleIds, but no rule has this id'],
-		'should list a disabled rule of the list'
+		off.skipped.filter(s => s.includes('cause of hypermutation')),
+		['curated:10: of the MMR cause of hypermutation, but no rule has this id'],
+		'should list a disabled rule of a cause'
 	)
 	test.equal(
 		rankEvents([{ dt: dtcnv, chr: 'chr7', start: 5900000, stop: 6100000, value: -2 }], off, {
@@ -445,11 +476,24 @@ tape('hypermutated sample: rule ids that are not rules', test => {
 		null,
 		'should not match the disabled rule'
 	)
-	test.throws(
-		() => compileDsDriverKb(kb, { match: { hypermutated: { ruleIds: 'curated:9' as any } } }, lookup, ''),
-		/ruleIds must be an array of rule ids/,
-		'should throw on ruleIds that is not an array'
-	)
+	const cause = { label: 'MMR', title: 'x', onlyHypermutated: true, ruleIds: ['curated:9'] }
+	const bad: [string, any, RegExp][] = [
+		['causes that is not an array', 'MMR', /causes must be an array/],
+		['a lowercase label', [{ ...cause, label: 'mmr' }], /label must be 1 to 5 capital letters or digits/],
+		['a long label', [{ ...cause, label: 'MISMATCH' }], /label must be 1 to 5 capital letters or digits/],
+		['a duplicate label', [cause, { ...cause, ruleIds: ['curated:10'] }], /duplicate label/],
+		['no title', [{ ...cause, title: '' }], /title missing/],
+		['no onlyHypermutated', [{ ...cause, onlyHypermutated: undefined }], /onlyHypermutated must be true or false/],
+		['ruleIds that is not an array', [{ ...cause, ruleIds: 'curated:9' }], /ruleIds must be an array of rule ids/],
+		['a rule of two causes', [cause, { ...cause, label: 'POL' }], /rule curated:9 is of another cause too/]
+	]
+	for (const [name, causes, error] of bad) {
+		test.throws(
+			() => compileDsDriverKb(kb, { match: { hypermutated: { causes } } }, lookup, ''),
+			error,
+			`should throw on ${name}`
+		)
+	}
 	test.end()
 })
 
@@ -540,6 +584,14 @@ tape('rankMutationResult(): alternative set of a hypermutated sample', test => {
 		false
 	)
 	test.ok(out.driverRank.hypermutated, 'should note the hypermutated sample, of 1000 snvindels by dt2total')
+	test.deepEqual(
+		out.driverRank.hypermutated.causes,
+		[
+			{ label: 'MMR', title: 'an alteration of a mismatch repair gene' },
+			{ label: 'POL', title: 'a mutation of the proofreading domain of POLE or POLD1' }
+		],
+		'should list the causes of hypermutation of the kb, by their labels and titles'
+	)
 	test.equal(out.mlst[0].driver, undefined, 'should drop the tier 2 snvindel tag of the main set')
 	test.equal(
 		out.alternativeDataByDt[dtsnvindel][0].mlst[0].driver,

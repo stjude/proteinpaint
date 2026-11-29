@@ -8,6 +8,7 @@ DriverRuleKind
 DriverTag
 GenomeDriverKb
 DriverKbMatch
+DriverHypermutationCause
 DriverKbOverlay
 DriverRankInfo
 DriverKbSource
@@ -51,10 +52,9 @@ export type DriverTag = {
 	sources: string[]
 	/** the locus of an enhancer rule, when that is the best rule, e.g. N-Me of a MYC enhancer gain */
 	locus?: string
-	/** 'hypermutation' when a matched rule of the tier of the tag counts only in a hypermutated sample
-	(DriverKbMatch.hypermutated.ruleIds), e.g. a truncating mutation of a mismatch repair gene, a likely cause of the
-	hypermutation */
-	cause?: 'hypermutation'
+	/** in a hypermutated sample, the label of the cause of hypermutation (DriverKbMatch.hypermutated.causes) of a
+	matched rule of the tier of the tag, e.g. MMR of a truncating mutation of a mismatch repair gene */
+	cause?: string
 }
 
 /** the matching parameters of a kb, from its index.json */
@@ -78,11 +78,23 @@ export type DriverKbMatch = {
 	hypermutated: {
 		/** above this number of snvindel events in a sample, its tier 2 snvindel rules do not count */
 		minSnvindel: number
-		/** the ids of the rules that count only in a hypermutated sample, e.g. the loss of a mismatch repair gene, a
-		likely cause of the hypermutation, but not a driver of a sample that is not hypermutated; a dataset that gives
-		this list replaces the list of the genome kb */
-		ruleIds?: string[]
+		/** the likely causes of hypermutation, each of a group of rules, in the order to list them; a rule is of one
+		cause at most; a dataset that gives this list replaces the list of the genome kb */
+		causes?: DriverHypermutationCause[]
 	}
+}
+
+/** a likely cause of hypermutation, e.g. the loss of a mismatch repair gene, by the rules that detect it */
+export type DriverHypermutationCause = {
+	/** the text of the badge of a driver event of this cause, e.g. MMR: 1 to 5 capital letters or digits */
+	label: string
+	/** what the label stands for, to follow a tier, e.g. 'an alteration of a mismatch repair gene' */
+	title: string
+	ruleIds: string[]
+	/** whether the rules count only in a hypermutated sample, as for a heterozygous loss of a mismatch repair gene,
+	which is not a driver of a sample that is not hypermutated; else they count in every sample, and name the cause
+	in a hypermutated one, e.g. a POLE proofreading hotspot */
+	onlyHypermutated: boolean
 }
 
 /** the changes of a dataset to the kb of its genome */
@@ -119,6 +131,11 @@ export type DriverRankInfo = {
 	kbVersion: string
 	/** the sources of the rules that matched the events of the response */
 	sources: DriverKbSource[]
-	/** present when the sample has more snvindel events than the kb's hypermutated.minSnvindel */
-	hypermutated?: { snvindelCount: number; threshold: number }
+	/** present when the sample has more snvindel events than the kb's hypermutated.minSnvindel, with the causes of
+	hypermutation of the kb, whose labels the tags of the likely causes have as .cause */
+	hypermutated?: {
+		snvindelCount: number
+		threshold: number
+		causes: { label: string; title: string }[]
+	}
 }

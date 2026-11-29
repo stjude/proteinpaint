@@ -105,7 +105,23 @@ export const match: MatchParams = {
 			copyNumber: { amp: 6, gain: 3, del: 1, deepDel: 0 }
 		}
 	},
-	hypermutated: { minSnvindel: 500, ruleIds: ['curated:9', 'curated:10', 'curated:11'] }
+	hypermutated: {
+		minSnvindel: 500,
+		causes: [
+			{
+				label: 'MMR',
+				title: 'an alteration of a mismatch repair gene',
+				onlyHypermutated: true,
+				ruleIds: ['curated:9', 'curated:10', 'curated:11']
+			},
+			{
+				label: 'POL',
+				title: 'a mutation of the proofreading domain of POLE or POLD1',
+				onlyHypermutated: false,
+				ruleIds: ['hotspots:POLE:P286']
+			}
+		]
+	}
 }
 
 type Rule = { [col: string]: string | number }
@@ -114,7 +130,9 @@ export const rules: { [source: string]: Rule[] } = {
 	hotspots: [
 		{ id: 'hotspots:KRAS:G12', kind: 'snv', gene: 'KRAS', start: 12, ref: 'G', alt: 'D,V', tier: 1 },
 		{ id: 'hotspots:TP53:X126', kind: 'snv', gene: 'TP53', start: 126, ref: 'X', alt: 'sp', tier: 1 },
-		{ id: 'hotspots:FLT3:578-613', kind: 'inframe', gene: 'FLT3', start: 578, end: 613, tier: 1 }
+		{ id: 'hotspots:FLT3:578-613', kind: 'inframe', gene: 'FLT3', start: 578, end: 613, tier: 1 },
+		// of the POL cause of match.hypermutated.causes, which counts in every sample
+		{ id: 'hotspots:POLE:P286', kind: 'snv', gene: 'POLE', start: 286, ref: 'P', alt: 'R', tier: 1 }
 	],
 	civic: [
 		{ id: 'civic:1', kind: 'fusion', gene: 'BCR', partner: 'ABL1', tier: 1 },
@@ -139,7 +157,7 @@ export const rules: { [source: string]: Rule[] } = {
 		{ id: 'curated:5', kind: 'amp', gene: 'MYC', tier: 1 },
 		{ id: 'curated:7', kind: 'sv', gene: 'IGK', partner: 'MYC', window: 1000000, tier: 1 },
 		{ id: 'curated:8', kind: 'sv', gene: 'IGL', partner: 'MYC', window: 1000000, tier: 1 },
-		// of match.hypermutated.ruleIds
+		// of the MMR cause of match.hypermutated.causes, which counts only in a hypermutated sample
 		{ id: 'curated:9', kind: 'gene', gene: 'PMS2', alt: 'trunc', tier: 1 },
 		{ id: 'curated:10', kind: 'deepDel', gene: 'PMS2', tier: 1 },
 		{ id: 'curated:11', kind: 'gene', gene: 'MLH1', alt: 'trunc', tier: 1 },

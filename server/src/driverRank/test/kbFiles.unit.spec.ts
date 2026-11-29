@@ -9,9 +9,9 @@ import { kbText, match } from './fixture.ts'
 Tests:
 	the kb files of server/genome/driverKb parse, with a license for each source
 	the enhancer rules have the coordinates of each build
-	the rules of a hypermutated sample are tier 1 rules of the kb files
+	the causes of hypermutation: MMR, POL and MBD4, of tier 1 rules of the kb files, POL of residue rules
 	compileKb() of the kb files without a gene db keeps the rules that match by name
-	parseIndex() rejects an invalid locus, cnv calls and rule ids of a hypermutated sample
+	parseIndex() rejects an invalid locus, cnv calls and a rule id of a cause of hypermutation
 	parseKbText() rejects invalid files and rows
 */
 
@@ -44,19 +44,38 @@ tape('the kb files of server/genome/driverKb', test => {
 		'should have the hg19 and hg38 coordinates of N-Me'
 	)
 	test.equal(input.build, 'hg38', 'should have the build')
-	const hyperIds = input.match.hypermutated.ruleIds || []
-	test.ok(hyperIds.includes('curated:PMS2-trunc'), 'should count the PMS2 truncating rule in a hypermutated sample')
+	const causes = input.match.hypermutated.causes || []
+	test.deepEqual(
+		causes.map(c => `${c.label} ${c.onlyHypermutated}`),
+		['MMR true', 'POL false', 'MBD4 true'],
+		'should have the causes of hypermutation, MMR and MBD4 only in a hypermutated sample'
+	)
+	const idsOf = (label: string) => causes.find(c => c.label == label)?.ruleIds || []
+	for (const id of ['curated:PMS2-trunc', 'curated:EPCAM-del'])
+		test.ok(idsOf('MMR').includes(id), `MMR should have ${id}`)
+	for (const id of ['hotspots:POLE:P286', 'curated:POLE-S297', 'curated:POLD1-S478'])
+		test.ok(idsOf('POL').includes(id), `POL should have ${id}`)
 	const byId = new Map(input.rows.map(r => [r.id, r]))
 	test.deepEqual(
-		hyperIds.filter(id => byId.get(id)?.tier != 1),
+		causes.flatMap(c => c.ruleIds).filter(id => byId.get(id)?.tier != 1),
 		[],
-		'each rule id of a hypermutated sample should be a tier 1 rule, as the tier 2 snvindel rules do not count there'
+		'each rule of a cause of hypermutation should be a tier 1 rule, as the tier 2 snvindel rules do not count there'
+	)
+	test.deepEqual(
+		idsOf('POL').filter(id => byId.get(id)?.kind != 'snv'),
+		[],
+		'POL should have residue rules only, not a rule of any change of the gene'
 	)
 
 	const kb = compileKb(input, getGeneLookup(null))
 	test.ok(kb.snv.get('KRAS')?.get(12), 'should index the KRAS G12 hotspot')
 	test.ok(kb.fusionPair.get('BCR::ABL1'), 'should index BCR::ABL1')
 	test.ok(kb.skipped.length > 0, 'without a gene db, should leave out the rules that match by coordinates')
+	test.deepEqual(
+		kb.skipped.filter(s => s.includes('cause of hypermutation')),
+		[],
+		'each rule id of a cause of hypermutation should be a rule of the kb files'
+	)
 	test.end()
 })
 
@@ -80,8 +99,11 @@ tape('parseIndex() rejects an invalid locus and cnv calls', test => {
 		['a gain above amp', index({}, calls({ amp: 1, gain: 1.5, del: -0.3, deepDel: -1 })), /del < gain <= amp/],
 		['a gain below del', index({}, calls({ amp: 1, gain: -0.5, del: -0.3, deepDel: -1 })), /del < gain <= amp/],
 		[
-			'a blank rule id of a hypermutated sample',
-			index({}, { ...match, hypermutated: { minSnvindel: 500, ruleIds: [''] } }),
+			'a blank rule id of a cause of hypermutation',
+			index(
+				{},
+				{ ...match, hypermutated: { minSnvindel: 500, causes: [{ ...match.hypermutated.causes![0], ruleIds: [''] }] } }
+			),
 			/ruleIds must be an array of rule ids/
 		]
 	]
