@@ -1143,11 +1143,12 @@ def differential_splicing_batched(buf, intron_ids, cluster_ids, cluster_starts, 
 # Request handling
 # --------------------------------------------------------------------------------------
 
-def portal_tables(cluster_table, junc_table, cluster_ids, cluster_genes):
+def portal_tables(cluster_table, junc_table, intron_ids, intron_genes, intron_events):
     """The engine's tables -> the (clusters, junctions) tables the screen also produces.
 
     A cluster's effect is the signed model-based deltaPSI of its largest |deltaPSI| junction,
-    the same rule the screen applies to its descriptive PSI.
+    the same rule the screen applies to its descriptive PSI. Its gene and events are those of
+    that junction too.
     """
     meta = get_intron_meta(junc_table["intron"].to_numpy())
     j = pd.DataFrame({
@@ -1164,17 +1165,20 @@ def portal_tables(cluster_table, junc_table, cluster_ids, cluster_genes):
     groups = j.groupby("clu", sort=False)
     # fillna: idxmax is NaN for a cluster whose PSI are all NaN, and .loc would then fail the request
     top = j.loc[j["deltapsi"].abs().fillna(-1).groupby(j["clu"], sort=False).idxmax()].set_index("clu")
-    gene_of = dict(zip(cluster_ids, cluster_genes))
+    gene_of = dict(zip(intron_ids, intron_genes))
+    events_of = dict(zip(intron_ids, intron_events))
     clusters = cluster_table.copy()
     clu = clusters.index.to_numpy()
+    top_intron = top["intron"].reindex(clu).to_numpy()
     out = pd.DataFrame({
         "cluster": top["cluster"].reindex(clu).to_numpy(),
-        "genes": [gene_of.get(c, "") or np.nan for c in clu],
+        "genes": [gene_of.get(i, "") for i in top_intron],
+        "events": [events_of.get(i, "") for i in top_intron],
         "n_junc": groups.size().reindex(clu).to_numpy(),
         "p": clusters["p"].to_numpy(),
         "fdr": clusters["p.adjust"].to_numpy(),
         "deltapsi": top["deltapsi"].reindex(clu).to_numpy(),
-        "top_intron": top["intron"].reindex(clu).to_numpy(),
+        "top_intron": top_intron,
         "psi_control": top["psi_control"].reindex(clu).to_numpy(),
         "psi_case": top["psi_case"].reindex(clu).to_numpy(),
         "chr": top["chr"].reindex(clu).to_numpy(),
@@ -1211,7 +1215,8 @@ def run_leafcutter(args):
         raise ValueError(f"{len(both)} sample(s) in both groups, e.g. {sorted(both)[:5]}")
     samples = g1 + g2
 
-    buf, intron_ids, cluster_ids, cluster_starts, cluster_genes = read_h5_samples(args.h5, samples)
+    buf, intron_ids, cluster_ids, cluster_starts, intron_genes, intron_events = read_h5_samples(
+        args.h5, samples)
     stages.mark("read_h5")
 
     # baseline first, so psi_0 / logef are relative to the control group
@@ -1236,7 +1241,7 @@ def run_leafcutter(args):
                 "n_clusters_tested": 0, "n_significant_fdr05": 0, "truncated": False,
                 "timings": stages.report()}
 
-    out, junctions = portal_tables(cluster_table, junc_table, cluster_ids, cluster_genes)
+    out, junctions = portal_tables(cluster_table, junc_table, intron_ids, intron_genes, intron_events)
     n_tested = len(out)
     n_sig = int((out["fdr"] < 0.05).sum())
     truncated = args.top is not None and n_tested > args.top
@@ -1355,7 +1360,12 @@ def selftest():
             f.create_dataset("samples", data=samples, dtype=str_type)
             f.create_dataset("intron_ids", data=introns, dtype=str_type)
             f.create_dataset("cluster_ids", data=names, dtype=str_type)
-            f.create_dataset("cluster_genes", data=["GENE"] + [""] * (len(names) - 1), dtype=str_type)
+            # only the first cluster's introns are annotated
+            n0 = blocks[0].shape[1]
+            f.create_dataset("intron_genes", data=["GENE"] * n0 + [""] * (len(introns) - n0),
+                             dtype=str_type)
+            f.create_dataset("intron_events", data=["SE,A3SS"] * n0 + [""] * (len(introns) - n0),
+                             dtype=str_type)
             f["cluster_starts"] = starts
         req = {"h5": h5, "group1": samples[:n1], "group2": samples[n1:]}
         res = handle(req)
@@ -1384,7 +1394,7 @@ def selftest():
                           (100, 200, nan_clusters[0]), (100, 300, nan_clusters[0]),
                           (500, 600, nan_clusters[1]), (500, 700, nan_clusters[1])]],
                       "psi_0": [0.5, 0.5, np.nan, np.nan], "psi_case": [0.7, 0.3, np.nan, np.nan]}),
-        np.array(nan_clusters), np.array(["", ""]))
+        np.array([]), np.array([]), np.array([]))
     nan_row = {r["cluster_id"]: r for r in cluster_rows(nan_out, "control", "case")}.get("chr1:clu_b_+")
 
     rows = {r["cluster_id"]: r for r in res["cluster_data"]}
@@ -1397,7 +1407,8 @@ def selftest():
                                               if k != hit["cluster_id"]),
         "deltaPSI is case minus control": 0.45 < abs(hit["delta_psi"]) < 0.75
         and abs(hit["delta_psi"] - (hit["psi_case"] - hit["psi_control"])) < 1e-9,
-        "the cluster row has its gene and span": hit["genes"] == "GENE" and hit["n_junc"] == 2
+        "the cluster row has its top intron's gene and events, and its span":
+        hit["genes"] == "GENE" and hit["events"] == "SE,A3SS" and hit["n_junc"] == 2
         and (hit["start"], hit["stop"]) == (1000, 1101),
         "junctions are 0-based with no p": [j[:3] for j in junctions] == [[999, 1099, None], [999, 1100, None]],
         "only the clusters that pass the filter are tested": sorted(rows) == [

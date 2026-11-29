@@ -277,7 +277,7 @@ def cmd_screen(args, return_data=False, stages=None):
     samples = g1 + g2
     print(f"Group '{args.name1}': {len(g1)} samples;  group '{args.name2}': {len(g2)} samples")
 
-    buf, intron_ids, cluster_ids, cluster_starts, cluster_genes = read_h5_samples(
+    buf, intron_ids, cluster_ids, cluster_starts, intron_genes, intron_events = read_h5_samples(
         args.h5, samples, prefetch=(False if args.no_prefetch else "auto"))
     print(f"  {buf.shape[1]} introns, {len(cluster_ids)} clusters  [{timer()-t0:.1f}s]")
     stages.mark("read_h5")
@@ -397,6 +397,9 @@ def cmd_screen(args, return_data=False, stages=None):
                         "stop": span["stop"].to_numpy(),
                         "deltapsi": dpsi[top],
                         "top_intron": intron_ids[keep][top],
+                        # a cluster shows the gene and events of its top intron
+                        "genes": intron_genes[keep][top],
+                        "events": intron_events[keep][top],
                         f"psi_{args.name1}": psi1[top],
                         f"psi_{args.name2}": psi2[top]})
     out = out.merge(eff, on="cluster", how="left")
@@ -412,8 +415,6 @@ def cmd_screen(args, return_data=False, stages=None):
                               "psi_control": psi1,
                               "psi_case": psi2}).merge(intron_p, on="intron", how="inner")
 
-    gene_of = dict(zip(cluster_ids, cluster_genes))
-    out.insert(1, "genes", [gene_of.get(c, "") or np.nan for c in out.cluster])
     out["cluster"] = out["chr"] + ":" + out["cluster"]
     out = out.drop(columns=["chr"]).rename(columns={"chr_": "chr"})
     stages.mark("effect_size")

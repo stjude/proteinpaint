@@ -70,7 +70,8 @@ export const junctionHandler: VolcanoHandler = {
 	getRowKey: d => d.cluster_id,
 	getIdColumns: () => [
 		{ label: 'Cluster', value: d => d.cluster_id },
-		{ label: 'Gene(s)', value: d => d.genes || '' }
+		{ label: 'Gene(s)', value: d => d.genes || '' },
+		{ label: 'Events', value: d => d.events || '' }
 	],
 	getTableEffectColumn: () => ({ label: 'ΔPSI', value: d => roundValueAuto(d.delta_psi) }),
 	getExtraColumns: () => [
@@ -80,7 +81,9 @@ export const junctionHandler: VolcanoHandler = {
 	],
 	getTooltipRows(d, _run, shared) {
 		const rows: TooltipRow[] = [['Cluster', d.cluster_id]]
+		// the gene(s) and events of the top intron
 		if (d.genes) rows.push(['Gene(s)', d.genes])
+		if (d.events) rows.push(['Events', d.events])
 		if (d.chr) rows.push(['Position', `${d.chr}:${d.start}-${d.stop}`])
 		rows.push(shared.effect)
 		/* Both group means, because a ΔPSI of 0.2 means something different depending on the

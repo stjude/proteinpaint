@@ -56,7 +56,9 @@ def read_h5_samples(h5_path, sample_names, row_ranges=None, prefetch="auto"):
     """
     Read the given samples out of the HDF5 store.
 
-    Returns (buf, intron_ids, cluster_ids, cluster_starts) where buf is [samples x introns].
+    Returns (buf, intron_ids, cluster_ids, cluster_starts, intron_genes, intron_events) where
+    buf is [samples x introns]. intron_genes and intron_events are aligned with intron_ids,
+    "" where the store has no annotation for an intron (or no such dataset at all).
     Samples are read one row at a time: handing h5py a list of indices instead builds a
     union of hyperslabs and is dramatically slower for the same bytes (measured 0.4s vs 3.9s
     on a 927k x 200 store).
@@ -145,18 +147,19 @@ def read_h5_samples(h5_path, sample_names, row_ranges=None, prefetch="auto"):
         if mem is not None:
             mem.close()
 
-        all_ids = np.array([s.decode() if isinstance(s, bytes) else str(s)
-                            for s in f["intron_ids"][:]])
-        intron_ids = all_ids if keep is None else all_ids[keep]
+        def strings(name):
+            v = np.array([s.decode() if isinstance(s, bytes) else str(s) for s in f[name][:]])
+            return v if keep is None else v[keep]
+
+        intron_ids = strings("intron_ids")
+        # per-intron annotation, written by buildGeneH5.py; absent from older stores
+        n = len(intron_ids)
+        intron_genes = strings("intron_genes") if "intron_genes" in f else np.full(n, "")
+        intron_events = strings("intron_events") if "intron_events" in f else np.full(n, "")
         cluster_ids = np.array([s.decode() if isinstance(s, bytes) else str(s)
                                 for s in f["cluster_ids"][:]])
         cluster_starts = f["cluster_starts"][:]
-        if "cluster_genes" in f:
-            cluster_genes = np.array([s.decode() if isinstance(s, bytes) else str(s)
-                                      for s in f["cluster_genes"][:]])
-        else:
-            cluster_genes = np.array([""] * len(cluster_ids))
-    return buf, intron_ids, cluster_ids, cluster_starts, cluster_genes
+    return buf, intron_ids, cluster_ids, cluster_starts, intron_genes, intron_events
 
 
 def _available_cpus():
@@ -298,8 +301,8 @@ class _CapturedIO:
 def cluster_rows(df, name1, name2):
     """Cluster table -> DiffSpliceEntry rows.
 
-    `df` needs cluster, genes, n_junc, p, fdr, deltapsi, top_intron, psi_<name1>,
-    psi_<name2>, chr, start, stop.
+    `df` needs cluster, genes, events, n_junc, p, fdr, deltapsi, top_intron, psi_<name1>,
+    psi_<name2>, chr, start, stop. genes and events are those of the top intron.
     """
     def num(v, default=None):
         if v is None:
@@ -334,6 +337,7 @@ def cluster_rows(df, name1, name2):
             # --- DiffSpliceEntry ---
             "cluster_id": cid,
             "genes": genes,
+            "events": txt(r.get("events")),
             "n_junc": int(num(r.get("n_junc"), 0)),
             "delta_psi": dpsi,
             "top_intron": txt(r.get("top_intron")),

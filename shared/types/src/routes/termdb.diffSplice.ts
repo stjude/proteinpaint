@@ -30,11 +30,14 @@ export type DiffSpliceRequest = {
  * the cluster here so nothing downstream branches on which engine ran. */
 export type DiffSpliceEntry = DataEntry & {
 	cluster_id: string
-	/** comma-joined; a cluster may span more than one gene, and may be empty */
+	/** the gene of top_intron; may be empty */
 	genes: string
+	/** the splicing events of top_intron, such as "MXE,A3SS"; empty when it has none */
+	events: string
 	n_junc: number
 	/** the effect size, the x axis, and the unit foldChangeCutoff is interpreted in */
 	delta_psi: number
+	/** the intron with the largest |delta_psi| in the cluster */
 	top_intron: string
 	psi_control: number
 	psi_case: number

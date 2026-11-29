@@ -124,6 +124,7 @@ const scanSettings = {
 const spliceDot = {
 	cluster_id: 'clu_1',
 	genes: 'GENEA,GENEB',
+	events: 'SE,A3SS',
 	chr: 'chr2',
 	start: 10,
 	stop: 90,
@@ -410,6 +411,7 @@ tape('splicing tables', test => {
 		[
 			['Cluster', true, false],
 			['Gene(s)', true, false],
+			['Events', true, false],
 			['ΔPSI', true, true],
 			['PSI (group 1)', true, false],
 			['PSI (group 2)', true, false],
@@ -421,7 +423,7 @@ tape('splicing tables', test => {
 	)
 	test.deepEqual(
 		t.rows,
-		[['clu_1', 'GENEA,GENEB', r(0.234), r(0.1), r(0.334), 3, r(0.003), r(0.03)]],
+		[['clu_1', 'GENEA,GENEB', 'SE,A3SS', r(0.234), r(0.1), r(0.334), 3, r(0.003), r(0.03)]],
 		'p-value table rows'
 	)
 	test.deepEqual(t.rowKeys, ['clu_1'], 'rows keyed by cluster')
@@ -431,18 +433,20 @@ tape('splicing tables', test => {
 		[
 			['Cluster', false],
 			['Gene(s)', false],
+			['Events', false],
 			['ΔPSI', true],
 			['Adjusted p-value', true]
 		],
 		'hover table columns'
 	)
-	test.deepEqual(t.hitRows, [['clu_1', 'GENEA,GENEB', r(0.234), r(0.03)]], 'hover table rows')
+	test.deepEqual(t.hitRows, [['clu_1', 'GENEA,GENEB', 'SE,A3SS', r(0.234), r(0.03)]], 'hover table rows')
 	test.deepEqual(
 		t.tooltips,
 		[
 			[
 				['Cluster', 'clu_1'],
 				['Gene(s)', 'GENEA,GENEB'],
+				['Events', 'SE,A3SS'],
 				['Position', 'chr2:10-90'],
 				['ΔPSI', r(0.234)],
 				['PSI (group 1)', r(0.1)],
