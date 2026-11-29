@@ -207,12 +207,12 @@ tape('canListSamples(): uses authApi.canDisplaySampleIds() without a dataset hoo
 	await ensureOpenAuth()
 	const req = { query: {} }
 	t.equal(
-		canListSamples(req, { cohort: { termdb: { displaySampleIds: true } } }),
+		await canListSamples(req, { cohort: { termdb: { displaySampleIds: true } } }),
 		true,
 		'should allow when the dataset displays sample ids'
 	)
 	t.equal(
-		canListSamples(req, { cohort: { termdb: {} } }),
+		await canListSamples(req, { cohort: { termdb: {} } }),
 		false,
 		'should deny when the dataset does not display sample ids'
 	)
@@ -223,7 +223,7 @@ tape('canListSamples(): the dataset hook decides', async t => {
 	await ensureOpenAuth()
 	const req = { query: { dslabel: 'ds1', __protected__: { isUserLoggedIn: false } } }
 	let hookArg
-	const allowed = canListSamples(req, {
+	const allowed = await canListSamples(req, {
 		cohort: {
 			termdb: {
 				canGetSamplesByName: q => {
@@ -235,8 +235,10 @@ tape('canListSamples(): the dataset hook decides', async t => {
 	})
 	t.equal(allowed, true, 'should allow when the hook returns true, without displaySampleIds')
 	t.equal(hookArg, req.query, 'should call the hook with req.query')
+	const asyncDs = { cohort: { termdb: { canGetSamplesByName: async () => true } } }
+	t.equal(await canListSamples(req, asyncDs), true, 'should allow when an async hook resolves to true')
 	t.equal(
-		canListSamples(req, { cohort: { termdb: { displaySampleIds: true, canGetSamplesByName: () => false } } }),
+		await canListSamples(req, { cohort: { termdb: { displaySampleIds: true, canGetSamplesByName: () => false } } }),
 		false,
 		'should deny when the hook returns false, even with displaySampleIds'
 	)
@@ -248,21 +250,29 @@ tape('canListSamples(): denies on a non-true hook result or a hook error', async
 	const req = { query: {} }
 	const getDs = canGetSamplesByName => ({ cohort: { termdb: { displaySampleIds: true, canGetSamplesByName } } })
 	const truthyDs = getDs(() => 1)
-	t.equal(canListSamples(req, truthyDs), false, 'should deny a truthy non-boolean')
-	const asyncDs = getDs(async () => true)
-	t.equal(canListSamples(req, asyncDs), false, 'should deny the Promise of an async hook')
+	t.equal(await canListSamples(req, truthyDs), false, 'should deny a truthy non-boolean')
+	const asyncTruthyDs = getDs(async () => 1)
+	t.equal(await canListSamples(req, asyncTruthyDs), false, 'should deny an async hook that resolves to a non-boolean')
 	const throwingDs = getDs(() => {
 		throw 'hook error'
 	})
-	// mute the logged hook error, and restore console.log before the assertion, which tape prints with it
+	// throws before its first await, so the returned Promise is already rejected
+	const rejectingDs = getDs(async () => {
+		throw 'hook error'
+	})
+	const lateRejectingDs = getDs(async () => {
+		await null
+		throw 'hook error'
+	})
+	// mute the logged hook errors, and restore console.log before the assertions, which tape prints with it
 	const consoleLog = console.log
 	console.log = () => {}
-	let result
+	const results = []
 	try {
-		result = canListSamples(req, throwingDs)
+		for (const ds of [throwingDs, rejectingDs, lateRejectingDs]) results.push(await canListSamples(req, ds))
 	} finally {
 		console.log = consoleLog
 	}
-	t.equal(result, false, 'should deny when the hook throws')
+	t.deepEqual(results, [false, false, false], 'should deny when a sync hook throws or an async hook rejects')
 	t.end()
 })

@@ -47,7 +47,7 @@ function init({ genomes }) {
 			const genome = genomes[q.genome]
 			if (!genome) throw 'invalid genome'
 			const [ds] = get_ds_tdb(genome, q)
-			if (!canListSamples(req, ds)) return res.send({})
+			if (!(await canListSamples(req, ds))) return res.send({})
 			const result = await getSamplesByName(q, ds)
 			res.send(result)
 		} catch (e: any) {
@@ -60,13 +60,15 @@ function init({ genomes }) {
 
 /** whether the request may list sample names: the dataset decides with ds.cohort.termdb.canGetSamplesByName(),
  * when supplied, otherwise authApi.canDisplaySampleIds() does. The hook gets req.query, whose q.filter already
- * includes the dataset's getAdditionalFilter() for the request; fails closed, so that only a returned true allows */
-export function canListSamples(req: any, ds: any): boolean {
+ * includes the dataset's getAdditionalFilter() for the request; fails closed, so that only a returned or resolved
+ * true allows */
+export async function canListSamples(req: any, ds: any): Promise<boolean> {
 	const canGetSamplesByName = ds.cohort?.termdb?.canGetSamplesByName
 	if (!canGetSamplesByName) return authApi.canDisplaySampleIds(req, ds)
 	try {
-		// strict comparison, so that a truthy non-boolean, such as a Promise from an async hook, does not allow
-		return canGetSamplesByName(req.query) === true
+		// awaited, so that a sync or async hook is supported, and a rejected Promise of an async hook is caught here
+		// like a sync throw, instead of being left unhandled; strict comparison, so that a truthy non-boolean does not allow
+		return (await canGetSamplesByName(req.query)) === true
 	} catch (e: any) {
 		console.log(e?.stack || e)
 		return false

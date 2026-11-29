@@ -2256,9 +2256,9 @@ export type Termdb = {
 	 * authApi.canDisplaySampleIds(), which requires a login when the dataset has a termdb credential. Receives
 	 * req.query as processed through app middleware: auth info at q.__protected__ (clientAuthResult, isUserLoggedIn),
 	 * and q.filter, which already includes this dataset's getAdditionalFilter() for the request, so that only the
-	 * samples passing it are listed. Return true to allow; any other value or a thrown error denies, and the route
-	 * responds with no samples. */
-	canGetSamplesByName?: (q: any) => boolean
+	 * samples passing it are listed. May be async. Return or resolve to true to allow; any other value, a thrown error
+	 * or a rejection denies, and the route responds with no samples. */
+	canGetSamplesByName?: (q: any) => boolean | Promise<boolean>
 	/** Exempts this dataset from the request-level gene/isoform name check that rejects a name
 	 * the genome gene db does not know (see server/src/geneRefValidation.ts). true exempts every
 	 * checked term type; an array exempts the named ones. For a dataset whose data declares names
