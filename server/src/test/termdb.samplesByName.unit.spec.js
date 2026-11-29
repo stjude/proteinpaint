@@ -2,7 +2,7 @@ import tape from 'tape'
 import Database from 'better-sqlite3'
 import { getAuthApi, authApi } from '../auth.js'
 import { guardDb } from '../sql.ts'
-import { addParentSamples, getSamplesByName } from '../routes/termdb.getSamplesByName.ts'
+import { addParentSamples, canListSamples, getSamplesByName } from '../routes/termdb.getSamplesByName.ts'
 
 async function ensureOpenAuth() {
 	if (authApi) return
@@ -200,5 +200,69 @@ tape('getSamplesByName(): propagates errors', async t => {
 	} catch (error) {
 		t.equal(error, 'sample lookup failed', 'should propagate the lookup error')
 	}
+	t.end()
+})
+
+tape('canListSamples(): uses authApi.canDisplaySampleIds() without a dataset hook', async t => {
+	await ensureOpenAuth()
+	const req = { query: {} }
+	t.equal(
+		canListSamples(req, { cohort: { termdb: { displaySampleIds: true } } }),
+		true,
+		'should allow when the dataset displays sample ids'
+	)
+	t.equal(
+		canListSamples(req, { cohort: { termdb: {} } }),
+		false,
+		'should deny when the dataset does not display sample ids'
+	)
+	t.end()
+})
+
+tape('canListSamples(): the dataset hook decides', async t => {
+	await ensureOpenAuth()
+	const req = { query: { dslabel: 'ds1', __protected__: { isUserLoggedIn: false } } }
+	let hookArg
+	const allowed = canListSamples(req, {
+		cohort: {
+			termdb: {
+				canGetSamplesByName: q => {
+					hookArg = q
+					return true
+				}
+			}
+		}
+	})
+	t.equal(allowed, true, 'should allow when the hook returns true, without displaySampleIds')
+	t.equal(hookArg, req.query, 'should call the hook with req.query')
+	t.equal(
+		canListSamples(req, { cohort: { termdb: { displaySampleIds: true, canGetSamplesByName: () => false } } }),
+		false,
+		'should deny when the hook returns false, even with displaySampleIds'
+	)
+	t.end()
+})
+
+tape('canListSamples(): denies on a non-true hook result or a hook error', async t => {
+	await ensureOpenAuth()
+	const req = { query: {} }
+	const getDs = canGetSamplesByName => ({ cohort: { termdb: { displaySampleIds: true, canGetSamplesByName } } })
+	const truthyDs = getDs(() => 1)
+	t.equal(canListSamples(req, truthyDs), false, 'should deny a truthy non-boolean')
+	const asyncDs = getDs(async () => true)
+	t.equal(canListSamples(req, asyncDs), false, 'should deny the Promise of an async hook')
+	const throwingDs = getDs(() => {
+		throw 'hook error'
+	})
+	// mute the logged hook error, and restore console.log before the assertion, which tape prints with it
+	const consoleLog = console.log
+	console.log = () => {}
+	let result
+	try {
+		result = canListSamples(req, throwingDs)
+	} finally {
+		console.log = consoleLog
+	}
+	t.equal(result, false, 'should deny when the hook throws')
 	t.end()
 })
