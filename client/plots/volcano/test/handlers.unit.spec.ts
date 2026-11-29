@@ -9,6 +9,7 @@ import { select } from 'd3-selection'
 
 /* Tests:
 	- the request body of each data type
+	- splicing confounders
 	- the isoform expression handler
 	- an unsupported data type is rejected
 	- getVolcanoHandler()
@@ -162,6 +163,11 @@ tape('isoform expression request body', async test => {
 		},
 		'should send the DE parameters of gene expression, with the isoform term type'
 	)
+	test.end()
+})
+
+tape('splicing confounders', test => {
+	test.ok(getVolcanoHandler(tt.JUNCTION).actions.includes('confounders'), 'splicing should offer confounders')
 	test.end()
 })
 

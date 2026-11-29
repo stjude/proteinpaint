@@ -62,7 +62,8 @@ export const junctionHandler: VolcanoHandler = {
 	},
 
 	getRowNoun: () => 'clusters',
-	actions: [],
+	// both engines fit tw and tw2 as covariates
+	actions: ['confounders'],
 	// a cluster is not a gene, and may map to several genes or none
 	gsea: false,
 
