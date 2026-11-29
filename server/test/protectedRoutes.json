@@ -40,6 +40,10 @@
 		"samples",
 		"minSampleSize"
 	],
+	"termdb/singleSampleData": [
+		"termdb",
+		"samples"
+	],
 	"termdb/survival": [
 		"minSampleSize"
 	]

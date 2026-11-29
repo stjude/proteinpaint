@@ -319,6 +319,19 @@ tape('Single .sample{}', function (test) {
 
 		test.equal(sv.activeSample?.sampleName, sample.sampleName, `Should show the tiles of ${sample.sampleName}.`)
 
+		// the dictionary values, as the plot requests them with the filter of the mass app; TermdbTest has subcohorts,
+		// which the server requires the filter to select
+		const values = await sv.vocabApi.getSingleSampleData({
+			sampleId: sample.sampleId,
+			term_ids: ['diaggrp'],
+			filter: sv.state.termfilter.filter
+		})
+		test.equal(
+			values.diaggrp?.value,
+			'Acute lymphoblastic leukemia',
+			`Should get the dictionary values of ${sample.sampleName}.`
+		)
+
 		// 2646 has single-cell data in TermdbTest: expanding opens the single-cell app on 2646, fixed to it
 		const scSelector = '[data-testid="sjpp-sampleview-tile-singleCell"]'
 		const scToggle = await detectOne({

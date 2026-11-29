@@ -149,6 +149,8 @@ function runScenario(sc: Scenario) {
 			}
 			const byName = await get(server, '/termdb/getSamplesByName', base)
 			test.equal(byName.status, 401, `should respond with 401 for termdb/getSamplesByName`)
+			const single = await get(server, '/termdb/singleSampleData', singleSampleDataQuery(base))
+			test.equal(single.status, 401, `should respond with 401 for termdb/singleSampleData`)
 			const chat = await post(server, '/termdb/chat', omnisearchBody(embedder))
 			test.equal(chat.status, 401, `should respond with 401 for omnisearch`)
 			test.end()
@@ -168,10 +170,14 @@ function runScenario(sc: Scenario) {
 		test.ok(Array.isArray(list.body) && list.body.length, `should still return the sample list for getsamplelist=1`)
 		test.equal(list.body.filter?.(s => 'name' in s).length, 0, `should not include sample names in getsamplelist=1`)
 
-		for (const label of ['getsamples', 'convertSampleId', 'singleSampleData']) {
+		for (const label of ['getsamples', 'convertSampleId']) {
 			const res = await get(server, '/termdb', reqs[label])
 			test.match(String(res.body.error), signInError, `should require sign in for ${label}`)
 		}
+
+		const single = await get(server, '/termdb/singleSampleData', singleSampleDataQuery(base))
+		test.equal(single.status, 401, `should respond with 401 for termdb/singleSampleData`)
+		test.notOk(Array.isArray(single.body), `should not return term values for termdb/singleSampleData`)
 
 		const chat = await post(server, '/termdb/chat', omnisearchBody(embedder))
 		test.equal(chat.status, 200, `should respond to omnisearch`)
@@ -197,6 +203,15 @@ function runScenario(sc: Scenario) {
 				0,
 				`should not include sample names for embedder='${sc.unlistedEmbedder}' that does not match the glob embedder key`
 			)
+			const unlistedSingle = await get(
+				server,
+				'/termdb/singleSampleData',
+				singleSampleDataQuery(baseFor(sc.unlistedEmbedder))
+			)
+			test.notOk(
+				Array.isArray(unlistedSingle.body),
+				`should not return term values from termdb/singleSampleData for embedder='${sc.unlistedEmbedder}'`
+			)
 		}
 		if (sc.openEmbedder) {
 			// a '*': {type: 'open'} key does not require a login, so sample names are displayed without a session
@@ -204,6 +219,12 @@ function runScenario(sc: Scenario) {
 			test.ok(
 				list.body.length && list.body.every(s => 'name' in s),
 				`should include sample names for embedder='${sc.openEmbedder}' that matches an open wildcard embedder key`
+			)
+			const openSingle = await get(server, '/termdb/singleSampleData', singleSampleDataQuery(baseFor(sc.openEmbedder)))
+			test.deepEqual(
+				termValues(openSingle.body),
+				expectedTermValues,
+				`should return term values from termdb/singleSampleData for embedder='${sc.openEmbedder}'`
 			)
 		}
 		test.end()
@@ -287,10 +308,20 @@ function runScenario(sc: Scenario) {
 		}
 
 		// the TermdbTest dataset does not fully support these handlers, so only verify that the sign-in check passes
-		for (const label of ['getsamples', 'convertSampleId', 'singleSampleData']) {
+		for (const label of ['getsamples', 'convertSampleId']) {
 			const res = await get(server, '/termdb', reqs[label], headers)
 			test.doesNotMatch(String(res.body.error || ''), signInError, `should not require sign in for ${label}`)
 		}
+
+		const single = await get(server, '/termdb/singleSampleData', singleSampleDataQuery(base), headers)
+		test.deepEqual(termValues(single.body), expectedTermValues, `should return term values for termdb/singleSampleData`)
+		// TermdbTest has subcohorts, so a request must select one, as the mass app filter does
+		const noCohort = await get(server, '/termdb/singleSampleData', singleSampleDataQuery(base, false), headers)
+		test.equal(
+			noCohort.body.status,
+			403,
+			`should not return term values for termdb/singleSampleData without a subcohort selection`
+		)
 
 		const forArray = await get(server, '/termdb', reqs['for[]=getAllSamples'], headers)
 		test.equal(forArray.body.error, 'invalid q.for', `should still reject an array q.for`)
@@ -329,9 +360,29 @@ function sampleRequests(base: string) {
 		'for[]=getAllSamples': `${base}&for[]=getAllSamples`,
 		getsamplelist: `${base}&getsamplelist=1`,
 		getsamples: `${base}&getsamples=1`,
-		convertSampleId: `${base}&for=convertSampleId&inputs[]=2646`,
-		singleSampleData: `${base}&for=singleSampleData&sampleId=2646&term_ids[]=sex`
+		convertSampleId: `${base}&for=convertSampleId&inputs[]=2646`
 	}
+}
+
+// the TermdbTest sample '2646' has id=41
+const expectedTermValues = [['diaggrp', 'Acute lymphoblastic leukemia']]
+
+// the termdb/singleSampleData request for a sample, optionally with a filter that selects a TermdbTest subcohort
+function singleSampleDataQuery(base: string, selectCohort = true) {
+	const query = `${base}&sampleId=41&term_ids[]=diaggrp`
+	if (!selectCohort) return query
+	const filter = {
+		type: 'tvslst',
+		in: true,
+		join: '',
+		lst: [{ type: 'tvs', tvs: { term: { id: 'subcohort', type: 'multivalue' }, values: [{ key: 'ABC' }] } }]
+	}
+	return `${query}&filter=${encodeURIComponent(JSON.stringify(filter))}`
+}
+
+// returns the [term_id, value] pairs of a termdb/singleSampleData response, or undefined if it is not a list of rows
+function termValues(body: any) {
+	return Array.isArray(body) ? body.map(r => [r.term_id, r.value]) : undefined
 }
 
 function baseFor(embedder: string) {
