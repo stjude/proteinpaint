@@ -656,6 +656,26 @@ export function setSupportedChartTypes(ds) {
 	)
 
 	/*
+	whether a chart type is supported for a cohort and the auth info of a request
+	- cohort: a key of termtypeByCohort{}, '' for a ds without subcohorts
+	- authInfo: {forbiddenRoutes, clientAuthResult}, as from authApi.getNonsensitiveInfo()
+	used by getSupportedChartTypes() below, and by a data route of a chart, so that both resolve chart support the same way
+	*/
+	const isChartSupported = (chartType: string, cohort: string, authInfo: ChartAuthInfo): boolean => {
+		const termtypeByCohort = ds.cohort.termdb.termtypeByCohort
+		// the cohort and chart type may come from a request, so only own keys are used
+		if (typeof cohort != 'string' || !Object.hasOwn(termtypeByCohort, cohort)) return false
+		if (typeof chartType != 'string' || !Object.hasOwn(commonCharts, chartType)) return false
+		const isSupported = commonCharts[chartType]
+		// chart support is known in advance, does not require context info about data availability or auth
+		if (typeof isSupported == 'boolean') return isSupported
+		if (typeof isSupported != 'function') return false
+		// this chart type is supported based on context
+		return !!isSupported({ ds, cohortTermTypes: termtypeByCohort[cohort], cohort, ...authInfo })
+	}
+	tdb.q.isChartSupported = isChartSupported
+
+	/*
 	compute and return list of chart types based on term types from each subcohort, and non-dictionary query data
 	for showing as chart buttons in mass ui
 	*/
@@ -665,26 +685,17 @@ export function setSupportedChartTypes(ds) {
 		// must do the check so as not to fail tsc compiler check (auth.js is not ts)
 		const authInfo = typeof info == 'object' ? info : { forbiddenRoutes: [] }
 		const supportedChartTypes = {} // key: subcohort string, value: list of chart types allowed for this cohort
-
-		for (const [cohort, cohortTermTypes] of Object.entries(ds.cohort.termdb.termtypeByCohort)) {
-			supportedChartTypes[cohort] = []
-
-			for (const [chartType, isSupported] of Object.entries(commonCharts)) {
-				if (typeof isSupported === 'boolean') {
-					// chart support is known in advance, does not require context info about data availability or auth
-					if (isSupported === true) supportedChartTypes[cohort].push(chartType)
-					continue
-				}
-
-				if (isSupported({ ds, cohortTermTypes, cohort, ...authInfo })) {
-					// this chart type is supported based on context
-					supportedChartTypes[cohort].push(chartType)
-				}
-			}
+		for (const cohort of Object.keys(ds.cohort.termdb.termtypeByCohort)) {
+			supportedChartTypes[cohort] = Object.keys(commonCharts).filter(chartType =>
+				isChartSupported(chartType, cohort, authInfo)
+			)
 		}
 		return supportedChartTypes
 	}
 }
+
+/** the auth info of a request that a ds chart support callback may use, see authApi.getNonsensitiveInfo() */
+type ChartAuthInfo = { forbiddenRoutes: string[]; clientAuthResult?: any }
 
 /*
 	term types for which a "lone term" is worth precomputing; a plot can prefill its term selector

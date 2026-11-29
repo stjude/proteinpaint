@@ -1153,8 +1153,8 @@ export class TermdbVocab extends Vocab {
 
 		// dofetch* mayAdjustRequest() will automatically
 		// convert to GET query params or POST body, as needed
+		// for a dataset with subcohorts, the server uses the subcohort selection of opts.filter as the cohort of the request
 		const body = {
-			for: 'singleSampleData',
 			sampleId: opts.sampleId,
 			term_ids: opts.term_ids,
 			filter: getNormalRoot(opts.filter),
@@ -1162,7 +1162,7 @@ export class TermdbVocab extends Vocab {
 			dslabel: this.state.vocab.dslabel,
 			embedder: window.location.hostname
 		}
-		const data = await this.dofetch3('termdb', { headers, body })
+		const data = await this.dofetch3('termdb/singleSampleData', { headers, body })
 		const byTermId = {}
 		if ('error' in data) return data
 		for (const row of data) {

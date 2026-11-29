@@ -54,7 +54,6 @@ export function handle_request_closure(genomes) {
 			if (q.for == 'validateToken') {
 			}
 			if (q.for == 'convertSampleId') return get_convertSampleId(q, req, res, ds, tdb)
-			if (q.for == 'singleSampleData') return get_singleSampleData(q, req, res, ds, tdb)
 			if (q.for == 'getProfileFacilities') return get_ProfileFacilities(q, req, res, ds, tdb)
 			if (q.for == 'getAllSamples') return get_AllSamples(q, req, res, ds)
 			if (q.for == 'getDefaultBins') return trigger_getDefaultBins(q, ds, res)
@@ -300,20 +299,6 @@ async function get_ProfileFacilities(q, req, res, ds, tdb) {
 	if (canDisplay) {
 		try {
 			result = tdb.q.getProfileFacilities()
-			res.send(result)
-		} catch (e) {
-			res.send({ error: e.message || e })
-		}
-	} else res.send({ error: 'Requires sign in to access the sample data' })
-}
-
-async function get_singleSampleData(q, req, res, ds, tdb) {
-	const canDisplay = authApi.canDisplaySampleIds(req, ds)
-	let result = []
-	if (canDisplay) {
-		try {
-			// TODO: pass q.filter to apply user filter
-			result = await tdb.q.getSingleSampleData(q, ds)
 			res.send(result)
 		} catch (e) {
 			res.send({ error: e.message || e })
