@@ -4,7 +4,7 @@ import crypto from 'crypto'
 import serverconfig from '#src/serverconfig.js'
 import { KB_FORMAT, parseKbText } from './kbFormat.ts'
 import type { KbRow } from './kbFormat.ts'
-import type { DriverKbMatch, DriverKbOverlay, DriverKbSource, GenomeDriverKb } from '#types'
+import type { DriverHypermutationCause, DriverKbMatch, DriverKbOverlay, DriverKbSource, GenomeDriverKb } from '#types'
 
 /*
 Loads the driver knowledge base (kb) of a genome, from the index.json that genome.driverKb points to, and the kb
@@ -101,12 +101,18 @@ export type DriverKb = {
 	itdByChr: Map<string, ItdRule[]>
 	cnvByChr: Map<string, CnvRule[]>
 	enhancerByChr: Map<string, EnhancerRule[]>
+	/** the ids of the rules that count only in a hypermutated sample, of the causes of match.hypermutated.causes
+	with onlyHypermutated */
+	hypermutatedOnly: Set<string>
+	/** the cause of hypermutation of a rule id, by match.hypermutated.causes */
+	causeOf: Map<string, DriverHypermutationCause>
 	/** the gene name of an alias, to match an event that names a gene by an alias */
 	aliasToName: (alias: string) => string | null
 	/** a gene name of the gene db as the gene db has it, e.g. KRAS of kras, or null; a gene name is not changed by
 	an alias lookup, e.g. FLG of filaggrin, an old alias of FGFR1 */
 	canonicalName: (name: string) => string | null
-	/** the rules left out of the compiled kb, e.g. a cnv rule of a gene that the gene db lacks */
+	/** the rules left out of the compiled kb, e.g. a cnv rule of a gene that the gene db lacks, and the ids of
+	match.hypermutated.causes that name no rule */
 	skipped: string[]
 }
 
@@ -123,6 +129,8 @@ export type KbInput = {
 export type DsDriverKb = DriverKbOverlay
 
 const SOURCE_ID = /^[A-Za-z0-9_-]+$/
+/** the label of a cause of hypermutation, the text of a badge, e.g. MMR */
+const CAUSE_LABEL = /^[A-Z0-9]{1,5}$/
 /** the farthest that the locus of an enhancer rule may be from its gene; a locus farther away has coordinates of
 another build, or of another gene */
 const MAX_ENHANCER_DISTANCE = 5000000
@@ -266,6 +274,8 @@ export function compileKb(input: KbInput, lookup: GeneLookup): DriverKb {
 		itdByChr: new Map(),
 		cnvByChr: new Map(),
 		enhancerByChr: new Map(),
+		hypermutatedOnly: new Set(),
+		causeOf: new Map(),
 		aliasToName: lookup.aliasToName,
 		canonicalName: lookup.canonicalName,
 		skipped: []
@@ -365,6 +375,15 @@ export function compileKb(input: KbInput, lookup: GeneLookup): DriverKb {
 	}
 	for (const g of fusionGenes) {
 		for (const r of regionsOf(g)) getOrSet(kb.fusionGenesByChr, r.chr, () => []).push(r)
+	}
+	const ids = new Set(input.rows.map(r => r.id))
+	for (const cause of input.match.hypermutated.causes || []) {
+		for (const id of cause.ruleIds) {
+			// e.g. a typo, or a rule that a dataset disables
+			if (!ids.has(id)) kb.skipped.push(`${id}: of the ${cause.label} cause of hypermutation, but no rule has this id`)
+			kb.causeOf.set(id, cause)
+			if (cause.onlyHypermutated) kb.hypermutatedOnly.add(id)
+		}
 	}
 	return kb
 }
@@ -485,6 +504,30 @@ function checkMatch(m: any, file: string) {
 		}
 	}
 	num(m.hypermutated?.minSnvindel, 'hypermutated.minSnvindel')
+	checkCauses(m.hypermutated.causes, file)
+}
+
+/** checks match.hypermutated.causes: each with a short label, as of a badge, and a title; a rule of one cause at most */
+function checkCauses(causes: any, file: string) {
+	if (causes === undefined) return
+	if (!Array.isArray(causes)) throw `${file}: match.hypermutated.causes must be an array`
+	const labels = new Set<string>()
+	const ids = new Set<string>()
+	for (const c of causes) {
+		const where = `${file}: match.hypermutated.causes[${c?.label ?? '?'}]`
+		if (typeof c?.label != 'string' || !CAUSE_LABEL.test(c.label))
+			throw `${where}: label must be 1 to 5 capital letters or digits`
+		if (labels.has(c.label)) throw `${where}: duplicate label`
+		labels.add(c.label)
+		if (typeof c.title != 'string' || !c.title) throw `${where}: title missing`
+		if (typeof c.onlyHypermutated != 'boolean') throw `${where}: onlyHypermutated must be true or false`
+		if (!Array.isArray(c.ruleIds) || !c.ruleIds.every((id: unknown) => typeof id == 'string' && id))
+			throw `${where}: ruleIds must be an array of rule ids`
+		for (const id of c.ruleIds) {
+			if (ids.has(id)) throw `${where}: rule ${id} is of another cause too`
+			ids.add(id)
+		}
+	}
 }
 
 function mergeMatch(base: MatchParams, over: DsDriverKb['match']): MatchParams {

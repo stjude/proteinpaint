@@ -11,7 +11,7 @@ import {
 	isGermlineOrigin,
 	getVafCounts
 } from '#shared'
-import type { DriverTag, DriverRankInfo } from '#types'
+import type { DriverTag, DriverRankInfo, DriverHypermutationCause } from '#types'
 import type { DriverKb, EnhancerRule, Region, SvRule } from './kb.ts'
 import type { KbRow, KbKind, KbChange } from './kbFormat.ts'
 
@@ -19,7 +19,9 @@ import type { KbRow, KbKind, KbChange } from './kbFormat.ts'
 Tags the driver events of a sample by the rules of a driver knowledge base (kb.ts). An event goes to the matcher
 of its dt, which returns the rules that it matches; the best of them (lowest tier, then the most specific kind of
 rule, then the earliest source of index.json) makes the tag. An event of another dt, or that matches no rule,
-gets no tag.
+gets no tag. In a hypermutated sample, the tier 2 rules of snvindels do not count, and a tag by a rule of a cause
+of hypermutation (match.hypermutated.causes) names the cause; the rules of a cause with onlyHypermutated, e.g. the
+loss of a mismatch repair gene, count only there.
 
 	rankEvents()          the tag of each event, for any caller (the singleSampleMutation route, GRIN2)
 	rankMutationResult()  tags and sorts the events of a singleSampleMutation response
@@ -101,9 +103,14 @@ export function rankEvents(mlst: any[], kb: DriverKb, ctx: RankContext): RankRes
 		const matcher = m && typeof m == 'object' ? matchers[m.dt] : undefined
 		if (!matcher) return null
 		let matches = matcher(m, kb, ctx)
-		// in a hypermutated sample, passenger mutations often hit the genes of tier 2 rules
-		if (hypermutated && m.dt == dtsnvindel) matches = matches.filter(x => x.tier == 1)
-		return matches.length ? toTag(matches, sourceOrder) : null
+		if (hypermutated) {
+			// in a hypermutated sample, passenger mutations often hit the genes of tier 2 rules
+			if (m.dt == dtsnvindel) matches = matches.filter(x => x.tier == 1)
+		} else {
+			// a rule of a likely cause of hypermutation, e.g. the loss of a mismatch repair gene, is not of a driver here
+			matches = matches.filter(x => !kb.hypermutatedOnly.has(x.rule.id))
+		}
+		return matches.length ? toTag(matches, sourceOrder, hypermutated ? kb.causeOf : null) : null
 	})
 	return hypermutated ? { tags, hypermutated: { snvindelCount, threshold } } : { tags }
 }
@@ -136,7 +143,10 @@ export function rankMutationResult(result: any, kb: DriverKb, ctx: RankContext, 
 	}
 	const used = new Set(shown.flat().flatMap((m: any) => m.driver?.sources || []))
 	const info: DriverRankInfo = { kbVersion: kb.version, sources: kb.sources.filter(s => used.has(s.id)) }
-	if (hypermutated) info.hypermutated = hypermutated
+	if (hypermutated) {
+		const causes = (kb.match.hypermutated.causes || []).map(c => ({ label: c.label, title: c.title }))
+		info.hypermutated = { ...hypermutated, causes }
+	}
 	out.driverRank = info
 	return out
 }
@@ -411,7 +421,12 @@ function ruleGenes(r: KbRow): string[] {
 	return [r.gene, r.partner].filter(g => g && g != '*')
 }
 
-function toTag(matches: Match[], sourceOrder: Map<string, number>): DriverTag {
+/** the tag of the best of the matches; causeOf, of a hypermutated sample, gives the cause of hypermutation of a rule */
+function toTag(
+	matches: Match[],
+	sourceOrder: Map<string, number>,
+	causeOf: Map<string, DriverHypermutationCause> | null
+): DriverTag {
 	matches.sort(
 		(a, b) =>
 			a.tier - b.tier ||
@@ -427,6 +442,10 @@ function toTag(matches: Match[], sourceOrder: Map<string, number>): DriverTag {
 		sources: unique(matches.map(x => x.rule.source))
 	}
 	if (best.rule.kind == 'enhancer') tag.locus = best.rule.partner
+	// the best rule of a cause of the tier, also when a more specific rule is the best, e.g. a known MLH1 nonsense
+	// residue over the gene rule of MLH1
+	const ofCause = causeOf && matches.find(x => x.tier == best.tier && causeOf.has(x.rule.id))
+	if (ofCause) tag.cause = causeOf.get(ofCause.rule.id)!.label
 	return tag
 }
 

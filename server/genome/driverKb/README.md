@@ -75,6 +75,32 @@ lineage may disable the rule and add a tier 1 rule of its own in `ds.driverKb.fi
 The cnv thresholds of `match.cnv.calls` are starting values, to be calibrated per value type. Only enhancer rules
 use the `gain` threshold, which is below `amp`, as enhancer duplications are often of one copy.
 
+## Hypermutated samples
+
+A sample with more snvindel events than `match.hypermutated.minSnvindel` is hypermutated, and its tier 2 snvindel
+rules do not count, as its passenger mutations often hit the genes of those rules.
+
+`match.hypermutated.causes` lists the likely causes of hypermutation, each with a `label`, the text of the badge of
+its driver events, such as `MMR`, a `title`, which says what the label stands for, and the `ruleIds` of the rules
+that detect it. In a hypermutated sample, a tag by one of these rules has the label of its cause as `cause`. A rule
+is of one cause at most.
+
+| Label | Cause | Rules | Only in a hypermutated sample |
+| --- | --- | --- | --- |
+| `MMR` | an alteration of a mismatch repair gene | truncating mutations and homozygous deletions of MLH1, MSH2, MSH6 and PMS2, and a deletion of EPCAM, whose 3' end deletions silence MSH2 | yes |
+| `POL` | a mutation of the proofreading domain of POLE or POLD1 | the pathogenic residues of the exonuclease domains, from Cancer Hotspots, CIViC and `curated.txt` | no |
+| `MBD4` | a loss of MBD4, a DNA glycosylase of base excision repair | truncating mutations and homozygous deletions | yes |
+
+The rules of a cause with `onlyHypermutated` count only in a hypermutated sample: in a sample that is not
+hypermutated, a heterozygous loss of one of these genes is rarely a driver, and is often a germline variant. The
+rules of `POL` count in every sample, as the Cancer Hotspots and CIViC rules of those residues do. The rules take
+truncating changes or known residues only, not any change of the gene, as the missense passengers of a hypermutated
+sample hit these genes too, as do common missense polymorphisms; e.g. a POLE missense outside the proofreading
+domain does not count.
+The rules are tier 1, so that the tier 2 filter of a hypermutated sample keeps them. A rule id of a cause that is not
+a rule is listed in the skipped rules at launch. A dataset that gives `match.hypermutated.causes` replaces the list,
+and may turn off a rule of it with `disable`.
+
 ## Refresh
 
 `cancerHotspot.txt` and `civic.txt` are written by the driverKb intake scripts, from the list downloaded from

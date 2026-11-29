@@ -21,6 +21,55 @@
 				"copyNumber": { "amp": 6, "gain": 3, "del": 1, "deepDel": 0 }
 			}
 		},
-		"hypermutated": { "minSnvindel": 500 }
+		"hypermutated": {
+			"minSnvindel": 500,
+			"causes": [
+				{
+					"label": "MMR",
+					"title": "an alteration of a mismatch repair gene",
+					"onlyHypermutated": true,
+					"ruleIds": [
+						"curated:MLH1-trunc",
+						"curated:MLH1-deepDel",
+						"curated:MSH2-trunc",
+						"curated:MSH2-deepDel",
+						"curated:MSH6-trunc",
+						"curated:MSH6-deepDel",
+						"curated:PMS2-trunc",
+						"curated:PMS2-deepDel",
+						"curated:EPCAM-del"
+					]
+				},
+				{
+					"label": "POL",
+					"title": "a mutation of the proofreading domain of POLE or POLD1",
+					"onlyHypermutated": false,
+					"ruleIds": [
+						"hotspots:POLE:P286",
+						"hotspots:POLE:V411",
+						"civic:1830",
+						"civic:1831",
+						"civic:1832",
+						"curated:POLE-M295",
+						"curated:POLE-S297",
+						"curated:POLE-F367",
+						"curated:POLE-D368",
+						"curated:POLE-L424",
+						"curated:POLE-P436",
+						"curated:POLE-M444",
+						"curated:POLE-A456",
+						"civic:1648",
+						"curated:POLD1-L474",
+						"curated:POLD1-S478"
+					]
+				},
+				{
+					"label": "MBD4",
+					"title": "a loss of MBD4, a DNA glycosylase of base excision repair",
+					"onlyHypermutated": true,
+					"ruleIds": ["curated:MBD4-trunc", "curated:MBD4-deepDel"]
+				}
+			]
+		}
 	}
 }
