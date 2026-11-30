@@ -47,7 +47,7 @@ export async function parseFusion({ line, genome, positionType }) {
 		position2 = Number.parseInt(t[1])
 		if (Number.isNaN(position2)) throw ': invalid C-term genomic position'
 		position2--
-		const e2 = invalidcoord(block.genome, chr2, position2, position2)
+		const e2 = invalidcoord(genome, chr2, position2, position2)
 		if (e2) throw 'C-term genomic position error: ' + e2
 	} else {
 		throw 'unknown positionType'
