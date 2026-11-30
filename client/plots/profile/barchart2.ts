@@ -382,7 +382,7 @@ export async function getPlotConfig(opts, app, _activeCohort) {
 		defaults.settings = { profileBarchart2: getDefaultProfilePlotSettings() }
 		let config = structuredClone(defaults)
 		config = copyMerge(config, opts)
-		config.settings.controls = { isOpen: false }
+		config.settings.controls = { isOpen: true }
 		const twlst: any[] = []
 		for (const profileComponent of config.plotByComponent) {
 			profileComponent.hasSubjectiveData = false

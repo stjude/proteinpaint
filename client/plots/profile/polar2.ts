@@ -233,6 +233,7 @@ class ProfilePolar2 extends profilePlot {
 
 	private drawTable(rows: TableCell[][]) {
 		const columns = [{ label: 'Color' }, { label: 'Module' }, { label: 'Score', align: 'center' }]
+		this.downloadTable = { columns, rows }
 		this.dom.tableDiv.selectAll('*').remove()
 		renderTable({
 			rows,
@@ -267,7 +268,7 @@ export async function getPlotConfig(opts: any, app: MassAppApi, _activeCohort: n
 		defaults.settings = { profilePolar2: settings }
 
 		const config = copyMerge(structuredClone(defaults), opts)
-		config.settings.controls = { isOpen: false }
+		config.settings.controls = { isOpen: true }
 		const twlst: any[] = []
 		for (const data of config.terms) {
 			data.score.q = { mode: 'continuous' }

@@ -106,11 +106,14 @@ tape('assertTemplateMapping - throws a clear error on each structural violation'
 
 /*
 A fake chartsInstance over a small termdb: root → component FContext → modules NC and DX.
-Only NC's "Care Access" has a Yes/No question; each module has an __Impression domain.
+NC's "Care Access" has a POC Yes/No question; DX's "Imaging" has only a SC Yes/No question, with no
+POC twin; each module has an __Impression domain.
 Unmodeled term ids throw, so a change in what makeChartBtnMenu queries surfaces here.
 */
 function fakeChartsInstance(mapping: TemplateMapping) {
-	const childrenById: { [id: string]: { id: string; name: string; isleaf?: boolean }[] } = {
+	const childrenById: {
+		[id: string]: { id: string; name: string; isleaf?: boolean; type?: string; subtype?: string }[]
+	} = {
 		FContext: [
 			{ id: 'NC', name: 'National Context' },
 			{ id: 'DX', name: 'Diagnostics' }
@@ -119,14 +122,21 @@ function fakeChartsInstance(mapping: TemplateMapping) {
 			{ id: 'NC__Care Access', name: 'Care Access' },
 			{ id: 'NC__Impression', name: 'Planning' }
 		],
-		DX: [{ id: 'DX__Impression', name: 'Planning' }]
+		'NC__Care Access': [{ id: 'POCNCQ1', name: 'Q1', isleaf: true, type: 'multivalue', subtype: 'YN Graph' }],
+		DX: [
+			{ id: 'DX__Imaging', name: 'Imaging' },
+			{ id: 'DX__Impression', name: 'Planning' }
+		],
+		DX__Imaging: [{ id: 'DXQ1', name: 'MRI', isleaf: true, type: 'categorical', subtype: 'YN Graph' }]
 	}
 	const termdbConfig = {
 		selectCohort: { values: [{ keys: ['full'] }] },
 		plotConfigByCohort: {
 			full: {
 				template3: mapping,
-				profileForms: { options: [{ name: 'Yes/No Barchart', subtype: 'YN Graph', templateKey: 'yesNo' }] }
+				profileForms: {
+					options: [{ name: 'Yes/No Barchart', subtype: 'YN Graph', templateKey: 'yesNo', hasSC: true }]
+				}
 			}
 		}
 	}
@@ -140,6 +150,7 @@ function fakeChartsInstance(mapping: TemplateMapping) {
 		},
 		getMultivalueTWs: async ({ parent_id }: { parent_id: string }) => {
 			if (parent_id == 'NC__Care Access') return [{ term: { subtype: 'YN Graph' } }]
+			if (parent_id == 'DX__Imaging') return []
 			throw new Error(`unmodeled getMultivalueTWs(${parent_id})`)
 		}
 	}
@@ -237,6 +248,51 @@ tape('makeChartBtnMenu - NEW (planned) templates are never rendered as chart lin
 	test.equal(holder.selectAll('.sja_filter_tag_btn').size(), 0, 'no chart link is rendered')
 	test.ok(holder.text().includes('No templates are currently available'), 'the empty message is shown')
 	test.equal(subtypeLookups, 0, 'no subtype lookup for a planned template')
+	if ((test as any)._ok) holder.remove()
+	test.end()
+})
+
+/* the validMapping() with a Yes/No template on Diagnostics / Imaging, a domain whose only Yes/No term is SC */
+function mappingWithSCOnlyDomain() {
+	const mapping = validMapping()
+	mapping.modules[1].domains.unshift({ domain: 'Imaging', forms: ['SC'], templates: { yesNo: 1 } })
+	return mapping
+}
+
+const yesNoChipDomains = (actions: any[], holder: any) => {
+	for (const c of holder.selectAll('.sja_filter_tag_btn').nodes() as HTMLElement[]) {
+		if (c.textContent?.startsWith('Yes/No')) c.click()
+	}
+	return actions.map(a => a.config.tw.term.id)
+}
+
+tape('makeChartBtnMenu - a SC-only Yes/No domain gets a chip when the option has SC items', async test => {
+	const chartsInstance = fakeChartsInstance(mappingWithSCOnlyDomain())
+	const actions: any[] = []
+	chartsInstance.app.dispatch = (action: unknown) => {
+		actions.push(action)
+	}
+	const holder = select('body').append('div')
+	await makeChartBtnMenu(holder, chartsInstance)
+	test.deepEqual(
+		yesNoChipDomains(actions, holder),
+		['NC__Care Access', 'DX__Imaging'],
+		'Yes/No opens both the POC domain and the SC-only domain'
+	)
+	if ((test as any)._ok) holder.remove()
+	test.end()
+})
+
+tape('makeChartBtnMenu - a SC-only domain gets no chip when the option has no SC items', async test => {
+	const chartsInstance = fakeChartsInstance(mappingWithSCOnlyDomain())
+	delete (chartsInstance.state.termdbConfig.plotConfigByCohort.full.profileForms.options[0] as any).hasSC
+	const actions: any[] = []
+	chartsInstance.app.dispatch = (action: unknown) => {
+		actions.push(action)
+	}
+	const holder = select('body').append('div')
+	await makeChartBtnMenu(holder, chartsInstance)
+	test.deepEqual(yesNoChipDomains(actions, holder), ['NC__Care Access'], 'only the POC domain has a Yes/No chip')
 	if ((test as any)._ok) holder.remove()
 	test.end()
 })

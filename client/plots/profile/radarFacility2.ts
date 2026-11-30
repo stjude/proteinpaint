@@ -273,15 +273,15 @@ class ProfileRadarFacility2 extends profilePlot {
 			showLines: true,
 			resize: true
 		})
-		this.addDifferenceNote(
-			`* Difference between site and aggregated scores. If bigger than 20 and positive shown in blue, if negative shown in red.`
-		)
+		const note = `* Difference between site and aggregated scores. If bigger than 20 and positive shown in blue, if negative shown in red.`
+		this.addDifferenceNote(note)
+		this.downloadTable = { columns, rows, note }
 		this.addFilterLegend()
 
 		this.legendG.append('text').attr('text-anchor', 'left').style('font-weight', 'bold').text('Legend')
 		if (hasFacilityData) {
 			const site = this.sampleData.site
-			this.addFacilityLegendItem(`${site.label} / ${site.value}`, 'blue', 0, 'none')
+			this.addFacilityLegendItem(site.label, 'blue', 0, 'none')
 			this.addFacilityLegendItem(this.config.score, 'gray', 1, '5, 5')
 		} else {
 			// Empty-state note — no single-site row available for the current filter.
@@ -447,7 +447,7 @@ export async function getPlotConfig(opts, app, _activeCohort) {
 		const settings = getDefaultProfilePlotSettings()
 		config.settings = {
 			profileRadarFacility2: settings,
-			controls: { isOpen: false }
+			controls: { isOpen: true }
 		}
 		const twlst: any[] = []
 		for (const row of config.terms) {

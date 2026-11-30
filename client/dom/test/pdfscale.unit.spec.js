@@ -64,3 +64,23 @@ tape('getPdfScale()', function (test) {
 
 	test.end()
 })
+
+tape('getPdfScale() with a reserved height', function (test) {
+	// A4 landscape in pt
+	const pageWidth = 841.89
+	const pageHeight = 595.28
+	const reservedHeight = 85 // 50 above the chart, 15 for a footnote, 20 below
+
+	const svgHeight = 900
+	const height = svgHeight * getPdfScale(pageWidth, pageHeight, 600, svgHeight, reservedHeight)
+	test.ok(
+		Math.abs(height - (pageHeight - reservedHeight)) < 0.01,
+		'should fit a height-limited chart in the page height that is not reserved'
+	)
+	test.equal(
+		getPdfScale(pageWidth, pageHeight, 600, 400, reservedHeight),
+		getPdfScale(pageWidth, pageHeight, 600, 400),
+		'should not change the scale of a chart that fits'
+	)
+	test.end()
+})
