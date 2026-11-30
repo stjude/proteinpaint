@@ -121,7 +121,6 @@ export class ChartRender {
 		/** Draw boxplots, incrementing by the total row height */
 
 		for (const plot of chart.plots) {
-			console.log(plot)
 			const g = dom.boxplots.append('g').attr('class', 'sjpp-boxplot-plot').attr('padding', '5px')
 			drawBoxplot({
 				bp: plot.boxplot,
