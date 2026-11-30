@@ -157,10 +157,7 @@ function runScenario(sc: Scenario) {
 			return
 		}
 
-		const allSamples = await get(server, '/termdb', reqs.getAllSamples)
-		test.deepEqual(sampleKeys(allSamples.body), [], `should not return sample names for for=getAllSamples`)
-
-		const forArray = await get(server, '/termdb', reqs['for[]=getAllSamples'])
+		const forArray = await get(server, '/termdb', reqs['for[]=convertSampleId'])
 		test.equal(forArray.body.error, 'invalid q.for', `should reject an array q.for`)
 
 		const byName = await get(server, '/termdb/getSamplesByName', base)
@@ -257,7 +254,7 @@ function runScenario(sc: Scenario) {
 			const headers = bearer(token)
 			const matrix = await get(server, '/termdb/matrix', base, headers)
 			test.equal(matrix.status, 401, `should respond with 401 for /termdb/matrix with ${label}`)
-			const samples = await get(server, '/termdb', sampleRequests(base).getAllSamples, headers)
+			const samples = await get(server, '/termdb/getSamplesByName', base, headers)
 			test.deepEqual(sampleKeys(samples.body), [], `should not return sample names with ${label}`)
 		}
 		test.end()
@@ -280,9 +277,6 @@ function runScenario(sc: Scenario) {
 			const res = await get(server, path, base, headers)
 			test.notEqual(res.status, 401, `should pass the auth middleware for ${path}`)
 		}
-
-		const allSamples = await get(server, '/termdb', reqs.getAllSamples, headers)
-		test.ok(sampleKeys(allSamples.body).length, `should return sample names for for=getAllSamples`)
 
 		const byName = await get(server, '/termdb/getSamplesByName', base, headers)
 		test.ok(sampleKeys(byName.body).length, `should return a sample name map for termdb/getSamplesByName`)
@@ -323,7 +317,7 @@ function runScenario(sc: Scenario) {
 			`should not return term values for termdb/singleSampleData without a subcohort selection`
 		)
 
-		const forArray = await get(server, '/termdb', reqs['for[]=getAllSamples'], headers)
+		const forArray = await get(server, '/termdb', reqs['for[]=convertSampleId'], headers)
 		test.equal(forArray.body.error, 'invalid q.for', `should still reject an array q.for`)
 
 		// TODO: userCanAccessDsData() in chat/search.ts only looks for a 'termdb' dsAuth entry, so an all-routes
@@ -356,8 +350,7 @@ function runScenario(sc: Scenario) {
 // the termdb requests that return sample-level data, keyed by a label for test messages
 function sampleRequests(base: string) {
 	return {
-		getAllSamples: `${base}&for=getAllSamples`,
-		'for[]=getAllSamples': `${base}&for[]=getAllSamples`,
+		'for[]=convertSampleId': `${base}&for[]=convertSampleId&inputs[]=2646`,
 		getsamplelist: `${base}&getsamplelist=1`,
 		getsamples: `${base}&getsamples=1`,
 		convertSampleId: `${base}&for=convertSampleId&inputs[]=2646`
