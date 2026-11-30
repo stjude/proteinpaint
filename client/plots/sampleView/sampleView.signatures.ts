@@ -162,6 +162,7 @@ export function renderSignatureFace(face: any, data: SignatureData) {
 			.style('height', '16px')
 		line
 			.append('div')
+			.attr('data-testid', 'sjpp-sampleview-signatures-name')
 			.style('flex', '1 1 auto')
 			.style('min-width', '0')
 			.style('white-space', 'nowrap')
@@ -195,7 +196,7 @@ export function renderSignatureFace(face: any, data: SignatureData) {
 export function renderSignatureTable(holder: any, data: SignatureData, fullNames: Map<string, string> = new Map()) {
 	const div = holder
 		.append('div')
-		.attr('data-testid', 'sjpp-sampleview-signatures')
+		.attr('data-testid', 'sjpp-sampleview-signatures-table')
 		.style('padding', '5px')
 		.style('font-size', '.9em')
 	if (data.rows.length) {
@@ -209,7 +210,7 @@ export function renderSignatureTable(holder: any, data: SignatureData, fullNames
 				.attr('data-testid', 'sjpp-sampleview-signatures-row')
 				.attr('title', `${row.name}${fullName ? `, ${fullName}` : ''}: ${formatValue(row.value)} (${share})`)
 			const td = () => tr.append('td').style('padding', '1px 10px 1px 0').style('white-space', 'nowrap')
-			td().style('color', TEXT_COLOR).text(row.name)
+			td().attr('data-testid', 'sjpp-sampleview-signatures-name').style('color', TEXT_COLOR).text(row.name)
 			// a full name longer than the width of a wide card is cut short, and shown in full in the tooltip of the row
 			td()
 				.attr('data-testid', 'sjpp-sampleview-signatures-fullname')
