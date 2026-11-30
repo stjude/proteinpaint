@@ -12,16 +12,45 @@ output: object representing this fusion
 
 import { invalidcoord } from '#shared/common.js'
 
+type FusionGene = {
+	/** gene symbol */
+	name: string
+	isoform: string
+	/** set when positionType=codon */
+	codon: number | null
+	/** set when positionType=rna */
+	rnaposition: number | null
+	/** chr and position are set when positionType=genomic; position is 0-based */
+	chr: string | null
+	position: number | null
+}
+
+type FusionPair = {
+	/** N-term gene */
+	a: FusionGene
+	/** C-term gene */
+	b: FusionGene
+	/** in-frame interstitial sequence between the two genes */
+	interstitial?: { aalen: number }
+}
+
+type Fusion = {
+	class: string
+	dt: number
+	isoform: string
+	pairlst: FusionPair[]
+}
+
 export async function parseFusion({ line, genome, positionType }) {
 	const l = line.split(',')
-	let codon1 = null,
-		codon2 = null,
-		rnapos1 = null,
-		rnapos2 = null,
-		chr1 = null,
-		chr2 = null,
-		position1 = null,
-		position2 = null
+	let codon1: null | number = null,
+		codon2: null | number = null,
+		rnapos1: null | number = null,
+		rnapos2: null | number = null,
+		chr1: null | string = null,
+		chr2: null | string = null,
+		position1: null | number = null,
+		position2: null | number = null
 	if (positionType == 'codon') {
 		codon1 = Number.parseInt(l[2].trim())
 		if (Number.isNaN(codon1)) throw 'N-term codon position is not integer'
@@ -56,7 +85,7 @@ export async function parseFusion({ line, genome, positionType }) {
 	const isoform1 = l[1].trim().toUpperCase()
 	const isoform2 = l[4].trim().toUpperCase()
 
-	const m = {
+	const m: Fusion = {
 		class: 'Fuserna', // common.mclassfusionrna,
 		dt: 2, // common.dtfusionrna,
 		isoform: isoform1,
