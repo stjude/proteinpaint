@@ -119,7 +119,9 @@ export class ChartRender {
 		settings: BoxPlotSettings
 	) {
 		/** Draw boxplots, incrementing by the total row height */
+
 		for (const plot of chart.plots) {
+			console.log(plot)
 			const g = dom.boxplots.append('g').attr('class', 'sjpp-boxplot-plot').attr('padding', '5px')
 			drawBoxplot({
 				bp: plot.boxplot,
@@ -129,7 +131,7 @@ export class ChartRender {
 				rowheight: settings.rowHeight,
 				labpad: settings.labelPad,
 				labColor: this.textColor,
-				testId: 'sjpp-boxplot-series-label-' + plot.seriesId
+				testId: 'sjpp-boxplot-series-label-' + plot.key
 			})
 
 			const transformStr = `translate(${plot.x}, ${plot.y})${settings.isVertical ? `, rotate(-90)` : ''}`
