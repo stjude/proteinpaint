@@ -1,1 +1,2 @@
-
+Features:
+- Sample view: a Mutation signature tile, for a dataset with a mutation signature term collection such as ASH, shows the signature values of the sample as horizontal bars, the most abundant on top; expanded, it lists every signature with its full name left of its bar, its share of the sum, and those of value 0
