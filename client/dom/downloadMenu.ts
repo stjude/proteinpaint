@@ -110,8 +110,10 @@ export async function downloadSVGsAsPdf(chartImages, filename, orientation, filt
 	doc.setFontSize(12)
 	const pageWidth = doc.internal.pageSize.getWidth()
 	const pageHeight = doc.internal.pageSize.getHeight()
+	const top = 50 // y of the first chart on a page, below its name
+	const bottomMargin = 20
 
-	let y = 50
+	let y = top
 	const x = 0.05 * pageWidth
 
 	for (const filterImgUrl of filterImgs) {
@@ -134,13 +136,14 @@ export async function downloadSVGsAsPdf(chartImages, filename, orientation, filt
 		if (chartImage.table) appendChartTable(svg, chartImage.table)
 		const svgWidth = svg.getAttribute('width')
 		const svgHeight = svg.getAttribute('height')
-		const scale = getPdfScale(pageWidth, pageHeight, svgWidth, svgHeight)
+		const footnoteHeight = chartImage.footnote ? 15 : 0
+		const scale = getPdfScale(pageWidth, pageHeight, svgWidth, svgHeight, top + footnoteHeight + bottomMargin)
 		const width = svgWidth * scale //convert to pt and fit to page size
 		const height = svgHeight * scale //convert to pt and fit to page size
 
-		if (y != 50 && y + height > pageHeight - 20) {
+		if (y != top && y + height + footnoteHeight > pageHeight - bottomMargin) {
 			doc.addPage()
-			y = 50
+			y = top
 		}
 		if (name.trim()) doc.text(name.length > 90 ? name.slice(0, 90) + '...' : name, x + 10, y - 20)
 		else y -= 20
@@ -175,7 +178,8 @@ function setRemFontSizesInPx(svg: SVGSVGElement) {
 	}
 }
 
-export function getPdfScale(pageWidth, pageHeight, svgWidth, svgHeight) {
+/* reservedHeight   page height in pt that the chart may not use, such as for margins and a footnote */
+export function getPdfScale(pageWidth, pageHeight, svgWidth, svgHeight, reservedHeight = 0) {
 	const ratio = 72 / 96 //convert px to pt
 	const width = svgWidth * ratio //convert to pt
 	const height = svgHeight * ratio //convert to pt
@@ -188,5 +192,5 @@ export function getPdfScale(pageWidth, pageHeight, svgWidth, svgHeight) {
 		scaleHeight = pageHeight / height
 	}
 	const scale = Math.min(scaleWidth, scaleHeight) * 0.9 //leave padding
-	return scale * ratio
+	return Math.min(scale * ratio, (pageHeight - reservedHeight) / svgHeight)
 }
