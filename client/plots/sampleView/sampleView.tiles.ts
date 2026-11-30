@@ -15,12 +15,13 @@ import {
 	renderWsiFace
 } from './sampleView.faces.ts'
 import { renderDriverFace, renderDriverTable } from './sampleView.drivers.ts'
+import { getSignatureCollection, getSignatureTool } from './sampleView.signatures.ts'
 
 /*********************************************************************
  * sampleView tool tiles
  *
  * One tile per tool that can show a sample's data, enabled by the
- * dataset's termdbConfig (.queries, .sampleView, .scatterplots). A tool loads its data once (null: no
+ * dataset's termdbConfig (.queries, .sampleView, .scatterplots, .termCollections). A tool loads its data once (null: no
  * data), then draws a cover of the tool on the card and, when the tile is
  * expanded, the full tool from the same data (faces: sampleView.faces.ts)
  *********************************************************************/
@@ -131,6 +132,8 @@ export function getSampleTools(termdbConfig: any): SampleTool[] {
 			renderExpanded: (holder, data) => renderDriverTable(holder, data)
 		})
 	}
+	const signatures = getSignatureCollection(termdbConfig)
+	if (signatures) tools.push(getSignatureTool(signatures))
 	for (const k in q.singleSampleGenomeQuantification || {}) {
 		tools.push({
 			key: 'ssgq:' + k,
