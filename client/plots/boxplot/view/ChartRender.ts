@@ -128,7 +128,8 @@ export class ChartRender {
 				scale: scale,
 				rowheight: settings.rowHeight,
 				labpad: settings.labelPad,
-				labColor: this.textColor
+				labColor: this.textColor,
+				testId: 'sjpp-boxplot-series-label-' + plot.seriesId
 			})
 
 			const transformStr = `translate(${plot.x}, ${plot.y})${settings.isVertical ? `, rotate(-90)` : ''}`
