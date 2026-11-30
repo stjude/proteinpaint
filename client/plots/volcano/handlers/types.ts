@@ -54,6 +54,20 @@ export type VolcanoColumn = {
 	value: (d: any) => string | number
 }
 
+/** The rows of a p-value table that splits each dot into several rows, such as a splicing cluster
+ * into its introns (see junction.ts). A row is matched back to the dot it came from, so hovering or
+ * clicking it still highlights that dot. */
+export type PValueTableRows = {
+	/** the columns of the table, whose value() reads a row of getRows(); effectIndex is the column drawn as a bar */
+	getColumns(run: VolcanoRunContext): { columns: VolcanoColumn[]; effectIndex: number }
+	/** the rows of one dot */
+	getRows(d: any, run: VolcanoRunContext): any[]
+	/** the default order of the rows, also of the downloaded table */
+	compare(a: any, b: any): number
+	/** how the rows are sorted, for the notes on a capped table */
+	sortedBy: string
+}
+
 /** A row of the tooltip of one dot: the label, which may hold html, and the value */
 export type TooltipRow = [string, string | number]
 
@@ -107,6 +121,9 @@ export type VolcanoHandler = {
 	getTableEffectColumn?(run: VolcanoRunContext): VolcanoColumn | undefined
 	/** the p-value table's columns between the effect size and the p-values */
 	getExtraColumns?(run: VolcanoRunContext): VolcanoColumn[]
+	/** A p-value table with rows finer than the dots, such as the introns of a splicing cluster. Left
+	 * out, the table has one row per dot, in the columns above, sorted by the effect size. */
+	pValueTableRows?: PValueTableRows
 	/** the tooltip of one dot, in order */
 	getTooltipRows(d: any, run: Omit<VolcanoRunContext, 'config'>, shared: SharedTooltipRows): TooltipRow[]
 

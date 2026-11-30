@@ -1,7 +1,7 @@
-import type { DiffSpliceRequest } from '#types'
+import type { DiffSpliceEntry, DiffSpliceIntron, DiffSpliceRequest } from '#types'
 import { DATermTypes as tt } from '../../diffAnalysis/enabledTermTypes'
 import { roundValueAuto } from '#shared/roundValue.js'
-import type { TooltipRow, VolcanoHandler } from './types'
+import type { PValueTableRows, TooltipRow, VolcanoHandler } from './types'
 import type { DSVolcanoSettings } from '../settings/Settings'
 import { countGroupSamples } from './shared'
 
@@ -21,6 +21,79 @@ export function scaleDsFilters(n: number): { minSamplesPerIntron: number; minSam
 	return {
 		minSamplesPerIntron: Math.max(5, Math.round(n * 0.02)),
 		minSamplesPerGroup: Math.max(3, Math.round(n * 0.01))
+	}
+}
+
+/** A row of the p-value table of introns */
+type IntronRow = {
+	intron: string
+	gene: string
+	events: string
+	splicing_class: string
+	/** null when either group's PSI is undefined */
+	delta_psi: number | null
+	/** the cluster's: the test is of the cluster, and leafcutter has no p of an intron */
+	p: number
+	fdr?: number
+}
+
+/* The p-value table of introns: a cluster splits into its introns that shift by more than the |ΔPSI|
+cutoff, and the rows are sorted by the intron's |ΔPSI|. 
+*/
+const intronTableRows: PValueTableRows = {
+	getColumns: () => ({
+		columns: [
+			{ label: 'Intron', value: (r: IntronRow) => r.intron },
+			{ label: 'Gene', value: (r: IntronRow) => r.gene },
+			{ label: 'Event', value: (r: IntronRow) => r.events },
+			{ label: 'ΔPSI', value: (r: IntronRow) => (r.delta_psi == null ? '' : roundValueAuto(r.delta_psi)) },
+			{ label: 'FDR', value: (r: IntronRow) => (r.fdr == null ? '' : roundValueAuto(r.fdr)) },
+			{ label: 'p-value', value: (r: IntronRow) => roundValueAuto(r.p) },
+			{ label: 'Splicing class', value: (r: IntronRow) => r.splicing_class }
+		],
+		effectIndex: 3
+	}),
+	getRows(d: DiffSpliceEntry, run) {
+		const cutoff = run.settings.deltaPsiCutoff ?? 0
+		const rows = d.introns?.length ? d.introns.map(i => getIntronRow(d, i)) : [getTopIntronRow(d)]
+		// strictly over the cutoff, as renderVolcano calls a dot significant
+		const shifted = rows.filter(r => r.delta_psi != null && Math.abs(r.delta_psi) > cutoff)
+		// a cluster that passed always has a row, also when rounding put its top intron under the cutoff
+		return shifted.length ? shifted : [rows.reduce((a, b) => (absDeltaPsi(b) > absDeltaPsi(a) ? b : a))]
+	},
+	compare: (a: IntronRow, b: IntronRow) => absDeltaPsi(b) - absDeltaPsi(a) || (a.fdr ?? 1) - (b.fdr ?? 1),
+	sortedBy: '|ΔPSI|'
+}
+
+function absDeltaPsi(r: IntronRow): number {
+	return r.delta_psi == null ? -1 : Math.abs(r.delta_psi)
+}
+
+function getIntronRow(d: DiffSpliceEntry, i: DiffSpliceIntron): IntronRow {
+	const [start, stop, splicing_class, gene, events, psi_control, psi_case] = i
+	return {
+		intron: `${d.chr}:${start}-${stop}`,
+		gene,
+		events,
+		splicing_class,
+		delta_psi: psi_control == null || psi_case == null ? null : psi_case - psi_control,
+		p: d.original_p_value,
+		fdr: d.adjusted_p_value
+	}
+}
+
+/** The row of the top intron, for a result cached before the clusters carried their introns. Its id
+ * is chr:start:stop:cluster[:class]. */
+function getTopIntronRow(d: DiffSpliceEntry): IntronRow {
+	const f = (d.top_intron || '').split(':')
+	return {
+		intron: f.length >= 3 ? `${f[0]}:${f[1]}-${f[2]}` : d.top_intron || d.cluster_id,
+		gene: d.genes || '',
+		events: d.events || '',
+		splicing_class: f[4] || '',
+		delta_psi: d.delta_psi,
+		p: d.original_p_value,
+		fdr: d.adjusted_p_value
 	}
 }
 
@@ -63,7 +136,7 @@ export const junctionHandler: VolcanoHandler = {
 
 	getRowNoun: () => 'clusters',
 	// both engines fit tw and tw2 as covariates
-	actions: ['confounders'],
+	actions: ['confounders', 'pValueTable'],
 	// a cluster is not a gene, and may map to several genes or none
 	gsea: false,
 
@@ -73,12 +146,8 @@ export const junctionHandler: VolcanoHandler = {
 		{ label: 'Gene(s)', value: d => d.genes || '' },
 		{ label: 'Events', value: d => d.events || '' }
 	],
-	getTableEffectColumn: () => ({ label: 'ΔPSI', value: d => roundValueAuto(d.delta_psi) }),
-	getExtraColumns: () => [
-		{ label: 'PSI (group 1)', value: d => roundValueAuto(d.psi_control) },
-		{ label: 'PSI (group 2)', value: d => roundValueAuto(d.psi_case) },
-		{ label: 'Junctions', value: d => d.n_junc }
-	],
+	// the p-value table lists introns, in columns of its own
+	pValueTableRows: intronTableRows,
 	getTooltipRows(d, _run, shared) {
 		const rows: TooltipRow[] = [['Cluster', d.cluster_id]]
 		// the gene(s) and events of the top intron

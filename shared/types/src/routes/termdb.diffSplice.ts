@@ -44,7 +44,22 @@ export type DiffSpliceEntry = DataEntry & {
 	chr: string
 	start: number
 	stop: number
+	/** Every tested intron of the cluster, for the p-value table of introns. Absent from results */
+	introns?: DiffSpliceIntron[]
 }
+
+/** One intron of a cluster: start and stop as in the intron id; splicing_class is the id's
+ * leafcutter2 annotation (PR, UP, NE, ...), and gene and events those of the intron, each "" when
+ * absent. An array rather than an object, as every tested cluster carries its introns. */
+export type DiffSpliceIntron = [
+	start: number,
+	stop: number,
+	splicing_class: string,
+	gene: string,
+	events: string,
+	psi_control: number | null,
+	psi_case: number | null
+]
 
 export type DiffSplicePreAnalysisResponse = {
 	data: { [groupName: string]: number }

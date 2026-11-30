@@ -77,7 +77,8 @@ try:
     _load_seconds = timer() - _t_load
 
     from diffSpliceCommon import (StageTimes, _available_cpus, _encode_covariates, _read_sample_list,
-                                  cluster_rows, get_intron_meta, main, read_h5_samples)
+                                  cluster_rows, get_intron_meta, introns_by_cluster, main,
+                                  read_h5_samples)
 
 except Exception as _import_error:
     json.dump({"ok": False,
@@ -412,6 +413,8 @@ def cmd_screen(args, return_data=False, stages=None):
                               "cluster": km["chr"].to_numpy() + ":" + clu_of_intron[keep],
                               "start": km["start"].astype(np.int64).to_numpy() - 1,
                               "stop": km["end"].astype(np.int64).to_numpy() - 1,
+                              "gene": intron_genes[keep],
+                              "events": intron_events[keep],
                               "psi_control": psi1,
                               "psi_case": psi2}).merge(intron_p, on="intron", how="inner")
 
@@ -506,7 +509,7 @@ def handle(req):
         out = out.head(top)
 
     body = {
-        "cluster_data": cluster_rows(out, "control", "case"),
+        "cluster_data": cluster_rows(out, "control", "case", introns_by_cluster(junctions)),
         "junctions_by_cluster": junctions_by_cluster(junctions, set(out["cluster"])),
         "num_controls": len(_read_sample_list(group1)),
         "num_cases": len(_read_sample_list(group2)),

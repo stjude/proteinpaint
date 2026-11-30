@@ -132,7 +132,14 @@ const spliceDot = {
 	psi_control: 0.1,
 	psi_case: 0.334,
 	n_junc: 3,
-	top_intron: 'chr2:20-40',
+	top_intron: 'chr2:20:40:clu_1:NE',
+	// [start, stop, splicing_class, gene, events, psi_control, psi_case]
+	introns: [
+		[20, 40, 'NE', 'GENEA,GENEB', 'SE,A3SS', 0.1, 0.334],
+		[20, 60, 'UP', 'GENEC', '', 0.5, 0.3],
+		// shifts by less than the |ΔPSI| cutoff
+		[30, 60, 'PR', '', '', 0.4, 0.366]
+	],
 	original_p_value: 0.003,
 	adjusted_p_value: 0.03
 }
@@ -405,28 +412,29 @@ tape('DMR scan tables', test => {
 })
 
 tape('splicing tables', test => {
-	const t = getTables('junction', [spliceDot], { method: 'leafcutter' }, {}, 'clu_1')
+	const t = getTables('junction', [spliceDot], { method: 'leafcutter', deltaPsiCutoff: 0.05 }, {}, 'clu_1')
 	test.deepEqual(
 		t.columns,
 		[
-			['Cluster', true, false],
-			['Gene(s)', true, false],
-			['Events', true, false],
+			['Intron', true, false],
+			['Gene', true, false],
+			['Event', true, false],
 			['ΔPSI', true, true],
-			['PSI (group 1)', true, false],
-			['PSI (group 2)', true, false],
-			['Junctions', true, false],
-			['Original p-value', true, false],
-			['Adjusted p-value', true, false]
+			['FDR', true, false],
+			['p-value', true, false],
+			['Splicing class', true, false]
 		],
-		'p-value table columns'
+		'p-value table columns, of introns'
 	)
 	test.deepEqual(
 		t.rows,
-		[['clu_1', 'GENEA,GENEB', 'SE,A3SS', r(0.234), r(0.1), r(0.334), 3, r(0.003), r(0.03)]],
-		'p-value table rows'
+		[
+			['chr2:20-40', 'GENEA,GENEB', 'SE,A3SS', r(0.334 - 0.1), r(0.03), r(0.003), 'NE'],
+			['chr2:20-60', 'GENEC', '', r(0.3 - 0.5), r(0.03), r(0.003), 'UP']
+		],
+		"a row per intron over the |ΔPSI| cutoff, sorted by |ΔPSI|, with the cluster's p-values"
 	)
-	test.deepEqual(t.rowKeys, ['clu_1'], 'rows keyed by cluster')
+	test.deepEqual(t.rowKeys, ['clu_1', 'clu_1'], 'the rows of introns are keyed by their cluster')
 	test.equal(t.highlighted, 1, 'a highlighted cluster is found by its key')
 	test.deepEqual(
 		t.hitColumns,
@@ -452,12 +460,44 @@ tape('splicing tables', test => {
 				['PSI (group 1)', r(0.1)],
 				['PSI (group 2)', r(0.334)],
 				['Junctions', 3],
-				['Top intron', 'chr2:20-40'],
+				['Top intron', 'chr2:20:40:clu_1:NE'],
 				['Original p-value', r(0.003)],
 				['Adjusted p-value', r(0.03)]
 			]
 		],
 		'tooltip'
+	)
+	test.end()
+})
+
+tape('splicing tables: sorted by |ΔPSI| across clusters, and a result without introns', test => {
+	const other = {
+		...spliceDot,
+		cluster_id: 'clu_2',
+		original_p_value: 0.0001,
+		adjusted_p_value: 0.001,
+		introns: [[100, 200, 'PR', 'GENED', 'IR', 0.6, 0.3]]
+	}
+	const t = getTables('junction', [spliceDot, other], { method: 'leafcutter', deltaPsiCutoff: 0.05 })
+	test.deepEqual(
+		t.rows.map(row => [row[0], row[3]]),
+		[
+			['chr2:100-200', r(0.3 - 0.6)],
+			['chr2:20-40', r(0.334 - 0.1)],
+			['chr2:20-60', r(0.3 - 0.5)]
+		],
+		'the introns of all clusters are sorted together by |ΔPSI|, not by cluster or FDR'
+	)
+	test.deepEqual(t.rowKeys, ['clu_2', 'clu_1', 'clu_1'], 'each row is keyed by its own cluster')
+
+	// a result cached before the clusters carried their introns
+	const noIntrons: any = { ...spliceDot, events: 'SE,A3SS' }
+	delete noIntrons.introns
+	const old = getTables('junction', [noIntrons], { deltaPsiCutoff: 0.05 })
+	test.deepEqual(
+		old.rows,
+		[['chr2:20-40', 'GENEA,GENEB', 'SE,A3SS', r(0.234), r(0.03), r(0.003), 'NE']],
+		'falls back to a row of the top intron'
 	)
 	test.end()
 })

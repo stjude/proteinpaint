@@ -83,7 +83,8 @@ try:
     _load_seconds = timer() - _t_load
 
     from diffSpliceCommon import (StageTimes, _available_cpus, _encode_covariates, _read_sample_list,
-                                  cluster_rows, get_intron_meta, main, read_h5_samples)
+                                  cluster_rows, get_intron_meta, introns_by_cluster, main,
+                                  read_h5_samples)
 
 except Exception as _import_error:
     json.dump({"ok": False,
@@ -1167,6 +1168,8 @@ def portal_tables(cluster_table, junc_table, intron_ids, intron_genes, intron_ev
     top = j.loc[j["deltapsi"].abs().fillna(-1).groupby(j["clu"], sort=False).idxmax()].set_index("clu")
     gene_of = dict(zip(intron_ids, intron_genes))
     events_of = dict(zip(intron_ids, intron_events))
+    j["gene"] = [gene_of.get(i, "") for i in j["intron"]]
+    j["events"] = [events_of.get(i, "") for i in j["intron"]]
     clusters = cluster_table.copy()
     clu = clusters.index.to_numpy()
     top_intron = top["intron"].reindex(clu).to_numpy()
@@ -1248,7 +1251,7 @@ def run_leafcutter(args):
     if truncated:
         out = out.head(args.top)
     body = {**body,
-            "cluster_data": cluster_rows(out, "control", "case"),
+            "cluster_data": cluster_rows(out, "control", "case", introns_by_cluster(junctions)),
             "junctions_by_cluster": junctions_by_cluster(junctions, set(out["cluster"])),
             "n_clusters_tested": n_tested,
             "n_significant_fdr05": n_sig,
@@ -1407,6 +1410,9 @@ def selftest():
                                               if k != hit["cluster_id"]),
         "deltaPSI is case minus control": 0.45 < abs(hit["delta_psi"]) < 0.75
         and abs(hit["delta_psi"] - (hit["psi_case"] - hit["psi_control"])) < 1e-9,
+        "the cluster row has its introns, with their class, gene and events":
+        [i[:5] for i in hit["introns"]] == [[1000, 1100, "NE", "GENE", "SE,A3SS"],
+                                            [1000, 1101, "NE", "GENE", "SE,A3SS"]],
         "the cluster row has its top intron's gene and events, and its span":
         hit["genes"] == "GENE" and hit["events"] == "SE,A3SS" and hit["n_junc"] == 2
         and (hit["start"], hit["stop"]) == (1000, 1101),

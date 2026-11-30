@@ -144,9 +144,14 @@ export class VolcanoInteractions {
 
 		/* Without a note, nothing in a capped file reveals that "how many were significant" is
 		unanswerable from it. Only reachable now when the full fetch is unavailable or fails. */
+		/* Counted in dots, not rows: a handler may split a dot into several rows, such as a splicing
+		cluster into its introns, and totalSignificantRows counts dots. */
+		const sortedBy = findVolcanoHandler(termType)?.pValueTableRows?.sortedBy || 'fold-change'
 		const cappedNote = (reason: string) =>
-			`Top ${rows.length.toLocaleString()} of ${this.totalSignificantRows.toLocaleString()} significant results, ` +
-			`selected by adjusted p-value and sorted by fold-change. This file is not the complete result set (${reason}).`
+			`Top ${(
+				this.data?.length ?? rows.length
+			).toLocaleString()} of ${this.totalSignificantRows.toLocaleString()} significant results, ` +
+			`selected by adjusted p-value and sorted by ${sortedBy}. This file is not the complete result set (${reason}).`
 
 		if (this.totalSignificantRows > rows.length) {
 			if (!this.fetchAllRows) subsetNote = cappedNote('complete set unavailable')

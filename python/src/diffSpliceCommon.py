@@ -298,11 +298,37 @@ class _CapturedIO:
         self._buf.close()
 
 
-def cluster_rows(df, name1, name2):
+def introns_by_cluster(junctions):
+    """Junction table -> {cluster id: [[start, stop, splicing_class, gene, events, psi_control,
+    psi_case], ...]}, for the volcano's table of introns.
+
+    `junctions` needs cluster (chr:clu_*), intron (the id), gene, events, psi_control and
+    psi_case. start and stop are as in the intron id, and splicing_class is its 5th field (PR,
+    UP, NE, ...), "" when the id has none. Arrays rather than objects, and PSI rounded to 4
+    decimals, because every tested cluster carries them.
+    """
+    def psi(v):
+        return round(float(v), 4) if np.isfinite(v) else None
+
+    def txt(v):
+        return v if isinstance(v, str) else ""
+
+    out = {}
+    for r in junctions[["cluster", "intron", "gene", "events", "psi_control", "psi_case"]].itertuples(
+            index=False):
+        f = r.intron.split(":")
+        out.setdefault(r.cluster, []).append(
+            [int(f[1]), int(f[2]), f[4] if len(f) > 4 else "", txt(r.gene), txt(r.events),
+             psi(r.psi_control), psi(r.psi_case)])
+    return out
+
+
+def cluster_rows(df, name1, name2, introns=None):
     """Cluster table -> DiffSpliceEntry rows.
 
     `df` needs cluster, genes, events, n_junc, p, fdr, deltapsi, top_intron, psi_<name1>,
-    psi_<name2>, chr, start, stop. genes and events are those of the top intron.
+    psi_<name2>, chr, start, stop. genes and events are those of the top intron. `introns` is
+    the output of introns_by_cluster(), and gives each row its introns.
     """
     def num(v, default=None):
         if v is None:
@@ -346,6 +372,7 @@ def cluster_rows(df, name1, name2):
             "chr": txt(r.get("chr")),
             "start": int(num(r.get("start"), 0)),
             "stop": int(num(r.get("stop"), 0)),
+            "introns": (introns or {}).get(cid, []),
         }
         rows.append(row)
     return rows

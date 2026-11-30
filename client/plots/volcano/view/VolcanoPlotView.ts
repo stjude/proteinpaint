@@ -446,7 +446,9 @@ export class VolcanoPlotView {
 				.style('font-size', '.8em')
 				.style('color', '#666')
 				.text(
-					`Showing top ${maxTableRows.toLocaleString()} of ${allRows.length.toLocaleString()} significant results (sorted by fold-change)`
+					`Showing top ${maxTableRows.toLocaleString()} of ${allRows.length.toLocaleString()} significant results (sorted by ${
+						this.handler.pValueTableRows?.sortedBy || 'fold-change'
+					})`
 				)
 		}
 		renderTable({
