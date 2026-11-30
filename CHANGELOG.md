@@ -23,6 +23,7 @@ Features:
 - Splice junction track: with two groups, its own or those of the methylation track, each junction's share of its gene's junction reads is compared by a Wilcoxon test, BH-adjusted over the junctions of the locus the browser was opened on, and the legend explains the test in plain language
 - Splice junction track: Details of a tested junction opens a violin of its share of the gene's junction reads beside the one of its read count
 - Genome browser: "Export SVG with legend" in the More menu draws the block's legend under the tracks as SVG text and shapes
+- Sample view: a Mutation signature tile, for a dataset with a mutation signature term collection such as ASH, shows the signature values of the sample as horizontal bars, the most abundant on top; expanded, it lists every signature with its full name left of its bar, its share of the sum, and those of value 0
 
 Fixes:
 - GRIN2: the top-genes table no longer shows a "GRIN2 top genes" label wherever the mouse hovers over it
