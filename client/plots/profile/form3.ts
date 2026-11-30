@@ -121,12 +121,13 @@ export async function makeChartBtnMenu(holder, chartsInstance, _chartType?) {
 		name: string
 		subtype?: string
 		templateKey?: string
+		hasSC?: boolean
 	}[]
-	const optionByTemplateKey = new Map<string, { name: string; subtype?: string }>()
+	const optionByTemplateKey = new Map<string, { name: string; subtype?: string; hasSC?: boolean }>()
 	const templateKeyBySubtype = new Map<string, string>()
 	for (const o of formsOptions) {
 		if (!o.templateKey) continue
-		optionByTemplateKey.set(o.templateKey, { name: o.name, subtype: o.subtype })
+		optionByTemplateKey.set(o.templateKey, { name: o.name, subtype: o.subtype, hasSC: o.hasSC })
 		if (o.subtype) templateKeyBySubtype.set(o.subtype, o.templateKey)
 	}
 
@@ -174,17 +175,29 @@ export async function makeChartBtnMenu(holder, chartsInstance, _chartType?) {
 		return p
 	}
 
-	// A domain's data-backed forms template keys, derived from its children's subtypes.
+	/*
+	A domain's data-backed forms template keys, derived from its children's subtypes: the multivalue
+	(POC) terms, and, for an option with hasSC, the other terms of that subtype, which profileForms
+	shows as SC-only items.
+	*/
 	const formsKeysByDomainId = new Map<string, Promise<Set<string>>>()
 	const getDomainFormsKeys = (domainId: string): Promise<Set<string>> => {
 		let p = formsKeysByDomainId.get(domainId)
 		if (!p) {
 			p = (async () => {
-				const twLst = await vocabApi.getMultivalueTWs({ parent_id: domainId })
+				const [twLst, children] = await Promise.all([
+					vocabApi.getMultivalueTWs({ parent_id: domainId }),
+					vocabApi.getTermChildren({ id: domainId }, cohortValuelst)
+				])
 				const keys = new Set<string>()
 				for (const tw of twLst || []) {
 					const key = tw?.term?.subtype && templateKeyBySubtype.get(tw.term.subtype)
 					if (key) keys.add(key)
+				}
+				for (const t of children?.lst || []) {
+					if (t.type == 'multivalue' || !t.subtype) continue
+					const key = templateKeyBySubtype.get(t.subtype)
+					if (key && optionByTemplateKey.get(key)?.hasSC) keys.add(key)
 				}
 				return keys
 			})()

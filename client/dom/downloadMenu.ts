@@ -1,10 +1,15 @@
 import { Menu, to_textfile } from '#dom'
-import { downloadSingleSVG, downloadAggregatedSVG } from '../common/svg.download.js'
+import { downloadSingleSVG, downloadAggregatedSVG, appendChartTable } from '../common/svg.download.js'
 
 /* if a callback is provided for the 3rd argument, 
 it displays "Text" option, call callback to generate text data and save to text file
 as the svg/pdf download only relies on <svg> element and no way to access text data
  */
+/*
+each chartImages[] entry is { name, svg, parent?, footnote?, table? }:
+	footnote   optional text, such as a copyright notice, drawn right-aligned below the chart
+	table      optional { columns, rows, note? } data table drawn below the chart, see appendChartTable()
+*/
 export class DownloadMenu {
 	menu: Menu
 	chartImages: any[]
@@ -64,7 +69,14 @@ export class DownloadMenu {
 				.text('Multiple SVG')
 				.on('click', () => {
 					for (const chart of this.chartImages)
-						downloadSingleSVG(chart.svg, chart.name.replace(/[^a-zA-Z0-9]/g, '_'), chart.svg.node(), chart.name)
+						downloadSingleSVG(
+							chart.svg,
+							chart.name.replace(/[^a-zA-Z0-9]/g, '_'),
+							chart.svg.node(),
+							chart.name,
+							chart.footnote,
+							chart.table
+						)
 					this.menu.hide()
 				})
 		}
@@ -118,6 +130,8 @@ export async function downloadSVGsAsPdf(chartImages, filename, orientation, filt
 			if (prop.startsWith('font')) svg.style[prop] = value
 		}
 		parent.appendChild(svg) //Added otherwise does not print, will remove later
+		setRemFontSizesInPx(svg)
+		if (chartImage.table) appendChartTable(svg, chartImage.table)
 		const svgWidth = svg.getAttribute('width')
 		const svgHeight = svg.getAttribute('height')
 		const scale = getPdfScale(pageWidth, pageHeight, svgWidth, svgHeight)
@@ -133,11 +147,32 @@ export async function downloadSVGsAsPdf(chartImages, filename, orientation, filt
 		svg.setAttribute('viewBox', `0 0 ${svgWidth} ${svgHeight}`)
 
 		await doc.svg(svg, { x, y, width, height })
+		if (chartImage.footnote) {
+			// optional text, such as a copyright notice, right-aligned below the chart
+			doc.setFontSize(8)
+			doc.text(chartImage.footnote, x + width, y + height + 12, { align: 'right' })
+			doc.setFontSize(12)
+		}
 		y = y + height + 50
 
 		parent.removeChild(svg)
 	}
 	doc.save(filename + '.pdf')
+}
+
+/*
+svg2pdf.js does not resolve rem font sizes and leaves that text out of the pdf, such as chart
+titles and axis labels, so rewrite them in px, from the page's root font size as on screen
+*/
+function setRemFontSizesInPx(svg: SVGSVGElement) {
+	const rootPx = parseFloat(window.getComputedStyle(document.documentElement).fontSize)
+	const toPx = (size: string | null) => (size?.trim().endsWith('rem') ? `${parseFloat(size) * rootPx}px` : null)
+	for (const el of [svg, ...svg.querySelectorAll<SVGElement>('*')]) {
+		const attr = toPx(el.getAttribute('font-size'))
+		if (attr) el.setAttribute('font-size', attr)
+		const style = toPx(el.style.fontSize)
+		if (style) el.style.fontSize = style
+	}
 }
 
 export function getPdfScale(pageWidth, pageHeight, svgWidth, svgHeight) {

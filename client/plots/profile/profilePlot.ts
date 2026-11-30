@@ -8,6 +8,13 @@ import { DownloadMenu } from '#dom/downloadMenu'
 import { importPlot } from '#plots/importPlot.js'
 import { PlotBase } from '../PlotBase.ts'
 import { type RxComponent } from '#rx'
+import type { TableCell } from '#dom'
+
+/** a chart's data table, drawn below the chart in downloads */
+export type DownloadTable = { columns: { label: string }[]; rows: TableCell[][]; note?: string }
+export type ProfileChartImage = { name: string; svg: any; footnote: string; table?: DownloadTable }
+
+export const COPYRIGHT_NOTE = '© 2025 St. Jude Children’s Research Hospital'
 /*
 
 The profilePlot is the base class for all the profile plots. It handles the common functionality such as setting controls, fetching data, and initializing the plot elements.
@@ -58,6 +65,8 @@ export abstract class profilePlot extends PlotBase implements RxComponent {
 	sampleData: any
 	filterG: any
 	filtersCount: any
+	/** set by plots that show a data table, to include it in downloads */
+	downloadTable?: DownloadTable
 
 	constructor(opts, type) {
 		super(opts)
@@ -313,7 +322,7 @@ export abstract class profilePlot extends PlotBase implements RxComponent {
 					settingsKey: 'isAggregate',
 					styles: { display: 'inline-block' },
 					options: [
-						{ label: this.state.site, value: false },
+						{ label: this.getSiteLabel(this.state.site), value: false },
 						{ label: 'Aggregate', value: true }
 					],
 					callback: isAggregate => {
@@ -529,7 +538,7 @@ export abstract class profilePlot extends PlotBase implements RxComponent {
 	}
 
 	addFilterLegend() {
-		const hasFilters = this.config.filterTWs.some(tw => this.settings[tw.term.id])
+		const hasFilters = this.config.filterTWs.some(tw => this.hasFilterValue(this.settings[tw.term.id]))
 		const title = hasFilters ? 'Filters' : 'No filter applied'
 		this.filterG
 			.attr('font-size', '0.9em')
@@ -538,7 +547,17 @@ export abstract class profilePlot extends PlotBase implements RxComponent {
 			.style('font-weight', 'bold')
 			.text(`${title} (n=${this.data.n})`)
 			.attr('transform', `translate(0, -5)`)
-		for (const tw of this.config.filterTWs) this.addFilterLegendItem(tw.term.name, this.settings[tw.term.id])
+		for (const tw of this.config.filterTWs) {
+			const value = this.settings[tw.term.id]
+			// the site filter holds site ids; show the site names
+			const isSites = tw.term.id == this.config.facilityTW.term.id && Array.isArray(value)
+			this.addFilterLegendItem(tw.term.name, isSites ? value.map(id => this.getSiteLabel(id)) : value)
+		}
+	}
+
+	/* a site's name, or its id when the site is not in the current site list */
+	getSiteLabel(id: string) {
+		return this.sites?.find(s => s.value == id)?.label || id
 	}
 
 	addFilterLegendItem(filter, value) {
@@ -622,24 +641,20 @@ export abstract class profilePlot extends PlotBase implements RxComponent {
 		api.getChartImages = () => this.getChartImages()
 	}
 
-	getChartImages() {
+	getChartImages(): ProfileChartImage[] {
 		const plots: any[] = Object.values(this.components.plots)
-		const note = '© 2025 St. Jude Children’s Research Hospital'
-		let name = plots.length > 0 ? 'Original' : ''
-		name += ` ${note}`
-		const charts = [{ name, svg: this.dom.svg }]
+		const name = plots.length > 0 ? 'Original' : ''
+		const charts: ProfileChartImage[] = [
+			{ name, svg: this.dom.svg, footnote: COPYRIGHT_NOTE, table: this.downloadTable }
+		]
 		let i = 1
 		for (const plot of plots) {
 			//Adding comparison plots
 			const chartImages = plot.getChartImages()
 
 			for (const chartImage of chartImages) {
-				const svg = chartImage.svg
-				const name =
-					chartImages.length > 1
-						? `Comparison ${i}. ${chartImage.name} ${note}`
-						: `Comparison ${chartImage.name} ${note}`
-				charts.push({ name, svg })
+				const name = chartImages.length > 1 ? `Comparison ${i}. ${chartImage.name}` : `Comparison ${chartImage.name}`
+				charts.push({ ...chartImage, name })
 			}
 			i++
 		}

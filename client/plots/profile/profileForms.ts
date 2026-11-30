@@ -1,10 +1,15 @@
 import { getCompInit, copyMerge } from '../../rx/index.js'
-import { getProfilePlotConfig, profilePlot, getDefaultProfilePlotSettings } from './profilePlot.js'
+import {
+	getProfilePlotConfig,
+	profilePlot,
+	getDefaultProfilePlotSettings,
+	COPYRIGHT_NOTE,
+	type ProfileChartImage
+} from './profilePlot.js'
 import { fillTermWrapper, fillTwLst } from '#termsetting'
 import { axisBottom, axisTop } from 'd3-axis'
 import { scaleLinear as d3Linear } from 'd3-scale'
 import { select } from 'd3-selection'
-import type { Selection } from 'd3-selection'
 import 'd3-transition'
 import { Tabs } from '../../dom/toggleButtons.js'
 import { roundValueAuto } from '#shared'
@@ -515,15 +520,14 @@ export class profileForms extends profilePlot {
 	instead, keyed by the group label so a multi-card module downloads sensibly. The Likert/YesNo
 	path still draws into this.dom.svg, so it keeps the base behavior.
 	*/
-	getChartImages() {
+	getChartImages(): ProfileChartImage[] {
 		if (!this.isImpressionDomain) return super.getChartImages()
-		const note = '© 2025 St. Jude Children’s Research Hospital'
-		const charts: { name: string; svg: Selection<SVGSVGElement, unknown, null, undefined> }[] = []
+		const charts: ProfileChartImage[] = []
 		this.dom.impressionDiv.selectAll('.sjpp-impression-card').each(function (this: HTMLElement) {
 			const card = select(this)
 			const label = card.attr('data-group-label') || ''
 			card.selectAll<SVGSVGElement, unknown>('svg').each(function (this: SVGSVGElement) {
-				charts.push({ name: `${label} ${note}`.trim(), svg: select(this) })
+				charts.push({ name: label, svg: select(this), footnote: COPYRIGHT_NOTE })
 			})
 		})
 		return charts
@@ -965,7 +969,7 @@ export async function getPlotConfig(opts, app, _activeCohort) {
 export function getDefaultProfileFormsSettings() {
 	const settings = {
 		controls: {
-			isOpen: false
+			isOpen: true
 		},
 		profileForms: { svgw: 420, svgh: 480 }
 	}
