@@ -1,6 +1,7 @@
 import { authApi } from '#src/auth.js'
 import { protectedRoutes } from '#src/auth/protectedRoutes.ts'
 import { validGenomeDs, validStringArr } from '#routes/common.ts'
+import { getSamplesByName, isAllowedByDsHook } from '#routes/termdb.getSamplesByName.ts'
 import type { RouteApi, RoutePayload, TermdbSingleSampleDataRequest, TermdbSingleSampleDataResponse } from '#types'
 
 /*
@@ -10,7 +11,9 @@ import type { RouteApi, RoutePayload, TermdbSingleSampleDataRequest, TermdbSingl
  - has the sample annotation query, ds.cohort.termdb.q.getSingleSampleData(), which a dataset with a termdb db has
  - supports one of the charts that request the values, for the cohort and the auth info of the request, as
    resolved for the chart buttons of termdbConfig.supportedChartTypes
- - can display sample data to the request, see authApi.canDisplaySampleIds()
+ - can display sample data to the request, see canGetSampleData(): as decided by the dataset's
+   ds.cohort.termdb.canGetSingleSampleData() when supplied, for a sample that termdb/getSamplesByName lists for the
+   request, otherwise by authApi.canDisplaySampleIds()
 */
 
 export const payload: RoutePayload = {
@@ -21,7 +24,8 @@ export const payload: RoutePayload = {
 
 export const api: RouteApi = {
 	endpoint: 'termdb/singleSampleData',
-	middlewares: [protectedRoutes.termdb, protectedRoutes.samples],
+	// the handler calls canGetSampleData(), which requires a login unless the dataset supplies canGetSingleSampleData()
+	middlewares: [protectedRoutes.samples],
 	methods: { get: payload, post: payload }
 }
 
@@ -52,16 +56,35 @@ function init({ genomes }) {
 				!isCallerChartSupported(q, tdb, authApi.getNonsensitiveInfo(req))
 			)
 				throw { status: 403, message: 'not supported on this dataset' }
-			if (!authApi.canDisplaySampleIds(req, ds))
+			if (!(await canGetSampleData(req, ds)))
 				throw { status: 401, message: 'Requires sign in to access the sample data' }
 			// also applies ds.cohort.termdb.checkAccessToSampleData{}
 			result = await tdb.q.getSingleSampleData(q, ds)
 		} catch (e: any) {
 			if (e.stack) console.log(e.stack)
 			result = { status: e.status || 400, error: e.message || e }
+			res.status(result.status)
 		}
 		res.send(result)
 	}
+}
+
+/** whether the request may read the values of q.sampleId: the dataset decides with
+ * ds.cohort.termdb.canGetSingleSampleData(), when supplied, and then only for a sample that termdb/getSamplesByName
+ * lists for the request; otherwise authApi.canDisplaySampleIds() decides */
+export async function canGetSampleData(req: any, ds: any): Promise<boolean> {
+	const canGetSingleSampleData = ds.cohort?.termdb?.canGetSingleSampleData
+	if (!canGetSingleSampleData) return authApi.canDisplaySampleIds(req, ds)
+	if (!(await isAllowedByDsHook(req, canGetSingleSampleData))) return false
+	return await isListedSample(req.query, ds)
+}
+
+/** whether termdb/getSamplesByName lists the sample of the request: a sample passing q.filter, which includes the
+ * dataset's getAdditionalFilter() for the request, or an ancestor of one, such as its patient */
+export async function isListedSample(q: any, ds: any): Promise<boolean> {
+	// a copy, as getSamplesByName() sets the sample mapping keys of its q
+	const samples = await getSamplesByName({ ...q }, ds)
+	return Object.values(samples).some(s => Number(s.id) === q.sampleId)
 }
 
 /** whether the dataset supports a chart that requests the values of a sample, for the cohort of the request and

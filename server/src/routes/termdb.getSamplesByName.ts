@@ -59,16 +59,31 @@ function init({ genomes }) {
 }
 
 /** whether the request may list sample names: the dataset decides with ds.cohort.termdb.canGetSamplesByName(),
- * when supplied, otherwise authApi.canDisplaySampleIds() does. The hook gets req.query, whose q.filter already
- * includes the dataset's getAdditionalFilter() for the request; fails closed, so that only a returned or resolved
- * true allows */
+ * when supplied, otherwise authApi.canDisplaySampleIds() does. Also called by termdb/relatedSamples, which lists
+ * the same samples */
 export async function canListSamples(req: any, ds: any): Promise<boolean> {
 	const canGetSamplesByName = ds.cohort?.termdb?.canGetSamplesByName
 	if (!canGetSamplesByName) return authApi.canDisplaySampleIds(req, ds)
+	return await isAllowedByDsHook(req, canGetSamplesByName)
+}
+
+/** whether a dataset hook that is used in place of authApi.canDisplaySampleIds(), such as
+ * ds.cohort.termdb.canGetSamplesByName(), allows the request. The hook gets req.query, whose q.filter already
+ * includes the dataset's getAdditionalFilter() for the request. Fails closed: denies when the termdb routes are
+ * forbidden for the request, as the sampleView chart support does, and allows only a returned or resolved true.
+ * info: the auth info of the request, default from authApi.getNonsensitiveInfo(req) */
+export async function isAllowedByDsHook(
+	req: any,
+	hook: (q: any) => boolean | Promise<boolean>,
+	info?: { forbiddenRoutes?: string[] }
+): Promise<boolean> {
 	try {
+		const forbiddenRoutes = (info || authApi.getNonsensitiveInfo(req))?.forbiddenRoutes
+		if (!Array.isArray(forbiddenRoutes) || forbiddenRoutes.includes('termdb') || forbiddenRoutes.includes('*'))
+			return false
 		// awaited, so that a sync or async hook is supported, and a rejected Promise of an async hook is caught here
 		// like a sync throw, instead of being left unhandled; strict comparison, so that a truthy non-boolean does not allow
-		return (await canGetSamplesByName(req.query)) === true
+		return (await hook(req.query)) === true
 	} catch (e: any) {
 		console.log(e?.stack || e)
 		return false

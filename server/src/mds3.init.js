@@ -306,6 +306,8 @@ export async function validate_termdb(ds) {
 	}
 	if (tdb.canGetSamplesByName && typeof tdb.canGetSamplesByName != 'function')
 		throw 'tdb.canGetSamplesByName not function'
+	if (tdb.canGetSingleSampleData && typeof tdb.canGetSingleSampleData != 'function')
+		throw 'tdb.canGetSingleSampleData not function'
 
 	// after the init above, since it may need the db connection and tables
 	validateCheckAccessToSampleData(ds)

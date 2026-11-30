@@ -2258,8 +2258,17 @@ export type Termdb = {
 	 * req.query as processed through app middleware: auth info at q.__protected__ (clientAuthResult, isUserLoggedIn),
 	 * and q.filter, which already includes this dataset's getAdditionalFilter() for the request, so that only the
 	 * samples passing it are listed. May be async. Return or resolve to true to allow; any other value, a thrown error
-	 * or a rejection denies, and the route responds with no samples. */
+	 * or a rejection denies, and the route responds with no samples. Also decides for termdb/relatedSamples, which
+	 * lists the samples related to a sample for the sample view. Not called when the termdb routes are forbidden for
+	 * the request, which is denied. */
 	canGetSamplesByName?: (q: any) => boolean | Promise<boolean>
+	/** (server-side) decides if a termdb/singleSampleData request may read the dictionary term values of a sample, for
+	 * the sample view, in place of the default authApi.canDisplaySampleIds(). Receives req.query the same as
+	 * canGetSamplesByName(), and returns the same way. When it allows, only a sample that termdb/getSamplesByName lists
+	 * for the request is given: a sample passing q.filter, which includes getAdditionalFilter(), or an ancestor of one.
+	 * termdb/config also calls it with its request, to tell the client whether the sample view may request the data
+	 * without a login. Supply canGetSamplesByName() as well, so that the sample view can list the samples. */
+	canGetSingleSampleData?: (q: any) => boolean | Promise<boolean>
 	/** Exempts this dataset from the request-level gene/isoform name check that rejects a name
 	 * the genome gene db does not know (see server/src/geneRefValidation.ts). true exempts every
 	 * checked term type; an array exempts the named ones. For a dataset whose data declares names

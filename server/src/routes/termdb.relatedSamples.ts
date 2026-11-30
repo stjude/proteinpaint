@@ -1,6 +1,5 @@
-import { authApi } from '#src/auth.js'
 import { protectedRoutes } from '#src/auth/protectedRoutes.ts'
-import { getSamplesByName } from '#routes/termdb.getSamplesByName.ts'
+import { canListSamples, getSamplesByName } from '#routes/termdb.getSamplesByName.ts'
 import { ROOT_SAMPLE_TYPE } from '#shared/terms.js'
 import { validGenomeDs } from '#routes/common.ts'
 import type {
@@ -14,7 +13,8 @@ import type {
 /*
  termdb/relatedSamples — the samples related to a sample, for the sample view: the samples under its root sample
  (e.g. a patient's primary, PDX and CSF samples), and the root sample. Only the samples passing q.filter are
- included, as the sample list of termdb/getSamplesByName gives them, so that both list the same samples.
+ included, as the sample list of termdb/getSamplesByName gives them, so that both list the same samples. The request
+ may read them as decided for termdb/getSamplesByName, see canListSamples().
 */
 
 export const payload: RoutePayload = {
@@ -25,7 +25,8 @@ export const payload: RoutePayload = {
 
 export const api: RouteApi = {
 	endpoint: 'termdb/relatedSamples',
-	middlewares: [protectedRoutes.termdb, protectedRoutes.samples],
+	// the handler calls canListSamples(), which requires a login unless the dataset supplies canGetSamplesByName()
+	middlewares: [protectedRoutes.samples],
 	methods: { get: payload, post: payload }
 }
 
@@ -47,11 +48,12 @@ function init({ genomes }) {
 			const q = req.query
 			const ds = genomes[q.genome]?.datasets?.[q.dslabel]
 			if (!ds) throw 'invalid genome or dataset'
-			if (!authApi.canDisplaySampleIds(req, ds)) throw { status: 401, message: 'Requires sign in to access samples' }
+			if (!(await canListSamples(req, ds))) throw { status: 401, message: 'Requires sign in to access samples' }
 			result = await getRelatedSamples(q, ds)
 		} catch (e: any) {
 			if (e.stack) console.log(e.stack)
 			result = { status: e.status || 400, error: e.message || e }
+			res.status(result.status)
 		}
 		res.send(result)
 	}

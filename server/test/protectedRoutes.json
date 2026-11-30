@@ -29,7 +29,6 @@
 		"minSampleSize"
 	],
 	"termdb/relatedSamples": [
-		"termdb",
 		"samples"
 	],
 	"termdb/sampleOutliers": [
@@ -41,7 +40,6 @@
 		"minSampleSize"
 	],
 	"termdb/singleSampleData": [
-		"termdb",
 		"samples"
 	],
 	"termdb/survival": [
