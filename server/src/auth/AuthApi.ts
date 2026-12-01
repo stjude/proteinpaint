@@ -4,7 +4,6 @@ import { type AuthInterface, type ProtectedRouteMiddlewares } from '../auth.ts'
 import { Auth, assertStringOrUndefined, getCredSessionEntry, getStringArray } from './Auth.ts'
 import { setAuthMiddleware, getProtectedRouteMiddlewares, getSampleLogin } from './AuthMiddleWare.ts'
 import { setAuthRoutes } from './AuthRoutes.ts'
-import { FILTER_TAG } from './addedFilter.ts'
 import { sleep } from '../utils.js'
 
 // const authRouteByCredType = {
@@ -12,8 +11,13 @@ import { sleep } from '../utils.js'
 // 	jwt: '/jwt-status'
 // }
 
+// the tag of a filter that was added by mayAdjustFilter(). It labels the filter for the code that
+// reads it, such as the client code that gets it as termdbConfig.authFilter
+const FILTER_TAG = 'termLevelAuthFilter'
+
 // the filter objects that were added by mayAdjustFilter(). An added filter is identified by this set,
-// and not by its FILTER_TAG, which is also kept by a copy of the filter
+// and not by its FILTER_TAG, which is also kept by a copy of the filter: a filter with the tag in the
+// filter of a request is kept as any other filter of the request, with its entries
 const addedFilters = new WeakSet()
 
 // returns true if a tvs in the filter tree has a term.id in termIds[],

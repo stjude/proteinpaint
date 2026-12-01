@@ -1598,7 +1598,7 @@ tape(
 
 tape('AuthApi.mayAdjustFilter: a tag on a request filter is not treated as an added filter', function (test) {
 	test.timeoutAfter(500)
-	test.plan(9)
+	test.plan(13)
 
 	const { authApi } = makeAuthApi()
 	const tag = 'termLevelAuthFilter'
@@ -1646,11 +1646,30 @@ tape('AuthApi.mayAdjustFilter: a tag on a request filter is not treated as an ad
 	authApi.mayAdjustFilter(q4, ds as any, undefined)
 	test.deepEqual(q4.filter.lst, [returnedFilter, rootFilter], 'should join the auth filter to a tagged root filter')
 
+	// a tagged 'and' root filter with entries
+	const tvs2 = { type: 'tvs', tvs: { term: { id: 'sex' }, values: [] } }
+	const q6: any = { __protected__: __protected__(), filter: { type: 'tvslst', tag, join: 'and', lst: [tvs, tvs2] } }
+	authApi.mayAdjustFilter(q6, ds as any, undefined)
+	test.deepEqual(q6.filter.lst, [tvs, tvs2, returnedFilter], 'should keep the entries of a tagged root filter')
+	// a tagged entry with entries
+	const entry = { type: 'tvslst', tag, join: 'or', lst: [tvs, tvs2] }
+	const q7: any = { __protected__: __protected__(), filter: { type: 'tvslst', join: 'and', lst: [entry, tvs] } }
+	authApi.mayAdjustFilter(q7, ds as any, undefined)
+	test.deepEqual(q7.filter.lst, [entry, tvs, returnedFilter], 'should keep a tagged entry and its entries')
+
 	// without an auth filter
 	returnedFilter = undefined
 	const q5: any = { __protected__: __protected__(), filter: { type: 'tvslst', join: 'and', lst: [taggedEntry(), tvs] } }
 	authApi.mayAdjustFilter(q5, ds as any, undefined)
 	test.equal(q5.filter.lst.length, 2, 'should keep a tagged entry when there is no auth filter')
+	const q8: any = { __protected__: __protected__(), filter: { type: 'tvslst', tag, join: 'and', lst: [tvs, tvs2] } }
+	const filter8 = structuredClone(q8.filter)
+	authApi.mayAdjustFilter(q8, ds as any, undefined)
+	test.deepEqual(q8.filter, filter8, 'should keep a tagged root filter when there is no auth filter')
+	// a second call with an auth filter
+	returnedFilter = authFilter()
+	authApi.mayAdjustFilter(q8, ds as any, undefined)
+	test.deepEqual(q8.filter.lst, [tvs, tvs2, returnedFilter], 'should add the auth filter to it on a later call')
 	test.end()
 })
 

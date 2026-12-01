@@ -1,4 +1,3 @@
-import { removeAddedFilterCopies } from './addedFilter.ts'
 import { normalizeReqPath, getNonStringAuthParam, getCredSessionEntry, getStringArray } from './Auth.ts'
 
 // these server routes should not be protected by default,
@@ -113,8 +112,6 @@ export function setAuthMiddleware(app, genomes, authApi, auth) {
 				// it will add the stricted additional filter by default for any downstream code from here;
 				// later, any server route or downstream code may call authApi.mayAdjustFilter() again to
 				// loosen the additional filter, to consider fewer tvs terms based on route-specific payloads or aggregation logic
-				const hasAddedFilter = !!ds.cohort?.termdb?.getAdditionalFilter
-				if (hasAddedFilter) removeAddedFilterCopies(req.query)
 				authApi.mayAdjustFilter(req.query, ds)
 
 				// Re-apply the auth-filter injection to the nested daRequest
@@ -129,7 +126,6 @@ export function setAuthMiddleware(app, genomes, authApi, auth) {
 				// pipeline doesn't crash before route-level validation runs.
 				const daRequest = req.query.daRequest
 				if (daRequest && typeof daRequest === 'object') {
-					if (hasAddedFilter) removeAddedFilterCopies(daRequest)
 					daRequest.__protected__ = req.query.__protected__
 					authApi.mayAdjustFilter(daRequest, ds)
 					delete daRequest.__protected__

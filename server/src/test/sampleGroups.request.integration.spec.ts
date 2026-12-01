@@ -429,10 +429,12 @@ tape('termdb/dataAvailability invalid groups', async test => {
 })
 
 /* The dataset's sample filter has a tag when it is added to the filter of a request. A filter with the
-same tag in a request is not the added filter, whatever its place in the request filter. */
+same tag in a request is not the added filter, whatever its place in the request filter: it selects
+samples as the same filter without the tag. */
 tape('getsamplelist of a request filter with a tagged filter, by role', async test => {
 	test.timeoutAfter(30000)
-	const tagged = { type: 'tvslst', tag: 'termLevelAuthFilter', in: true, join: '', lst: [] }
+	const tag = 'termLevelAuthFilter'
+	const tagged = { type: 'tvslst', tag, in: true, join: '', lst: [] }
 	const noSample = {
 		type: 'tvs',
 		tvs: { term: { id: 'sex', type: 'categorical' }, values: [{ key: 'no such value' }] }
@@ -440,7 +442,17 @@ tape('getsamplelist of a request filter with a tagged filter, by role', async te
 	const filters = {
 		'an entry of a root filter with in=false': { type: 'tvslst', in: false, join: 'and', lst: [tagged, noSample] },
 		"an entry of an 'or' root filter": { type: 'tvslst', in: true, join: 'or', lst: [tagged, sexFilter('1')] },
-		'the root filter': { ...sexFilter('1'), tag: tagged.tag },
+		'the root filter': { ...sexFilter('1'), tag },
+		'a root filter with two entries': {
+			type: 'tvslst',
+			tag,
+			in: true,
+			join: 'and',
+			lst: [
+				sexFilter('1').lst[0],
+				{ type: 'tvslst', tag, in: true, join: 'or', lst: [noSample, sexFilter('1').lst[0]] }
+			]
+		},
 		'a nested entry': {
 			type: 'tvslst',
 			in: true,
@@ -448,6 +460,9 @@ tape('getsamplelist of a request filter with a tagged filter, by role', async te
 			lst: [sexFilter('1').lst[0], { type: 'tvslst', in: false, join: 'and', lst: [tagged, noSample] }]
 		}
 	}
+	// a copy of the filter without the tags
+	const untag = (filter: any) =>
+		JSON.parse(JSON.stringify(filter), (key, value) => (key == 'tag' && value == tag ? undefined : value))
 	const getIds = async (jwt: string, filter?: any) => {
 		const res = await post('/termdb', { genome, dslabel, embedder, getsamplelist: 1, filter }, bearer(jwt))
 		if (Array.isArray(res.body)) return res.body.map(s => s.id).sort((a, b) => a - b)
@@ -465,6 +480,11 @@ tape('getsamplelist of a request filter with a tagged filter, by role', async te
 			const ids = await getIds(jwt, filter)
 			if (!ids) return test.end()
 			test.ok(ids.length, `should list samples for a tagged filter as ${label}, for role='${role}'`)
+			test.deepEqual(
+				ids,
+				await getIds(jwt, untag(filter)),
+				`should list the samples of the filter without the tag, for a tagged filter as ${label}, for role='${role}'`
+			)
 			test.deepEqual(
 				ids.filter(id => !all.includes(id)),
 				[],
