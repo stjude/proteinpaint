@@ -1,6 +1,6 @@
 import type { RoutePayload, RouteApi } from '#types'
 import type { CategoriesRequest, CategoriesResponse } from '#types'
-import type { ReqQueryAddons } from '../../routes/types.ts'
+import type { ReqQueryAddons } from './types.ts'
 import { getOrderedLabels } from '#src/termdb.barchart.js'
 import { getData } from '#src/termdb.matrix.js'
 import { getSelfBreakpoint, getPartnerBreakpoints } from '#src/svfusion.breakpoint.ts'

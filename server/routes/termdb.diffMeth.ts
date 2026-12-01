@@ -29,7 +29,7 @@ import {
 	sampleFilterScope,
 	type SampleGroups
 } from '#src/utils/sampleGroups.ts'
-import type { DmCacheResult } from './types.ts'
+import type { DmCacheResult } from '../src/routes/types.ts'
 
 // a module-local copy, since serverconfig.cachedir is deleted before the server starts listening
 const cachedir = serverconfig.cachedir

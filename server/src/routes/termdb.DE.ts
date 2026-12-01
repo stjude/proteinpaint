@@ -25,7 +25,7 @@ import {
 	sampleFilterScope,
 	type SampleGroups
 } from '#src/utils/sampleGroups.ts'
-import type { DeCacheResult } from '../../routes/types.ts'
+import type { DeCacheResult } from './types.ts'
 import { matchedSamplelst, eligibleMethylationSamples } from '#src/utils/methylationMatrix.ts'
 import { genomes } from '#src/initGenomesDs.js'
 import { GENE_EXPRESSION, ISOFORM_EXPRESSION } from '#types'
