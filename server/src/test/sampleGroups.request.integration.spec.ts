@@ -495,6 +495,37 @@ tape('getsamplelist of a request filter with a tagged filter, by role', async te
 	test.end()
 })
 
+/* The mutations of a sample (termdb/singleSampleMutation) are for a sample that the dataset's sample filter lists
+for the role. TermdbTest has the mutations of the sample '3304', with the id 88, and none of the sample '1', with
+the id 1: the role with the filter reads the samples with an id up to 50. */
+tape('termdb/singleSampleMutation of a sample, by role', async test => {
+	test.timeoutAfter(30000)
+	const get = async (role: string, sample: string) => {
+		const jwt = await getSessionJwt(test, role)
+		if (!jwt) return
+		const query = new URLSearchParams({ genome, dslabel, embedder, sample })
+		const res = await fetch(`${server.url}/termdb/singleSampleMutation?${query}`, { headers: bearer(jwt) })
+		return { status: res.status, body: await res.json() }
+	}
+	const admin = await get('admin', '3304')
+	const user = await get('user', '3304')
+	const userListed = await get('user', '1')
+	const adminListed = await get('admin', '1')
+	if (!admin || !user || !userListed || !adminListed) return test.end()
+
+	test.ok(admin.body.mlst?.length, `should return the mutations of the sample for role='admin'`)
+	test.equal(user.status, 401, `should respond with 401 for a sample that role='user' does not list`)
+	test.equal(user.body.mlst, undefined, `should not return the mutations of a sample that role='user' does not list`)
+	// the control: a sample that the role lists is not denied, and has no mutation data for either role
+	test.deepEqual(
+		[userListed.status, userListed.body.error],
+		[200, 'no mutation data for this sample'],
+		`should not deny a sample that role='user' lists`
+	)
+	test.deepEqual(adminListed.body, userListed.body, `should respond the same for that sample for role='admin'`)
+	test.end()
+})
+
 tape('stop server', async test => {
 	test.timeoutAfter(10000)
 	await server?.stop()

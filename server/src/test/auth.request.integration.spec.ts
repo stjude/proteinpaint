@@ -151,6 +151,8 @@ function runScenario(sc: Scenario) {
 			test.equal(byName.status, 401, `should respond with 401 for termdb/getSamplesByName`)
 			const single = await get(server, '/termdb/singleSampleData', singleSampleDataQuery(base))
 			test.equal(single.status, 401, `should respond with 401 for termdb/singleSampleData`)
+			const mutations = await get(server, '/termdb/singleSampleMutation', singleSampleMutationQuery(base))
+			test.equal(mutations.status, 401, `should respond with 401 for termdb/singleSampleMutation`)
 			const chat = await post(server, '/termdb/chat', omnisearchBody(embedder))
 			test.equal(chat.status, 401, `should respond with 401 for omnisearch`)
 			test.end()
@@ -175,6 +177,11 @@ function runScenario(sc: Scenario) {
 		const single = await get(server, '/termdb/singleSampleData', singleSampleDataQuery(base))
 		test.equal(single.status, 401, `should respond with 401 for termdb/singleSampleData`)
 		test.notOk(Array.isArray(single.body), `should not return term values for termdb/singleSampleData`)
+
+		const mutations = await get(server, '/termdb/singleSampleMutation', singleSampleMutationQuery(base))
+		test.equal(mutations.status, 401, `should respond with 401 for termdb/singleSampleMutation`)
+		test.equal(mutations.body.mlst, undefined, `should not return mutations for termdb/singleSampleMutation`)
+		test.match(String(mutations.body.error), signInError, `should require sign in for termdb/singleSampleMutation`)
 
 		const chat = await post(server, '/termdb/chat', omnisearchBody(embedder))
 		test.equal(chat.status, 200, `should respond to omnisearch`)
@@ -209,6 +216,16 @@ function runScenario(sc: Scenario) {
 				Array.isArray(unlistedSingle.body),
 				`should not return term values from termdb/singleSampleData for embedder='${sc.unlistedEmbedder}'`
 			)
+			const unlistedMutations = await get(
+				server,
+				'/termdb/singleSampleMutation',
+				singleSampleMutationQuery(baseFor(sc.unlistedEmbedder))
+			)
+			test.equal(
+				unlistedMutations.body.mlst,
+				undefined,
+				`should not return mutations from termdb/singleSampleMutation for embedder='${sc.unlistedEmbedder}'`
+			)
 		}
 		if (sc.openEmbedder) {
 			// a '*': {type: 'open'} key does not require a login, so sample names are displayed without a session
@@ -222,6 +239,15 @@ function runScenario(sc: Scenario) {
 				termValues(openSingle.body),
 				expectedTermValues,
 				`should return term values from termdb/singleSampleData for embedder='${sc.openEmbedder}'`
+			)
+			const openMutations = await get(
+				server,
+				'/termdb/singleSampleMutation',
+				singleSampleMutationQuery(baseFor(sc.openEmbedder))
+			)
+			test.ok(
+				openMutations.body.mlst?.length,
+				`should return mutations from termdb/singleSampleMutation for embedder='${sc.openEmbedder}'`
 			)
 		}
 		test.end()
@@ -317,6 +343,16 @@ function runScenario(sc: Scenario) {
 			`should not return term values for termdb/singleSampleData without a subcohort selection`
 		)
 
+		const mutations = await get(server, '/termdb/singleSampleMutation', singleSampleMutationQuery(base), headers)
+		test.ok(mutations.body.mlst?.length, `should return mutations for termdb/singleSampleMutation`)
+		const noFile = await get(server, '/termdb/singleSampleMutation', singleSampleMutationQuery(base, '2646'), headers)
+		test.equal(
+			noFile.body.error,
+			'no mutation data for this sample',
+			`should respond with an error for a sample without mutation data`
+		)
+		test.equal(noFile.status, 200, `should not respond with 401 for a sample without mutation data`)
+
 		const forArray = await get(server, '/termdb', reqs['for[]=convertSampleId'], headers)
 		test.equal(forArray.body.error, 'invalid q.for', `should still reject an array q.for`)
 
@@ -371,6 +407,11 @@ function singleSampleDataQuery(base: string, selectCohort = true) {
 		lst: [{ type: 'tvs', tvs: { term: { id: 'subcohort', type: 'multivalue' }, values: [{ key: 'ABC' }] } }]
 	}
 	return `${query}&filter=${encodeURIComponent(JSON.stringify(filter))}`
+}
+
+// the termdb/singleSampleMutation request for a sample name; TermdbTest has the mutations of the sample '3304'
+function singleSampleMutationQuery(base: string, sample = '3304') {
+	return `${base}&sample=${sample}`
 }
 
 // returns the [term_id, value] pairs of a termdb/singleSampleData response, or undefined if it is not a list of rows

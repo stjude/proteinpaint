@@ -8,7 +8,8 @@ import {
 	getCohortKey,
 	isCallerChartSupported,
 	canGetSampleData,
-	isListedSample
+	isListedSample,
+	isListedSampleName
 } from '../termdb.singleSampleData.ts'
 
 /*
@@ -20,6 +21,7 @@ Tests:
 	isCallerChartSupported(): a callback by cohort and role
 	isCallerChartSupported(): missing request or ds info
 	isListedSample()
+	isListedSampleName()
 	canGetSampleData(): uses authApi.canDisplaySampleIds() without a dataset hook
 	canGetSampleData(): the dataset hook decides, for a listed sample
 	termdb/singleSampleData: responses
@@ -304,6 +306,39 @@ tape('isListedSample()', async test => {
 	const q = mkQuery({ filter: listFilter })
 	await isListedSample(q, ds)
 	test.deepEqual(q, mkQuery({ filter: listFilter }), 'should not change the request query')
+	test.end()
+})
+
+tape('isListedSampleName()', async test => {
+	await ensureOpenAuth()
+	const ds = mkListingDs()
+	const q = mkQuery({ filter: listFilter })
+	test.equal(await isListedSampleName(q, ds, 'S41'), true, 'should be true for a listed sample')
+	test.equal(
+		await isListedSampleName(q, ds, 'S42'),
+		false,
+		'should be false for a sample that does not pass the filter'
+	)
+	test.equal(await isListedSampleName(q, ds, 'S43'), false, 'should be false for a sample that is not in the dataset')
+	test.equal(await isListedSampleName(q, ds, '41'), false, 'should be false for the id of a listed sample')
+	for (const name of ['constructor', '__proto__', 'toString', ''])
+		test.equal(await isListedSampleName(q, ds, name), false, `should be false for the name '${name}'`)
+	test.deepEqual(q, mkQuery({ filter: listFilter }), 'should not change the request query')
+
+	// only the filter and __protected__ of the request are used for the list
+	let listQuery
+	ds.cohort.termdb.filterSamples = async q => {
+		listQuery = q
+		return new Set([41])
+	}
+	const __protected__ = { isUserLoggedIn: false }
+	await isListedSampleName(mkQuery({ filter: listFilter, __protected__, skipSampleFiltering: true }), ds, 'S41')
+	test.equal(listQuery?.__protected__, __protected__, 'should list the samples with the __protected__ of the request')
+	test.equal(
+		await isListedSampleName(mkQuery({ filter: listFilter, skipSampleFiltering: true }), ds, 'S42'),
+		false,
+		'should not use another key of the request for the list'
+	)
 	test.end()
 })
 
