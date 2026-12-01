@@ -1,7 +1,7 @@
 import type { RouteApi, RoutePayload } from '#types'
-import { getData } from '../src/termdb.matrix.js'
-import { genomes } from '../src/initGenomesDs.js'
-import { hasProfileDs } from '../src/routes/profile.barchart2.ts'
+import { getData } from '#src/termdb.matrix.js'
+import { genomes } from '#src/initGenomesDs.js'
+import { hasProfileDs } from './profile.barchart2.ts'
 
 /*
 Route for the per-module impression thermometer rendered inside profileForms
