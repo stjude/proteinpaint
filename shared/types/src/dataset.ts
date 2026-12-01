@@ -2031,6 +2031,10 @@ type MatrixSettings = {
 	controlLabels?: UiLabels
 	sortSamplesBy?: string
 	sortPriority?: SortPriorityEntry[]
+	/** for a dataset with sample ancestry, whether the samples under a same ancestor (e.g. the samples of a patient)
+	 * are grouped together: 'first' sorts the samples by ancestry before the other sorting, 'last' (default) pulls them
+	 * together after it, false does not group them */
+	sortBySampleAncestry?: 'first' | 'last' | false
 	ignoreCnvValues?: boolean
 	geneVariantCountSamplesSkipMclass?: string[]
 	/** all the truncating mutations exist in the dataset */
