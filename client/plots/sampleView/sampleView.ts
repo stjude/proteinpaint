@@ -934,7 +934,8 @@ export function getTermValue(term, data) {
 		return value % 1 == 0 ? value.toString() : value.toFixed(2).toString()
 	}
 
-	if (term.type == 'categorical') return term.values?.[value]?.label || term.values?.[value]?.key
+	// a category that term.values does not describe is shown as is, e.g. of a term whose categories are not preset
+	if (term.type == 'categorical') return term.values?.[value]?.label || term.values?.[value]?.key || value
 
 	if (term.type == 'condition') {
 		const values = value.toString().split(' ')
