@@ -65,6 +65,7 @@ export function setAuthMiddleware(app, genomes, authApi, auth) {
 			res.send({ error: e.message || e.error || e })
 			return
 		}
+		if (!req.query.dslabel && !req.query.embedder) req.query.embedder = req.get('host')?.split(':')[0]
 
 		const q = req.query
 		const cred = auth.getRequiredCred(q, req.path)
@@ -189,6 +190,22 @@ function checkSession(auth, req, res, next, cred) {
 	if (cred.type == 'forbidden') {
 		res.status(403)
 		res.send({ error: 'no credentials set up for this embedder' })
+		return
+	}
+
+	// a request without a dslabel has no dataset session to look up, so verify the embedder's token
+	// directly, the same way the server-wide serverconfig.jwt did
+	if (!q.dslabel) {
+		try {
+			const payload = auth.getJwtPayload(q, req.headers, cred)
+			auth.checkIPaddress(req, payload.ip, cred)
+			validatedCredByReq.set(req, cred)
+			next()
+		} catch (e: any) {
+			console.log(e)
+			res.status(e.code || 401)
+			res.send(typeof e == 'object' ? e : { error: e })
+		}
 		return
 	}
 
