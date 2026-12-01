@@ -1,5 +1,5 @@
 import tape from 'tape'
-import { getPlotConfig, mayAdjustConfig, isScatterToggleVisible } from '../summary.ts'
+import { getPlotConfig, mayAdjustConfig, isScatterToggleVisible, isViolinToggleVisible } from '../summary.ts'
 
 /*
 Tests:
@@ -11,6 +11,8 @@ Tests:
 	mayAdjustConfig() - single continuous term should default to violin
 	mayAdjustConfig() - discrete terms should default to barchart
 	isScatterToggleVisible() - shows the toggle only when both terms are numeric
+	isViolinToggleVisible() - shows the toggle when a term is numeric, unless the ds hides violin
+	getPlotConfig().mayAdjustConfig() - replaces a hidden violin with a boxplot
 */
 
 /*************************
@@ -264,5 +266,42 @@ tape('isScatterToggleVisible: shows the toggle only when both terms are numeric'
 	test.equal(isScatterToggleVisible(numericTw, categoricalTw), false, 'a non-numeric term2 -> hidden')
 	test.equal(isScatterToggleVisible(categoricalTw, numericTw), false, 'a non-numeric term -> hidden')
 	test.equal(isScatterToggleVisible(numericTw, undefined), false, 'no term2 -> hidden')
+	test.end()
+})
+
+tape('isViolinToggleVisible() - shows the toggle when a term is numeric, unless the ds hides violin', test => {
+	test.equal(isViolinToggleVisible(numericTw, undefined, {}), true, 'numeric term -> visible')
+	test.equal(isViolinToggleVisible(categoricalTw, numericTw, {}), true, 'numeric term2 -> visible')
+	test.equal(isViolinToggleVisible(categoricalTw, undefined, {}), false, 'no numeric term -> hidden')
+	const hidden = { hiddenSummaryCharts: ['violin'] }
+	test.equal(isViolinToggleVisible(numericTw, undefined, hidden), false, 'numeric term, ds hides violin -> hidden')
+	test.equal(isViolinToggleVisible(categoricalTw, numericTw, hidden), false, 'numeric term2, ds hides violin -> hidden')
+	test.end()
+})
+
+tape('getPlotConfig().mayAdjustConfig() - replaces a hidden violin with a boxplot', async test => {
+	for (const [hiddenSummaryCharts, expected] of [
+		[['violin'], 'boxplot'],
+		[undefined, 'violin']
+	] as [string[] | undefined, string][]) {
+		const termdbConfig = { uiLabels: {}, hiddenSummaryCharts }
+		const app: any = {
+			opts: {},
+			vocabApi: { termdbConfig, getTwMinCopy: tw => tw },
+			getState: () => ({ termdbConfig })
+		}
+		// a categorical term is used so that no data is requested, then is replaced with a continuous one
+		const config: any = await getPlotConfig({ term: createTermWrapper('categorical', 'discrete') }, app)
+		const label = `hiddenSummaryCharts=${JSON.stringify(hiddenSummaryCharts)}`
+		config.term = createTermWrapper('float', 'continuous')
+		config.mayAdjustConfig(config)
+		test.equal(config.childType, expected, `default childType of a continuous term, ${label}`)
+		config.childType = 'violin'
+		config.mayAdjustConfig(config, { childType: 'violin' })
+		test.equal(config.childType, expected, `explicit violin childType, ${label}`)
+		config.childType = 'barchart'
+		config.mayAdjustConfig(config, { childType: 'barchart' })
+		test.equal(config.childType, 'barchart', `explicit barchart childType, ${label}`)
+	}
 	test.end()
 })

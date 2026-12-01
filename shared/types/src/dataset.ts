@@ -2468,6 +2468,9 @@ keep this setting here for reason of:
 	limitDictTermSamplesToMutated?: boolean
 	/** (client-side) if true, plots omit the Documentation button. for a ds with no applicable user guide */
 	hidePlotDocumentation?: boolean
+	/** (client-side) the summary plot types to not offer in the summary plot tabs and sample view. a summary plot
+	that would be a hidden violin is shown as a boxplot. for a ds where these plots do not suit the data */
+	hiddenSummaryCharts?: 'violin'[]
 	/** (client-side) hide: true omits the per-plot sample filter in every plot header. for a ds whose
 	plots are driven by sample sets rather than user-defined sample groups */
 	plotFilter?: { hide?: boolean; disabledMessage?: string }

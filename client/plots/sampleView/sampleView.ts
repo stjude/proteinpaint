@@ -844,7 +844,7 @@ class SampleView extends PlotBase implements RxComponent {
 				.attr('title', fromSample ? `of ${fromSample}` : '')
 				// !!! TODO: use getTermValue only for actual data !!!
 				.text(d.sample[term.id]?.label || value)
-			if (isNumericTerm(term))
+			if (isNumericTerm(term) && !this.state.termdbConfig.hiddenSummaryCharts?.includes('violin'))
 				td.append('button')
 					.style('margin-left', '5px')
 					.text('Plot')

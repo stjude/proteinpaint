@@ -169,6 +169,7 @@ async function make(q, req, res, ds: Mds3WithCohort, genome) {
 	if (tdb.maxAnnoTermsPerClientRequest) c.maxAnnoTermsPerClientRequest = tdb.maxAnnoTermsPerClientRequest
 	if (tdb.limitDictTermSamplesToMutated) c.limitDictTermSamplesToMutated = tdb.limitDictTermSamplesToMutated
 	if (tdb.hidePlotDocumentation) c.hidePlotDocumentation = tdb.hidePlotDocumentation
+	if (tdb.hiddenSummaryCharts) c.hiddenSummaryCharts = tdb.hiddenSummaryCharts
 	if (tdb.plotFilter) c.plotFilter = tdb.plotFilter
 	if (tdb.sunburst) c.sunburst = tdb.sunburst
 	if (tdb.sampleTypeTerms) c.sampleTypeTerms = tdb.sampleTypeTerms

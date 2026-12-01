@@ -39,6 +39,7 @@ export type MassState = {
 		matrixplots?: any[]
 		/** if true, plots omit the Documentation button. for a ds with no applicable user guide */
 		hidePlotDocumentation?: boolean
+		hiddenSummaryCharts?: 'violin'[]
 	}
 	reuse: {
 		/** settings remembered per geneVariant term, keyed by gene(s) and most recent first,
