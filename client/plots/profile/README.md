@@ -71,7 +71,7 @@ Each panel renders its full chart — its own score table, difference note, lege
 
 To fit two panels in a row, `profilePolar2`, `profileRadar2` and `profileRadarFacility2` switch to a **stacked layout** when `isComparison` is true: the legend and filter groups move from the right of the plot to underneath it inside the svg, the cohort note follows (radar), and the html score table becomes a block below the svg instead of an inline-block beside it. The svg narrows accordingly (polar 1000 → 600, radar 1050 → 660, radar-facility 1100 → 660) and grows taller.
 
-Because the filter legend draws one row per active filter, the stacked height cannot be a constant. Each chart derives it from `profilePlot.getFilterLegendRowCount()`, which counts the title row plus one row per filter that `addFilterLegendItem()` will actually draw — both share the `hasFilterValue()` predicate so the count and the render cannot drift apart.
+Because the filter legend draws one row per active filter, and lists the full name of each selected site on its own row (a long name wraps onto more), the svg height cannot be a constant in either layout. Each chart derives it from `profilePlot.getHeightForFilterLegend()`, which uses `getFilterLegendRowCount()`: the title row, one row per filter that will actually be drawn, and the rows of `getSiteLegendLines()`. The count and the render share `hasFilterValue()` and `getSiteLegendLines()`, so they cannot drift apart.
 
 Here is a breakdown of the main plot types:
 

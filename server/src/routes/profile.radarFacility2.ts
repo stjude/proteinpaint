@@ -106,14 +106,7 @@ async function getScores(query: any, ds: any) {
 	const samples: any[] = Object.values(raw.samples)
 
 	// Build the sites list — user sees their own accessible sites; admin sees all.
-	let sites = samples
-		.filter(s => s[facilityTW.$id])
-		.map(s => {
-			const val = s[facilityTW.$id].value
-			let label = facilityTW.term.values?.[val]?.label || val
-			if (label.length > 50) label = label.slice(0, 47) + '...'
-			return { value: val, label }
-		})
+	let sites = getSites(samples, facilityTW)
 	if (userSites && !isAdmin) {
 		sites = sites.filter(s => userSites.includes(s.value))
 	}
@@ -167,6 +160,16 @@ async function getScores(query: any, ds: any) {
 		sites: isPublic ? [] : sites,
 		n: eligibleSamples.length
 	}
+}
+
+/** The sites of the samples, for the facility dropdown. A site with more than one sample is listed once. */
+export function getSites(samples: any[], facilityTW: any): { value: any; label: string }[] {
+	const siteIds = new Set(samples.filter(s => s[facilityTW.$id]).map(s => s[facilityTW.$id].value))
+	return [...siteIds].map(val => {
+		let label = facilityTW.term.values?.[val]?.label || val
+		if (label.length > 50) label = label.slice(0, 47) + '...'
+		return { value: val, label }
+	})
 }
 
 /**

@@ -14,6 +14,9 @@ import type { TableCell } from '#dom'
 export type DownloadTable = { columns: { label: string }[]; rows: TableCell[][]; note?: string }
 export type ProfileChartImage = { name: string; svg: any; footnote: string; table?: DownloadTable }
 
+const FILTER_LEGEND_ROW_HEIGHT = 22
+const FILTER_LEGEND_LINE_LENGTH = 45 // characters; fits the narrowest legend column, of the barchart
+
 export const COPYRIGHT_NOTE = '© 2025 St. Jude Children’s Research Hospital'
 /*
 
@@ -530,11 +533,31 @@ export abstract class profilePlot extends PlotBase implements RxComponent {
 	}
 
 	/*
-	Rows addFilterLegend() will draw: the title plus one row per active filter. Charts that
-	stack the filter legend under the plot read this before drawing, to size the svg height.
+	Rows addFilterLegend() will draw: the title, one row per active filter, and one row per line
+	of the selected site names. Charts read this to size the svg height.
 	*/
 	getFilterLegendRowCount() {
-		return 1 + this.config.filterTWs.filter(tw => this.hasFilterValue(this.settings[tw.term.id])).length
+		return (
+			1 +
+			this.config.filterTWs.filter(tw => this.hasFilterValue(this.settings[tw.term.id])).length +
+			this.getSiteLegendLines().length
+		)
+	}
+
+	/* svg height that fits a filter legend drawn at y, for charts that are otherwise minHeight tall */
+	getHeightForFilterLegend(y: number, minHeight = 0) {
+		return Math.max(minHeight, y + this.getFilterLegendRowCount() * FILTER_LEGEND_ROW_HEIGHT + 20)
+	}
+
+	/* the full names of the selected sites, a bullet per site; a long name has more than one line */
+	getSiteLegendLines(): string[] {
+		const ids = this.settings[this.config.facilityTW.term.id]
+		if (!Array.isArray(ids)) return []
+		return ids.flatMap(id =>
+			wrapText(this.getSiteFullName(id), FILTER_LEGEND_LINE_LENGTH).map(
+				(line, i) => (i == 0 ? '•\u00a0' : '\u00a0\u00a0') + line // nbsp, since svg text drops leading spaces
+			)
+		)
 	}
 
 	addFilterLegend() {
@@ -549,10 +572,17 @@ export abstract class profilePlot extends PlotBase implements RxComponent {
 			.attr('transform', `translate(0, -5)`)
 		for (const tw of this.config.filterTWs) {
 			const value = this.settings[tw.term.id]
-			// the site filter holds site ids; show the site names
+			// the site filter holds site ids; list the site names below the filter name
 			const isSites = tw.term.id == this.config.facilityTW.term.id && Array.isArray(value)
-			this.addFilterLegendItem(tw.term.name, isSites ? value.map(id => this.getSiteLabel(id)) : value)
+			if (isSites) this.addSiteLegendItems(tw.term.name, value)
+			else this.addFilterLegendItem(tw.term.name, value)
 		}
+	}
+
+	addSiteLegendItems(filter: string, ids: string[]) {
+		if (!this.hasFilterValue(ids)) return
+		this.addFilterLegendRow().append('tspan').attr('font-weight', 'bold').text(`${filter}:`)
+		for (const line of this.getSiteLegendLines()) this.addFilterLegendRow().append('tspan').attr('dx', 10).text(line)
 	}
 
 	/* a site's name, or its id when the site is not in the current site list */
@@ -560,21 +590,36 @@ export abstract class profilePlot extends PlotBase implements RxComponent {
 		return this.sites?.find(s => s.value == id)?.label || id
 	}
 
+	/*
+	The site list has shortened names for the dropdown. The full names are in the filter's term;
+	config.facilityTW.term has only an id here.
+	*/
+	getSiteFullName(id: string): string {
+		const tw = this.config.filterTWs.find(tw => tw.term.id == this.config.facilityTW.term.id)
+		return tw?.term.values?.[id]?.label || this.getSiteLabel(id)
+	}
+
 	addFilterLegendItem(filter, value) {
 		if (!this.hasFilterValue(value)) return
-		this.filtersCount++
 		const isArray = Array.isArray(value)
 		let text = isArray ? value.join(', ') : value
 		if (text.length > 40) {
 			text = text.slice(0, 40) + '...'
 		}
-		const itemG = this.filterG.append('g').attr('font-size', '0.95em')
-		const textElem = itemG
-			.append('text')
-			.attr('transform', `translate(0, ${this.filtersCount * 22})`)
-			.attr('text-anchor', 'left')
+		const textElem = this.addFilterLegendRow()
 		textElem.append('tspan').attr('font-weight', 'bold').text(`${filter}: `)
 		textElem.append('tspan').text(text)
+	}
+
+	/* returns the empty text element of the next row of the filter legend */
+	addFilterLegendRow() {
+		this.filtersCount++
+		return this.filterG
+			.append('g')
+			.attr('font-size', '0.95em')
+			.append('text')
+			.attr('transform', `translate(0, ${this.filtersCount * FILTER_LEGEND_ROW_HEIGHT})`)
+			.attr('text-anchor', 'left')
 	}
 
 	addEndUserImpressionNote(uiG) {
@@ -660,6 +705,17 @@ export abstract class profilePlot extends PlotBase implements RxComponent {
 		}
 		return charts
 	}
+}
+
+/* splits text at spaces into lines of up to maxLength characters; a longer word has its own line */
+export function wrapText(text: string, maxLength: number): string[] {
+	const lines: string[] = []
+	for (const word of text.split(/\s+/)) {
+		const line = lines.length ? `${lines[lines.length - 1]} ${word}` : word
+		if (lines.length && line.length <= maxLength) lines[lines.length - 1] = line
+		else lines.push(word)
+	}
+	return lines
 }
 
 export function makeChartBtnMenu(holder, chartsInstance, chartType) {

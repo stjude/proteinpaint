@@ -273,6 +273,8 @@ export class profileForms extends profilePlot {
 			await this.setControls()
 			this.renderPlot()
 			this.filterG.selectAll('*').remove()
+			const svg = this.dom.svg
+			svg.attr('height', this.getHeightForFilterLegend(this.shiftTop + 40, Number(svg.attr('height'))))
 			this.addFilterLegend()
 		} finally {
 			this.dom.loadingDiv.style('display', 'none')
@@ -698,9 +700,6 @@ export class profileForms extends profilePlot {
 		}
 		this.renderLines(y - 20) //last padding not needed
 
-		// below the last item; a fixed offset overlaps the items of a tab with many of them
-		this.dom.legendG.attr('transform', `translate(${550}, ${this.shiftTop + y})`)
-
 		let x = 0
 		for (const category of this.activePlot.categories) {
 			x += this.drawLegendRect(x, 0, category.name, this.dom.legendG, true)
@@ -717,6 +716,13 @@ export class profileForms extends profilePlot {
 			text.append('tspan').style('font-weight', 'bold').text(abbr)
 			text.append('tspan').text(name)
 		})
+
+		// below the last item; a fixed offset overlaps the items of a tab with many of them.
+		// left of the filter legend, which may extend below the last item
+		const filterX = shift + this.settings.svgw + 60
+		const { x: legendStart, width: legendWidth } = this.dom.legendG.node().getBBox()
+		const legendX = Math.min(550, filterX - 20 - legendStart - legendWidth)
+		this.dom.legendG.attr('transform', `translate(${legendX}, ${this.shiftTop + y})`)
 	}
 
 	onMouseOver(event) {
