@@ -87,6 +87,20 @@ export async function isListedSample(q: any, ds: any): Promise<boolean> {
 	return Object.values(samples).some(s => Number(s.id) === q.sampleId)
 }
 
+/** whether termdb/getSamplesByName lists a sample with this name for the request, see isListedSample(). For data
+ * that is kept by sample name, such as a file per sample. The dataset's getAdditionalFilter() for the request is
+ * applied here too, so that the result does not depend on a filter that was set earlier in the request */
+export async function isListedSampleName(q: any, ds: any, name: string): Promise<boolean> {
+	// only the filter of the request and what the server set for it are used
+	const fq = { filter: q.filter, __protected__: q.__protected__ }
+	// !!! CRITICAL !!!
+	// must always call authApi.mayAdjustFilter(), dataset-specific logic exceptions must be coded inside a
+	// ds.cohort.termdb.getAdditionalFilter() option. Without route terms, the strictest auth filter applies
+	authApi.mayAdjustFilter(fq, ds, undefined)
+	const samples = await getSamplesByName(fq, ds)
+	return Object.hasOwn(samples, name)
+}
+
 /** whether the dataset supports a chart that requests the values of a sample, for the cohort of the request and
  * its auth info from authApi.getNonsensitiveInfo(req), the same as getSupportedChartTypes() uses, on a server with
  * or without dataset credentials */

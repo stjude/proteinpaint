@@ -1,6 +1,7 @@
 import tape from 'tape'
 import { dtsnvindel, dtfusionrna } from '#shared'
 import { genomes } from '#src/initGenomesDs.js'
+import { getAuthApi, authApi } from '#src/auth.js'
 import * as singleSampleMutation from '../termdb.singleSampleMutation.ts'
 import { getKb } from '#src/driverRank/test/fixture.ts'
 
@@ -32,9 +33,12 @@ async function request(query: any, datasets: any): Promise<any> {
 	for (const n in genomes) delete genomes[n]
 	genomes.hg38 = { datasets, __driverKb: kb }
 	try {
+		// the handler checks the request with the auth api, here of a server without dataset credentials
+		if (!authApi) await getAuthApi({ doNotFreezeAuthApi: true, get() {}, post() {}, all() {}, use() {} }, {}, {}, true)
 		const handler = (singleSampleMutation.payload.init as any)({ genomes })
 		let sent: any
-		await handler({ query: { genome: 'hg38', sample: 's1', ...query } }, { send: (r: any) => (sent = r) })
+		const res = { status: () => res, send: (r: any) => (sent = r) }
+		await handler({ query: { genome: 'hg38', sample: 's1', ...query } }, res)
 		return sent
 	} finally {
 		for (const n in genomes) delete genomes[n]
