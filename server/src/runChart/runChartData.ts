@@ -1,4 +1,4 @@
-import type { RunChartSeries, RunChartSuccessResponse } from '#types'
+import type { RunChartSuccessResponse } from '#types'
 import { getDateFromNumber, getNumberFromDate } from '#shared/terms.js'
 
 /*
