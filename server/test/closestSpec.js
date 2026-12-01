@@ -8,7 +8,7 @@ import { getClosestSpec } from '@sjcrh/augen/dev'
 */
 
 const serverDir = path.join(import.meta.dirname, '..')
-const relevantServerDirs = ['routes', 'src', 'utils']
+const relevantServerDirs = ['src', 'utils']
 //const EMPTY = 'NO_BRANCH_COVERAGE_UPDATE'
 const opts = {
 	//changedFiles: ['auth.js'].map(f => `server/src/${f}`)

@@ -129,7 +129,7 @@ export class VolcanoInteractions {
 	those rows instead.
 
 	That second request is cheap. volcanoRender is deliberately not part of the DA cache key (see
-	dmKeyInputs in server/routes/termdb.diffMeth.ts), so lifting the cap re-uses the cached R result
+	dmKeyInputs in server/src/diffMeth/dmCache.ts), so lifting the cap re-uses the cached R result
 	and pays only for a re-render.
 
 	If the re-request fails the download still happens, with the capped rows and a note saying so --

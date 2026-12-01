@@ -2,7 +2,7 @@
 
 set -e
 
-DIRS="genome dataset routes"
+DIRS="genome dataset"
 if [[ "$1" != "" ]]; then
 	DIRS="$1"
 fi
