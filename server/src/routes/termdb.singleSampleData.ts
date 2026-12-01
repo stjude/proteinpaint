@@ -12,8 +12,9 @@ import type { RouteApi, RoutePayload, TermdbSingleSampleDataRequest, TermdbSingl
  - supports one of the charts that request the values, for the cohort and the auth info of the request, as
    resolved for the chart buttons of termdbConfig.supportedChartTypes
  - can display sample data to the request, see canGetSampleData(): as decided by the dataset's
-   ds.cohort.termdb.canGetSingleSampleData() when supplied, for a sample that termdb/getSamplesByName lists for the
-   request, otherwise by authApi.canDisplaySampleIds()
+   ds.cohort.termdb.canGetSingleSampleData() when supplied, otherwise by authApi.canDisplaySampleIds(); and for a
+   dataset with that hook or with getAdditionalFilter(), for a sample that termdb/getSamplesByName lists for the
+   request
 */
 
 export const payload: RoutePayload = {
@@ -69,36 +70,47 @@ function init({ genomes }) {
 	}
 }
 
-/** whether the request may read the values of q.sampleId: the dataset decides with
- * ds.cohort.termdb.canGetSingleSampleData(), when supplied, and then only for a sample that termdb/getSamplesByName
- * lists for the request; otherwise authApi.canDisplaySampleIds() decides */
+/** whether the request may read the values of q.sampleId:
+ * - the dataset decides with ds.cohort.termdb.canGetSingleSampleData(), when supplied
+ * - otherwise authApi.canDisplaySampleIds() decides
+ * and when the dataset decides with its hook, or limits the samples of a request with getAdditionalFilter(), only
+ * for a sample that termdb/getSamplesByName lists for the request */
 export async function canGetSampleData(req: any, ds: any): Promise<boolean> {
-	const canGetSingleSampleData = ds.cohort?.termdb?.canGetSingleSampleData
-	if (!canGetSingleSampleData) return authApi.canDisplaySampleIds(req, ds)
-	if (!(await isAllowedByDsHook(req, canGetSingleSampleData))) return false
+	const tdb = ds.cohort?.termdb
+	const canGetSingleSampleData = tdb?.canGetSingleSampleData
+	if (canGetSingleSampleData) {
+		if (!(await isAllowedByDsHook(req, canGetSingleSampleData))) return false
+	} else if (!authApi.canDisplaySampleIds(req, ds)) {
+		return false
+	}
+	if (!canGetSingleSampleData && !tdb?.getAdditionalFilter) return true
 	return await isListedSample(req.query, ds)
 }
 
-/** whether termdb/getSamplesByName lists the sample of the request: a sample passing q.filter, which includes the
- * dataset's getAdditionalFilter() for the request, or an ancestor of one, such as its patient */
-export async function isListedSample(q: any, ds: any): Promise<boolean> {
-	// a copy, as getSamplesByName() sets the sample mapping keys of its q
-	const samples = await getSamplesByName({ ...q }, ds)
-	return Object.values(samples).some(s => Number(s.id) === q.sampleId)
-}
-
-/** whether termdb/getSamplesByName lists a sample with this name for the request, see isListedSample(). For data
- * that is kept by sample name, such as a file per sample. The dataset's getAdditionalFilter() for the request is
- * applied here too, so that the result does not depend on a filter that was set earlier in the request */
-export async function isListedSampleName(q: any, ds: any, name: string): Promise<boolean> {
+/** the samples that termdb/getSamplesByName lists for the request, by name: the samples passing q.filter and the
+ * dataset's getAdditionalFilter() for the request, and their ancestors, such as the patient of a sample. The
+ * dataset's filter is applied here too, so that the list does not depend on a filter that was set earlier in the
+ * request */
+async function getListedSamples(q: any, ds: any) {
 	// only the filter of the request and what the server set for it are used
 	const fq = { filter: q.filter, __protected__: q.__protected__ }
 	// !!! CRITICAL !!!
 	// must always call authApi.mayAdjustFilter(), dataset-specific logic exceptions must be coded inside a
 	// ds.cohort.termdb.getAdditionalFilter() option. Without route terms, the strictest auth filter applies
 	authApi.mayAdjustFilter(fq, ds, undefined)
-	const samples = await getSamplesByName(fq, ds)
-	return Object.hasOwn(samples, name)
+	return await getSamplesByName(fq, ds)
+}
+
+/** whether termdb/getSamplesByName lists the sample of the request, q.sampleId, see getListedSamples() */
+export async function isListedSample(q: any, ds: any): Promise<boolean> {
+	const samples = await getListedSamples(q, ds)
+	return Object.values(samples).some(s => Number(s.id) === q.sampleId)
+}
+
+/** whether termdb/getSamplesByName lists a sample with this name for the request, see getListedSamples(). For data
+ * that is kept by sample name, such as a file per sample */
+export async function isListedSampleName(q: any, ds: any, name: string): Promise<boolean> {
+	return Object.hasOwn(await getListedSamples(q, ds), name)
 }
 
 /** whether the dataset supports a chart that requests the values of a sample, for the cohort of the request and

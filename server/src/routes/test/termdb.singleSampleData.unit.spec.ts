@@ -24,7 +24,9 @@ Tests:
 	isListedSampleName()
 	canGetSampleData(): uses authApi.canDisplaySampleIds() without a dataset hook
 	canGetSampleData(): the dataset hook decides, for a listed sample
+	canGetSampleData(): a dataset with getAdditionalFilter(), for a listed sample
 	termdb/singleSampleData: responses
+	termdb/singleSampleData: a dataset with getAdditionalFilter() allows a listed sample
 	termdb/singleSampleData: a dataset hook allows a listed sample
 	termdb/singleSampleData: a request through the auth middleware of a server without dataset credentials
 */
@@ -291,6 +293,7 @@ tape('isCallerChartSupported(): missing request or ds info', test => {
 })
 
 tape('isListedSample()', async test => {
+	await ensureOpenAuth()
 	const ds = mkListingDs()
 	test.equal(await isListedSample(mkQuery({ filter: listFilter }), ds), true, 'should be true for a listed sample')
 	test.equal(
@@ -306,6 +309,21 @@ tape('isListedSample()', async test => {
 	const q = mkQuery({ filter: listFilter })
 	await isListedSample(q, ds)
 	test.deepEqual(q, mkQuery({ filter: listFilter }), 'should not change the request query')
+
+	// only the filter and __protected__ of the request are used for the list
+	let listQuery
+	ds.cohort.termdb.filterSamples = async q => {
+		listQuery = q
+		return new Set([41])
+	}
+	const __protected__ = { isUserLoggedIn: false }
+	await isListedSample(mkQuery({ filter: listFilter, __protected__, skipSampleFiltering: true }), ds)
+	test.equal(listQuery?.__protected__, __protected__, 'should list the samples with the __protected__ of the request')
+	test.equal(
+		await isListedSample(mkQuery({ sampleId: 42, filter: listFilter, skipSampleFiltering: true }), ds),
+		false,
+		'should not use another key of the request for the list'
+	)
 	test.end()
 })
 
@@ -352,6 +370,52 @@ tape('canGetSampleData(): uses authApi.canDisplaySampleIds() without a dataset h
 		await canGetSampleData(req, ds),
 		true,
 		'should allow when the dataset displays sample ids, without checking the sample list'
+	)
+	test.end()
+})
+
+tape('termdb/singleSampleData: a dataset with getAdditionalFilter() allows a listed sample', async test => {
+	await ensureOpenAuth()
+	const ds = mkListingDs()
+	ds.cohort.termdb.displaySampleIds = true
+	ds.cohort.termdb.getAdditionalFilter = () => undefined
+	if (!payload.init) throw new Error('singleSampleData route is not initialized')
+	const handler = payload.init({ app: {}, genome: {}, genomes: { hg38: { datasets: { ds } } } })
+	const send = async (sampleId: number) => {
+		const res = mkRes()
+		await handler({ query: mkQuery({ sampleId, filter: listFilter }) }, res)
+		return res
+	}
+	test.deepEqual((await send(41)).data, rows, 'should return the term values of a listed sample')
+	const unlisted = await send(42)
+	test.deepEqual(
+		unlisted.data,
+		{ status: 401, error: 'Requires sign in to access the sample data' },
+		'should deny a sample that the request does not list'
+	)
+	test.equal(unlisted.statusCode, 401, 'should respond with HTTP 401 for a sample that the request does not list')
+	test.end()
+})
+
+tape('canGetSampleData(): a dataset with getAdditionalFilter(), for a listed sample', async test => {
+	await ensureOpenAuth()
+	const ds = mkListingDs()
+	ds.cohort.termdb.displaySampleIds = true
+	ds.cohort.termdb.getAdditionalFilter = () => undefined
+	const listed = { query: mkQuery({ filter: listFilter }) }
+	const unlisted = { query: mkQuery({ sampleId: 42, filter: listFilter }) }
+	test.equal(await canGetSampleData(listed, ds), true, 'should allow a listed sample')
+	test.equal(await canGetSampleData(unlisted, ds), false, 'should deny a sample that the request does not list')
+	test.equal(
+		await canGetSampleData({ query: mkQuery({ sampleId: 43, filter: listFilter }) }, ds),
+		false,
+		'should deny a sample that is not in the dataset'
+	)
+	ds.cohort.termdb.displaySampleIds = false
+	test.equal(
+		await canGetSampleData(listed, ds),
+		false,
+		'should deny a listed sample when the dataset does not display sample ids'
 	)
 	test.end()
 })

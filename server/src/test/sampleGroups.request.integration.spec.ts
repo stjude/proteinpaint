@@ -526,6 +526,45 @@ tape('termdb/singleSampleMutation of a sample, by role', async test => {
 	test.end()
 })
 
+/* The dictionary values of a sample (termdb/singleSampleData) are for a sample that the dataset's sample filter lists
+for the role, as termdb/relatedSamples lists it. The samples with the ids 41, 60 and 88 are in the ABC subcohort,
+which a request must select: the role with the filter reads the samples with an id up to 50. */
+tape('termdb/singleSampleData of a sample, by role', async test => {
+	test.timeoutAfter(30000)
+	const filter = {
+		type: 'tvslst',
+		in: true,
+		join: '',
+		lst: [{ type: 'tvs', tvs: { term: { id: 'subcohort', type: 'multivalue' }, values: [{ key: 'ABC' }] } }]
+	}
+	const get = async (jwt: string, sampleId: number) => {
+		const body = { genome, dslabel, embedder, sampleId, filter }
+		const values = await post('/termdb/singleSampleData', { ...body, term_ids: ['diaggrp'] }, bearer(jwt))
+		const related = await post('/termdb/relatedSamples', body, bearer(jwt))
+		return { values, isRelated: !!related.body.samples?.length }
+	}
+	for (const role of ['admin', 'user']) {
+		const jwt = await getSessionJwt(test, role)
+		if (!jwt) return test.end()
+		for (const sampleId of [41, 60, 88]) {
+			const { values, isRelated } = await get(jwt, sampleId)
+			const isListed = role == 'admin' || sampleId <= 50
+			test.equal(isRelated, isListed, `should ${isListed ? '' : 'not '}list sample ${sampleId} for role='${role}'`)
+			if (isListed) {
+				test.deepEqual(
+					Array.isArray(values.body) && values.body.map(r => r.term_id),
+					['diaggrp'],
+					`should return the values of sample ${sampleId} for role='${role}'`
+				)
+			} else {
+				test.equal(values.status, 401, `should respond with 401 for sample ${sampleId} for role='${role}'`)
+				test.notOk(Array.isArray(values.body), `should not return the values of sample ${sampleId} for role='${role}'`)
+			}
+		}
+	}
+	test.end()
+})
+
 tape('stop server', async test => {
 	test.timeoutAfter(10000)
 	await server?.stop()
