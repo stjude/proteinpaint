@@ -78,7 +78,7 @@ Here is a breakdown of the main plot types:
 ### Polar Chart (profilePolar2)
 
 **Class:** [polar2.ts](./polar2.ts)
-**Server route:** [`profile.polar2.ts`](../../../../server/routes/profile.polar2.ts) at endpoint `termdb/profilePolar2Scores`
+**Server route:** [`profile.polar2.ts`](../../../server/src/routes/profile.polar2.ts) at endpoint `termdb/profilePolar2Scores`
 **Title:** Score-based Results by PrOFILE Module
 **Description:** High-level overview of aggregated performance across PrOFILE modules. Each slice of the polar represents a module (e.g., 'National Context', 'Personnel', 'Diagnostics').
 
@@ -108,7 +108,7 @@ Both Full (`FUNIT`) and Abbreviated (`AUNIT`) cohorts are handled automatically 
 ### Bar Chart (profileBarchart2)
 
 **Class:** [barchart2.ts](./barchart2.ts)
-**Server route:** [`profile.barchart2.ts`](../../../../server/routes/profile.barchart2.ts) at endpoint `termdb/profileBarchart2Scores`
+**Server route:** [`profile.barchart2.ts`](../../../server/src/routes/profile.barchart2.ts) at endpoint `termdb/profileBarchart2Scores`
 **Title:** Score-based Results for the Component by Module and Domain
 **Description:** A detailed multi-level bar chart that breaks down scores by module/domain. It groups domains within larger components (`Context`, `Workforce`, `Diagnostics`, `Therapy`, `Patients and Outcomes`). Full PrOFILE shows side-by-side bars for objective data (Site Coordinator + MD Lead) vs subjective data (Point of Care Staff); Abbreviated PrOFILE shows scores per domain alongside the overall End-user Impression.
 
@@ -136,7 +136,7 @@ Both Full (`FUNIT`) and Abbreviated (`AUNIT`) cohorts are handled automatically 
 ### Radar Chart (profileRadar2)
 
 **Class:** [radar2.ts](./radar2.ts)
-**Server route:** [`profile.radar2.ts`](../../../../server/routes/profile.radar2.ts) at endpoint `termdb/profileRadar2Scores`
+**Server route:** [`profile.radar2.ts`](../../../server/src/routes/profile.radar2.ts) at endpoint `termdb/profileRadar2Scores`
 **Description:** Two-series radar polygon comparing two metrics per module. Configurations differ by cohort:
 
 - **Full PrOFILE:** Site Coordinator vs Point of Care Staff — either Impressions (subjective 1–10 scale) or Score-based Results (calculated scores).
@@ -156,7 +156,7 @@ Both Full (`FUNIT`) and Abbreviated (`AUNIT`) cohorts are handled automatically 
 ### Facility Radar Chart (profileRadarFacility2)
 
 **Class:** [radarFacility2.ts](./radarFacility2.ts)
-**Server route:** [`profile.radarFacility2.ts`](../../../../server/routes/profile.radarFacility2.ts) at endpoint `termdb/profileRadarFacility2Scores`
+**Server route:** [`profile.radarFacility2.ts`](../../../server/src/routes/profile.radarFacility2.ts) at endpoint `termdb/profileRadarFacility2Scores`
 **Description:** Two overlaid radar polygons: the aggregate median across eligible sites (the "Global" line, gray dashed) and a single facility's row (the "Facility" line, blue solid). Lets users benchmark a specific institution against the aggregated peer landscape.
 
 **Access:** Auth-gated — hidden from public users via `isSupportedChartOverride.profileRadarFacility2` in [`sjglobal.profile.ts`](../../../../dataset/sjglobal.profile.ts). Only logged-in users (site users and admins) see this chart.
@@ -184,7 +184,7 @@ Both Full (`FUNIT`) and Abbreviated (`AUNIT`) cohorts are handled automatically 
 ### Impression view (profileForms `__Impression` mode)
 
 **Class:** [profileForms.ts](./profileForms.ts) (mode-switched in `init()`/`main()`) + render modules [renderImpressionThermometer.ts](./renderImpressionThermometer.ts) and [renderResponseDistribution.ts](./renderResponseDistribution.ts)
-**Server route:** [`profile.impressionDistribution.ts`](../../../../server/routes/profile.impressionDistribution.ts) at endpoint `termdb/profileImpressionDistribution`
+**Server route:** [`profile.impressionDistribution.ts`](../../../server/src/routes/profile.impressionDistribution.ts) at endpoint `termdb/profileImpressionDistribution`
 **Title (per block):** _`<Module>` Module_ / _Comparison of Site Coordinator and `<group>` (Point of Care Staff) Impression Ratings_ / _No filter applied (n=N)_
 **Description:** For one **module** of the PrOFILE survey, the impression view renders **one self-contained block per POC responder group**: a title (module, the SC-vs-group comparison line, the applied-filters + n line) above a single bordered box holding a median thermometer beside a response-distribution combo chart, comparing the Site Coordinator (SC) and Point-of-Care (POC) Staff 1–10 ratings across eligible sites. Blocks stack vertically; a module with no POC responders (Patients & Outcomes) shows an SC-only thermometer and no comparison line.
 
@@ -295,7 +295,7 @@ The client doesn't hardcode any of these — it pulls `scChild.color` and `pocCh
 
 #### Data computation (server route)
 
-[`profile.impressionDistribution.ts`](../../../../server/routes/profile.impressionDistribution.ts) receives `{ scTermId, pocTermId?, maxScore, filter, filterByUserSites }` and:
+[`profile.impressionDistribution.ts`](../../../server/src/routes/profile.impressionDistribution.ts) receives `{ scTermId, pocTermId?, maxScore, filter, filterByUserSites }` and:
 
 1. Derives the cohort facility term (`FUNIT`/`AUNIT`) from term-ID prefixes via `derivePrefix()` — same pattern as `profile.polar2`.
 2. Builds `terms = [facilityTW, scTW]` and conditionally appends `pocTW` only when `query.pocTermId` is present (SC-only modules omit it).

@@ -20,7 +20,6 @@ server/dataset/*.js
 server/test/*.bundle.js
 server/test/cache/*
 server/**/*serverTests.js
-server/routes/*.js
 server/src/app.js
 server/src/health.js
 server/src/hicstat.js

@@ -15,7 +15,7 @@ import { run_python } from '@sjcrh/proteinpaint-python'
 import { run_rust } from '@sjcrh/proteinpaint-rust'
 import { chiSquareLogSf, logBH } from '#src/utils/pValues.ts'
 import { getStdDev } from './termdb.descrstats.ts'
-import { hasDnaMethylationDs } from './termdb.diffMeth.ts'
+import { hasDnaMethylationDs } from '#src/diffMeth/elementQuery.ts'
 import { genomes } from '#src/initGenomesDs.js'
 
 /* Per-sample CpG methylation along one gene, next to that gene's expression in the same samples.

@@ -1,4 +1,4 @@
-import { resolveElementQuery } from '../../routes/termdb.diffMeth.ts'
+import { resolveElementQuery } from '#src/diffMeth/elementQuery.ts'
 import { DMR_SCAN_ELEMENT_TYPE } from '#types'
 import { buildGroupValues, isFilterGroup } from '#src/utils/sampleGroups.ts'
 import serverconfig from '#src/serverconfig.js'

@@ -89,7 +89,6 @@
     "bin.js",
     "dataset/*.js",
     "genome/*.js",
-    "routes/*.js",
     "start.js",
     "src/app.js",
     "src/serverconfig.js",

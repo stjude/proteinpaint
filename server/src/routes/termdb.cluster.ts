@@ -12,7 +12,7 @@ import type {
 	GeneExpressionQuery,
 	IsoformExpressionQuery
 } from '#types'
-import type { ReqQueryAddons } from '../../routes/types.ts'
+import type { ReqQueryAddons } from './types.ts'
 import * as utils from '#src/utils.js'
 import { getH5samples } from '../utils/h5samples.ts'
 import serverconfig from '#src/serverconfig.js'

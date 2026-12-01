@@ -11,7 +11,7 @@ import type {
 	ValidGetDataResponse,
 	TermWrapper
 } from '#types'
-import type { ReqQueryAddons } from '../../routes/types.ts'
+import type { ReqQueryAddons } from './types.ts'
 import { scaleLinear, scaleLog } from 'd3'
 import { run_rust } from '@sjcrh/proteinpaint-rust'
 import { getData } from '../termdb.matrix.js'

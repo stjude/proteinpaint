@@ -30,7 +30,6 @@ mkdir server
 cp -r ../../server/coverage.js server/
 cp -r ../ci/serverconfig.json server/
 cp -r ../../server/emitImports.js server/
-cp -r ../../server/routes server/
 cp -r ../../server/src server/
 cp -r ../../server/test server/
 cp -r ../../server/utils server/
