@@ -15,8 +15,8 @@ import {
 import { resolveGroupPair } from '#src/utils/sampleGroups.ts'
 import { formatElapsedTime } from '#shared'
 import { genomes } from '#src/initGenomesDs.js'
-import { hasDnaMethylationDs } from './termdb.diffMeth.ts'
-import { scanChromosomes } from '../../routes/termdb.diffMeth.ts'
+import { hasDnaMethylationDs } from '#src/diffMeth/elementQuery.ts'
+import { scanChromosomes } from '#src/diffMeth/dmrScan.ts'
 import { runDmrBatch } from './termdb.dmrBatch.ts'
 import { isPlottedDmr } from '#src/utils/dmrScanRows.ts'
 

@@ -26,7 +26,7 @@ import { cacheOrRecompute, generateHash } from '#src/utils/cacheOrRecompute.ts'
 import { sampleFilterScope, resolveGroupPair } from '#src/utils/sampleGroups.ts'
 import fs from 'fs'
 import { genomes } from '#src/initGenomesDs.js'
-import { hasDnaMethylationDs } from './termdb.diffMeth.ts'
+import { hasDnaMethylationDs } from '#src/diffMeth/elementQuery.ts'
 
 /* Call DMRs across many regions at once — the whole hit list of a differential methylation run,
 rather than one clicked element at a time.

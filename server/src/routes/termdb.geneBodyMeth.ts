@@ -23,7 +23,7 @@ import { cacheOrRecompute } from '#src/utils/cacheOrRecompute.ts'
 import { sampleFilterScope, resolveGroups, resolveGroupPair } from '#src/utils/sampleGroups.ts'
 import { fingerprint } from '#src/routes/termdb.dmrBatch.ts'
 import { genomes } from '#src/initGenomesDs.js'
-import { hasDnaMethylationDs } from './termdb.diffMeth.ts'
+import { hasDnaMethylationDs } from '#src/diffMeth/elementQuery.ts'
 
 /* Is gene-body methylation loss a cause of reduced transcription, or a footprint of it?
 

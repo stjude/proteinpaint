@@ -2,7 +2,7 @@ import tape from 'tape'
 import fs from 'fs'
 import path from 'path'
 import serverconfig from '#src/serverconfig.js'
-import { writeDmrBedjFile } from '../termdb.diffMeth.ts'
+import { writeDmrBedjFile } from '../dmrScan.ts'
 
 /*
 test sections:
@@ -15,7 +15,7 @@ const name = `dmr-${'a'.repeat(32)}-5.txt`
 const text = 'chr1\t900\t1000\t{"name":"a","category":"hypo"}\nchr1\t2000\t2500\t{"name":"b","category":"hyper"}\n'
 
 tape('\n', test => {
-	test.comment('-***- routes/termdb.diffMeth bedj file specs -***-')
+	test.comment('-***- src/diffMeth/dmrScan bedj file specs -***-')
 	test.end()
 })
 

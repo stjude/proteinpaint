@@ -3,7 +3,7 @@ import { estimatePeakMB, runFitsInMemory, largestSizeThatFits } from '../memory.
 import { GRIN2_MEMORY } from '#src/grin2/main.ts'
 import { DE_MEMORY } from '#src/routes/termdb.DE.ts'
 import { TOPVE_MEMORY } from '#src/routes/termdb.topVariablyExpressedGenes.ts'
-import { DM_MEMORY } from '../../../routes/termdb.diffMeth.ts'
+import { DM_MEMORY } from '#src/diffMeth/dmCache.ts'
 import { DMRCATE_MEMORY, DMRCATE_REGION_MEMORY } from '#src/utils/methylationMatrix.ts'
 
 /*
