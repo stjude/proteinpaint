@@ -2,7 +2,7 @@
 
 All notable changes to this project will be documented in this file.
 
-## Unreleased
+## 2.231.0
 
 General:
 - GRIN2: the grin2 binary also writes the table of every gene beside the cached result; cached GRIN2 results recompute once
