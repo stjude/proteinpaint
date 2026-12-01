@@ -1470,24 +1470,28 @@ tape('AuthApi.mayAdjustFilter: prepends authFilter using and when existing filte
 	test.end()
 })
 
-tape('AuthApi.mayAdjustFilter: removes prior FILTER_TAG entry when authFilter is null', function (test) {
+tape('AuthApi.mayAdjustFilter: removes a previously added entry when authFilter is null', function (test) {
 	test.timeoutAfter(500)
-	test.plan(2)
+	test.plan(3)
 
 	const { authApi } = makeAuthApi()
 	const existingEntry = { tvs: { term: { id: 'age' }, values: [] } }
-	const taggedEntry = { tag: 'termLevelAuthFilter', type: 'tvslst', join: '', lst: [] }
 	const q: any = {
 		__protected__: { clientAuthResult: { role: 'admin' }, ignoredTermIds: [] },
-		filter: { type: 'tvslst', join: 'and', lst: [existingEntry, taggedEntry] }
+		filter: { type: 'tvslst', join: '', lst: [existingEntry] }
 	}
-	// authFilter is null/undefined means full access
-	const ds = { cohort: { termdb: { getAdditionalFilter: () => null } } }
+	let returnedFilter: any = { type: 'tvslst', join: '', lst: [] }
+	const ds = { cohort: { termdb: { getAdditionalFilter: () => returnedFilter } } }
 
+	authApi.mayAdjustFilter(q, ds as any, undefined)
+	test.equal(q.filter.lst[1], returnedFilter, 'should add the auth filter entry on the first call')
+
+	// authFilter is null/undefined means full access
+	returnedFilter = null
 	authApi.mayAdjustFilter(q, ds as any, undefined)
 
 	test.equal(q.filter.lst.length, 1, 'should remove the auth filter entry')
-	test.equal(q.filter.lst[0], existingEntry, 'should keep the non-tagged entry')
+	test.equal(q.filter.lst[0], existingEntry, 'should keep the other entry')
 	test.end()
 })
 
@@ -1517,17 +1521,19 @@ tape('AuthApi.mayAdjustFilter: keeps the existing filter when a prepended authFi
 	test.end()
 })
 
-tape('AuthApi.mayAdjustFilter: replaces root filter when it has FILTER_TAG and authFilter is null', function (test) {
+tape('AuthApi.mayAdjustFilter: replaces a previously added root filter when authFilter is null', function (test) {
 	test.timeoutAfter(500)
-	test.plan(2)
+	test.plan(3)
 
 	const { authApi } = makeAuthApi()
-	const q: any = {
-		__protected__: { clientAuthResult: {}, ignoredTermIds: [] },
-		filter: { tag: 'termLevelAuthFilter', type: 'tvslst', join: '', lst: [] }
-	}
-	const ds = { cohort: { termdb: { getAdditionalFilter: () => null } } }
+	const q: any = { __protected__: { clientAuthResult: {}, ignoredTermIds: [] } }
+	let returnedFilter: any = { type: 'tvslst', join: '', lst: [{ tvs: {} }] }
+	const ds = { cohort: { termdb: { getAdditionalFilter: () => returnedFilter } } }
 
+	authApi.mayAdjustFilter(q, ds as any, undefined)
+	test.equal(q.filter, returnedFilter, 'should set the auth filter as the root filter on the first call')
+
+	returnedFilter = null
 	authApi.mayAdjustFilter(q, ds as any, undefined)
 
 	test.equal(q.filter.tag, undefined, 'should remove the tag from the replaced filter')
@@ -1535,24 +1541,135 @@ tape('AuthApi.mayAdjustFilter: replaces root filter when it has FILTER_TAG and a
 	test.end()
 })
 
-tape('AuthApi.mayAdjustFilter: replaces existing FILTER_TAG entry in filter.lst with new authFilter', function (test) {
+tape(
+	'AuthApi.mayAdjustFilter: replaces a previously added entry or root filter with the new authFilter',
+	function (test) {
+		test.timeoutAfter(500)
+		test.plan(6)
+
+		const { authApi } = makeAuthApi()
+		const oldAuthFilter = { type: 'tvslst', join: '', lst: [] }
+		const newAuthFilter = { type: 'tvslst', join: '', lst: [{ tvs: {} }] }
+		let returnedFilter: any = oldAuthFilter
+		const ds = { cohort: { termdb: { getAdditionalFilter: () => returnedFilter } } }
+		const __protected__ = () => ({ clientAuthResult: {}, ignoredTermIds: [] })
+
+		const existingEntry = { tvs: { term: { id: 'age' }, values: [] } }
+		const q: any = { __protected__: __protected__(), filter: { type: 'tvslst', join: '', lst: [existingEntry] } }
+		authApi.mayAdjustFilter(q, ds as any, undefined)
+		returnedFilter = newAuthFilter
+		authApi.mayAdjustFilter(q, ds as any, undefined)
+		test.equal(q.filter.lst.length, 2, 'should keep the same number of entries')
+		test.equal(q.filter.lst[1], newAuthFilter, 'should replace the old auth filter entry with new one')
+
+		// the auth filter that was prepended to an 'or' root filter
+		const orFilter = { type: 'tvslst', join: 'or', lst: [{ tvs: {} }, { tvs: {} }] }
+		const q2: any = { __protected__: __protected__(), filter: orFilter }
+		returnedFilter = oldAuthFilter
+		authApi.mayAdjustFilter(q2, ds as any, undefined)
+		returnedFilter = newAuthFilter
+		authApi.mayAdjustFilter(q2, ds as any, undefined)
+		test.deepEqual(q2.filter.lst, [newAuthFilter, orFilter], 'should replace the prepended auth filter at its position')
+		test.equal(q2.filter.join, 'and', 'should keep the and join of the wrapping filter')
+
+		const q3: any = { __protected__: __protected__() }
+		returnedFilter = oldAuthFilter
+		authApi.mayAdjustFilter(q3, ds as any, undefined)
+		returnedFilter = newAuthFilter
+		authApi.mayAdjustFilter(q3, ds as any, undefined)
+		test.equal(q3.filter, newAuthFilter, 'should replace the old auth filter that is the root filter')
+
+		// the root filter of q was changed after the entry was added
+		q.filter.in = false
+		returnedFilter = oldAuthFilter
+		authApi.mayAdjustFilter(q, ds as any, undefined)
+		test.deepEqual(
+			q.filter,
+			{
+				type: 'tvslst',
+				join: 'and',
+				lst: [oldAuthFilter, { type: 'tvslst', join: '', in: false, lst: [existingEntry] }]
+			},
+			'should join the auth filter to the whole root filter'
+		)
+		test.end()
+	}
+)
+
+tape('AuthApi.mayAdjustFilter: a tag on a request filter is not treated as an added filter', function (test) {
 	test.timeoutAfter(500)
-	test.plan(2)
+	test.plan(13)
 
 	const { authApi } = makeAuthApi()
-	const oldAuthFilter = { tag: 'termLevelAuthFilter', type: 'tvslst', join: '', lst: [] }
-	const newAuthFilter = { type: 'tvslst', join: '', lst: [{ tvs: {} }] }
-	const existingEntry = { tvs: { term: { id: 'age' }, values: [] } }
-	const q: any = {
-		__protected__: { clientAuthResult: {}, ignoredTermIds: [] },
-		filter: { type: 'tvslst', join: 'and', lst: [existingEntry, oldAuthFilter] }
-	}
-	const ds = { cohort: { termdb: { getAdditionalFilter: () => newAuthFilter } } }
+	const tag = 'termLevelAuthFilter'
+	const authFilter = () => ({ type: 'tvslst', join: '', lst: [{ tvs: { term: { id: 'site' } } }] })
+	let returnedFilter: any
+	const ds = { cohort: { termdb: { getAdditionalFilter: () => returnedFilter } } }
+	const __protected__ = () => ({ clientAuthResult: {}, ignoredTermIds: [] })
+	const taggedEntry = () => ({ type: 'tvslst', tag, join: '', lst: [] })
+	const tvs = { type: 'tvs', tvs: { term: { id: 'age' }, values: [] } }
 
+	// a root filter with in=false
+	const notFilter = { type: 'tvslst', join: 'and', in: false, lst: [taggedEntry(), tvs] }
+	const q: any = { __protected__: __protected__(), filter: notFilter }
+	returnedFilter = authFilter()
 	authApi.mayAdjustFilter(q, ds as any, undefined)
+	test.deepEqual(
+		q.filter.lst,
+		[returnedFilter, notFilter],
+		'should join the auth filter to a root filter with in=false'
+	)
+	test.equal(q.filter.join, 'and', 'should join them with and')
+	test.equal(notFilter.lst.length, 2, 'should not change the entries of the root filter with in=false')
+	// a second call on the same q
+	const first = returnedFilter
+	returnedFilter = authFilter()
+	authApi.mayAdjustFilter(q, ds as any, undefined)
+	test.deepEqual(q.filter.lst, [returnedFilter, notFilter], 'should replace the added auth filter on a second call')
+	test.notEqual(q.filter.lst[0], first, 'should use the auth filter of the second call')
 
-	test.equal(q.filter.lst.length, 2, 'should keep the same number of entries')
-	test.equal(q.filter.lst[1], newAuthFilter, 'should replace the old auth filter entry with new one')
+	// an 'or' root filter
+	const orFilter = { type: 'tvslst', join: 'or', lst: [taggedEntry(), tvs] }
+	const q2: any = { __protected__: __protected__(), filter: orFilter }
+	authApi.mayAdjustFilter(q2, ds as any, undefined)
+	test.deepEqual(q2.filter.lst, [returnedFilter, orFilter], "should join the auth filter to an 'or' root filter")
+
+	// an 'and' root filter
+	const andFilter = { type: 'tvslst', join: 'and', lst: [taggedEntry(), tvs] }
+	const q3: any = { __protected__: __protected__(), filter: andFilter }
+	authApi.mayAdjustFilter(q3, ds as any, undefined)
+	test.equal(q3.filter.lst.length, 3, "should add the auth filter to an 'and' root filter, and keep its entries")
+
+	// a tagged root filter
+	const rootFilter = { type: 'tvslst', tag, join: 'or', lst: [tvs, tvs] }
+	const q4: any = { __protected__: __protected__(), filter: rootFilter }
+	authApi.mayAdjustFilter(q4, ds as any, undefined)
+	test.deepEqual(q4.filter.lst, [returnedFilter, rootFilter], 'should join the auth filter to a tagged root filter')
+
+	// a tagged 'and' root filter with entries
+	const tvs2 = { type: 'tvs', tvs: { term: { id: 'sex' }, values: [] } }
+	const q6: any = { __protected__: __protected__(), filter: { type: 'tvslst', tag, join: 'and', lst: [tvs, tvs2] } }
+	authApi.mayAdjustFilter(q6, ds as any, undefined)
+	test.deepEqual(q6.filter.lst, [tvs, tvs2, returnedFilter], 'should keep the entries of a tagged root filter')
+	// a tagged entry with entries
+	const entry = { type: 'tvslst', tag, join: 'or', lst: [tvs, tvs2] }
+	const q7: any = { __protected__: __protected__(), filter: { type: 'tvslst', join: 'and', lst: [entry, tvs] } }
+	authApi.mayAdjustFilter(q7, ds as any, undefined)
+	test.deepEqual(q7.filter.lst, [entry, tvs, returnedFilter], 'should keep a tagged entry and its entries')
+
+	// without an auth filter
+	returnedFilter = undefined
+	const q5: any = { __protected__: __protected__(), filter: { type: 'tvslst', join: 'and', lst: [taggedEntry(), tvs] } }
+	authApi.mayAdjustFilter(q5, ds as any, undefined)
+	test.equal(q5.filter.lst.length, 2, 'should keep a tagged entry when there is no auth filter')
+	const q8: any = { __protected__: __protected__(), filter: { type: 'tvslst', tag, join: 'and', lst: [tvs, tvs2] } }
+	const filter8 = structuredClone(q8.filter)
+	authApi.mayAdjustFilter(q8, ds as any, undefined)
+	test.deepEqual(q8.filter, filter8, 'should keep a tagged root filter when there is no auth filter')
+	// a second call with an auth filter
+	returnedFilter = authFilter()
+	authApi.mayAdjustFilter(q8, ds as any, undefined)
+	test.deepEqual(q8.filter.lst, [tvs, tvs2, returnedFilter], 'should add the auth filter to it on a later call')
 	test.end()
 })
 

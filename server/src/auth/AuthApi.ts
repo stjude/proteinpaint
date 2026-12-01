@@ -11,10 +11,13 @@ import { sleep } from '../utils.js'
 // 	jwt: '/jwt-status'
 // }
 
-// the tag of a filter entry that was added by mayAdjustFilter()
+// the tag of a filter that was added by mayAdjustFilter(). It labels the filter for the code that
+// reads it, such as the client code that gets it as termdbConfig.authFilter
 const FILTER_TAG = 'termLevelAuthFilter'
 
-// the filter objects that were added by mayAdjustFilter()
+// the filter objects that were added by mayAdjustFilter(). An added filter is identified by this set,
+// and not by its FILTER_TAG, which is also kept by a copy of the filter: a filter with the tag in the
+// filter of a request is kept as any other filter of the request, with its entries
 const addedFilters = new WeakSet()
 
 // returns true if a tvs in the filter tree has a term.id in termIds[],
@@ -24,6 +27,17 @@ function hasFilterTerm(filter, termIds: string[]): boolean {
 	// same as getFilterCTEs(), which treats a filter entry as a tvs unless its type is tvslst
 	if (filter.type == 'tvslst') return Array.isArray(filter.lst) && filter.lst.some(f => hasFilterTerm(f, termIds))
 	return termIds.includes(filter.tvs?.term?.id)
+}
+
+// returns true if an entry of the root filter is joined to the whole root filter with 'and'
+function canAddEntry(filter): boolean {
+	return filter.join != 'or' && filter.in !== false
+}
+
+// removes the entry at index i of the root filter
+function removeAddedEntry(filter, i: number) {
+	filter.lst.splice(i, 1)
+	if (filter.lst.length < 2) filter.join = ''
 }
 
 // returns the groupset that a term query applies, same as get_active_groupset() in termdb.sql.js,
@@ -362,38 +376,37 @@ export class AuthApi implements AuthInterface {
 		else if (!Array.isArray(q.filter.lst)) throw `q.filter.lst[] is not an array`
 		// NOTE: other filter data validation will be done in termdb.filter.js
 
-		const i = q.filter.lst.findIndex(f => f.tag === FILTER_TAG)
+		// the filter that a previous call added, as an entry of the root filter or as the root filter
+		const i = q.filter.lst.findIndex(f => addedFilters.has(f))
+		const isAddedRoot = addedFilters.has(q.filter)
 		if (!authFilter) {
 			// certain roles (from jwt payload) may have access to everything,
 			// revert or do not adjust the q.filter in this case
-			if (i !== -1) {
-				// remove a previously added auth filter, which may be prepended to the existing root filter
-				q.filter.lst.splice(i, 1)
-				if (q.filter.lst.length < 2) q.filter.join = ''
-			} else if (q.filter.tag === FILTER_TAG) {
-				// replace a previous authFilter that was set as the q.filter
-				q.filter = { type: 'tvslst', join: '', lst: [] }
-			}
+			if (i !== -1) removeAddedEntry(q.filter, i)
+			else if (isAddedRoot) q.filter = { type: 'tvslst', join: '', lst: [] }
 			// nothing to adjust
 			return
-		} else {
-			authFilter.tag = FILTER_TAG
-			addedFilters.add(authFilter)
-			// the adjusted filter must have the correct filter shape, for example, avoid an empty nested tvslst
-			if (i !== -1) {
-				if (q.filter.join != 'and') throw `unexpected filter.join != 'and' for a previously added auth filter entry `
-				q.filter.lst[i] = authFilter // replace the previously added auth filter entry
-			} else if (!q.filter.lst.length) q.filter = authFilter // replace an empty root filter
-			else if (q.filter.tag === FILTER_TAG) q.filter = authFilter
-			// replace a previous authFilter that was set as root q.filter
-			else if (q.filter.join != 'or' && q.filter.in !== false) {
-				// prevent unnecessary filter nesting,  root filter.lst[] with only one entry that is also a tvslst
-				q.filter.lst.push(authFilter) // add to the existing root filter.lst[] array
-				if (q.filter.join == '') q.filter.join = 'and'
-			}
-			// an 'or' root, or a root with in=false that applies to all of its lst[] entries,
-			// must be nested so that the auth filter is joined to the whole root filter
-			else q.filter = { type: 'tvslst', join: 'and', lst: [authFilter, q.filter] } // prepend the auth filter using an 'and' operator
 		}
+		authFilter.tag = FILTER_TAG
+		addedFilters.add(authFilter)
+		// the adjusted filter must have the correct filter shape, for example, avoid an empty nested tvslst
+		if (i !== -1) {
+			if (canAddEntry(q.filter)) {
+				q.filter.lst[i] = authFilter // replace the previously added entry, at the same position
+				return
+			}
+			// the root filter was changed after the previous call, so that an entry of it is not joined to
+			// the whole root filter: add the auth filter again as below
+			removeAddedEntry(q.filter, i)
+		}
+		if (isAddedRoot || !q.filter.lst.length) q.filter = authFilter // replace a previously added or an empty root filter
+		else if (canAddEntry(q.filter)) {
+			// prevent unnecessary filter nesting,  root filter.lst[] with only one entry that is also a tvslst
+			q.filter.lst.push(authFilter) // add to the existing root filter.lst[] array
+			if (q.filter.join == '') q.filter.join = 'and'
+		}
+		// an 'or' root, or a root with in=false that applies to all of its lst[] entries,
+		// must be nested so that the auth filter is joined to the whole root filter
+		else q.filter = { type: 'tvslst', join: 'and', lst: [authFilter, q.filter] } // prepend the auth filter using an 'and' operator
 	}
 }
