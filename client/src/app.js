@@ -6,7 +6,7 @@ import 'highlight.js/styles/github.css'
 import './style.css'
 import { select as d3select, selectAll as d3selectAll } from 'd3-selection'
 import * as client from './client'
-import { dofetch3, setAuth, clearServerDataCache } from '#common/dofetch'
+import { dofetch3, setAuth, setDatasetAccessToken, clearServerDataCache } from '#common/dofetch'
 import { findgenemodel_bysymbol } from './gene'
 import * as common from '#shared/common.js'
 import { bulkui, bulkembed } from './bulk.ui'
@@ -201,6 +201,7 @@ export function runproteinpaint(arg) {
 		(arg.termdb && arg.termdb.serverData)
 	// load genomes
 
+	setDatasetAccessToken(arg.getDatasetAccessToken)
 	const response = dofetch3('genomes', {}, { serverData })
 
 	return response

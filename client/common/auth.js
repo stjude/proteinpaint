@@ -72,6 +72,9 @@ export function mayAddJwtToRequest(init, body, url) {
 
 const dsAuthOk = new Set()
 let dsAuth, authUi, authUiHolder, getDatasetAccessToken
+export function setDatasetAccessToken(fn) {
+	getDatasetAccessToken = fn
+}
 
 export let includeEmbedder = false
 
@@ -150,6 +153,16 @@ export async function isInSession(dslabel, route) {
 	return false
 }
 
+async function mayAddEmbedderToken(init, path) {
+	if (!getDatasetAccessToken || path.endsWith('jwt-status')) return
+	const body = JSON.parse(init.body || `{}`)
+	if (body.dslabel || /[?&]dslabel=/.test(path)) return
+	const token = await getDatasetAccessToken('/**')
+	if (!token) return
+	if (!init.headers) init.headers = {}
+	init.headers['x-ds-access-token'] = token
+}
+
 /* 
 	mayShowAuthUi() is the client-side "gatekeeper"
 	method to check if a dataset requires credentials
@@ -157,6 +170,7 @@ export async function isInSession(dslabel, route) {
 
 export async function mayShowAuthUi(init, path, opts = {}) {
 	const ok = { status: 'ok' }
+	await mayAddEmbedderToken(init, path)
 	if (!dsAuth || path.endsWith('jwt-status')) return ok
 
 	const body = JSON.parse(init.body || `{}`)
