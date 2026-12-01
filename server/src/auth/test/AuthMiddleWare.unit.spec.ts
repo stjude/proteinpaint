@@ -690,6 +690,70 @@ tape('mayUpdate__protected__: re-applies mayAdjustFilter to req.query.daRequest 
 	test.end()
 })
 
+tape('mayUpdate__protected__: removes the copies of an added filter from the request filters', function (test) {
+	test.timeoutAfter(500)
+	test.plan(7)
+
+	const auth = makeAuth()
+	// the filter of each call, as it was at the time of the call
+	const calls: any[] = []
+	const mockAuthApi = {
+		getNonsensitiveInfo: () => ({ forbiddenRoutes: [], clientAuthResult: {} }),
+		mayAdjustFilter: (q: any) => calls.push(structuredClone(q.filter)),
+		isUserLoggedIn: () => true
+	}
+	const tag = 'termLevelAuthFilter'
+	const tvs = (id: string) => ({ type: 'tvs', tvs: { term: { id }, values: [] } })
+	const copy = () => ({ type: 'tvslst', tag, join: 'or', lst: [tvs('x'), tvs('y')] })
+	const emptyFilter = { type: 'tvslst', join: '', lst: [] }
+	const run = (termdb: any, query: any) => {
+		calls.length = 0
+		const genomes = { hg38: { datasets: { [dslabel]: { cohort: { termdb }, label: dslabel } } } }
+		const req: any = { query: { dslabel, embedder, genome: 'hg38', ...query }, path: '/termdb', cookies: {} }
+		registerMiddleware(auth, mockAuthApi, genomes)(req, makeMockRes(), () => {})
+		return req.query
+	}
+	const termdb = { getAdditionalFilter: () => undefined }
+
+	run(termdb, {
+		filter: { type: 'tvslst', join: 'and', in: false, lst: [tvs('a'), copy(), tvs('b')] },
+		daRequest: { filter: { type: 'tvslst', join: 'and', lst: [copy(), tvs('c')] } }
+	})
+	test.deepEqual(
+		calls[0],
+		{ type: 'tvslst', join: 'and', in: false, lst: [tvs('a'), tvs('b')] },
+		'should remove a copy that is an entry of the root filter, before mayAdjustFilter()'
+	)
+	test.deepEqual(
+		calls[1],
+		{ type: 'tvslst', join: '', lst: [tvs('c')] },
+		'should remove a copy from the daRequest filter, and set join to empty for a single entry'
+	)
+
+	run(termdb, { filter: copy() })
+	test.deepEqual(calls[0], emptyFilter, 'should replace a copy that is the root filter with an empty filter')
+
+	const nested = {
+		type: 'tvslst',
+		join: 'or',
+		lst: [tvs('a'), { type: 'tvslst', join: 'and', lst: [copy(), tvs('b')] }]
+	}
+	run(termdb, { filter: structuredClone(nested) })
+	test.deepEqual(calls[0], nested, 'should keep a tagged filter that is not the root filter or an entry of it')
+
+	const noCopy = { type: 'tvslst', join: 'and', lst: [tvs('a'), tvs('b')] }
+	run(termdb, { filter: structuredClone(noCopy) })
+	test.deepEqual(calls[0], noCopy, 'should not change a filter without a copy')
+
+	run(termdb, {})
+	test.equal(calls[0], undefined, 'should not set a filter for a request without one')
+
+	const filter = { type: 'tvslst', join: 'and', lst: [copy(), tvs('a')] }
+	run({}, { filter: structuredClone(filter) })
+	test.deepEqual(calls[0], filter, 'should not change the filter for a dataset without getAdditionalFilter()')
+	test.end()
+})
+
 tape('mayUpdate__protected__: skips daRequest auth-filter injection for non-object daRequest values', function (test) {
 	test.timeoutAfter(500)
 	test.plan(2)

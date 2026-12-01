@@ -428,6 +428,53 @@ tape('termdb/dataAvailability invalid groups', async test => {
 	test.end()
 })
 
+/* The dataset's sample filter has a tag when it is added to the filter of a request. A filter with the
+same tag in a request is not the added filter, whatever its place in the request filter. */
+tape('getsamplelist of a request filter with a tagged filter, by role', async test => {
+	test.timeoutAfter(30000)
+	const tagged = { type: 'tvslst', tag: 'termLevelAuthFilter', in: true, join: '', lst: [] }
+	const noSample = {
+		type: 'tvs',
+		tvs: { term: { id: 'sex', type: 'categorical' }, values: [{ key: 'no such value' }] }
+	}
+	const filters = {
+		'an entry of a root filter with in=false': { type: 'tvslst', in: false, join: 'and', lst: [tagged, noSample] },
+		"an entry of an 'or' root filter": { type: 'tvslst', in: true, join: 'or', lst: [tagged, sexFilter('1')] },
+		'the root filter': { ...sexFilter('1'), tag: tagged.tag },
+		'a nested entry': {
+			type: 'tvslst',
+			in: true,
+			join: 'and',
+			lst: [sexFilter('1').lst[0], { type: 'tvslst', in: false, join: 'and', lst: [tagged, noSample] }]
+		}
+	}
+	const getIds = async (jwt: string, filter?: any) => {
+		const res = await post('/termdb', { genome, dslabel, embedder, getsamplelist: 1, filter }, bearer(jwt))
+		if (Array.isArray(res.body)) return res.body.map(s => s.id).sort((a, b) => a - b)
+		test.fail(`no sample list: ${JSON.stringify(res.body).slice(0, 200)}`)
+	}
+	for (const role of ['admin', 'user']) {
+		const jwt = await getSessionJwt(test, role)
+		if (!jwt) return test.end()
+		// the samples that the role lists without a request filter
+		const all = await getIds(jwt)
+		if (!all) return test.end()
+		if (role == 'admin') test.ok(Math.max(...all) > 50, `should list samples with an id above 50 for role='admin'`)
+		else test.ok(all.length && Math.max(...all) <= 50, `should list only samples with an id up to 50 for role='user'`)
+		for (const [label, filter] of Object.entries(filters)) {
+			const ids = await getIds(jwt, filter)
+			if (!ids) return test.end()
+			test.ok(ids.length, `should list samples for a tagged filter as ${label}, for role='${role}'`)
+			test.deepEqual(
+				ids.filter(id => !all.includes(id)),
+				[],
+				`should list no other samples than without a request filter, for a tagged filter as ${label}, for role='${role}'`
+			)
+		}
+	}
+	test.end()
+})
+
 tape('stop server', async test => {
 	test.timeoutAfter(10000)
 	await server?.stop()
