@@ -7,6 +7,7 @@ import { filterTerms } from '#src/termdb.server.init.ts'
 import { typeGroup } from '#shared/terms.js'
 import { getUnavailableAnalysesOnce } from '#src/utils/unavailableAnalyses.ts'
 import { getDriverKb } from '#src/driverRank/kb.ts'
+import { isAllowedByDsHook } from '#routes/termdb.getSamplesByName.ts'
 import { getGvQueryMethods } from '#src/mds3.gvQueryMethods.ts'
 import {
 	SINGLECELL_CELLTYPE,
@@ -49,7 +50,7 @@ export function init({ genomes }) {
 			if (mds3?.isMds3 && !mds3.cohort?.termdb) return makeWithoutTermdb(q, req, res, mds3, genome)
 
 			const [ds] = get_ds_tdb(genome, q)
-			return make(q, req, res, ds, genome)
+			return await make(q, req, res, ds, genome)
 		} catch (e: any) {
 			res.send({ error: e.message || e })
 			if (e.stack) console.log(e.stack)
@@ -89,7 +90,7 @@ returns:
 	a json object
 */
 
-function make(q, req, res, ds: Mds3WithCohort, genome) {
+async function make(q, req, res, ds: Mds3WithCohort, genome) {
 	const tdb = ds.cohort.termdb
 	// add attributes to this object to reveal to client
 
@@ -184,6 +185,9 @@ function make(q, req, res, ds: Mds3WithCohort, genome) {
 	const info: any = authApi.getNonsensitiveInfo(req) // type any to avoid tsc err
 	c.clientAuthResult = info?.clientAuthResult || {}
 	if (tdb.displaySampleIds) c.displaySampleIds = tdb.displaySampleIds(c.clientAuthResult)
+	// the sample view requests sample data without a login when this is true
+	if (tdb.canGetSingleSampleData)
+		c.canGetSingleSampleData = await isAllowedByDsHook(req, tdb.canGetSingleSampleData, info)
 	const userTab = getUserTab(ds, c.clientAuthResult, req.query.__protected__)
 	c.massNav = getClientMassNav(ds.cohort.massNav, userTab)
 	// app.middleware.js would have used authApi.mayAdjustFilter() to create an auth-related filter,

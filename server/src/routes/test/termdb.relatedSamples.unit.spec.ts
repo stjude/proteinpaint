@@ -18,6 +18,9 @@ Tests:
 	relateSamples(): a sample not passing the filter
 	relateSamples(): a sample whose parent does not pass the filter
 	relateSamples(): a dataset without sample ancestry
+	termdb/relatedSamples: derives ancestry from the termdb sample list
+	termdb/relatedSamples: returns sample lookup errors
+	termdb/relatedSamples: the canGetSamplesByName() hook of a dataset decides
 */
 
 /** a patient (type 1) with a sample (2) that has a PDX sample (3) */
@@ -168,11 +171,86 @@ tape('termdb/relatedSamples: returns sample lookup errors', async test => {
 	}
 	if (!payload.init) throw new Error('relatedSamples route is not initialized')
 	const handler = payload.init({ app: {}, genome: {}, genomes: { hg38: { datasets: { ds } } } })
-	let result
-	await handler(
-		{ query: { genome: 'hg38', dslabel: 'ds', sampleId: 20, filter: { lst: [{ type: 'tvs' }] } } },
-		{ send: data => (result = data) }
-	)
-	test.deepEqual(result, { status: 400, error: 'sample lookup failed' }, 'should return the lookup error')
+	const res = mkRes()
+	await handler({ query: { genome: 'hg38', dslabel: 'ds', sampleId: 20, filter: { lst: [{ type: 'tvs' }] } } }, res)
+	test.deepEqual(res.data, { status: 400, error: 'sample lookup failed' }, 'should return the lookup error')
+	test.equal(res.statusCode, 400, 'should respond with HTTP 400')
 	test.end()
 })
+
+tape('termdb/relatedSamples: the canGetSamplesByName() hook of a dataset decides', async test => {
+	await ensureOpenAuth()
+	/** a dataset without sample ancestry, whose filter lists samples 20 and 21 */
+	const mkDs = (canGetSamplesByName?: any) => ({
+		cohort: {
+			termdb: {
+				canGetSamplesByName,
+				filterSamples: async () => new Set([20, 21]),
+				q: { id2sampleName: id => `S${id}`, id2sampleType: () => undefined }
+			}
+		},
+		sampleName2Id: new Map([
+			['S20', 20],
+			['S21', 21],
+			['S22', 22]
+		])
+	})
+	const send = async (ds: any, sampleId: number) => {
+		if (!payload.init) throw new Error('relatedSamples route is not initialized')
+		const handler = payload.init({ app: {}, genome: {}, genomes: { hg38: { datasets: { ds } } } })
+		const res = mkRes()
+		await handler({ query: { genome: 'hg38', dslabel: 'ds', sampleId, filter: { lst: [{ type: 'tvs' }] } } }, res)
+		return res
+	}
+	test.deepEqual(
+		(
+			await send(
+				mkDs(() => true),
+				20
+			)
+		).data,
+		{ samples: [{ sampleId: 20, sampleName: 'S20' }], root: { sampleId: 20, sampleName: 'S20' } },
+		'should return a listed sample when the hook allows, without displaySampleIds'
+	)
+	test.deepEqual(
+		(
+			await send(
+				mkDs(() => true),
+				22
+			)
+		).data,
+		{ samples: [] },
+		'should not return a sample that does not pass the filter when the hook allows'
+	)
+	const denied = await send(
+		mkDs(() => false),
+		20
+	)
+	test.deepEqual(
+		denied.data,
+		{ status: 401, error: 'Requires sign in to access samples' },
+		'should deny when the hook returns false'
+	)
+	test.equal(denied.statusCode, 401, 'should respond with HTTP 401 when the hook denies')
+	test.deepEqual(
+		(await send(mkDs(), 20)).data,
+		{ status: 401, error: 'Requires sign in to access samples' },
+		'should deny without the hook when the dataset does not display sample ids'
+	)
+	test.end()
+})
+
+/** an express response that records the status and the sent data */
+function mkRes() {
+	const res: any = {
+		statusCode: 200,
+		status(code: number) {
+			res.statusCode = code
+			return res
+		},
+		send(data: any) {
+			res.data = data
+		}
+	}
+	return res
+}

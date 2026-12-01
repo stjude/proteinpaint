@@ -2,7 +2,12 @@ import tape from 'tape'
 import Database from 'better-sqlite3'
 import { getAuthApi, authApi } from '../auth.js'
 import { guardDb } from '../sql.ts'
-import { addParentSamples, canListSamples, getSamplesByName } from '../routes/termdb.getSamplesByName.ts'
+import {
+	addParentSamples,
+	canListSamples,
+	getSamplesByName,
+	isAllowedByDsHook
+} from '../routes/termdb.getSamplesByName.ts'
 
 async function ensureOpenAuth() {
 	if (authApi) return
@@ -274,5 +279,33 @@ tape('canListSamples(): denies on a non-true hook result or a hook error', async
 		console.log = consoleLog
 	}
 	t.deepEqual(results, [false, false, false], 'should deny when a sync hook throws or an async hook rejects')
+	t.end()
+})
+
+tape('isAllowedByDsHook(): denies when the termdb routes are forbidden for the request', async t => {
+	await ensureOpenAuth()
+	const req = { query: { dslabel: 'ds1' } }
+	let calls = 0
+	const hook = () => {
+		calls++
+		return true
+	}
+	t.equal(await isAllowedByDsHook(req, hook), true, 'should allow with the auth info of the request (control)')
+	t.equal(await isAllowedByDsHook(req, hook, { forbiddenRoutes: [] }), true, 'should allow without a forbidden route')
+	t.equal(
+		await isAllowedByDsHook(req, hook, { forbiddenRoutes: ['burden'] }),
+		true,
+		'should allow when only a non-termdb route is forbidden'
+	)
+	calls = 0
+	for (const route of ['termdb', '*']) {
+		t.equal(
+			await isAllowedByDsHook(req, hook, { forbiddenRoutes: [route] }),
+			false,
+			`should deny when the '${route}' route is forbidden`
+		)
+	}
+	t.equal(await isAllowedByDsHook(req, hook, {}), false, 'should deny auth info without a forbiddenRoutes[]')
+	t.equal(calls, 0, 'should not call the hook when it denies for the auth info')
 	t.end()
 })

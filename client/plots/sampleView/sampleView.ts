@@ -741,7 +741,9 @@ class SampleView extends PlotBase implements RxComponent {
 	}
 
 	mayRequireToken() {
-		if (this.state.hasVerifiedToken) {
+		// a dataset may give the data of the samples it lists to a request without a login, see canGetSingleSampleData
+		// in the Termdb type of shared/types/src/dataset.ts
+		if (this.state.hasVerifiedToken || this.state.termdbConfig.canGetSingleSampleData) {
 			this.dom.holder.style('display', 'block')
 			return false
 		} else {
