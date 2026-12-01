@@ -40,7 +40,7 @@
 	},
 	"homepage": "https://github.com/stjude/proteinpaint#readme",
 	"dependencies": {
-		"tar": "^7.1.0"
+		"tar": "^8.0.4"
 	},
 	"devDependencies": {
 		"tape": "^5.2.2"
