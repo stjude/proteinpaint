@@ -1,5 +1,5 @@
 import tape from 'tape'
-import { buildRunChartFromData, buildFrequencyFromData, decimalYearToYearMonth } from '../termdb.runChart.ts'
+import { buildRunChartFromData, buildFrequencyFromData, decimalYearToYearMonth } from '../runChartData.ts'
 
 /**
  * Table of contents — runChart unit tests
@@ -27,7 +27,7 @@ import { buildRunChartFromData, buildFrequencyFromData, decimalYearToYearMonth }
 ***************/
 
 tape('\n', function (test) {
-	test.comment('-***- #routes/termdb.runChart -***-')
+	test.comment('-***- #src/runChart/runChartData -***-')
 	test.end()
 })
 

@@ -12,7 +12,7 @@ the runChart route checks the loaded genomes when augen sets up the route, so ea
 sets the genomes before calling setRoutes()
 */
 
-// returns the route methods that augen sets up from routes/termdb.runChart.ts for the given genomes
+// returns the route methods that augen sets up from src/routes/termdb.runChart.ts for the given genomes
 function getMounted(_genomes) {
 	for (const n in genomes) delete genomes[n]
 	Object.assign(genomes, _genomes)
