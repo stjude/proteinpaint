@@ -155,6 +155,11 @@ export async function isInSession(dslabel, route) {
 	return false
 }
 
+// adds the embedder token for the server-wide credential, see the dsCredentials '*' entry in the server code.
+// This replaces a dataset token that a caller such as Vocab.mayGetAuthHeaders() may have set in the same header,
+// since the server-wide check verifies this header with the '*' entry secret, which may differ from the dataset
+// secret; the dataset checks use the session jwt in the authorization header instead, except to renew
+// a session that is older than the server's maxSessionAge, where a user may need to log in again
 async function mayAddEmbedderToken(init, path) {
 	if (!getDatasetAccessToken || path.endsWith('jwt-status')) return
 	const token = await getDatasetAccessToken('/**')
