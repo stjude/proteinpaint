@@ -17,7 +17,8 @@ import fs from 'fs'
 import { spawn } from 'child_process'
 
 const SUMMARY_LINE = /^# (tests|pass|fail|ok|todo|skip)\b/
-const SECTION = /^# -\*\*\*- (.+) -\*\*\*-$/
+// a spec's section banner, from either test.comment() or test.pass()
+const SECTION = /^(?:# |ok \d+ )-\*\*\*- (.+) -\*\*\*-$/
 
 const { each, command } = parseArgs(process.argv.slice(2))
 const runs = each
@@ -36,7 +37,8 @@ const results = []
 for (const run of runs) results.push(await runGroup(command[0], run))
 console.log(formatSummary(results))
 const runPassed = results.every(r => r.exitCode === 0 && r.parsed.hasTotals && !r.parsed.fail)
-process.exit(runPassed ? 0 : 1)
+// not process.exit(), which may cut off the piped output that is still being written
+process.exitCode = runPassed ? 0 : 1
 
 function parseArgs(argv) {
 	const i = argv.indexOf('--')
