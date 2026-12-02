@@ -155,8 +155,6 @@ export async function isInSession(dslabel, route) {
 
 async function mayAddEmbedderToken(init, path) {
 	if (!getDatasetAccessToken || path.endsWith('jwt-status')) return
-	const body = JSON.parse(init.body || `{}`)
-	if (body.dslabel || /[?&]dslabel=/.test(path)) return
 	const token = await getDatasetAccessToken('/**')
 	if (!token) return
 	if (!init.headers) init.headers = {}
