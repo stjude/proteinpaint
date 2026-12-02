@@ -1,14 +1,7 @@
 import jsonwebtoken from 'jsonwebtoken'
 import { getApplicableSecret } from './auth.demoToken.ts'
 import { type AuthInterface, type ProtectedRouteMiddlewares } from '../auth.ts'
-import {
-	Auth,
-	assertStringOrUndefined,
-	getCredSessionEntry,
-	getStringArray,
-	getMatchedEntry,
-	getSessionEntry
-} from './Auth.ts'
+import { Auth, assertStringOrUndefined, getCredSessionEntry, getStringArray, getMatchedEntry } from './Auth.ts'
 import { setAuthMiddleware, getProtectedRouteMiddlewares, getSampleLogin, isForcedOpenRoute } from './AuthMiddleWare.ts'
 import { setAuthRoutes } from './AuthRoutes.ts'
 import { sleep } from '../utils.js'
@@ -187,16 +180,37 @@ export class AuthApi implements AuthInterface {
 			// no session is created from the server-wide credential, so the session here is one that was
 			// established with the requested dataset's own credential, such as from /jwt-status or /dslogin;
 			// a user who logged in to a dataset may use that dataset without the embedder token
-			const id = this.#auth.getSessionId(req, cred)
-			const session = id && q.dslabel && getSessionEntry(this.#auth.sessions, q.dslabel, id)
-			if (!session) throw { status: 401, error: 'missing credentials' }
-			this.#auth.checkIPaddress(req, session.ip, cred)
+			const d = this.#getDatasetSession(req, q)
+			if (!d) throw { status: 401, error: 'missing credentials' }
+			this.#auth.checkIPaddress(req, d.session.ip, d.cred)
 			return true
 		} catch (e: any) {
 			console.log(e)
 			res.status([e?.code, e?.status].find(c => Number.isInteger(c)) || 401)
 			res.send({ error: e?.message || e?.error || e })
 			return false
+		}
+	}
+
+	// returns the session of the requested dataset and the dataset credential that it was established with,
+	// using that credential to find the session, since its cookie name and the secret to verify a bearer
+	// session jwt from another server process are specific to the credential
+	#getDatasetSession(req, q) {
+		if (!q.dslabel) return
+		// this middleware runs before a request body is merged into req.query, so use the dslabel and embedder
+		// from either one, which getSessionId() and mayAddSessionFromJwt() read from req.query
+		const dsReq = Object.create(req, { query: { value: { ...req.query, ...q } } })
+		for (const routeKey of this.#auth.getMatchedRouteKeys(q.dslabel)) {
+			const cred = this.#auth.getRouteCred(q.dslabel, [routeKey], q.embedder)
+			if (!cred || cred.type == 'forbidden') continue
+			try {
+				const id = this.#auth.getSessionId(dsReq, cred)
+				const session = id && getCredSessionEntry(this.#auth.sessions, q.dslabel, id, cred)
+				if (session) return { session, cred }
+			} catch (e) {
+				// for example, a bearer token for a different credential of the dataset
+				console.log(e)
+			}
 		}
 	}
 

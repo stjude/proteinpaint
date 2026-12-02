@@ -291,3 +291,50 @@ tape('server-wide middleware: accepts an uppercase headerKey for the default hea
 	test.ok(check(getMiddleware(authApi), { headers: { [headerKey]: sign() } }).nextCalled, 'should find the token')
 	test.end()
 })
+
+tape('server-wide middleware: finds a dataset session with the dataset credential', async function (test) {
+	// a dataset credential for all routes, with a cookie name and secret that differ from the server-wide credential
+	const creds = serverWideCreds({}, { [dslabel]: { '*': { [embedder]: { type: 'jwt', secret: dsSecret } } } })
+	const { authApi, app } = await makeAuthApi(creds)
+
+	const loginReq: any = {
+		path: '/jwt-status',
+		query: { embedder, dslabel, route: '/**' },
+		headers: { [headerKey]: sign({ ip }, dsSecret) },
+		cookies: {},
+		ip
+	}
+	const loginRes = makeRes()
+	await app.routes['/jwt-status'].post(loginReq, loginRes)
+	test.equal(loginRes.sentData?.status, 'ok', 'should log in to the dataset')
+	const cookies = loginRes.cookies
+	test.notOk(cookies[headerKey], `should not use the '${headerKey}' cookie name for this credential`)
+
+	test.ok(
+		check(getMiddleware(authApi), { path: '/termdb/config', query: { dslabel }, cookies }).nextCalled,
+		'should call next() with the cookie of the dataset credential'
+	)
+	test.ok(
+		check(getMiddleware(authApi), { path: '/termdb/config', query: {}, body: { dslabel }, cookies }).nextCalled,
+		'should call next() for a dslabel in the request body'
+	)
+
+	// another server process does not have the session, and reconstructs it from the bearer session jwt
+	const { authApi: authApi1 } = await makeAuthApi(creds)
+	const b64 = Buffer.from(loginRes.sentData.jwt).toString('base64')
+	test.ok(
+		check(getMiddleware(authApi1), {
+			path: '/termdb/config',
+			query: { dslabel },
+			headers: { authorization: `Bearer ${b64}` }
+		}).nextCalled,
+		'should call next() for a bearer session jwt on another server process'
+	)
+	const other = check(getMiddleware(authApi1), {
+		path: '/termdb/config',
+		query: { dslabel: 'ds1' },
+		headers: { authorization: `Bearer ${b64}` }
+	})
+	test.notOk(other.nextCalled, 'should not call next() for another dataset')
+	test.end()
+})
