@@ -23,7 +23,8 @@ Zooming is animated the way d3's zoomable sunburst does it: every node keeps a `
 one transition interpolates current → target while re-drawing arcs and label positions each frame. The
 clicked wedge's target is the full centre disc (y 0..1), so it visibly sweeps round into a circle and
 fades as its children unfold into the rings; Back runs the same interpolation the other way. The
-wedges are created once per setTree() and only their attributes change afterwards.
+wedges are created once per setTree() and only their attributes change afterwards. The same interpolation
+opens the first tree: its wedges start closed at 12 o'clock and fan out to their places (fanOut).
 */
 
 /** rings shown around the centre when opts.rings is not given */
@@ -164,6 +165,8 @@ export class SunburstRenderer {
 	baseColor: Map<string, string> = new Map()
 	/** rings shown around the centre */
 	rings: number
+	/** whether a tree has fanned out: only the first tree with wedges does, later ones are drawn in place */
+	fannedOut = false
 
 	constructor(opts: SunburstRendererOpts) {
 		this.opts = opts
@@ -306,8 +309,6 @@ export class SunburstRenderer {
 		this.rings = n
 		this.setSize()
 		if (!this.root) return
-		this.dom.g.interrupt()
-		this.dom.g.selectAll('*').interrupt()
 		this.buildChart()
 		this.hooks.onFocus(this.focus)
 	}
@@ -316,7 +317,7 @@ export class SunburstRenderer {
 		return `${n.toLocaleString()} ${n === 1 ? this.opts.unit.one : this.opts.unit.many}`
 	}
 
-	/** (re)draw the chart for a new tree, centred on the root */
+	/** (re)draw the chart for a new tree, centred on the root; the first tree with wedges fans out */
 	setTree(tree: SunNode) {
 		this.root = hierarchy<SunNode>(tree)
 			.sum(d => d.value || 0)
@@ -333,6 +334,7 @@ export class SunburstRenderer {
 			)
 		}
 		this.buildChart()
+		if (!this.fannedOut && this.root.children) this.fanOut()
 		this.hooks.onFocus(this.focus)
 	}
 
@@ -381,6 +383,9 @@ export class SunburstRenderer {
 	/** build every wedge and label once; zoomTo() then only animates their attributes */
 	buildChart() {
 		const g = this.dom.g
+		// a fan-out or zoom under way would keep moving the wedges it started with, and end on those built here
+		g.interrupt()
+		g.selectAll('*').interrupt()
 		g.selectAll('*').remove()
 		const root = this.root!
 		// where each wedge sits around the current centre; at the root, its own geometry
@@ -654,15 +659,40 @@ export class SunburstRenderer {
 	zoomTo(p: HNode) {
 		this.focus = p
 		this.dom.tip.hide()
-		const root = this.root!
+		this.root!.each((d: HNode) => (d.target = zoomTarget(d, p)))
+		const t = this.moveWedges()
+		// the new centre text fades in beneath the wedge sweeping over the disc
+		this.renderCentre()
+		this.dom.centreText.attr('opacity', 0).transition(t).attr('opacity', 1)
+		this.renderReset()
+		this.renderPath()
+		this.hooks.onFocus(p)
+	}
+
+	/** open the built chart like a fan: every wedge starts closed at 12 o'clock and sweeps round to its place,
+	 *  as the labels fade in. Only the geometry and the labels' opacity move; the wedges have every other
+	 *  attribute of the drawn chart from the start */
+	fanOut() {
+		this.fannedOut = true
+		this.root!.each((d: HNode) => {
+			d.target = d.current
+			d.current = { ...d.target, x0: 0, x1: 0 }
+		})
+		// closed before the first frame, so that the chart is not seen open first
+		this.dom.paths.attr('d', (d: HNode) => this.arc(d.current))
+		this.dom.labels.attr('fill-opacity', 0)
+		this.moveWedges()
+	}
+
+	/** one transition of every wedge and label from its current geometry to its target, which it returns */
+	moveWedges() {
 		// the wedge filter below is a plain function, whose `this` is the wedge element
 		const rings = this.rings
-		root.each((d: HNode) => (d.target = zoomTarget(d, p)))
 		const t = this.dom.g.transition().duration(DURATION)
 
 		// no hover or clicks on wedges while they move (a wedge sweeping under the cursor would
 		// otherwise darken and pop a tooltip); the visible ones take pointer events again at the end.
-		// A zoom that interrupts this one re-runs the same steps, so nothing is left disabled.
+		// A move that interrupts this one re-runs the same steps, so nothing is left disabled.
 		this.dom.paths.attr('pointer-events', 'none')
 		// judged by the target, not d.current: the group's end event fires a tick before the
 		// wedge tweens write their final frame, so current would still be a hair short of it
@@ -691,13 +721,7 @@ export class SunburstRenderer {
 			.transition(t)
 			.attr('fill-opacity', (d: HNode) => (this.labelVisible(d.target) ? 1 : 0))
 			.attrTween('transform', (d: HNode) => () => this.labelTransform(d.current))
-
-		// the new centre text fades in beneath the wedge sweeping over the disc
-		this.renderCentre()
-		this.dom.centreText.attr('opacity', 0).transition(t).attr('opacity', 1)
-		this.renderReset()
-		this.renderPath()
-		this.hooks.onFocus(p)
+		return t
 	}
 
 	showTip(event: any, d: HNode) {
