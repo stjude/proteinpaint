@@ -81,18 +81,19 @@ class MethylationStarburst extends PlotBase implements RxComponent {
 		const names = groups.map(g => g.name) as [string, string]
 		const title = `Methylation and expression by isoform: ${names[1]} vs ${names[0]}`
 		if (this.dom.header) this.dom.header.text(title)
-		// the isoform volcano's settings, with the dataset's preferred method for transcripts, as the isoform volcano
-		// takes it (volcano/handlers/isoformExpression.ts getPreferredMethod)
+		/* The isoform volcano's count filters, and the Wilcoxon test: the methylation groups are large, where edgeR is the
+		slower of the two. A dataset's preferred method for transcripts wins, as the isoform volcano takes it
+		(volcano/handlers/isoformExpression.ts getPreferredMethod). The server runs edgeR in place of Wilcoxon when
+		neither group has more than 8 samples. */
 		const de = getDefaultVolcanoSettings({}, { termType: 'isoformExpression' }) as any
-		const preferred = this.app.vocabApi.termdbConfig?.queries?.isoformExpressionCount?.defaultMethod
-		if (preferred) de.method = preferred
+		de.method = this.app.vocabApi.termdbConfig?.queries?.isoformExpressionCount?.defaultMethod || 'wilcoxon'
 		const { genome, dslabel } = this.app.vocabApi.vocab
 		const body = {
 			genome,
 			dslabel,
 			samplelst: { groups },
 			excludeSexChr: state.excludeSexChr,
-			// the isoform volcano's settings, so the two share one cached run
+			// an isoform volcano run with this method and these filters is the same cached run
 			method: de.method,
 			min_count: de.minCount,
 			min_total_count: de.minTotalCount,
