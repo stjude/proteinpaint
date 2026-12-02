@@ -306,6 +306,8 @@ export class SunburstRenderer {
 		this.rings = n
 		this.setSize()
 		if (!this.root) return
+		this.dom.g.interrupt()
+		this.dom.g.selectAll('*').interrupt()
 		this.buildChart()
 		this.hooks.onFocus(this.focus)
 	}
