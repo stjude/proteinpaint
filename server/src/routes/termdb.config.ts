@@ -595,7 +595,7 @@ export function addNonDictionaryQueries(c, ds: Mds3, genome): void {
 				}) || undefined
 		}
 	}
-	if (q.NIdata && serverconfig.features.showBrainImaging) {
+	if (q.NIdata) {
 		q2.NIdata = { references: {} }
 		for (const [refKey, ref] of Object.entries(q.NIdata.references)) {
 			q2.NIdata.references[refKey] = JSON.parse(
