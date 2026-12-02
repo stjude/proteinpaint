@@ -238,6 +238,8 @@ fn main() {
                                         panic!("min_total_count is missing a value")
                                     }
                                 }
+                                // optional: without it no gene is dropped for its CPM
+                                let cpm_cutoff = json_string["cpm_cutoff"].as_f64();
                                 let case_string = &json_string["case"].to_owned().as_str().unwrap().to_string();
                                 let control_string = &json_string["control"].to_owned().as_str().unwrap().to_string();
                                 let case_list: Vec<&str> = case_string.split(",").collect();
@@ -265,13 +267,26 @@ fn main() {
                                     panic!("Number of samples after filtering = 0, cannot proceed any further")
                                 }
                                 //let cpm_normalization_time = Instant::now();
-                                let mut normalized_matrix = cpm(&filtered_matrix);
+                                let normalized_matrix = cpm(&filtered_matrix);
                                 //println!(
                                 //    "cpm normalization time:{:?}",
                                 //    cpm_normalization_time.elapsed()
                                 //);
                                 //let tmm_normalization_time = Instant::now();
                                 let norm_factors = tmm_normalization(filtered_matrix, &lib_sizes);
+                                // after the normalization factors, which use every gene that filterByExpr kept, as in the edgeR path
+                                let (mut normalized_matrix, filtered_gene_names) = match cpm_cutoff {
+                                    Some(cutoff) => filter_by_cpm(
+                                        normalized_matrix,
+                                        filtered_gene_names,
+                                        cutoff,
+                                        case_indexes.len().min(control_indexes.len()),
+                                    ),
+                                    None => (normalized_matrix, filtered_gene_names),
+                                };
+                                if normalized_matrix.nrows() == 0 {
+                                    panic!("Number of genes after the CPM cutoff = 0, cannot proceed any further")
+                                }
                                 //println!(
                                 //    "tmm normalization time:{:?}",
                                 //    tmm_normalization_time.elapsed()
@@ -899,6 +914,21 @@ fn filter_by_expr(
     (filtered_matrix, modified_lib_sizes, filtered_gene_names)
 }
 
+// The second filter of the edgeR path (R/src/edge_newh5.R, after filterByExpr): a gene stays when its CPM is above the
+// cutoff in at least as many samples as the smaller group has. Takes the CPM matrix of the genes that filterByExpr kept.
+fn filter_by_cpm(
+    cpm_matrix: Matrix<f64, Dyn, Dyn, VecStorage<f64, Dyn, Dyn>>,
+    gene_names: Vec<String>,
+    cpm_cutoff: f64,
+    min_samples: usize,
+) -> (Matrix<f64, Dyn, Dyn, VecStorage<f64, Dyn, Dyn>>, Vec<String>) {
+    let rows: Vec<usize> = (0..cpm_matrix.nrows())
+        .filter(|&row| cpm_matrix.row(row).iter().filter(|&&v| v > cpm_cutoff).count() >= min_samples)
+        .collect();
+    let names = rows.iter().map(|&row| gene_names[row].to_owned()).collect();
+    (cpm_matrix.select_rows(&rows), names)
+}
+
 fn cpm(
     input_matrix: &Matrix<f64, Dyn, Dyn, VecStorage<f64, Dyn, Dyn>>,
 ) -> Matrix<f64, Dyn, Dyn, VecStorage<f64, Dyn, Dyn>> {
@@ -917,4 +947,26 @@ fn cpm(
     }
     //println!("output_matrix:{:?}", output_matrix);
     output_matrix
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_gene_stays_when_its_cpm_is_above_the_cutoff_in_enough_samples() {
+        // 3 genes x 4 samples (two groups of 2), row-major
+        let m = DMatrix::from_row_slice(3, 4, &[5.0, 5.0, 0.5, 0.5, 5.0, 0.5, 0.5, 0.5, 1.0, 1.0, 1.0, 1.0]);
+        let names = vec![
+            "two_above".to_string(),
+            "one_above".to_string(),
+            "at_cutoff".to_string(),
+        ];
+        let (kept, kept_names) = filter_by_cpm(m, names, 1.0, 2);
+        assert_eq!(kept_names, vec!["two_above"]);
+        assert_eq!(
+            kept.row(0).iter().copied().collect::<Vec<f64>>(),
+            vec![5.0, 5.0, 0.5, 0.5]
+        );
+    }
 }

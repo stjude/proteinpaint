@@ -14,7 +14,8 @@ export type DERequest = {
 	min_count: number
 	/** Minimum total count across samples for edgeR's filterByExpr */
 	min_total_count: number
-	/** Minimum normalized expression threshold to retain only genes with sufficient expression */
+	/** Minimum normalized expression threshold to retain only genes with sufficient expression: after filterByExpr, a
+	 * gene stays when its CPM is above this in at least as many samples as the smaller group has. For every method. */
 	cpm_cutoff: number
 	/** Method of DE used wilcoxon/edgeR */
 	method?: string

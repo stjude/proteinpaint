@@ -169,6 +169,9 @@ function deKeyInputs(req: DERequest) {
 		min_total_count: req.min_total_count,
 		cpm_cutoff: req.cpm_cutoff,
 		method: req.method ?? null,
+		/* The Wilcoxon run drops genes under the CPM cutoff, as the edgeR run does. A result cached before it did has
+		another key; pickDeEngine runs Wilcoxon for every method but these two. */
+		...(req.method == 'edgeR' || req.method == 'limma' ? {} : { cpmFilter: true }),
 		// left out of a gene run's key, as JSON.stringify drops an undefined value, so its cached results stay valid
 		termType: isIsoformDE(req) ? ISOFORM_EXPRESSION : undefined,
 		pseudobulk: req.pseudobulk ?? null,
