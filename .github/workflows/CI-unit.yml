@@ -146,6 +146,12 @@ jobs:
         if: contains(env.WS_TO_TEST, 'server') && !contains(env.WS_TO_TEST, 'python')
         run: python -m pip install "$(grep '^h5py==' python/requirements.txt)"
 
+      # the server tests run the rust binaries and wasm modules, which the rust postinstall does not download in a
+      # source checkout; the rust tests below build them instead
+      - name: Download rust binaries
+        if: contains(env.WS_TO_TEST, 'server')
+        run: npm run download --workspace="rust"
+
       - name: 🔎 Server unit tests
         if: contains(env.WS_TO_TEST, 'server')
         run: npm run test:unit --workspace="server"
