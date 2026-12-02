@@ -74,6 +74,8 @@ const dsAuthOk = new Set()
 let dsAuth, authUi, authUiHolder, getDatasetAccessToken
 export function setDatasetAccessToken(fn) {
 	getDatasetAccessToken = fn
+	// the server selects the embedder credential by the embedding page's hostname
+	includeEmbedder = !!fn
 }
 
 export let includeEmbedder = false
@@ -98,7 +100,7 @@ export async function setDsAuthOk(opts) {
 		// in the Network requests tab in simulated demoToken usage
 		// which is only one dslabel at a time
 	}
-	includeEmbedder = opts.dsAuth?.length > 0 || false
+	includeEmbedder = opts.dsAuth?.length > 0 || !!getDatasetAccessToken
 }
 
 export function getRequiredAuth(dslabel, route) {
