@@ -1,1 +1,2 @@
-
+Features:
+- Sunburst: allow to adjust the number of rings shown on sunburst
