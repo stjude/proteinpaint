@@ -201,7 +201,7 @@ export function runproteinpaint(arg) {
 		(arg.termdb && arg.termdb.serverData)
 	// load genomes
 
-	setDatasetAccessToken(arg.getDatasetAccessToken, arg.accessTokenHeaderKey)
+	setDatasetAccessToken(arg.getDatasetAccessToken)
 	const response = dofetch3('genomes', {}, { serverData })
 
 	return response

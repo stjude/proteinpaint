@@ -98,6 +98,10 @@ export class AuthApi implements AuthInterface {
 			for (const cred of Object.values<any>(serverWideCred['/**'] || {})) {
 				if (!['jwt', 'forbidden', 'open'].includes(cred.type))
 					throw `dsCredentials['*'] supports only the credential types jwt, forbidden, and open`
+				// the first request is sent before the client can learn a custom header name,
+				// and the CORS preflight allows only a fixed list of header names
+				if (cred.headerKey && cred.headerKey.toLowerCase() != 'x-ds-access-token')
+					throw `dsCredentials['*'] must use the default headerKey 'x-ds-access-token'`
 			}
 		}
 		this.#serverWideCred = serverWideCred
