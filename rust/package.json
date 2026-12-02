@@ -12,6 +12,7 @@
 		"build": "cargo build --release",
 		"build:wasm": "./buildWasm.sh",
 		"postinstall": "if [ ! -d ./test ] && [ ! -d ./target/release ]; then node ./downloadBinariesOrCompileSource.js; fi",
+		"download": "if [ -z \"$(ls target/release 2>/dev/null)\" ]; then node ./downloadBinariesOrCompileSource.js; fi",
 		"test": "tape **/test/*.spec.js",
 		"test:unit": "tape **/test/*.unit.spec.js",
 		"test:integration": "echo 'TODO: rust integration tests'"
