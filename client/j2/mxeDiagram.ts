@@ -116,10 +116,13 @@ export function junctionKey(j: { start: number; stop: number; strand: string }) 
 
 /* the events of a junction, with those merged that differ only in the isoforms of their paths: such events are of
 isoforms that differ elsewhere in the gene, and would show the same diagram. A merged event has the isoforms of
-all. An event not of the shape above is kept as is, for getMxeLayout() to refuse */
+all. A junction is identified by its strand as well as its position, so events of the same positions that differ
+in the strand of a junction are not merged: their read counts are of different junctions. An event not of the
+shape above is kept as is, for getMxeLayout() to refuse */
 export function mergeMxeEvents(events: MxeEvent[]): MxeEvent[] {
-	// of a path: whether it is current, and the positions of its elements
-	const pathKey = (p: MxePath) => JSON.stringify([!!p.current, p.elements.map(e => [e.type, e.start, e.stop])])
+	// of a path: whether it is current, and the position of each of its elements, with the strand of a junction
+	const pathKey = (p: MxePath) =>
+		JSON.stringify([!!p.current, p.elements.map(e => [e.type, e.start, e.stop, 'strand' in e ? e.strand : null])])
 	const merged = new Map<string, MxeEvent>()
 	for (const [i, event] of events.entries()) {
 		let key: string
@@ -272,7 +275,10 @@ function resolvePaths(event: MxeEvent, clicked: ClickedJunction): ResolvedPath[]
 				return { start: clicked.start, stop: clicked.stop, strand: clicked.strand, isClicked: true }
 			if (!Number.isInteger(j.start) || !Number.isInteger(j.stop) || j.start! >= j.stop!)
 				throw new Error('mxe event: invalid junction position')
-			const isClicked = j.start == clicked.start && j.stop == clicked.stop
+			/* the clicked junction, by its position. A junction is identified by its strand too: an element of a known
+			strand is the clicked junction only on that strand, while one of unknown strand at its position is it */
+			const stranded = j.strand == '+' || j.strand == '-'
+			const isClicked = j.start == clicked.start && j.stop == clicked.stop && (!stranded || j.strand == clicked.strand)
 			// a junction of unknown strand is requested as such, as the strand is part of what identifies it
 			return { start: j.start!, stop: j.stop!, strand: isClicked ? clicked.strand : j.strand || '?', isClicked }
 		}) as [ResolvedJunction, ResolvedJunction]

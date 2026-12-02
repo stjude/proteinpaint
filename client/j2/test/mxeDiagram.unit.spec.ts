@@ -171,7 +171,8 @@ tape('getMxeLayout: the clicked junction with coordinates in another path', test
 			}
 		]
 	}
-	const layout = getMxeLayout(event, { chr: 'chr3', start: 1099, stop: 2000, strand: '+' })
+	const clicked = { chr: 'chr3', start: 1099, stop: 2000, strand: '+' }
+	const layout = getMxeLayout(event, clicked)
 	test.deepEqual(
 		layout.rows.map(r => r.isCurrent),
 		[true, false],
@@ -187,6 +188,24 @@ tape('getMxeLayout: the clicked junction with coordinates in another path', test
 		'is the clicked junction there too'
 	)
 	test.deepEqual(layout.others.map(junctionKey), ['2099.3000.+', '100.1000.+'], 'and is not among the other junctions')
+
+	// the same event, with that junction on the reverse strand: another junction, at the position of the clicked one
+	const opposite = structuredClone(event)
+	opposite.paths[1].elements[2].strand = '-'
+	const oppositeLayout = getMxeLayout(opposite, clicked)
+	test.deepEqual(
+		oppositeLayout.rows[1].junctions.map(j => [j.start, j.strand, j.isClicked]),
+		[
+			[100, '+', false],
+			[1099, '-', false]
+		],
+		'a junction at its position on the other strand is not the clicked junction, and keeps its strand'
+	)
+	test.deepEqual(
+		oppositeLayout.others.map(junctionKey),
+		['2099.3000.+', '100.1000.+', '1099.2000.-'],
+		'and is among the other junctions, for its own read count'
+	)
 	test.end()
 })
 
@@ -232,9 +251,16 @@ tape('mergeMxeEvents', test => {
 	// the exon of its other path ends 2 bp further
 	const otherExon: MxeEvent = structuredClone(ints11)
 	otherExon.paths[1].elements[1].stop += 2
+	// a junction of its other path is at the same position on the other strand
+	const otherStrand: MxeEvent = structuredClone(ints11)
+	otherStrand.paths[1].elements[0].strand = '+'
 	const invalid: any = { type: 'mxe', gene: 'INTS11' }
-	const merged = mergeMxeEvents([ints11, otherExon, sameJunctions, invalid])
-	test.equal(merged.length, 3, 'merges the events of the same paths, and keeps one of another exon apart')
+	const merged = mergeMxeEvents([ints11, otherExon, sameJunctions, otherStrand, invalid])
+	test.equal(
+		merged.length,
+		4,
+		'merges the events of the same paths, and keeps apart one of another exon and one of a junction on another strand'
+	)
 	test.deepEqual(
 		merged[0].paths.map(p => p.isoforms),
 		[
@@ -244,7 +270,11 @@ tape('mergeMxeEvents', test => {
 		'a path of a merged event has the isoforms of all, each once'
 	)
 	test.deepEqual(ints11.paths[0].isoforms, ['NM_001256462'], 'does not change the events given')
-	test.deepEqual(merged.slice(1), [otherExon, invalid], 'keeps the other events as they are, one without paths too')
+	test.deepEqual(
+		merged.slice(1),
+		[otherExon, otherStrand, invalid],
+		'keeps the other events as they are, one without paths too'
+	)
 	test.end()
 })
 
