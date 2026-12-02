@@ -103,12 +103,12 @@ tape(`initialization, empty credentials`, async test => {
 			'getNonsensitiveInfo',
 			'getPayloadFromHeaderAuth',
 			'getRequiredCredForDsEmbedder',
-			'getServerWideMiddleware',
 			'getUserDatasets',
 			'isUserLoggedIn',
 			'mayAdjustFilter',
 			'maySetAuthRoutes',
-			'routeMiddlewares'
+			'routeMiddlewares',
+			'serverWideMiddleware'
 		],
 		'should set the expected methods with an empty dsCredentials'
 	)
@@ -236,12 +236,12 @@ tape(`initialization, non-empty credentials`, async test => {
 				'getNonsensitiveInfo',
 				'getPayloadFromHeaderAuth',
 				'getRequiredCredForDsEmbedder',
-				'getServerWideMiddleware',
 				'getUserDatasets',
 				'isUserLoggedIn',
 				'mayAdjustFilter',
 				'maySetAuthRoutes',
-				'routeMiddlewares'
+				'routeMiddlewares',
+				'serverWideMiddleware'
 			],
 			'should set the expected methods with a non-empty dsCredentials'
 		)

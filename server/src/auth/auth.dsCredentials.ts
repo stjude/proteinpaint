@@ -86,7 +86,7 @@ type JwtCredEntry = {
 // 	},
 //
 //  NOTE: the '*' dslabel key is not a default for the datasets that do not match another key,
-// 	it is the server-wide credential that every request must meet, see AuthApi.getServerWideMiddleware()
+// 	it is the server-wide credential that every request must meet, see AuthApi.serverWideMiddleware()
 // 	and server/src/auth/README.md; it replaces the legacy serverconfig.jwt option
 // 	'*': {
 // 		'*': { // only the '*' route is supported, since it applies to every request

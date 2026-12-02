@@ -145,13 +145,14 @@ export class AuthApi implements AuthInterface {
 		}
 	}
 
-	// returns the app-level middleware for the server-wide credential, or null when there is no '*' dslabel
-	// entry, so that the app does not add a middleware that would only call next()
-	getServerWideMiddleware() {
-		if (!this.#serverWideCred) return null
-		return (req, res, next) => {
-			if (this.#checkServerWide(req, res)) next()
+	// the app-level middleware for the server-wide credential, which the app adds only when hasServerWideCred()
+	// in ../auth.ts is true; fails closed if there is no '*' entry, since the app would then have added it by mistake
+	serverWideMiddleware(req, res, next) {
+		if (!this.#serverWideCred) {
+			res.status(500).send({ error: 'no server-wide credential is set up' })
+			return
 		}
+		if (this.#checkServerWide(req, res)) next()
 	}
 
 	// returns true when the request may continue, otherwise responds with an error and returns false;

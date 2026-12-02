@@ -23,8 +23,8 @@ export interface AuthInterface {
 	getPayloadFromHeaderAuth: (req, res) => any
 	getHealth: () => any | Promise<any>
 	mayAdjustFilter: (q, ds, routeTwLst) => void
-	// the app-level middleware for the dsCredentials '*' entry, or null if there is none
-	getServerWideMiddleware: () => RouteMiddleware | null
+	// the app-level middleware for the dsCredentials '*' entry, added only when hasServerWideCred() is true
+	serverWideMiddleware: RouteMiddleware
 }
 
 type RouteMiddleware = (req, res, next) => void
@@ -45,6 +45,13 @@ export async function extractValidatedCreds(_serverconfig) {
 	// !!! do not expose the loaded dsCredentials to other code that imports serverconfig.json !!!
 	delete serverconfig.dsCredentials
 	return creds
+}
+
+// returns true when the extracted dsCredentials has a '*' entry, which is the server-wide credential that every
+// request must meet, so that the app adds the server-wide middleware only when needed and before an authApi exists;
+// AuthApi validates the entry and stops the server at startup if it cannot be applied
+export function hasServerWideCred(creds: ServerConfigDsCredentials | undefined | null): boolean {
+	return !!creds && Object.hasOwn(creds, '*')
 }
 
 // The authApi variable will be filled when the server/app.ts calls getAuthApi().

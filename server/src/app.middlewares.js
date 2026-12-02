@@ -24,7 +24,8 @@ import { formatElapsedTime } from '#shared'
 const basepath = serverconfig.basepath || ''
 
 // NOTE: auth middleware is set in auth.js
-export function setAppMiddlewares(app, genomes, doneLoading, routes) {
+// hasServerWideCred: true when the dsCredentials has a '*' entry, see hasServerWideCred() in auth.ts
+export function setAppMiddlewares(app, genomes, doneLoading, routes, hasServerWideCred = false) {
 	app.use(setHeaders)
 
 	if (serverconfig.users) {
@@ -110,11 +111,16 @@ export function setAppMiddlewares(app, genomes, doneLoading, routes) {
 			mayWrapResponseSend(testDataCacheDir, req, res)
 			next()
 		})
-	// the dsCredentials '*' entry is the server-wide credential, which replaced the legacy serverconfig.jwt;
-	// fail closed if the authApi has not been set up yet, instead of skipping the check
-	if (!authApi) throw 'getAuthApi() must be called before setAppMiddlewares()'
-	const serverWideCheck = authApi.getServerWideMiddleware()
-	if (serverWideCheck) app.use(serverWideCheck)
+	// the dsCredentials '*' entry is the server-wide credential, which replaced the legacy serverconfig.jwt
+	if (hasServerWideCred)
+		app.use((req, res, next) => {
+			// app.ts sets the shared authApi before the server listens; fail closed instead of skipping the check
+			if (!authApi) {
+				res.status(500).send({ error: 'server auth is not set up' })
+				return
+			}
+			authApi.serverWideMiddleware(req, res, next)
+		})
 	app.use((req, res, next) => {
 		if (req.method.toUpperCase() == 'POST' && req.body && !req.is('application/json')) {
 			res.send({ error: `invalid HTTP request.header['content-type'], must be 'application/json'` })

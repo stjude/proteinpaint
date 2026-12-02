@@ -2,6 +2,7 @@ import tape from 'tape'
 import jsonwebtoken from 'jsonwebtoken'
 import { AuthApi } from '#src/auth/AuthApi.ts'
 import { AuthApiOpen } from '#src/auth/AuthApiOpen.ts'
+import { hasServerWideCred } from '#src/auth.ts'
 import { validateDsCredentials } from '#src/auth/auth.dsCredentials.ts'
 
 /*************************
@@ -60,6 +61,11 @@ function serverWideCreds(cred: any = {}, otherCreds: any = {}) {
 	return { ...otherCreds, '*': { '*': { [embedder]: { type: 'jwt', secret, ipCheck: 'none', ...cred } } } }
 }
 
+// calls the middleware the way app.middlewares.js does
+function getMiddleware(authApi) {
+	return (req, res, next) => authApi.serverWideMiddleware(req, res, next)
+}
+
 function makeRes() {
 	const res: any = {
 		statusCode: 200,
@@ -109,12 +115,26 @@ tape('\n', function (test) {
 	test.end()
 })
 
-tape('getServerWideMiddleware: is null without a dsCredentials * entry', async function (test) {
-	test.equal(AuthApiOpen.getServerWideMiddleware(), null, 'should be null for AuthApiOpen')
+tape('hasServerWideCred: detects a dsCredentials * entry', function (test) {
+	test.equal(hasServerWideCred(serverWideCreds()), true, 'should be true with a * entry')
+	test.equal(hasServerWideCred({ [dslabel]: {} } as any), false, 'should be false without a * entry')
+	test.equal(hasServerWideCred({}), false, 'should be false for empty credentials')
+	test.equal(hasServerWideCred(undefined), false, 'should be false for missing credentials')
+	test.equal(hasServerWideCred(Object.create({ '*': {} })), false, 'should not use an inherited * key')
+	test.end()
+})
+
+tape('serverWideMiddleware: fails closed without a dsCredentials * entry', async function (test) {
+	const open = check((req, res, next) => AuthApiOpen.serverWideMiddleware(req, res, next), {
+		headers: { [headerKey]: sign() }
+	})
+	test.notOk(open.nextCalled, 'should not call next() for AuthApiOpen')
+	test.equal(open.res.statusCode, 500, 'should respond with 500 for AuthApiOpen')
+
 	const { authApi } = await makeAuthApi({ [dslabel]: { termdb: { [embedder]: { type: 'jwt', secret: dsSecret } } } })
-	test.equal(authApi.getServerWideMiddleware(), null, 'should be null without a * entry')
-	const { authApi: authApi1 } = await makeAuthApi(serverWideCreds())
-	test.equal(typeof authApi1.getServerWideMiddleware(), 'function', 'should be a function with a * entry')
+	const noEntry = check(getMiddleware(authApi), { headers: { [headerKey]: sign() } })
+	test.notOk(noEntry.nextCalled, 'should not call next() for an AuthApi without a * entry')
+	test.equal(noEntry.res.statusCode, 500, 'should respond with 500 for an AuthApi without a * entry')
 	test.end()
 })
 
@@ -141,7 +161,7 @@ tape('AuthApi constructor: rejects a * entry that the server-wide check cannot a
 
 tape('server-wide middleware: the login routes are open', async function (test) {
 	const { authApi } = await makeAuthApi(serverWideCreds())
-	const middleware = authApi.getServerWideMiddleware()
+	const middleware = getMiddleware(authApi)
 	for (const path of ['/jwt-status', '/dslogin', '/healthcheck', '/JWT-STATUS/']) {
 		test.ok(check(middleware, { path }).nextCalled, `should call next() for ${path} without a token`)
 	}
@@ -150,7 +170,7 @@ tape('server-wide middleware: the login routes are open', async function (test) 
 
 tape('server-wide middleware: embedder entries', async function (test) {
 	const { authApi } = await makeAuthApi(serverWideCreds({}, {}))
-	const middleware = authApi.getServerWideMiddleware()
+	const middleware = getMiddleware(authApi)
 	const forbidden = check(middleware, { query: { embedder: 'other.example.org' } })
 	test.notOk(forbidden.nextCalled, 'should not call next() for an unlisted embedder')
 	test.equal(forbidden.res.statusCode, 403, 'should respond with 403 for an unlisted embedder')
@@ -158,14 +178,14 @@ tape('server-wide middleware: embedder entries', async function (test) {
 	const { authApi: authApi1 } = await makeAuthApi({
 		'*': { '*': { [embedder]: { type: 'jwt', secret }, '*': { type: 'open' } } }
 	})
-	const open = check(authApi1.getServerWideMiddleware(), { query: { embedder: 'other.example.org' } })
+	const open = check(getMiddleware(authApi1), { query: { embedder: 'other.example.org' } })
 	test.ok(open.nextCalled, `should call next() for an embedder that matches an open entry`)
 	test.end()
 })
 
 tape('server-wide middleware: requires a valid embedder token', async function (test) {
 	const { authApi } = await makeAuthApi(serverWideCreds())
-	const middleware = authApi.getServerWideMiddleware()
+	const middleware = getMiddleware(authApi)
 
 	const missing = check(middleware)
 	test.notOk(missing.nextCalled, 'should not call next() without a token or session')
@@ -187,7 +207,7 @@ tape('server-wide middleware: requires a valid embedder token', async function (
 
 tape('server-wide middleware: the token datasets are not matched against the requested dslabel', async function (test) {
 	const { authApi } = await makeAuthApi(serverWideCreds())
-	const middleware = authApi.getServerWideMiddleware()
+	const middleware = getMiddleware(authApi)
 	const headers = { [headerKey]: sign({ datasets: ['ds1'] }) }
 	test.ok(check(middleware, { headers }).nextCalled, 'should call next() for a request without a dslabel')
 	test.ok(
@@ -196,7 +216,7 @@ tape('server-wide middleware: the token datasets are not matched against the req
 	)
 
 	const { authApi: authApi1 } = await makeAuthApi(serverWideCreds({ dsnames: [{ id: 'ds1', label: 'ds1' }] }))
-	const middleware1 = authApi1.getServerWideMiddleware()
+	const middleware1 = getMiddleware(authApi1)
 	test.ok(check(middleware1, { headers }).nextCalled, 'should call next() when the token lists the * entry dsnames')
 	const missing = check(middleware1, { headers: { [headerKey]: sign({ datasets: ['ds2'] }) } })
 	test.notOk(missing.nextCalled, 'should not call next() when the token does not list the * entry dsnames')
@@ -207,7 +227,7 @@ tape('server-wide middleware: accepts a session that was established for the req
 	const { authApi, app } = await makeAuthApi(
 		serverWideCreds({}, { [dslabel]: { termdb: { [embedder]: { type: 'jwt', secret: dsSecret } } } })
 	)
-	const middleware = authApi.getServerWideMiddleware()
+	const middleware = getMiddleware(authApi)
 
 	// log in to the dataset with its own credential
 	const loginReq: any = {
