@@ -106,6 +106,7 @@ tape(`initialization, empty credentials`, async test => {
 			'getUserDatasets',
 			'isUserLoggedIn',
 			'mayAdjustFilter',
+			'mayCheckServerWide',
 			'maySetAuthRoutes',
 			'routeMiddlewares'
 		],
@@ -238,6 +239,7 @@ tape(`initialization, non-empty credentials`, async test => {
 				'getUserDatasets',
 				'isUserLoggedIn',
 				'mayAdjustFilter',
+				'mayCheckServerWide',
 				'maySetAuthRoutes',
 				'routeMiddlewares'
 			],
@@ -615,7 +617,7 @@ tape(`sample-level access without a session, all-routes credential with a glob e
 		debugmode,
 		dsCredentials: {
 			// validateDsCredentials() rewrites the '*' route key to '/**'
-			'*': { '*': { '*.example.org': { type: 'jwt', secret } } }
+			'ds*': { '*': { '*.example.org': { type: 'jwt', secret } } }
 		},
 		cachedir
 	}

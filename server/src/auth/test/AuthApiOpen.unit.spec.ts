@@ -31,6 +31,7 @@ tape('AuthApiOpen: has expected interface properties', function (test) {
 			'getUserDatasets',
 			'isUserLoggedIn',
 			'mayAdjustFilter',
+			'mayCheckServerWide',
 			'maySetAuthRoutes',
 			'routeMiddlewares'
 		],
