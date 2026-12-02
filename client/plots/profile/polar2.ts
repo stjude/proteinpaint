@@ -111,7 +111,7 @@ class ProfilePolar2 extends profilePlot {
 	Two layouts. Normally the legend column sits to the right of the polar inside the svg and
 	the score table sits to its right again. In comparison mode two charts share the row, so
 	the legend column and the table stack under the polar and the svg narrows to suit. The
-	filter legend grows a row per active filter, hence the derived height.
+	filter legend grows a row per active filter and site, hence the derived height.
 	*/
 	private createSvg() {
 		const isComparison = this.isComparison
@@ -121,7 +121,7 @@ class ProfilePolar2 extends profilePlot {
 		const legendY = 620,
 			filterY = legendY + 90
 		const width = isComparison ? 600 : 1000
-		const height = isComparison ? filterY + this.getFilterLegendRowCount() * 22 + 20 : 600
+		const height = isComparison ? this.getHeightForFilterLegend(filterY) : this.getHeightForFilterLegend(y, 600)
 		this.dom.svg = this.dom.plotDiv
 			.append('div')
 			.style('display', 'inline-block')

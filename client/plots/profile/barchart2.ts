@@ -338,6 +338,7 @@ class ProfileBarchart2 extends profilePlot {
 				this.addEndUserImpressionNote(this.legendG.append('g'))
 			} else this.addPOCNote(this.legendG.append('g'))
 		}
+		this.dom.svg.attr('height', this.getHeightForFilterLegend(yEnd + 90, Number(this.dom.svg.attr('height'))))
 		this.addFilterLegend()
 
 		if (!hasSubjectiveData) return

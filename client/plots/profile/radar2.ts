@@ -108,7 +108,7 @@ class ProfileRadar2 extends profilePlot {
 	Two layouts. Normally the legend column sits to the right of the radar inside the svg and
 	the score table sits to its right again. In comparison mode two charts share the row, so
 	the legend, cohort note and filter blocks stack under the radar and the table moves below
-	the svg. The filter legend grows a row per active filter, hence the derived height.
+	the svg. The filter legend grows a row per active filter and site, hence the derived height.
 	*/
 	private createSvgAndGrid() {
 		const config = this.config
@@ -123,7 +123,7 @@ class ProfileRadar2 extends profilePlot {
 			noteY = 545,
 			filterY = 740
 		const width = isComparison ? 660 : 1050
-		const height = isComparison ? filterY + this.getFilterLegendRowCount() * 22 + 20 : 650
+		const height = isComparison ? this.getHeightForFilterLegend(filterY) : this.getHeightForFilterLegend(y - 20, 650)
 		this.dom.svg = this.dom.plotDiv
 			.append('div')
 			.style('display', 'inline-block')

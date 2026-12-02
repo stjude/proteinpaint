@@ -121,7 +121,7 @@ class SummaryPlot extends PlotBase implements RxComponent {
 				childType: 'violin',
 				label: 'Violin',
 				disabled: () => false,
-				isVisible: () => isNumericTw(this.config?.term) || isNumericTw(this.config?.term2),
+				isVisible: () => isViolinToggleVisible(this.config?.term, this.config?.term2, this.app.vocabApi.termdbConfig),
 				getConfig: async () => {
 					const term = this.config?.term
 					const term2 = this.config.term2
@@ -501,7 +501,10 @@ export async function getPlotConfig(opts, app) {
 			sampleScatter: getDefaultScatterSettings(opts)
 		},
 		mayAdjustConfig(config, edits: { childType?: string } = {}) {
-			return mayAdjustConfig(config, opts, edits)
+			mayAdjustConfig(config, opts, edits)
+			// also covers an explicit childType, such as from a saved session
+			if (config.childType == 'violin' && app.vocabApi.termdbConfig.hiddenSummaryCharts?.includes('violin'))
+				config.childType = 'boxplot'
 		}
 	}
 	//config.mayAdjustConfig(config)
@@ -527,6 +530,12 @@ export async function getPlotConfig(opts, app) {
  */
 export function isScatterToggleVisible(term, term2): boolean {
 	return isNumericTw(term) && isNumericTw(term2)
+}
+
+/** Whether the summary "Violin" toggle should be shown for the current terms. Exported so it can be tested directly. */
+export function isViolinToggleVisible(term, term2, termdbConfig): boolean {
+	if (termdbConfig?.hiddenSummaryCharts?.includes('violin')) return false
+	return isNumericTw(term) || isNumericTw(term2)
 }
 
 const discreteByContinuousPlots = new Set(['violin', 'boxplot'])
