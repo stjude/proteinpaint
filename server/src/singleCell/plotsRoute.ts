@@ -19,7 +19,7 @@ import {
 	TermdbSingleCellPlotsExample
 } from '#types'
 import { validGenomeDs, validString, validNumber } from '#routes/common.ts'
-import { getColors, plotColor } from '#shared'
+import { getColors, plotColor, getContinuousValueTransform, type ContinuousValueTransform } from '#shared'
 //Note: use .js extension for imports on server side to avoid tsc error about "Cannot find module"
 import { isSingleCellTerm } from '#shared/terms.js'
 import { get_bin_label } from '#shared/termdb.bins.js'
@@ -341,6 +341,9 @@ export function processSamples(
 		// neither colorTW nor coordTWs was provided: ignore the plot's own default column and
 		// render every cell under a single reference category, matching the bulk scatter's refColor dots
 		const isReferenceOnly = !tw
+		/* the expression of a gene colorTW is cell.geneExp of the plot data, and not an annotation from getData().
+		so the "Scale values" option of tw.q, which getData() applies to an annotation, is applied here */
+		const geneExpTransform = tw?.term.type == SINGLECELL_GENE_EXPRESSION ? getContinuousValueTransform(tw.q) : undefined
 
 		const groups = tw?.q?.customset?.groups
 		const cat2GrpName = new Map<any, string>()
@@ -389,8 +392,9 @@ export function processSamples(
 				if (cell.x > xMax) xMax = cell.x
 				if (cell.y < yMin) yMin = cell.y
 				if (cell.y > yMax) yMax = cell.y
-				if (Number.isFinite(cell.geneExp!) && cell.geneExp! < geMin) geMin = cell.geneExp!
-				if (Number.isFinite(cell.geneExp!) && cell.geneExp! > geMax) geMax = cell.geneExp!
+				const geneExp = getGeneExp(cell.geneExp, geneExpTransform)
+				if (Number.isFinite(geneExp!) && geneExp! < geMin) geMin = geneExp!
+				if (Number.isFinite(geneExp!) && geneExp! > geMax) geMax = geneExp!
 
 				if (isHidden) continue
 
@@ -402,11 +406,19 @@ export function processSamples(
 					category,
 					shape: 'Ref',
 					hidden: { category: false },
-					geneExp: cell.geneExp
+					geneExp
 				})
 			}
 		}
 	}
 
 	return { samples, categoryCounts, xMin, xMax, yMin, yMax, geMin, geMax, totalCellCount }
+}
+
+/* returns the expression value to plot for a cell. a value that has no transformed value, such as the log of a
+value of -1 or less, is dropped, so that the cell is still plotted, as one without expression */
+function getGeneExp(geneExp: number | undefined, transform?: ContinuousValueTransform): number | undefined {
+	if (!transform || !Number.isFinite(geneExp)) return geneExp
+	const v = transform.forward(geneExp!)
+	return Number.isFinite(v) ? v : undefined
 }

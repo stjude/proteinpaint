@@ -1,6 +1,7 @@
 import tape from 'tape'
 import { SINGLECELL_GENE_EXPRESSION } from '#types'
 import { ScatterModelBase } from '../model/ScatterModelBase.ts'
+import { defaultGradientStartColor, defaultGradientStopColor } from '../settings/defaults.ts'
 import { getMockScatter, getMockChart } from './mockScatterData.ts'
 
 class TestScatterModelBase extends ScatterModelBase {
@@ -224,13 +225,27 @@ tape('initColorDefaults seeds gradient colors for continuous color maps', functi
 		settings: { defaultColor: '#123456' }
 	})
 	baseModel.initColorDefaults('A')
-	test.ok(
-		typeof baseModel.scatter.config.startColor.A === 'string',
-		'Should create a default start color for non-gene-expression gradient maps.'
+	test.equal(
+		baseModel.scatter.config.startColor.A,
+		defaultGradientStartColor,
+		'Should use the default start color for non-gene-expression gradient maps, and not one from settings.defaultColor.'
 	)
-	test.ok(
-		typeof baseModel.scatter.config.stopColor.A === 'string',
-		'Should create a default stop color for non-gene-expression gradient maps.'
+	test.equal(
+		baseModel.scatter.config.stopColor.A,
+		defaultGradientStopColor,
+		'Should use the default stop color for non-gene-expression gradient maps, and not one from settings.defaultColor.'
+	)
+
+	const termColorModel = getModel({
+		config: {
+			colorTW: { term: { type: 'numeric', continuousColorScale: { minColor: '#000000', maxColor: '#ffffff' } } }
+		}
+	})
+	termColorModel.initColorDefaults('A')
+	test.deepEqual(
+		[termColorModel.scatter.config.startColor.A, termColorModel.scatter.config.stopColor.A],
+		['#000000', '#ffffff'],
+		'Should use the colors of term.continuousColorScale over the default gradient.'
 	)
 	test.end()
 })
