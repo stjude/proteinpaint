@@ -3,7 +3,8 @@ import { select } from 'd3-selection'
 import { line } from 'd3'
 import { ScatterLegend } from './scatterLegend.js'
 import { ScatterTooltip } from './scatterTooltip.js'
-import { getTitle } from './scatterLegend.js'
+import { getTitle, getTwTitle } from './scatterLegend.js'
+import { getTransformedName } from '#shared/continuousTransform.js'
 import { ScatterZoom } from './scatterZoom.js'
 import type { Scatter } from '../scatter.js'
 import type { ScatterModelBase } from '../model/ScatterModelBase'
@@ -86,11 +87,11 @@ export class ScatterViewModelBase {
 		 * default width of 150. */
 		const labels: any = []
 
-		if (this.scatter.config.colorTW) labels.push(getTitle(this.scatter.config.colorTW.term.name, 40) + ' COLOR')
+		if (this.scatter.config.colorTW) labels.push(getTwTitle(this.scatter.config.colorTW, 40) + ' COLOR')
 		// a bySample plot colors dots by a file column (no colorTW); reserve legend width for it
 		else if (this.scatter.config.colorColumn && this.scatter.config.bySample)
 			labels.push(getTitle(this.scatter.config.colorColumn.name, 40) + ' COLOR')
-		if (this.scatter.config.scaleDotTW) labels.push(getTitle(this.scatter.config.scaleDotTW.term.name, 40) + ' SHAPE')
+		if (this.scatter.config.scaleDotTW) labels.push(getTwTitle(this.scatter.config.scaleDotTW, 40) + ' SHAPE')
 		if (labels.length > 0) {
 			const labelsWidth = getMaxLabelWidth(svg, labels) + 40
 			chart.colorLegendWidth =
@@ -193,7 +194,7 @@ export class ScatterViewModelBase {
 			chart.yAxis.call(chart.axisLeft)
 		}
 		if (this.scatter.config.term) {
-			let termName = getTitle(this.scatter.config.term.term.name, 60)
+			let termName = getTwTitle(this.scatter.config.term, 60)
 			if (!this.scatter.config.colorTW && !this.scatter.config.shapeTW && !this.scatter.config.term0)
 				termName = `${termName}, n=${chart.cohortSamples.length || chart.totalSampleCount}`
 
@@ -213,7 +214,8 @@ export class ScatterViewModelBase {
 			if (termName.length > 65) {
 				text
 					.on('mouseenter', event => {
-						this.scatter.interactivity.showText(event, this.scatter.config.term.term.name)
+						const tw = this.scatter.config.term
+						this.scatter.interactivity.showText(event, getTransformedName(tw.q, tw.term.name))
 					})
 					.on('mouseleave', () => this.view.dom.tooltip.hide())
 			}
@@ -232,8 +234,7 @@ export class ScatterViewModelBase {
 					.text(term0Name)
 			}
 			if (this.scatter.config.term2) {
-				const t2name = this.scatter.config.term2.term.name
-				const term2Name = getTitle(t2name, 60)
+				const term2Name = getTwTitle(this.scatter.config.term2, 60)
 				text = labelsG
 					.append('text')
 					.attr(
@@ -248,7 +249,8 @@ export class ScatterViewModelBase {
 				if (term2Name.length > 60) {
 					text
 						.on('mouseenter', event => {
-							this.scatter.interactivity.showText(event, this.scatter.config.term2.term.name)
+							const tw = this.scatter.config.term2
+							this.scatter.interactivity.showText(event, getTransformedName(tw.q, tw.term.name))
 						})
 						.on('mouseleave', () => this.view.dom.tooltip.hide())
 				}
