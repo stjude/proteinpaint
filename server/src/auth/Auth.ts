@@ -225,16 +225,7 @@ export class Auth {
 	// - falsy if a data route is not protected
 	//
 	getRequiredCred(q, path) {
-		if (!q.dslabel) {
-			// server-wide auth cred, replaced serverconfig.jwt
-			const wildcard = this.creds['*']
-			if (!wildcard || !Object.hasOwn(wildcard, '/**')) return
-			const cred = getMatchedEntry(wildcard['/**'], q.embedder)
-			if (!cred) return
-			// only a jwt (or forbidden) wildcard credential applies to a request without a dslabel, as with the server-wide jwt
-			if (cred.type != 'jwt' && cred.type != 'forbidden') return
-			return getRequiredCredOrOpen(cred)
-		}
+		if (!q.dslabel) return
 		// dslabel keys may be exact, glob patterns, or the '*' wildcard, in that order of precedence
 		const dsEntries = this.getMatchedDsEntries(q.dslabel)
 		// no credentials for this dslabel, is open access
