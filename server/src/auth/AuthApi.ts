@@ -170,10 +170,17 @@ export class AuthApi implements AuthInterface {
 				return false
 			}
 			if (req.headers[cred.headerKey]) {
-				const payload = this.#auth.getJwtPayload(q, req.headers, cred, null, !q.dslabel)
+				// the server-wide token is not specific to a dataset, so its payload.datasets is not matched against
+				// the requested dslabel, the same as the legacy serverconfig.jwt check; the dataset's own credential,
+				// if any, still decides access to that dataset, and a dsnames list in the '*' entry still requires
+				// the listed names in payload.datasets
+				const payload = this.#auth.getJwtPayload(q, req.headers, cred, null, true)
 				this.#auth.checkIPaddress(req, payload?.ip, cred)
 				return true
 			}
+			// no session is created from the server-wide credential, so the session here is one that was
+			// established with the requested dataset's own credential, such as from /jwt-status or /dslogin;
+			// a user who logged in to a dataset may use that dataset without the embedder token
 			const id = this.#auth.getSessionId(req, cred)
 			const session = id && q.dslabel && getSessionEntry(this.#auth.sessions, q.dslabel, id)
 			if (!session) throw { status: 401, error: 'missing credentials' }
