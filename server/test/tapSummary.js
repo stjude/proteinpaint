@@ -15,6 +15,7 @@
 
 import fs from 'fs'
 import { spawn } from 'child_process'
+import { StringDecoder } from 'string_decoder'
 
 const SUMMARY_LINE = /^# (tests|pass|fail|ok|todo|skip)\b/
 // a spec's section banner, from either test.comment() or test.pass()
@@ -59,14 +60,17 @@ function runGroup(cmd, { group, args }) {
 	return new Promise(resolve => {
 		const parser = createTapParser()
 		let buffered = ''
+		// keeps a multi-byte character that is split across chunks, which a plain Buffer-to-string would garble
+		const decoder = new StringDecoder('utf8')
 		const child = spawn(cmd, args, { stdio: ['inherit', 'pipe', 'inherit'] })
 		child.stdout.on('data', chunk => {
 			process.stdout.write(chunk)
-			const lines = (buffered + chunk).split('\n')
+			const lines = (buffered + decoder.write(chunk)).split('\n')
 			buffered = lines.pop()
 			for (const line of lines) parser.add(line)
 		})
 		const done = (exitCode, error) => {
+			buffered += decoder.end()
 			if (buffered) parser.add(buffered)
 			resolve({ group, exitCode, error, parsed: parser.result() })
 		}
