@@ -157,7 +157,7 @@ export class AuthApi implements AuthInterface {
 				return false
 			}
 			if (req.headers[cred.headerKey]) {
-				const payload = this.#auth.getJwtPayload(q, req.headers, cred)
+				const payload = this.#auth.getJwtPayload(q, req.headers, cred, null, !q.dslabel)
 				this.#auth.checkIPaddress(req, payload?.ip, cred)
 				return true
 			}

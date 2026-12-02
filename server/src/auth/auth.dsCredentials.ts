@@ -119,7 +119,7 @@ export async function validateDsCredentials(creds: ServerConfigDsCredentials, ge
 	if (genomes) {
 		for (const dslabel of new Set(loadedDslabels)) {
 			const keys = Object.keys(creds).filter(
-				key => key[0] != '#' && !key.startsWith('__') && patternMatches(dslabel, key)
+				key => key != '*' && key[0] != '#' && !key.startsWith('__') && patternMatches(dslabel, key)
 			)
 			if (keys.length > 1)
 				throw `dataset '${dslabel}' matches more than one dsCredentials key: ${keys.join(

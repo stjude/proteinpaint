@@ -190,7 +190,6 @@ tape('validateDsCredentials: rejects a dataset that matches more than one dslabe
 	const route = () => ({ termdb: { 'viz.example.org': { type: 'jwt', secret } } })
 	const genomes = { hg38: { datasets: { realDs1: {}, otherDs: {} } } }
 	for (const [label, keys] of [
-		[`an exact and a '*' key`, ['realDs1', '*']],
 		['an exact and a glob key', ['realDs1', 'realD*']],
 		['two glob keys', ['real*', '*Ds1']],
 		['exact keys that differ only by case', ['realDs1', 'REALDS1']]
