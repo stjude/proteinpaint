@@ -108,6 +108,26 @@ tape('AbyB route reads the span of the junctions of at most maxJunctionRegion', 
 		)
 	}
 	{
+		// 3500-4500 is not in the file, and neither is 3000-4000 on the reverse strand
+		const data = await callRoute(AbyB, ds, {
+			junctionB,
+			junctionAposlst: [
+				[3500, 4500, '?'],
+				[3000, 4000, '+'],
+				[3000, 4000, '-']
+			]
+		})
+		test.deepEqual(
+			data.lst?.map(j => [j.start, j.strand, j.v]),
+			[
+				[3500, '?', 0],
+				[3000, '+', 8],
+				[3000, '-', 0]
+			],
+			'gives 0 for a junction A that is not in the file, and the read counts of the others'
+		)
+	}
+	{
 		const data = await callRoute(AbyB, ds, { junctionB, junctionAposlst: [[3000, maxJunctionRegion + 1001, '+']] })
 		test.equal(
 			data.error,

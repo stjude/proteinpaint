@@ -81,10 +81,12 @@ export function init({ genomes }) {
 			const lst: { start: number; stop: number; strand: string; v: number }[] = []
 			for (const j of q.junctionAposlst) {
 				const jA = re.junctions.find(i => i.start == j[0] && i.stop == j[1] && i.strand == j[2])
-				if (!jA) throw new Error('one jA not found in re.junctions')
+				/* a junction A may not be in the file: an event can name a junction of an annotated isoform that no sample
+				has, e.g. of a path of a mutually exclusive exon event. Its read count is 0, as that of a junction of the
+				file that no sample of junction B has; the other junctions of the request still get theirs */
 				// list of eligible samples are in jB.sn2rc; find jA samples that are eligible, and compute median
 				const counts: number[] = []
-				for (const [sn, rc] of jA.sn2rc) {
+				for (const [sn, rc] of jA?.sn2rc || []) {
 					if (!jB.sn2rc.has(sn)) continue
 					counts.push(rc)
 				}
