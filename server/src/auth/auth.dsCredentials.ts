@@ -150,6 +150,11 @@ export async function validateDsCredentials(creds: ServerConfigDsCredentials, ge
 			ds['/**'] = ds['*']
 			delete ds['*']
 		}
+		// the '*' dslabel entry is the server-wide credential, which the app applies to every request when the
+		// entry is present, see hasServerWideCred() in ../auth.ts; without any embedder entry, no auth would be
+		// set up to apply it, so stop at startup instead
+		if (dslabel == '*' && !Object.values(ds).some(r => r && typeof r == 'object' && Object.keys(r).length))
+			throw `dsCredentials['*'] must have at least one embedder entry in its '*' route`
 		const headerKey = ds.headerKey || 'x-ds-access-token'
 		delete ds.headerKey
 

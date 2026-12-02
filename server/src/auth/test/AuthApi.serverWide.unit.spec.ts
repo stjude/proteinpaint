@@ -2,7 +2,7 @@ import tape from 'tape'
 import jsonwebtoken from 'jsonwebtoken'
 import { AuthApi } from '#src/auth/AuthApi.ts'
 import { AuthApiOpen } from '#src/auth/AuthApiOpen.ts'
-import { hasServerWideCred } from '#src/auth.ts'
+import { hasServerWideCred, getAuthApi } from '#src/auth.ts'
 import { validateDsCredentials } from '#src/auth/auth.dsCredentials.ts'
 
 /*************************
@@ -142,6 +142,8 @@ tape('AuthApi constructor: rejects a * entry that the server-wide check cannot a
 	const cases = [
 		[`a route other than '*'`, { '*': { termdb: { [embedder]: { type: 'jwt', secret } } } }, /only a '\*' route/],
 		['a basic credential', { '*': { '*': { [embedder]: { type: 'basic', secret } } } }, /credential types/],
+		['an entry without routes', { '*': {} }, /at least one embedder entry/],
+		['a route without embedders', { '*': { '*': {} } }, /at least one embedder entry/],
 		[
 			'a custom headerKey',
 			{ '*': { '*': { [embedder]: { type: 'jwt', secret, headerKey: 'x-other' } } } },
@@ -252,5 +254,40 @@ tape('server-wide middleware: accepts a session that was established for the req
 	test.equal(other.res.statusCode, 401, 'should respond with 401 for another dataset')
 	const noDslabel = check(middleware, { cookies })
 	test.notOk(noDslabel.nextCalled, 'should not call next() for a request without a dslabel')
+	test.end()
+})
+
+tape(
+	'getAuthApi: rejects a * entry without embedders, which would otherwise select AuthApiOpen',
+	async function (test) {
+		for (const creds of [{ '*': {} }, { '*': { '*': {} } }]) {
+			try {
+				await getAuthApi(makeMockApp(), genomes, { validatedCreds: structuredClone(creds) as any })
+				test.fail(`should throw for ${JSON.stringify(creds)}`)
+			} catch (e: any) {
+				test.match(String(e), /at least one embedder entry/, `should throw for ${JSON.stringify(creds)}`)
+			}
+		}
+		test.end()
+	}
+)
+
+tape('AuthApi constructor: rejects a * entry without embedders that was not validated', function (test) {
+	const serverconfig = { port: 3000, cachedir: '/tmp' }
+	for (const creds of [{ '*': {} }, { '*': { '/**': {} } }]) {
+		try {
+			new AuthApi(structuredClone(creds), makeMockApp(), genomes, serverconfig)
+			test.fail(`should throw for ${JSON.stringify(creds)}`)
+		} catch (e: any) {
+			test.match(String(e), /at least one embedder entry/, `should throw for ${JSON.stringify(creds)}`)
+		}
+	}
+	test.end()
+})
+
+tape('server-wide middleware: accepts an uppercase headerKey for the default header', async function (test) {
+	const { authApi } = await makeAuthApi(serverWideCreds({ headerKey: 'X-DS-ACCESS-TOKEN' }))
+	// Express has lowercase incoming header names
+	test.ok(check(getMiddleware(authApi), { headers: { [headerKey]: sign() } }).nextCalled, 'should find the token')
 	test.end()
 })

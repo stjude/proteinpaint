@@ -93,6 +93,22 @@ tape(
 	}
 )
 
+tape('validateDsCredentials: rejects a * dslabel entry without embedders', async function (test) {
+	const genomes = { hg38: { datasets: { ds0: {} } } }
+	for (const creds of [{ '*': {} }, { '*': { '*': {} } }, { '*': { '/**': {} } }]) {
+		try {
+			await validateDsCredentials(structuredClone(creds) as any, genomes)
+			test.fail(`should throw for ${JSON.stringify(creds)}`)
+		} catch (e: any) {
+			test.match(String(e), /at least one embedder entry/, `should throw for ${JSON.stringify(creds)}`)
+		}
+	}
+	// an empty entry of a dataset only means that the dataset has no credentials
+	const credEmbedders = await validateDsCredentials({ ds0: { termdb: {} } } as any, genomes)
+	test.equal(credEmbedders.size, 0, 'should not throw for an empty dataset entry')
+	test.end()
+})
+
 tape('validateDsCredentials: basic type gets expected defaults', async function (test) {
 	test.timeoutAfter(500)
 	test.plan(6)

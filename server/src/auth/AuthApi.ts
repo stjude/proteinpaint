@@ -95,13 +95,18 @@ export class AuthApi implements AuthInterface {
 			// fail closed: do not silently drop a credential that this server-wide check cannot apply
 			if (Object.keys(serverWideCred).some(route => route != '/**'))
 				throw `dsCredentials['*'] must have only a '*' route, since it applies to every request`
-			for (const cred of Object.values<any>(serverWideCred['/**'] || {})) {
+			const creds = Object.values<any>(serverWideCred['/**'] || {})
+			// validateDsCredentials() also checks this, but AuthApi may be given credentials that it did not validate
+			if (!creds.length) throw `dsCredentials['*'] must have at least one embedder entry in its '*' route`
+			for (const cred of creds) {
 				if (!['jwt', 'forbidden', 'open'].includes(cred.type))
 					throw `dsCredentials['*'] supports only the credential types jwt, forbidden, and open`
 				// the first request is sent before the client can learn a custom header name,
 				// and the CORS preflight allows only a fixed list of header names
 				if (cred.headerKey && cred.headerKey.toLowerCase() != 'x-ds-access-token')
 					throw `dsCredentials['*'] must use the default headerKey 'x-ds-access-token'`
+				// Express has lowercase incoming header names, so match the accepted header name the same way
+				if (cred.headerKey) cred.headerKey = 'x-ds-access-token'
 			}
 		}
 		this.#serverWideCred = serverWideCred
