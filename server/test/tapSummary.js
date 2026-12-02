@@ -36,7 +36,9 @@ if (!runs.length) {
 const results = []
 for (const run of runs) results.push(await runGroup(command[0], run))
 console.log(formatSummary(results))
-const runPassed = results.every(r => r.exitCode === 0 && r.parsed.hasTotals && !r.parsed.fail)
+const runPassed = results.every(
+	r => r.exitCode === 0 && r.parsed.hasTotals && !r.parsed.fail && !r.parsed.failures.length
+)
 // not process.exit(), which may cut off the piped output that is still being written
 process.exitCode = runPassed ? 0 : 1
 
@@ -76,6 +78,7 @@ function runGroup(cmd, { group, args }) {
 // tracks the tape totals, and each failed assertion with its test name and YAML details
 function createTapParser() {
 	const result = { tests: 0, pass: 0, fail: 0, hasTotals: false, failures: [] }
+	const totals = new Set() // the total lines seen, since tape omits `# fail` when there are none
 	let section = ''
 	let testName = ''
 	let current // the failure whose YAML block may follow
@@ -96,7 +99,7 @@ function createTapParser() {
 		current = undefined
 		if ((m = /^# (tests|pass|fail)\s+(\d+)/.exec(line))) {
 			result[m[1]] = +m[2]
-			result.hasTotals = true
+			totals.add(m[1])
 		} else if ((m = SECTION.exec(line))) {
 			section = m[1].trim()
 			testName = ''
@@ -123,7 +126,13 @@ function createTapParser() {
 		}
 	}
 
-	return { add, result: () => result }
+	function getResult() {
+		// complete and consistent totals, so that a truncated TAP output is not reported as passed
+		result.hasTotals = totals.has('tests') && totals.has('pass') && result.pass + result.fail == result.tests
+		return result
+	}
+
+	return { add, result: getResult }
 }
 
 function formatSummary(results) {
@@ -142,10 +151,12 @@ function formatSummary(results) {
 		fail += p.fail
 		for (const f of p.failures) failures.push({ ...f, group: r.group })
 		// a non-zero exit or missing totals without a failed assertion, such as from a thrown error or a crash
-		const errored = !p.hasTotals || (r.exitCode !== 0 && !p.fail)
+		const errored = !p.hasTotals || (r.exitCode !== 0 && !p.fail && !p.failures.length)
 		if (errored) erroredGroups.push(r)
-		const status = p.fail ? 'FAIL' : errored ? 'ERR ' : ' ok '
-		const counts = p.hasTotals ? `${p.pass}/${p.tests}${p.fail ? ` (${p.fail} failed)` : ''}` : 'no TAP totals'
+		const status = p.fail || p.failures.length ? 'FAIL' : errored ? 'ERR ' : ' ok '
+		const counts = p.hasTotals
+			? `${p.pass}/${p.tests}${p.fail ? ` (${p.fail} failed)` : ''}`
+			: 'incomplete or no TAP totals'
 		const note = errored ? ` [exit code ${r.exitCode}${r.error ? `, ${r.error}` : ''}]` : ''
 		groupRows.push(`  ${status}  ${r.group}  —  ${counts}${note}`)
 	}
