@@ -1,5 +1,5 @@
 import { scaleLinear, scaleLog, scaleOrdinal } from 'd3-scale'
-import { select as d3select } from 'd3-selection'
+import { select as d3select, selectAll as d3selectAll } from 'd3-selection'
 import { axisRight } from 'd3-axis'
 import * as d3force from 'd3-force'
 import { axisstyle, table2col } from '#dom'
@@ -12,10 +12,12 @@ import {
 	JT_exonaltuse,
 	JT_a5ss,
 	JT_a3ss,
+	JT_mxe,
 	JT_ir,
 	junctionShareMeasure
 } from '#shared/common.js'
 import { getParameter } from './tk'
+import { getMxeLayout, junctionKey, mergeMxeEvents, renderMxeDiagram, setExonNumbers } from './mxeDiagram'
 import { dofetch3 } from '#common/dofetch'
 import { TermTypes } from '#types'
 import { makeJunctionCustomTerm, withSampleTypes } from '#termdb/handlers/junction.customTerm'
@@ -1032,7 +1034,8 @@ function showOneJunction(j, tk, holder, block, isClickMenu = false) {
 		return
 	}
 	for (const [type, elst] of type2elst) {
-		listAllEvents(elst, table, j, tk, block)
+		if (type == JT_mxe) listMxeEvents(elst, table, j, tk, block)
+		else listAllEvents(elst, table, j, tk, block)
 	}
 	if (type2elst.size == 0 && j.info && Object.keys(j.info).length) {
 		// no events. it's either canonical or not annotated, show free diagram
@@ -1422,6 +1425,74 @@ function listAllEvents(lst, table, j, tk, block) {
 					.style('font-size', s + 'em')
 		}
 		showEvent(j, eo, tk, t2, block)
+	}
+}
+
+/* the mxe events of a junction, one row each. An event lists the isoforms of each of its paths, shown in its diagram,
+so the events are not grouped by isoform as in listAllEvents(), but merged when their paths are the same. The read
+counts of the other junctions of all the events are requested once, as a junction can be in more than one path and
+event; and so are the gene models that number the exons */
+function listMxeEvents(lst, table, j, tk, block) {
+	const key2texts = new Map() // k: junctionKey() of a junction other than j, v: its read count <text> of all diagrams
+	const otherJs = new Map() // same keys, v: [start, stop, strand]
+	const exonBoxes = [] // of all diagrams
+	const genes = new Set()
+	for (const e of mergeMxeEvents(lst)) {
+		const [t1, t2] = table.addRow()
+		t1.append('div').text(e.gene)
+		t1.append('div')
+			.style('font-size', '.8em')
+			.text(`${e.paths?.length || 0} alternative exons`)
+		let layout
+		try {
+			layout = getMxeLayout(e, j)
+		} catch (err) {
+			t2.text(err.message || err)
+			continue
+		}
+		// the isoform of the junction's own path tells the events of a junction apart
+		mayGroupSelect(
+			tk,
+			block,
+			j,
+			layout.others.map(o => ({ ...o })),
+			[e.gene, layout.rows[0].isoforms[0], e.type].filter(Boolean).join(' '),
+			t2
+		)
+		const diagram = renderMxeDiagram(layout, j, t2)
+		exonBoxes.push(...diagram.exonBoxes)
+		genes.add(e.gene)
+		for (const o of layout.others) otherJs.set(junctionKey(o), [o.start, o.stop, o.strand])
+		for (const [key, texts] of diagram.countTexts) {
+			if (!key2texts.has(key)) key2texts.set(key, [])
+			key2texts.get(key).push(...texts)
+		}
+	}
+	if (exonBoxes.length) showMxeExonNumbers(exonBoxes, genes, block)
+	if (!otherJs.size) return
+	setTimeout(() => {
+		// if the diagrams already disappear, don't make query
+		const junction2readcounttext = new Map()
+		for (const [key, texts] of key2texts) {
+			if (texts[0].getBoundingClientRect().top == 0) return
+			// one selection of all the <text> of a junction, so that its read count shows in each
+			junction2readcounttext.set(key, d3selectAll(texts))
+		}
+		fetchReadcount4junctionAbyjunctionBsamples(tk, block, j, junction2readcounttext, [...otherJs.values()])
+	}, 1000)
+}
+
+/* a mxe event has the position of its exons but not their number in an isoform: that is from the gene models of the
+isoforms of its gene. exonBoxes: of the diagrams, see setExonNumbers(). A diagram is left without numbers on error */
+async function showMxeExonNumbers(exonBoxes, genes, block) {
+	try {
+		for (const gene of genes) {
+			const data = await dofetch3('genelookup', { body: { genome: block.genome.name, input: gene, deep: 1 } })
+			if (data.error) throw new Error(data.error)
+			if (Array.isArray(data.gmlst)) setExonNumbers(exonBoxes, data.gmlst)
+		}
+	} catch (e) {
+		console.error(e.message || e)
 	}
 }
 
