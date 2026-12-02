@@ -12,8 +12,10 @@ import {
 	renderScatterFace,
 	renderTrackFace,
 	renderSingleCellFace,
+	renderLRFace,
 	renderWsiFace
 } from './sampleView.faces.ts'
+import { SINGLECELL_LR_PLOT_NAME, type SingleCellLRSampleData } from '#types'
 import { renderDriverFace, renderDriverTable } from './sampleView.drivers.ts'
 import { getSignatureCollection, getSignatureTool } from './sampleView.signatures.ts'
 
@@ -263,6 +265,7 @@ export function getSampleTools(termdbConfig: any): SampleTool[] {
 	}
 	if (q.trackLst?.facets?.length) tools.push(getTrackTool())
 	if (q.singleCell) tools.push(getSingleCellTool())
+	if (q.singleCell?.LR) tools.push(getLRTool())
 	if (q.w2) tools.push(getWsiTool())
 	// genes and gene sets outlying in the sample; termdb.config sets each flag only with its data file
 	const outliers = termdbConfig?.sampleView?.outliers
@@ -321,7 +324,7 @@ async function getGbConfig(sample: Sample) {
 /** the sample's single-cell data (queries.singleCell). The face is a static cover; expanded is the single-cell
  * app opened on the sample, as from the omnisearch "Single cell" button, as a child plot of sample view with a
  * fixed local filter of the sample, so its sample table lists only the sample. Left out when the sample has
- * no single-cell data */
+ * no single-cell data, or when its only single-cell data is a ligand-receptor result, which has its own tile */
 function getSingleCellTool(): SampleTool<{ item: { sID: string; eID?: string } }> {
 	return {
 		key: 'singleCell',
@@ -329,7 +332,9 @@ function getSingleCellTool(): SampleTool<{ item: { sID: string; eID?: string } }
 		scope: 'sample',
 		load: async ([sample], ctx) => {
 			const item = (await getSingleCellItems(ctx)).get(sample.sampleName)
-			return item ? { item } : null
+			if (!item) return null
+			if (ctx.termdbConfig.queries.singleCell.LR && (await hasOnlyLRPlot(item, ctx))) return null
+			return { item }
 		},
 		renderFace: face => renderSingleCellFace(face),
 		renderExpanded: async (holder, data, [sample], ctx) => {
@@ -344,6 +349,53 @@ function getSingleCellTool(): SampleTool<{ item: { sID: string; eID?: string } }
 				filter: getSampleFilter(sample.sampleId)
 			})
 		}
+	}
+}
+
+/** whether the ligand-receptor result is the only single-cell data of a sample: the single-cell app would then
+ * only offer the plot of the "Cell-cell communication" tile. Asked as the app asks which plots a sample has */
+async function hasOnlyLRPlot(item: { sID: string; eID?: string }, ctx: ToolContext): Promise<boolean> {
+	const data = await dofetch3('termdb/singlecellData', {
+		body: {
+			genome: ctx.vocab.genome,
+			dslabel: ctx.vocab.dslabel,
+			checkPlotAvailability: true,
+			plots: (ctx.termdbConfig.queries.singleCell.data?.plots || []).map(p => p.name),
+			sample: item
+		}
+	})
+	if (data.error) throw data.error
+	return isOnlyLRPlot(data.plots || [])
+}
+
+/** whether the plots that a sample has (termdb/singlecellData with checkPlotAvailability) are the
+ * ligand-receptor plot alone */
+export function isOnlyLRPlot(plots: { name: string }[]): boolean {
+	return plots.length > 0 && plots.every(p => p.name == SINGLECELL_LR_PLOT_NAME)
+}
+
+/** the ligand-receptor cell-cell communication of the sample (queries.singleCell.LR). The face is the chord of
+ * its lineage-level cell groups; expanded is the chord plot, as from the "Cell-cell communication" button of the
+ * single-cell app, as a child plot of sample view. Left out when the sample has no result */
+function getLRTool(): SampleTool<SingleCellLRSampleData> {
+	return {
+		key: 'ligandReceptor',
+		title: 'Cell-cell communication',
+		scope: 'sample',
+		load: async ([sample], ctx) => {
+			const body = { genome: ctx.vocab.genome, dslabel: ctx.vocab.dslabel, sample: sample.sampleName }
+			const data = await dofetch3('termdb/singlecellLR', { body })
+			if (data.error) throw data.error
+			return data.nodata ? null : data
+		},
+		renderFace: (face, data, _samples, ctx) => renderLRFace(face, data, ctx.termdbConfig.queries.singleCell.LR.groups),
+		// as a child plot keyed by the sample, each sample keeps its own plot and settings
+		renderExpanded: (holder, _data, [sample], ctx) =>
+			ctx.mountChildPlot(holder, 'lrChord:' + sample.sampleName, {
+				chartType: 'lrChord',
+				sample: { sID: sample.sampleName },
+				hidePlotFilter: true
+			})
 	}
 }
 

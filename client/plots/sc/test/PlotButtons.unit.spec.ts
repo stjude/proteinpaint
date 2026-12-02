@@ -16,6 +16,7 @@ import { getMockSCState } from './getMockSCApp.ts'
  *   - getChartBtnOpts() should include only plots found in availablePlots
  *   - getChartBtnOpts() Spatial button visibility should follow data.hasSpatial
  *   - getChartBtnOpts() Spatial button should spawn the wsi plot in fixed-sample mode
+ *   - getChartBtnOpts() Cell-cell communication button should be visible when LR is configured and the sample has a result
  *   - renderChartBtns() should omit disabled plot types
  *   - getSingleCellConfig() should return sampleScatter config
  *   - getSingleCellConfig() should throw when no item is selected
@@ -191,20 +192,26 @@ tape('getChartBtnOpts() Summary button should be visible if dictionary is an ava
 	test.end()
 })
 
-tape('getChartBtnOpts() Gene expression button should be visible when geneExpression is configured and an available plot', test => {
-	const pb = getPlotButtons({ geneExpression: true })
-	pb.data = { plots: [] }
-	pb.item = { sID: 'S1', eID: 'EXP1' }
-	pb.availablePlots = new Set(['Gene expression'])
+tape(
+	'getChartBtnOpts() Gene expression button should be visible when geneExpression is configured and an available plot',
+	test => {
+		const pb = getPlotButtons({ geneExpression: true })
+		pb.data = { plots: [] }
+		pb.item = { sID: 'S1', eID: 'EXP1' }
+		pb.availablePlots = new Set(['Gene expression'])
 
-	const btns = pb.getChartBtnOpts()
-	const geneExp = btns.find(b => b.label === 'Gene expression')
+		const btns = pb.getChartBtnOpts()
+		const geneExp = btns.find(b => b.label === 'Gene expression')
 
-	test.ok(geneExp!.isVisible(), 'Gene expression should be visible when geneExpression is configured and its file is available')
- 	pb.availablePlots = new Set()
- 	test.notOk(geneExp!.isVisible(), 'Gene expression should be hidden when its file is unavailable.')
-	test.end()
-})
+		test.ok(
+			geneExp!.isVisible(),
+			'Gene expression should be visible when geneExpression is configured and its file is available'
+		)
+		pb.availablePlots = new Set()
+		test.notOk(geneExp!.isVisible(), 'Gene expression should be hidden when its file is unavailable.')
+		test.end()
+	}
+)
 
 tape('getChartBtnOpts() Gene expression button should not be visible when geneExpression is not configured', test => {
 	const pb = getPlotButtons()
@@ -283,6 +290,45 @@ tape('getChartBtnOpts() Spatial button should spawn the wsi plot in fixed-sample
 	)
 	test.end()
 })
+
+tape(
+	'getChartBtnOpts() Cell-cell communication button should be visible when LR is configured and the sample has a result',
+	test => {
+		const withLR = {
+			termdbConfig: {
+				queries: { singleCell: { data: { plots: [] }, LR: { method: 'CellChat', groups: [] } } }
+			}
+		}
+		const pb = getPlotButtons(withLR)
+		pb.data = { plots: [] }
+		pb.item = { sID: 'S1', eID: 'EXP1' }
+		pb.availablePlots = new Set(['ligandReceptor'])
+
+		const lr = pb.getChartBtnOpts().find(b => b.label === 'Cell-cell communication')
+		test.ok(lr, 'Should have a Cell-cell communication button entry')
+		test.ok(lr!.isVisible(), 'Should be visible when LR is configured and the server lists the plot for the sample')
+		pb.availablePlots = new Set()
+		test.notOk(lr!.isVisible(), 'Should be hidden for a sample without a result')
+
+		const config = lr!.getPlotConfig!() as any
+		test.equal(config.chartType, 'lrChord', 'Should set chartType to lrChord')
+		test.deepEqual(config.sample, { sID: 'S1', eID: 'EXP1' }, 'Should give the selected sample to the plot')
+		test.equal(config.plotName, 'Cell-cell communication', 'Should label the plot, not by the raw chartType')
+		test.ok(config.headerText.includes('S1'), 'Should name the sample in the header')
+
+		const noLR = getPlotButtons()
+		noLR.item = { sID: 'S1', eID: 'EXP1' }
+		noLR.availablePlots = new Set(['ligandReceptor'])
+		test.notOk(
+			noLR
+				.getChartBtnOpts()
+				.find(b => b.label === 'Cell-cell communication')!
+				.isVisible(),
+			'Should be hidden when the dataset has no LR'
+		)
+		test.end()
+	}
+)
 
 tape('renderChartBtns() should omit disabled plot types', test => {
 	const pb = getPlotButtons({

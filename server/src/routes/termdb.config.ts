@@ -676,6 +676,18 @@ export function addNonDictionaryQueries(c, ds: Mds3, genome): void {
 		if (q.singleCell.DEgenes) {
 			q2.singleCell.DEgenes = { termId: q.singleCell.DEgenes.termId }
 		}
+		if (q.singleCell.LR) {
+			// what the plots need to label the results; no file paths
+			const LR = q.singleCell.LR
+			q2.singleCell.LR = {
+				method: LR.method,
+				valueLabel: LR.valueLabel || 'Communication probability',
+				pvalueCutoff: LR.pvalueCutoff,
+				minCellsPerGroup: LR.minCellsPerGroup,
+				sampleCount: LR.sample2groups?.size || 0,
+				groups: LR.groupLst || []
+			}
+		}
 		if (q.singleCell?.terms?.length) {
 			/** This vocab needs to be accessible to other plots, filter, etc.
 			 * Add directly to the termdbConfig obj for broader use. */

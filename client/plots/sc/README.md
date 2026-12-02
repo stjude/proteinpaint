@@ -12,6 +12,9 @@ Called during `init()` to populate the sample selection table. The request sends
 ### Plot Data (`termdb/singlecellData`)
 Called during `main()` once a sample is selected (`config.settings.sc.item`). The request sends the sample identifier, the list of plot names to fetch (e.g. `['umap', 'tsne']`), and `checkPlotAvailability` (default true). When `checkPlotAvailability` is true, the response returns which plots are available for the sample but not the actual cell data. The available plot names drive the plot buttons rendered by `SCViewRenderer`. Individual subplot components fetch their own cell data independently.
 
+### Cell-cell communication (`termdb/singlecellLR`)
+For a dataset with `queries.singleCell.LR`, the server lists the plot `ligandReceptor` among the available plots of a sample that has a ligand-receptor result. `PlotButtons` then shows the "Cell-cell communication" button, which creates an `lrChord` subplot (`client/plots/lrChord/`) of the sample. The plot requests the result of the sample itself. The same plot is the expanded "Cell-cell communication" tile of sample view.
+
 ## Subplots
 
 Subplot creation and rendering workflow:

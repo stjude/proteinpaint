@@ -1,0 +1,246 @@
+import type {
+	SingleCellLR,
+	SingleCellLRSampleData,
+	LRFeatureType,
+	LRGroup,
+	LRInteraction,
+	LRSampleGroup,
+	LRSampleRow
+} from '#types'
+import path from 'path'
+import serverconfig from '#src/serverconfig.js'
+import { read_file, file_is_readable } from '#src/utils.js'
+
+/*
+ds.queries.singleCell.LR{}: ligand-receptor cell-cell communication of each sample, see the type SingleCellLR.
+
+validateLR() runs on mds3.init(), from validate_query_singleCell(). It
+1. validates the settings, the interaction file and the group file, and that every sample of the group file
+   is a sample of the dataset and has its result file. Throws on any problem, so that a bad build of the
+   files stops the dataset from loading instead of showing wrong plots
+2. adds LR.interactions, LR.sample2groups, LR.groupLst
+3. adds LR.getSample(), which reads the result file of one sample
+
+The matrix files are only checked to be readable here; they are not used yet.
+*/
+
+const featureTypes: ReadonlySet<LRFeatureType> = new Set(['interaction', 'pathway', 'aggregate'])
+
+/** separates the parts of a matrix item (source|target|feature), so it cannot be in a name */
+const ITEM_SEPARATOR = '|'
+
+export async function validateLR(ds: any): Promise<void> {
+	const LR: SingleCellLR = ds.queries.singleCell.LR
+	if (typeof LR != 'object' || !LR) throw new Error('singleCell.LR is not object')
+	for (const k of ['method', 'interactionFile', 'groupFile', 'folder'] as const) {
+		if (typeof LR[k] != 'string' || !LR[k]) throw new Error(`singleCell.LR.${k} must be a non-empty string`)
+	}
+	if (typeof LR.fileSuffix != 'string') throw new Error('singleCell.LR.fileSuffix must be a string')
+	if (LR.groups !== undefined && (typeof LR.groups != 'object' || !LR.groups))
+		throw new Error('singleCell.LR.groups is not object')
+
+	LR.interactions = parseInteractions(await readTsv(LR.interactionFile, 'interactionFile'))
+
+	const { sample2groups, group2parent } = parseGroups(await readTsv(LR.groupFile, 'groupFile'))
+	for (const sample of sample2groups.keys()) {
+		if (ds.cohort.termdb.q.sampleName2id(sample) === undefined)
+			throw new Error(`singleCell.LR.groupFile: unknown sample ${sample}`)
+		try {
+			await file_is_readable(sampleFile(LR, sample))
+		} catch (_) {
+			throw new Error(`singleCell.LR: no result file for sample ${sample} at ${LR.folder}`)
+		}
+	}
+	LR.sample2groups = sample2groups
+	LR.groupLst = makeGroupLst(group2parent, LR.groups || {}, ds.label)
+
+	for (const [featureType, file] of Object.entries(LR.matrix || {})) {
+		if (!featureTypes.has(featureType as LRFeatureType))
+			throw new Error(`singleCell.LR.matrix: unknown feature type ${featureType}`)
+		if (typeof file != 'string' || !file) throw new Error(`singleCell.LR.matrix.${featureType} must be a file path`)
+		try {
+			await file_is_readable(path.join(serverconfig.tpmasterdir, file))
+		} catch (_) {
+			throw new Error(`singleCell.LR.matrix.${featureType}: file is not readable: ${file}`)
+		}
+	}
+
+	console.log(
+		`${ds.label} singleCell.LR: ${sample2groups.size} samples, ${LR.groupLst.length} cell groups, ${LR.interactions.size} interactions`
+	)
+
+	LR.getSample = async (sample: string) => {
+		// the sample name is looked up among the names of the group file before it is used in a file path
+		const groups = typeof sample == 'string' ? sample2groups.get(sample) : undefined
+		if (!groups) return null
+		const text = await read_file(sampleFile(LR, sample))
+		return parseSampleResult(text, groups, LR.interactions!, sample)
+	}
+}
+
+function sampleFile(LR: SingleCellLR, sample: string): string {
+	return path.join(serverconfig.tpmasterdir, LR.folder, sample + LR.fileSuffix)
+}
+
+/** a tsv file under tpmasterdir as the column names and the rows, each an object by column name.
+name: the setting that names the file, for the messages */
+async function readTsv(file: string, name: string): Promise<{ header: string[]; rows: { [col: string]: string }[] }> {
+	let text: string
+	try {
+		text = await read_file(path.join(serverconfig.tpmasterdir, file))
+	} catch (_) {
+		throw new Error(`singleCell.LR.${name}: file is not readable: ${file}`)
+	}
+	return parseTsv(text, `singleCell.LR.${name}`)
+}
+
+/** where: what the text is, for the messages */
+export function parseTsv(text: string, where: string): { header: string[]; rows: { [col: string]: string }[] } {
+	const lines = text.split('\n')
+	const header = lines[0].replace(/\r$/, '').split('\t')
+	const rows: { [col: string]: string }[] = []
+	for (let i = 1; i < lines.length; i++) {
+		const line = lines[i].replace(/\r$/, '')
+		if (!line) continue
+		const fields = line.split('\t')
+		if (fields.length != header.length)
+			throw new Error(`${where}: line ${i + 1} has ${fields.length} fields, the header has ${header.length}`)
+		// null prototype: column names come from a file
+		const row = Object.create(null)
+		for (let j = 0; j < header.length; j++) row[header[j]] = fields[j]
+		rows.push(row)
+	}
+	return { header, rows }
+}
+
+function requireColumns(header: string[], columns: string[], where: string) {
+	for (const c of columns) if (!header.includes(c)) throw new Error(`${where}: no column "${c}" in the header`)
+}
+
+export function parseInteractions(tsv: { header: string[]; rows: { [col: string]: string }[] }) {
+	const where = 'singleCell.LR.interactionFile'
+	requireColumns(tsv.header, ['interaction', 'name', 'ligandGenes', 'receptorGenes', 'pathway'], where)
+	const interactions = new Map<string, LRInteraction>()
+	const genes = (s: string) => (s ? s.split(',') : [])
+	for (const r of tsv.rows) {
+		const id = r.interaction
+		if (!id) throw new Error(`${where}: blank interaction id`)
+		if (interactions.has(id)) throw new Error(`${where}: duplicate interaction ${id}`)
+		if (id.includes(ITEM_SEPARATOR) || r.pathway.includes(ITEM_SEPARATOR))
+			throw new Error(`${where}: "${ITEM_SEPARATOR}" in the interaction id or pathway of ${id}`)
+		interactions.set(id, {
+			name: r.name || id,
+			ligandGenes: genes(r.ligandGenes),
+			receptorGenes: genes(r.receptorGenes),
+			pathway: r.pathway,
+			...(r.annotation ? { annotation: r.annotation } : {}),
+			...(r.evidence ? { evidence: r.evidence } : {})
+		})
+	}
+	if (!interactions.size) throw new Error(`${where}: no interactions`)
+	return interactions
+}
+
+/** the groups of each sample, and the parent of each group (undefined for a lineage-level group) */
+export function parseGroups(tsv: { header: string[]; rows: { [col: string]: string }[] }) {
+	const where = 'singleCell.LR.groupFile'
+	requireColumns(tsv.header, ['sample', 'group', 'parent', 'cells'], where)
+	const sample2groups = new Map<string, LRSampleGroup[]>()
+	const group2parent = new Map<string, string | undefined>()
+	for (const r of tsv.rows) {
+		const { sample, group } = r
+		if (!sample || !group) throw new Error(`${where}: blank sample or group`)
+		if (group.includes(ITEM_SEPARATOR)) throw new Error(`${where}: "${ITEM_SEPARATOR}" in group name ${group}`)
+		const cells = Number(r.cells)
+		if (!Number.isInteger(cells) || cells <= 0)
+			throw new Error(`${where}: cells of ${group} in ${sample} is not a positive integer`)
+		const parent = r.parent || undefined
+		if (parent == group) throw new Error(`${where}: group ${group} is its own parent`)
+		if (group2parent.has(group) && group2parent.get(group) != parent)
+			throw new Error(`${where}: group ${group} has different parents in different samples`)
+		group2parent.set(group, parent)
+		let groups = sample2groups.get(sample)
+		if (!groups) sample2groups.set(sample, (groups = []))
+		if (groups.some(g => g.name == group)) throw new Error(`${where}: group ${group} is listed twice for ${sample}`)
+		groups.push({ name: group, ...(parent ? { parent } : {}), cells })
+	}
+	if (!sample2groups.size) throw new Error(`${where}: no samples`)
+	// two levels only: a parent is a lineage-level group, and is analysed in the samples that have its subtypes
+	for (const [group, parent] of group2parent) {
+		if (!parent) continue
+		if (!group2parent.has(parent)) throw new Error(`${where}: parent ${parent} of ${group} is not a group`)
+		if (group2parent.get(parent)) throw new Error(`${where}: parent ${parent} of ${group} has a parent itself`)
+	}
+	for (const [sample, groups] of sample2groups) {
+		const names = new Set(groups.map(g => g.name))
+		for (const g of groups) {
+			if (g.parent && !names.has(g.parent))
+				throw new Error(`${where}: ${sample} has ${g.name} but not its parent ${g.parent}`)
+		}
+	}
+	return { sample2groups, group2parent }
+}
+
+/** every group for the client: the lineage-level groups, then the subtypes by lineage. Groups named in the
+ds settings come first, in that order, so that a dataset sets the order in which groups are shown; the others
+follow by name */
+export function makeGroupLst(
+	group2parent: Map<string, string | undefined>,
+	settings: { [group: string]: { label?: string; color?: string } },
+	dslabel = ''
+): LRGroup[] {
+	for (const name of Object.keys(settings)) {
+		// the files may be rebuilt without a group, e.g. on a subset of samples
+		if (!group2parent.has(name))
+			console.log(`${dslabel} singleCell.LR.groups: ${name} is not a group of the group file`)
+	}
+	const rank = new Map(Object.keys(settings).map((name, i) => [name, i]))
+	const byRankThenName = (a: string, b: string) =>
+		(rank.get(a) ?? Infinity) - (rank.get(b) ?? Infinity) || a.localeCompare(b)
+	const lineages = [...group2parent.keys()].filter(g => !group2parent.get(g)).sort(byRankThenName)
+	const lineageRank = new Map(lineages.map((name, i) => [name, i]))
+	const subtypes = [...group2parent.keys()]
+		.filter(g => group2parent.get(g))
+		.sort(
+			(a, b) => lineageRank.get(group2parent.get(a)!)! - lineageRank.get(group2parent.get(b)!)! || byRankThenName(a, b)
+		)
+	return [...lineages, ...subtypes].map(name => {
+		const parent = group2parent.get(name)
+		const s = Object.hasOwn(settings, name) ? settings[name] : undefined
+		return {
+			name,
+			...(parent ? { parent } : {}),
+			...(s?.label ? { label: s.label } : {}),
+			...(s?.color ? { color: s.color } : {})
+		}
+	})
+}
+
+/** the result file of a sample. Throws when the file does not agree with the group and interaction files */
+export function parseSampleResult(
+	text: string,
+	groups: LRSampleGroup[],
+	interactions: Map<string, LRInteraction>,
+	sample: string
+): SingleCellLRSampleData {
+	const where = `singleCell.LR result of ${sample}`
+	const tsv = parseTsv(text, where)
+	requireColumns(tsv.header, ['source', 'target', 'interaction', 'prob', 'pval'], where)
+	const groupNames = new Set(groups.map(g => g.name))
+	const rows: LRSampleRow[] = []
+	// null prototype: keyed by interaction ids from a file
+	const used: { [interaction: string]: LRInteraction } = Object.create(null)
+	for (const r of tsv.rows) {
+		if (!groupNames.has(r.source) || !groupNames.has(r.target))
+			throw new Error(`${where}: ${r.source} or ${r.target} is not a group of the sample`)
+		const interaction = interactions.get(r.interaction)
+		if (!interaction) throw new Error(`${where}: unknown interaction ${r.interaction}`)
+		const prob = Number(r.prob)
+		const pval = Number(r.pval)
+		if (!(prob > 0) || !Number.isFinite(prob)) throw new Error(`${where}: prob is not a positive number`)
+		if (r.pval === '' || !(pval >= 0 && pval <= 1)) throw new Error(`${where}: pval is not between 0 and 1`)
+		used[r.interaction] = interaction
+		rows.push({ source: r.source, target: r.target, interaction: r.interaction, prob, pval })
+	}
+	return { groups, rows, interactions: used }
+}

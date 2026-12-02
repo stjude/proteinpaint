@@ -1454,6 +1454,107 @@ export type SingleCellQuery = {
 	/** Created on mds.init() from colorMap and alias within each plot. */
 	terms?: object[]
 	pseudobulk?: SingleCellPseudobulk
+	/** ligand-receptor cell-cell communication of each sample */
+	LR?: SingleCellLR
+}
+
+/** Ligand-receptor (L-R) cell-cell communication inferred from the scRNA data of each sample, e.g. by
+CellChat. For a directed pair of cell groups (sender -> receiver) in a sample, an L-R interaction has a
+communication probability and a p-value.
+A group is a set of cells that the method treated as one sender or receiver. Groups have two levels: a
+lineage-level group, and for some lineages its subtypes. The method was not run on a pair of a lineage
+that has subtypes with a subtype, so there are no values for such a pair.
+The files are made by sjpp/utils/cellchat/ */
+export type SingleCellLR = {
+	/** name of the method that produced the results, for display, e.g. 'CellChat' */
+	method: string
+	/** label of the value, for axes and tooltips. default 'Communication probability' */
+	valueLabel?: string
+	/** for display only: the p-value cutoff applied when the files were built */
+	pvalueCutoff?: number
+	/** for display only: a cell group with fewer cells than this in a sample was not analysed */
+	minCellsPerGroup?: number
+	/** tsv with header, one row per interaction. columns:
+	interaction (id), name (display label), ligandGenes, receptorGenes (comma-joined gene symbols),
+	pathway, annotation, evidence. other columns are ignored */
+	interactionFile: string
+	/** tsv with header: sample, group, parent, cells. one row per cell group that was analysed in a
+	sample. parent is the lineage-level group that a subtype belongs to, and is empty for a
+	lineage-level group. this file defines which samples have results, and the group hierarchy; a
+	group absent for a sample was not analysed there, which is different from no communication */
+	groupFile: string
+	/** per-sample result at <folder>/<sample><fileSuffix>: tsv with header
+	source, target, interaction, prob, pval; significant rows only */
+	folder: string
+	fileSuffix: string
+	/** display overrides by group name; a group without one is shown by its name and a default color */
+	groups?: { [group: string]: { label?: string; color?: string } }
+	/** sample-by-feature HDF5 matrices over the cohort, in the item/samples/matrix layout, for terms
+	and for comparing two groups of samples; not used yet.
+	an item is 'source|target|feature', where feature is an interaction id, a pathway name, or for
+	aggregate 'count' or 'weight'. a value is NaN when either group was not analysed in the sample,
+	and 0 when both were and the feature was not significant */
+	matrix?: { [featureType in LRFeatureType]?: string }
+
+	/** added on init() by validateLR(): the result of one sample, by sample name; null when the sample
+	has no result */
+	getSample?: (sample: string) => Promise<SingleCellLRSampleData | null>
+	/** added on init() from groupFile: the cell groups of each sample with a result, by sample name */
+	sample2groups?: Map<string, LRSampleGroup[]>
+	/** added on init() from groupFile and groups{}: every group, lineage-level groups first, for the client */
+	groupLst?: LRGroup[]
+	/** added on init() from interactionFile; key is interaction id */
+	interactions?: Map<string, LRInteraction>
+}
+
+export type LRFeatureType = 'interaction' | 'pathway' | 'aggregate'
+
+/** a cell group of the dataset */
+export type LRGroup = {
+	name: string
+	/** the lineage-level group of a subtype; absent for a lineage-level group */
+	parent?: string
+	label?: string
+	color?: string
+}
+
+/** a cell group analysed in a sample */
+export type LRSampleGroup = {
+	name: string
+	/** the lineage-level group of a subtype; absent for a lineage-level group */
+	parent?: string
+	/** number of cells of the group in the sample */
+	cells: number
+}
+
+export type LRInteraction = {
+	/** display label, e.g. 'TGFB1 - (TGFBR1+TGFBR2)' */
+	name: string
+	ligandGenes: string[]
+	receptorGenes: string[]
+	pathway: string
+	/** kind of signaling, e.g. 'Secreted Signaling', 'Cell-Cell Contact' */
+	annotation?: string
+	evidence?: string
+}
+
+export type SingleCellLRSampleData = {
+	groups: LRSampleGroup[]
+	/** the significant entries of the sample */
+	rows: LRSampleRow[]
+	/** the interactions of rows[], by interaction id */
+	interactions: { [interaction: string]: LRInteraction }
+}
+
+export type LRSampleRow = {
+	/** sender group */
+	source: string
+	/** receiver group */
+	target: string
+	/** interaction id */
+	interaction: string
+	prob: number
+	pval: number
 }
 
 export type SingleCellMetaResult = {

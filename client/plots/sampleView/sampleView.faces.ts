@@ -1,7 +1,8 @@
 import { select } from 'd3-selection'
 import { scaleLinear } from 'd3-scale'
 import { Menu } from '#dom'
-import type { SwimmerLane } from '#types'
+import type { SwimmerLane, LRGroup, SingleCellLRSampleData } from '#types'
+import { getChordGroups, getChordPairs, drawChord } from '../lrChord/chord.ts'
 import type { ToolContext } from './sampleView.tiles.ts'
 
 /*********************************************************************
@@ -11,7 +12,8 @@ import type { ToolContext } from './sampleView.tiles.ts'
  * drawing cropped to its main part and fit to the card (disco, swimmer),
  * the server's image (genome-wide quantification, brain imaging, whole
  * slide thumbnail), the dots of a scatter, the names of the genome
- * browser tracks, or a static sketch (single cell). Expanding the tile
+ * browser tracks, a static sketch (single cell), or the chord of the
+ * cell-cell communication without its labels. Expanding the tile
  * shows the full tool
  *********************************************************************/
 
@@ -344,6 +346,35 @@ export function renderSingleCellFace(face: any) {
 		.style('display', 'block')
 		.style('margin-top', '6px')
 		.html(scSketch)
+}
+
+/************ cell-cell communication ************/
+
+/** the chord of the lineage-level cell groups of the sample, by number of interactions, without labels; and how
+ * many groups and interactions it has. A sample without a significant interaction has only the line of text */
+export function renderLRFace(face: any, data: SingleCellLRSampleData, dsGroups: LRGroup[]) {
+	const { groups } = getChordGroups(data.groups, dsGroups, 'lineage')
+	const pairs = getChordPairs(data, groups)
+	const textH = 18
+	const div = face.append('div').attr('data-testid', 'sjpp-sampleview-lr-face').style('margin-top', '6px')
+	if (pairs.length) {
+		const svg = div.append('svg').style('display', 'block').style('margin', '0 auto').style('pointer-events', 'none')
+		drawChord(svg, { groups, pairs, measure: 'count', radius: (FACE_H - textH) / 2 - 2 })
+	}
+	const interactions = pairs.reduce((n, p) => n + p.count, 0)
+	div
+		.append('div')
+		.style('font-size', '.72em')
+		.style('color', '#6b7280')
+		.style('text-align', 'center')
+		.style('line-height', `${textH}px`)
+		.text(
+			pairs.length
+				? `${groups.length} cell group${groups.length == 1 ? '' : 's'} · ${interactions} interaction${
+						interactions == 1 ? '' : 's'
+				  }`
+				: 'No significant interaction between cell groups'
+		)
 }
 
 /************ whole slide images ************/

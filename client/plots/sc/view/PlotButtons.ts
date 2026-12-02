@@ -3,7 +3,7 @@ import type { SCInteractions } from '../interactions/SCInteractions'
 import { Menu } from '#dom'
 import { digestMessage } from '#termsetting'
 import { TermTypeGroups } from '#shared/terms.js'
-import { SINGLECELL_CELLTYPE, SINGLECELL_GENE_EXPRESSION } from '#types'
+import { SINGLECELL_CELLTYPE, SINGLECELL_GENE_EXPRESSION, SINGLECELL_LR_PLOT_NAME } from '#types'
 import type { SCSample } from '../SCTypes'
 import type { Settings } from '../settings/Settings'
 
@@ -74,12 +74,14 @@ export class PlotButtons {
 
 	renderChartBtns() {
 		this.plotBtnsDom.btnsDiv.selectAll('*').remove()
-		/** TODO: May eventually get rid of this an used support chart types already 
-		 * defined in the termdbConfig when more data available. In the interim, 
-		 * the summary plot in particular maybe hidden if no cell type 
+		/** TODO: May eventually get rid of this an used support chart types already
+		 * defined in the termdbConfig when more data available. In the interim,
+		 * the summary plot in particular maybe hidden if no cell type
 		 * annotations are available. */
 		const disabledPlots = this.scTermdbConfig?.scApp?.disabledPlots || []
-		const btns = this.getChartBtnOpts().filter(b => !disabledPlots.includes(b.chartType)).filter(b => b.isVisible())
+		const btns = this.getChartBtnOpts()
+			.filter(b => !disabledPlots.includes(b.chartType))
+			.filter(b => b.isVisible())
 
 		this.plotBtnsDom.btnsDiv
 			.selectAll('button')
@@ -161,7 +163,9 @@ export class PlotButtons {
 			{
 				label: 'Gene expression',
 				chartType: 'GeneExpInput',
-				isVisible: () => this.scTermdbConfig?.geneExpression && this.availablePlots.has(this.scTermdbConfig.geneExpression?.label || 'Gene expression'),
+				isVisible: () =>
+					this.scTermdbConfig?.geneExpression &&
+					this.availablePlots.has(this.scTermdbConfig.geneExpression?.label || 'Gene expression'),
 				getPlotConfig: () => {
 					const sample = this.item!
 					const isMeta = sample?.isMetaResult || false
@@ -220,6 +224,22 @@ export class PlotButtons {
 						imgDir: this.scTermdbConfig?.images,
 						headerText: this.makeHeaderText(this.item!, isMeta),
 						settings: { imagePlot: { width: '', height: 400 } }
+					}
+				}
+			},
+			{
+				// chord of the ligand-receptor cell-cell communication of the sample (queries.singleCell.LR); the
+				// server lists the plot for a sample that has a result
+				label: 'Cell-cell communication',
+				chartType: 'lrChord',
+				isVisible: () => !!this.scTermdbConfig?.LR && this.availablePlots.has(SINGLECELL_LR_PLOT_NAME),
+				getPlotConfig: () => {
+					const sample = this.item!
+					return {
+						chartType: 'lrChord',
+						sample,
+						headerText: this.makeHeaderText(sample, false),
+						plotName: 'Cell-cell communication'
 					}
 				}
 			},

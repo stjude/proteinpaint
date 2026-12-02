@@ -1,9 +1,10 @@
 import tape from 'tape'
-import { getSingleCellItemMap } from '../sampleView.tiles.ts'
+import { getSingleCellItemMap, isOnlyLRPlot } from '../sampleView.tiles.ts'
 
 /**
  Tests:
 	- single-cell selection matches sample and experiment names exactly, without combined results
+	- the single-cell tile is left out when cell-cell communication is the only single-cell data of a sample
  */
 
 tape('\n', function (test) {
@@ -30,3 +31,20 @@ tape('single-cell selection matches sample and experiment names exactly, without
 	test.notOk(map.has('s1'), 'Should match names exactly, not ignoring case.')
 	test.end()
 })
+
+tape(
+	'the single-cell tile is left out when cell-cell communication is the only single-cell data of a sample',
+	function (test) {
+		test.ok(
+			isOnlyLRPlot([{ name: 'ligandReceptor' }]),
+			'Should be true when the ligand-receptor plot is the only plot.'
+		)
+		test.notOk(
+			isOnlyLRPlot([{ name: 'umap' }, { name: 'ligandReceptor' }]),
+			'Should be false when the sample has another plot: the single-cell tile is shown too.'
+		)
+		test.notOk(isOnlyLRPlot([{ name: 'umap' }]), 'Should be false without the ligand-receptor plot.')
+		test.notOk(isOnlyLRPlot([]), 'Should be false for a sample without any plot.')
+		test.end()
+	}
+)
