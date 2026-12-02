@@ -4,9 +4,14 @@ All notable changes to this project will be documented in this file.
 
 ## Unreleased
 
+General:
+- The serverconfig.jwt option and the runpp({jwt}) argument are no longer supported: the server stops at startup when serverconfig.jwt is set, and runpp() throws for a jwt argument
+- A dsCredentials '*' entry is no longer the default credential of the datasets that do not match another key, and must have only a '*' route with jwt, forbidden, or open credentials that use the default header key, otherwise the server stops at startup
+
 Features:
 - Cell-cell communication: for a dataset with ligand-receptor results of single-cell RNA-seq samples (queries.singleCell.LR, e.g. from CellChat), a chord plot of a sample shows the significant interactions between its cell groups, by lineage or by subtype, with pathway and signaling filters and a table of the interactions of each sender and receiver pair. It opens from the "Cell-cell communication" button of the single-cell app and from a tile of the same name in sample view
 - Sunburst: allow to adjust the number of rings shown on sunburst
+- Server: a dsCredentials '*' entry is a server-wide credential that every request except the login routes must meet, with the embedder token from runpp({getDatasetAccessToken}) or an active dataset session, see server/src/auth/README.md; it replaces the serverconfig.jwt option
 
 
 ## 2.231.0
