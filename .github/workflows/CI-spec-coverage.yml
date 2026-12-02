@@ -53,6 +53,9 @@ jobs:
       - name: Install PP packages
         run: |
           npm ci
+          # the server specs run the rust binaries and wasm modules, which the rust postinstall does not download in a
+          # source checkout
+          npm run download --workspace="rust"
 
       - name: Install Google Chrome for Puppeteer
         run: | # pragma: allowlist secret
