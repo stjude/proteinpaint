@@ -101,6 +101,12 @@ backends declare plot metadata without local data folders.
 - `images`: validates `folder` and `fileName`, and defaults `label` to `Images`. Image metadata is
   forwarded through termdb configuration; this directory does not define a separate image route.
 
+- `LR`: ligand-receptor cell-cell communication of each sample (e.g. CellChat), from files built
+  by `utils/cellchat/` of the sjpp repo. `validateLR()` in `validateLR.ts` reads the interaction
+  and group files, requires every sample of the group file to be a sample of the dataset with its
+  result file, and installs `LR.getSample()`. It throws on any disagreement between the files, so
+  that a bad build stops the dataset from loading. See "Ligand-receptor data" below.
+
 `colorColumn2terms()` adds terms for plot color columns. Numeric columns become
 `SINGLECELL_NUMERIC_VALUE` terms, and categorical columns become `SINGLECELL_CELLTYPE` terms.
 Gene expression terms are available only when `geneExpression` is configured. These terms are
@@ -155,6 +161,45 @@ sample and cluster/category. The result may be a plain gene list or volcano-plot
 results are returned as a 404-shaped response. Datasets without `DEgenes.get()` fail validation
 and do not support this route.
 
+### `termdb/singlecellLR`
+
+Implemented in `lrRoute.ts`, and set up only when a dataset has `singleCell.LR`. Takes `sample`
+(a sample name) and returns `LR.getSample(sample)`: the cell groups analysed in the sample with
+their cell counts, the significant sender, receiver, interaction entries with probability and
+p-value, and the interactions that these entries name. A sample without a result gives
+`{ nodata: true }`. The route is protected as the other per-sample routes are (`samples` in
+`server/test/protectedRoutes.json`) and answers 401 when the dataset does not let the user see
+the sample.
+
+## Ligand-receptor data
+
+`ds.queries.singleCell.LR` (type `SingleCellLR` in `shared/types/src/dataset.ts`) names:
+
+- `interactionFile`: tsv, one row per interaction: `interaction`, `name`, `ligandGenes`,
+  `receptorGenes`, `pathway`, and optionally `annotation`, `evidence`;
+- `groupFile`: tsv with `sample`, `group`, `parent`, `cells`: the cell groups analysed in each
+  sample. `parent` is the lineage of a subtype and blank for a lineage-level group. It defines
+  which samples have a result;
+- `folder` and `fileSuffix`: the result of a sample is `<folder>/<sample><fileSuffix>`, a tsv with
+  `source`, `target`, `interaction`, `prob`, `pval` of its significant entries;
+- `groups`: optional label and color by group name. The order of its keys is the order in which
+  the groups are shown;
+- `matrix`: optional HDF5 files of every sample by `source|target|feature`. They are only checked
+  to be readable; nothing reads them yet.
+
+The groups have two levels. A sample has a subtype only together with its lineage, and a lineage
+is analysed on all of its cells pooled: its values are not a sum of the values of its subtypes. A
+lineage that has subtypes has no entry with a subtype of any lineage.
+
+Validation adds `LR.interactions`, `LR.sample2groups` (by sample name) and `LR.groupLst` (every
+group in display order, sent to the client by `termdb.config.ts`). The samples of the group file
+are added to the sample list of `termdb/singlecellSamples`, and `termdb/singlecellData` with
+`checkPlotAvailability` lists the plot `ligandReceptor` (`SINGLECELL_LR_PLOT_NAME`) for a sample
+that has a result, so a sample may have a ligand-receptor result and no plot file.
+
+`getSample()` looks the sample name up among the names of the group file before it is used in a
+file path.
+
 ## Matrix integration
 
 `matrixData.ts` adapts cell-level values to the termdb matrix representation. Each cell becomes a
@@ -200,3 +245,7 @@ Focused tests for this directory are under `test/`:
 - `matrixData.unit.spec.ts` covers cell annotation, numeric/categorical values, gene expression,
   and meta-result mappings.
 - `colorDomain.unit.spec.ts` covers automatic, fixed, and percentile numeric domains.
+- `validateLR.unit.spec.ts` covers the parsing and cross-checks of the ligand-receptor files,
+  the sample list and plot availability with `LR`, and the request checker and handler of
+  `termdb/singlecellLR`.
+- `routes.mount.unit.spec.ts` covers which routes are set up for which datasets.

@@ -45,6 +45,9 @@
 	"termdb/singleSampleMutation": [
 		"samples"
 	],
+	"termdb/singlecellLR": [
+		"samples"
+	],
 	"termdb/survival": [
 		"minSampleSize"
 	]

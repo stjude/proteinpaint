@@ -5,7 +5,8 @@ import {
 	renderSsgqFace,
 	renderScatterFace,
 	zoomRange,
-	renderTrackFace
+	renderTrackFace,
+	renderLRFace
 } from '../sampleView.faces.ts'
 
 /**
@@ -17,6 +18,8 @@ import {
 	- zoomRange spans the highlighted dots, at least a part of the plot, inside the plot
 	- track face lists as many track names as fit the face, and a more line
 	- track face lists all the names of a few tracks, without a more line
+	- cell-cell communication face is the chord of the lineage-level groups and their counts
+	- cell-cell communication face of a sample without a significant interaction
  */
 
 const swimmer = {
@@ -165,5 +168,81 @@ tape('track face lists all the names of a few tracks, without a more line', func
 	test.equal(lines.length, 12, 'Should list all 12 names, as they fit.')
 	test.notOk(face.text().includes('more tracks'), 'Should not show a more line.')
 	if (test['_ok']) face.remove()
+	test.end()
+})
+
+/** T has the subtype CD4; the sample has an interaction from B to T, two from T to B, and one with the subtype */
+const lrGroups = [{ name: 'B', color: '#111111' }, { name: 'T' }, { name: 'CD4', parent: 'T' }]
+const lrData = {
+	groups: [
+		{ name: 'B', cells: 30 },
+		{ name: 'T', cells: 20 },
+		{ name: 'CD4', parent: 'T', cells: 12 }
+	],
+	rows: [
+		{ source: 'B', target: 'T', interaction: 'MIF_CD74', prob: 0.02, pval: 0 },
+		{ source: 'T', target: 'B', interaction: 'MIF_CD74', prob: 0.01, pval: 0 },
+		{ source: 'T', target: 'B', interaction: 'CD99_CD99', prob: 0.01, pval: 0.01 },
+		{ source: 'CD4', target: 'B', interaction: 'CD99_CD99', prob: 0.03, pval: 0 }
+	],
+	interactions: {
+		MIF_CD74: { name: 'MIF - CD74', ligandGenes: ['MIF'], receptorGenes: ['CD74'], pathway: 'MIF' },
+		CD99_CD99: { name: 'CD99 - CD99', ligandGenes: ['CD99'], receptorGenes: ['CD99'], pathway: 'CD99' }
+	}
+}
+
+tape('cell-cell communication face is the chord of the lineage-level groups and their counts', function (test) {
+	const face = getFace().style('width', '230px')
+	renderLRFace(face, lrData, lrGroups)
+	const div = face.select('[data-testid="sjpp-sampleview-lr-face"]')
+	test.equal(
+		div.selectAll('[data-testid="sjpp-lrchord-arcs"] > g').size(),
+		2,
+		'Should draw an arc for each lineage-level group.'
+	)
+	test.equal(
+		div.selectAll('[data-testid="sjpp-lrchord-ribbons"] path').size(),
+		2,
+		'Should draw the pairs among the lineage-level groups, not those of a subtype.'
+	)
+	test.equal(div.selectAll('svg text').size(), 0, 'Should not label the arcs on the face.')
+	test.ok(
+		div
+			.selectAll('[data-testid="sjpp-lrchord-ribbons"] path')
+			.nodes()
+			.some((p: any) => p.getAttribute('fill') == '#111111'),
+		'Should use the colors of the plot.'
+	)
+	test.equal(
+		div.select(':scope > div').text(),
+		'2 cell groups · 3 interactions',
+		'Should count the groups and their interactions.'
+	)
+	test.ok(
+		(div.node() as HTMLElement).getBoundingClientRect().height <= FACE_H,
+		'Should keep the chord and the line within the height of the face.'
+	)
+	if (test['_ok']) face.remove()
+	test.end()
+})
+
+tape('cell-cell communication face of a sample without a significant interaction', function (test) {
+	const face = getFace().style('width', '230px')
+	renderLRFace(face, { ...lrData, rows: [] }, lrGroups)
+	const div = face.select('[data-testid="sjpp-sampleview-lr-face"]')
+	test.equal(div.selectAll('svg').size(), 0, 'Should not draw a chord.')
+	test.equal(div.text(), 'No significant interaction between cell groups', 'Should say so.')
+
+	const one = getFace().style('width', '230px')
+	renderLRFace(
+		one,
+		{ ...lrData, rows: [{ source: 'B', target: 'B', interaction: 'MIF_CD74', prob: 0.02, pval: 0 }] },
+		lrGroups
+	)
+	test.ok(one.text().endsWith('1 interaction'), 'Should write a single interaction in the singular.')
+	if (test['_ok']) {
+		face.remove()
+		one.remove()
+	}
 	test.end()
 })

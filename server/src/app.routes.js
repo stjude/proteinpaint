@@ -132,6 +132,7 @@ export const routeFiles = [
 	import('./routes/wsitiles.ts'),
 	import('./singleCell/dataRoute.ts'),
 	import('./singleCell/DEgenesRoute.ts'),
+	import('./singleCell/lrRoute.ts'),
 	import('./singleCell/plotsRoute.ts'),
 	import('./singleCell/samplesRoute.ts')
 ]

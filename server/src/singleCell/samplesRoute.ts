@@ -24,12 +24,13 @@ import { genomes } from '#src/initGenomesDs.js'
 import { validGenomeDs } from '#routes/common.ts'
 import { validate_query_singleCell_DEgenes } from './DEgenesRoute.ts'
 import { hasSingleCellDs } from './dataRoute.ts'
-import { SINGLECELL_CELLTYPE, SINGLECELL_NUMERIC_VALUE } from '#types'
+import { SINGLECELL_CELLTYPE, SINGLECELL_NUMERIC_VALUE, SINGLECELL_LR_PLOT_NAME } from '#types'
 import { mayLimitSamples } from '#src/mds3.filter.js'
 import { resolveSampleMapping } from '#src/termdb.matrix.js'
 import { SingleCellMetaCache } from './SingleCellMetaCache.ts'
 import { run_python } from '@sjcrh/proteinpaint-python'
 import { validatePseudobulk } from './validatePseudobulk.ts'
+import { validateLR } from './validateLR.ts'
 import type { ReqQueryAddons } from '#routes/types.js'
 import initBinConfig from '#shared/termdb.initbinconfig.js'
 
@@ -112,6 +113,9 @@ export async function validate_query_singleCell(ds: any, _genome: any): Promise<
 	const hasDsSamplesGetter = typeof q.samples.get == 'function'
 	const hasDsDataGetter = typeof q.data.get == 'function'
 	validateDataPlots(q.data, !hasDsSamplesGetter || !hasDsDataGetter)
+
+	// before validateSamples(), which lists the samples with a ligand-receptor result among the samples
+	if (q.LR) await validateLR(ds)
 
 	if (!hasDsSamplesGetter) await validateSamples(q, ds) // added q.samples.get()
 
@@ -272,6 +276,12 @@ async function validateSamples(q: SingleCellQuery, ds: any): Promise<void> {
 			if (samples.get(sid) === undefined) samples.set(sid, { sample: sampleName })
 			metaCache.registerCohortSample(sampleName, sid)
 		}
+	}
+	// samples with a ligand-receptor result, which may have no plot file; validateLR() has checked their names
+	for (const sampleName of q.LR?.sample2groups?.keys() || []) {
+		const sid = ds.cohort.termdb.q.sampleName2id(sampleName)
+		if (samples.get(sid) === undefined) samples.set(sid, { sample: sampleName })
+		metaCache.registerCohortSample(sampleName, sid)
 	}
 	if (samples.size == 0) throw new Error('no scrna samples found')
 	S.sampleMappingCache = metaCache
@@ -518,6 +528,7 @@ async function getAvailablePlots(
 			// image doesn't exist for this sample.
 		}
 	}
+	if (ds.queries.singleCell?.LR?.sample2groups?.has(sampleId)) plots.push({ name: SINGLECELL_LR_PLOT_NAME })
 	return { plots }
 }
 

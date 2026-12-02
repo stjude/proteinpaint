@@ -1,0 +1,449 @@
+import tape from 'tape'
+import fs from 'fs/promises'
+import os from 'os'
+import path from 'path'
+import serverconfig from '#src/serverconfig.js'
+import { validateLR, parseTsv, parseInteractions, parseGroups, makeGroupLst, parseSampleResult } from '../validateLR.ts'
+import { SINGLECELL_LR_PLOT_NAME as LR_PLOT_NAME } from '#types'
+import { validate_query_singleCell } from '../samplesRoute.ts'
+import { init, validTermdbSingleCellLRRequest } from '../lrRoute.ts'
+
+/**
+ * Tests
+ *  - parseTsv()
+ *  - parseInteractions()
+ *  - parseGroups(): the groups of each sample and the two-level hierarchy
+ *  - parseGroups(): rejects a group file that breaks the hierarchy
+ *  - makeGroupLst(): order and display settings
+ *  - parseSampleResult()
+ *  - validateLR(): adds the getter and the lookups
+ *  - validateLR(): rejects bad settings and files
+ *  - validate_query_singleCell(): a sample with only a ligand-receptor result is a single-cell sample
+ *  - termdb/singlecellLR request checker and handler
+ */
+
+const interactionsTsv = [
+	'interaction\tname\tligandGenes\treceptorGenes\tpathway\tannotation\tevidence\tcofactors',
+	'MIF_CD74_CD44\tMIF - (CD74+CD44)\tMIF\tCD74,CD44\tMIF\tSecreted Signaling\tPMID: 1\t',
+	'CD99_CD99\tCD99 - CD99\tCD99\tCD99\tCD99\tCell-Cell Contact\t\t'
+].join('\n')
+
+const groupsTsv = [
+	'sample\tgroup\tparent\tcells',
+	'S1\tB\t\t50',
+	'S1\tT\t\t40',
+	'S1\tCD4\tT\t25',
+	'S1\tCD8\tT\t15',
+	'S2\tB\t\t30',
+	'S2\tM\t\t12'
+].join('\n')
+
+const s1Tsv = [
+	'source\ttarget\tinteraction\tprob\tpval',
+	'B\tT\tMIF_CD74_CD44\t0.02\t0',
+	'CD4\tB\tCD99_CD99\t0.005\t0.01'
+].join('\n')
+
+function throwsWith(test, fn: () => any, expected: string, msg: string) {
+	try {
+		fn()
+		test.fail(msg + ' (did not throw)')
+	} catch (e: any) {
+		test.ok(String(e.message || e).includes(expected), `${msg}: ${e.message || e}`)
+	}
+}
+
+/** a tp directory with the files of a ligand-receptor query, and a ds that uses them */
+async function withFiles(run: (ds: any, tmpdir: string) => Promise<void>) {
+	const oldTpMasterDir = serverconfig.tpmasterdir
+	const tmpdir = await fs.mkdtemp(path.join(os.tmpdir(), 'pp-sc-lr-'))
+	serverconfig.tpmasterdir = tmpdir
+	try {
+		await fs.mkdir(path.join(tmpdir, 'lr', 'samples'), { recursive: true })
+		await fs.writeFile(path.join(tmpdir, 'lr', 'interactions.tsv'), interactionsTsv + '\n')
+		await fs.writeFile(path.join(tmpdir, 'lr', 'groups.tsv'), groupsTsv + '\n')
+		await fs.writeFile(path.join(tmpdir, 'lr', 'samples', 'S1.tsv'), s1Tsv + '\n')
+		await fs.writeFile(path.join(tmpdir, 'lr', 'samples', 'S2.tsv'), 'source\ttarget\tinteraction\tprob\tpval\n')
+		const sample2id = new Map([
+			['S1', 1],
+			['S2', 2],
+			['S3', 3]
+		])
+		const ds = {
+			label: 'test',
+			queries: {
+				singleCell: {
+					samples: {},
+					data: { get: async () => ({}), plots: [] },
+					LR: {
+						method: 'CellChat',
+						interactionFile: 'lr/interactions.tsv',
+						groupFile: 'lr/groups.tsv',
+						folder: 'lr/samples',
+						fileSuffix: '.tsv',
+						groups: { T: { label: 'T cells', color: '#123456' } }
+					}
+				}
+			},
+			cohort: { termdb: { q: { sampleName2id: name => sample2id.get(name) } } }
+		} as any
+		await run(ds, tmpdir)
+	} finally {
+		serverconfig.tpmasterdir = oldTpMasterDir
+		await fs.rm(tmpdir, { recursive: true, force: true })
+	}
+}
+
+async function rejects(test, promise: Promise<any>, expected: string, msg: string) {
+	try {
+		await promise
+		test.fail(msg + ' (did not throw)')
+	} catch (e: any) {
+		test.ok(String(e.message || e).includes(expected), `${msg}: ${e.message || e}`)
+	}
+}
+
+/**************
+ test sections
+***************/
+tape('\n', function (test) {
+	test.comment('-***- #singleCell/validateLR -***-')
+	test.end()
+})
+
+tape('parseTsv()', test => {
+	const tsv = parseTsv('a\tb\r\n1\t2\r\n\n3\t\n', 'x')
+	test.deepEqual(tsv.header, ['a', 'b'], 'should read the header, without the carriage return of a Windows file')
+	test.deepEqual(
+		tsv.rows.map(r => ({ ...r })),
+		[
+			{ a: '1', b: '2' },
+			{ a: '3', b: '' }
+		],
+		'should read the rows by column name, skip blank lines and keep an empty last field'
+	)
+	throwsWith(test, () => parseTsv('a\tb\n1\n', 'x'), 'line 2 has 1 fields', 'should reject a row with a missing field')
+	test.end()
+})
+
+tape('parseInteractions()', test => {
+	const interactions = parseInteractions(parseTsv(interactionsTsv, 'x'))
+	test.deepEqual([...interactions.keys()], ['MIF_CD74_CD44', 'CD99_CD99'], 'should key the interactions by id')
+	test.deepEqual(
+		interactions.get('MIF_CD74_CD44'),
+		{
+			name: 'MIF - (CD74+CD44)',
+			ligandGenes: ['MIF'],
+			receptorGenes: ['CD74', 'CD44'],
+			pathway: 'MIF',
+			annotation: 'Secreted Signaling',
+			evidence: 'PMID: 1'
+		},
+		'should split the genes of a complex and leave out the columns that the server does not use'
+	)
+	test.notOk('evidence' in interactions.get('CD99_CD99')!, 'should leave out a blank optional value')
+	throwsWith(
+		test,
+		() => parseInteractions(parseTsv('interaction\tname\tligandGenes\treceptorGenes\na\tA\tL\tR', 'x')),
+		'no column "pathway"',
+		'should reject a file without a required column'
+	)
+	throwsWith(
+		test,
+		() => parseInteractions(parseTsv(interactionsTsv + '\nCD99_CD99\tx\tCD99\tCD99\tCD99\t\t\t', 'x')),
+		'duplicate interaction CD99_CD99',
+		'should reject a duplicate interaction'
+	)
+	throwsWith(
+		test,
+		() => parseInteractions(parseTsv(interactionsTsv + '\nA|B\tx\tA\tB\tP\t\t\t', 'x')),
+		'"|" in the interaction id',
+		'should reject the separator of matrix items in an interaction id'
+	)
+	test.end()
+})
+
+tape('parseGroups(): the groups of each sample and the two-level hierarchy', test => {
+	const { sample2groups, group2parent } = parseGroups(parseTsv(groupsTsv, 'x'))
+	test.deepEqual([...sample2groups.keys()], ['S1', 'S2'], 'should list the samples of the file')
+	test.deepEqual(
+		sample2groups.get('S1'),
+		[
+			{ name: 'B', cells: 50 },
+			{ name: 'T', cells: 40 },
+			{ name: 'CD4', parent: 'T', cells: 25 },
+			{ name: 'CD8', parent: 'T', cells: 15 }
+		],
+		'should give the groups of a sample with their cells, and the parent of a subtype only'
+	)
+	test.deepEqual(
+		[...group2parent],
+		[
+			['B', undefined],
+			['T', undefined],
+			['CD4', 'T'],
+			['CD8', 'T'],
+			['M', undefined]
+		],
+		'should give the parent of every group over all samples'
+	)
+	test.end()
+})
+
+tape('parseGroups(): rejects a group file that breaks the hierarchy', test => {
+	const header = 'sample\tgroup\tparent\tcells\n'
+	const bad: [string, string, string][] = [
+		['S1\tB\t\t0', 'not a positive integer', 'a group without cells'],
+		['S1\tB\t\t1.5', 'not a positive integer', 'a fractional number of cells'],
+		['S1\tA|B\t\t5', '"|" in group name', 'the separator of matrix items in a group name'],
+		['S1\tB\t\t5\nS1\tB\t\t6', 'listed twice', 'a group listed twice for a sample'],
+		[
+			'S1\tT\t\t9\nS1\tCD4\tT\t5\nS2\tT\t\t9\nS2\tCD4\t\t5',
+			'different parents',
+			'a group that is a subtype in one sample only'
+		],
+		['S1\tCD4\tT\t5', 'parent T of CD4 is not a group', 'a parent that is not a group'],
+		['S1\tA\t\t9\nS1\tB\tA\t5\nS1\tC\tB\t5', 'has a parent itself', 'a third level'],
+		[
+			'S1\tT\t\t9\nS1\tCD4\tT\t5\nS2\tCD4\tT\t5',
+			'S2 has CD4 but not its parent T',
+			'a subtype without its lineage in the sample'
+		],
+		['S1\tB\tB\t5', 'its own parent', 'a group that is its own parent']
+	]
+	for (const [rows, expected, what] of bad) {
+		throwsWith(test, () => parseGroups(parseTsv(header + rows, 'x')), expected, `should reject ${what}`)
+	}
+	test.end()
+})
+
+tape('makeGroupLst(): order and display settings', test => {
+	const { group2parent } = parseGroups(parseTsv(groupsTsv, 'x'))
+	test.deepEqual(
+		makeGroupLst(group2parent, { T: { label: 'T cells', color: '#123456' }, CD8: {}, NotAGroup: { label: 'x' } }),
+		[
+			{ name: 'T', label: 'T cells', color: '#123456' },
+			{ name: 'B' },
+			{ name: 'M' },
+			{ name: 'CD8', parent: 'T' },
+			{ name: 'CD4', parent: 'T' }
+		],
+		'should list the lineage-level groups then the subtypes, those of the settings first and in that order'
+	)
+	test.end()
+})
+
+tape('parseSampleResult()', test => {
+	const { sample2groups } = parseGroups(parseTsv(groupsTsv, 'x'))
+	const interactions = parseInteractions(parseTsv(interactionsTsv, 'x'))
+	const groups = sample2groups.get('S1')!
+	const re = parseSampleResult(s1Tsv, groups, interactions, 'S1')
+	test.equal(re.groups, groups, 'should give the groups of the sample')
+	test.deepEqual(
+		re.rows,
+		[
+			{ source: 'B', target: 'T', interaction: 'MIF_CD74_CD44', prob: 0.02, pval: 0 },
+			{ source: 'CD4', target: 'B', interaction: 'CD99_CD99', prob: 0.005, pval: 0.01 }
+		],
+		'should give the entries with numeric values'
+	)
+	test.deepEqual(
+		Object.keys(re.interactions),
+		['MIF_CD74_CD44', 'CD99_CD99'],
+		'should give the interactions of the entries'
+	)
+	const one = parseSampleResult(s1Tsv.split('\n').slice(0, 2).join('\n'), groups, interactions, 'S1')
+	test.deepEqual(Object.keys(one.interactions), ['MIF_CD74_CD44'], 'should leave out the interactions without an entry')
+
+	const header = 'source\ttarget\tinteraction\tprob\tpval\n'
+	const bad: [string, string, string][] = [
+		['B\tM\tCD99_CD99\t0.1\t0', 'not a group of the sample', 'a group that the sample does not have'],
+		['B\tT\tNOPE\t0.1\t0', 'unknown interaction NOPE', 'an unknown interaction'],
+		['B\tT\tCD99_CD99\t0\t0', 'prob is not a positive number', 'a probability of 0'],
+		['B\tT\tCD99_CD99\tx\t0', 'prob is not a positive number', 'a probability that is not a number'],
+		['B\tT\tCD99_CD99\t0.1\t', 'pval is not between 0 and 1', 'a blank p-value'],
+		['B\tT\tCD99_CD99\t0.1\t2', 'pval is not between 0 and 1', 'a p-value above 1']
+	]
+	for (const [row, expected, what] of bad) {
+		throwsWith(
+			test,
+			() => parseSampleResult(header + row, groups, interactions, 'S1'),
+			expected,
+			`should reject ${what}`
+		)
+	}
+	test.end()
+})
+
+tape('validateLR(): adds the getter and the lookups', async test => {
+	await withFiles(async ds => {
+		await validateLR(ds)
+		const LR = ds.queries.singleCell.LR
+		test.deepEqual([...LR.sample2groups.keys()], ['S1', 'S2'], 'should add the samples with a result')
+		test.equal(LR.interactions.size, 2, 'should add the interactions')
+		test.deepEqual(
+			LR.groupLst.map(g => g.name),
+			['T', 'B', 'M', 'CD4', 'CD8'],
+			'should add the groups for the client'
+		)
+		const re = await LR.getSample('S1')
+		test.equal(re.rows.length, 2, 'should read the result of a sample')
+		test.equal(re.groups.length, 4, 'should give the groups of the sample')
+		test.deepEqual((await LR.getSample('S2')).rows, [], 'should give no entries for a sample without a significant one')
+		test.equal(await LR.getSample('S3'), null, 'should give null for a sample of the dataset without a result')
+		test.equal(
+			await LR.getSample('../interactions'),
+			null,
+			'should give null for a name that is not a sample, without reading a file'
+		)
+		test.equal(await LR.getSample(['S1'] as any), null, 'should give null for a sample that is not a string')
+	})
+	test.end()
+})
+
+tape('validateLR(): rejects bad settings and files', async test => {
+	await withFiles(async ds => {
+		const LR = ds.queries.singleCell.LR
+		const withLR = (change: any) => ({ ...ds, queries: { singleCell: { LR: { ...LR, ...change } } } })
+		await rejects(test, validateLR(withLR({ method: '' })), 'LR.method must be', 'should reject a missing method')
+		await rejects(
+			test,
+			validateLR(withLR({ fileSuffix: undefined })),
+			'LR.fileSuffix must be',
+			'should reject a missing file suffix'
+		)
+		await rejects(
+			test,
+			validateLR(withLR({ groupFile: 'lr/nope.tsv' })),
+			'groupFile: file is not readable',
+			'should reject a group file that is not readable'
+		)
+		await rejects(
+			test,
+			validateLR(withLR({ matrix: { pathway: 'lr/nope.h5' } })),
+			'matrix.pathway: file is not readable',
+			'should reject a matrix file that is not readable'
+		)
+		await rejects(
+			test,
+			validateLR(withLR({ matrix: { gene: 'lr/groups.tsv' } })),
+			'unknown feature type gene',
+			'should reject an unknown feature type'
+		)
+		await rejects(
+			test,
+			validateLR(withLR({ fileSuffix: '.txt' })),
+			'no result file for sample S1',
+			'should reject a sample of the group file without a result file'
+		)
+		const unknownSample = withLR({})
+		unknownSample.cohort = { termdb: { q: { sampleName2id: name => (name == 'S1' ? 1 : undefined) } } }
+		await rejects(
+			test,
+			validateLR(unknownSample),
+			'unknown sample S2',
+			'should reject a sample that is not a sample of the dataset'
+		)
+	})
+	test.end()
+})
+
+tape('validate_query_singleCell(): a sample with only a ligand-receptor result is a single-cell sample', async test => {
+	await withFiles(async (ds, tmpdir) => {
+		// S1 has a plot file and a ligand-receptor result, S2 a result only, P1 a plot file only
+		await fs.mkdir(path.join(tmpdir, 'sc'))
+		await fs.writeFile(path.join(tmpdir, 'sc', 'S1.tsv'), 'cell\tx\ty\n')
+		await fs.writeFile(path.join(tmpdir, 'sc', 'P1.tsv'), 'cell\tx\ty\n')
+		const sample2id = new Map([
+			['S1', 1],
+			['S2', 2],
+			['P1', 4]
+		])
+		ds.cohort.termdb.q.sampleName2id = name => sample2id.get(name)
+		ds.queries.singleCell.data = {
+			plots: [{ name: 'UMAP', folder: 'sc', fileSuffix: '.tsv', colorColumns: [], coordsColumns: { x: 1, y: 2 } }]
+		}
+		await validate_query_singleCell(ds, {})
+		const { samples, data } = ds.queries.singleCell
+		const re = await samples.get({})
+		test.deepEqual(
+			re.samples.map(s => s.sample).sort(),
+			['P1', 'S1', 'S2'],
+			'should list each sample once, including the one with only a ligand-receptor result'
+		)
+		test.deepEqual(
+			[...samples.sampleMappingCache.sampleIntIds].sort(),
+			[1, 2, 4],
+			'should register the samples in the sample mapping cache, for filtering'
+		)
+		const plotsOf = async (sID: string) =>
+			(await data.get({ sample: { sID }, plots: ['UMAP'], checkPlotAvailability: true })).plots.map(p => p.name)
+		test.deepEqual(
+			await plotsOf('S2'),
+			[LR_PLOT_NAME],
+			'should report only the ligand-receptor plot for a sample without a plot file'
+		)
+		test.ok((await plotsOf('S1')).includes(LR_PLOT_NAME), 'should report it for a sample that also has a plot file')
+		test.deepEqual(await plotsOf('P1'), ['UMAP', 'dictionary'], 'should not report it for a sample without a result')
+	})
+	test.end()
+})
+
+tape('termdb/singlecellLR request checker and handler', async test => {
+	test.deepEqual(
+		validTermdbSingleCellLRRequest({ genome: 'hg38', dslabel: 'A', sample: 'S1', other: 1 }),
+		{ genome: 'hg38', dslabel: 'A', sample: 'S1' },
+		'should keep the genome, dataset and sample'
+	)
+	test.equal(
+		validTermdbSingleCellLRRequest({ genome: 'hg38', dslabel: 'A', sample: 2646 }).sample,
+		'2646',
+		'should turn a sample name of digits, which a GET request delivers as a number, into a string'
+	)
+	for (const sample of [undefined, '', ['S1', 'S2'], { sID: 'S1' }]) {
+		throwsWith(
+			test,
+			() => validTermdbSingleCellLRRequest({ genome: 'hg38', dslabel: 'A', sample }),
+			'sample must be a non-empty string or a number',
+			`should reject sample=${JSON.stringify(sample)}`
+		)
+	}
+
+	await withFiles(async ds => {
+		await validateLR(ds)
+		const genomes = { hg38: { datasets: { A: ds, B: { queries: { singleCell: {} } } } } }
+		const request = async (query: any, canAccess = async () => true) => {
+			let sent: any, status: number | undefined
+			const res = { send: r => (sent = r), status: s => (status = s) }
+			await init({ genomes }, canAccess)({ query }, res)
+			return { sent, status }
+		}
+		const q = { genome: 'hg38', dslabel: 'A', sample: 'S1' }
+		const ok = await request(q)
+		test.equal(ok.sent.rows?.length, 2, 'should send the result of a sample')
+		test.deepEqual(
+			Object.keys(ok.sent).sort(),
+			['groups', 'interactions', 'rows'],
+			'should send the groups, entries and interactions'
+		)
+		test.deepEqual(
+			(await request({ ...q, sample: 'S3' })).sent,
+			{ nodata: true },
+			'should send nodata for a sample without a result'
+		)
+		const denied = await request(q, async () => false)
+		test.equal(denied.status, 401, 'should respond with 401 when the request may not read sample data')
+		test.notOk(denied.sent.rows, 'should not send the result then')
+		test.equal(
+			(await request({ ...q, dslabel: 'B' })).sent.error,
+			'no ligand-receptor data on this dataset',
+			'should send an error for a dataset without ligand-receptor data'
+		)
+		test.equal(
+			(await request({ ...q, dslabel: 'C' })).sent.error,
+			'invalid dataset name',
+			'should send an error for an unknown dataset'
+		)
+	})
+	test.end()
+})

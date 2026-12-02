@@ -80,6 +80,9 @@ export async function importPlot(chartType, notFoundMessage = '') {
 		case 'imagePlot':
 			return await import('./imagePlot.ts')
 
+		case 'lrChord':
+			return await import('./lrChord/LRChord.ts')
+
 		case 'numericDictTermCluster':
 			return await import(`./numericDictTermCluster.ts`)
 
