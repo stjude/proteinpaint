@@ -1,2 +1,1 @@
-Features:
-- Cell-cell communication: for a dataset with ligand-receptor results of single-cell RNA-seq samples (queries.singleCell.LR, e.g. from CellChat), a chord plot of a sample shows the significant interactions between its cell groups, by lineage or by subtype, with pathway and signaling filters and a table of the interactions of each sender and receiver pair. It opens from the "Cell-cell communication" button of the single-cell app and from a tile of the same name in sample view
+
