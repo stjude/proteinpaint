@@ -23,7 +23,8 @@ export interface AuthInterface {
 	getPayloadFromHeaderAuth: (req, res) => any
 	getHealth: () => any | Promise<any>
 	mayAdjustFilter: (q, ds, routeTwLst) => void
-	mayCheckServerWide: (req, res) => boolean
+	// the app-level middleware for the dsCredentials '*' entry, or null if there is none
+	getServerWideMiddleware: () => RouteMiddleware | null
 }
 
 type RouteMiddleware = (req, res, next) => void

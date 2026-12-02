@@ -28,10 +28,10 @@ tape('AuthApiOpen: has expected interface properties', function (test) {
 			'getNonsensitiveInfo',
 			'getPayloadFromHeaderAuth',
 			'getRequiredCredForDsEmbedder',
+			'getServerWideMiddleware',
 			'getUserDatasets',
 			'isUserLoggedIn',
 			'mayAdjustFilter',
-			'mayCheckServerWide',
 			'maySetAuthRoutes',
 			'routeMiddlewares'
 		],

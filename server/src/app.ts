@@ -56,6 +56,9 @@ export async function launch() {
 		app.disable('x-powered-by')
 
 		const routes = await Promise.all(routeFiles)
+		// getAuthApi() does not add middlewares or routes, but is called before setAppMiddlewares(),
+		// which decides from the authApi whether to add the server-wide credential check
+		const authApi = await getAuthApi(app, genomes, { validatedCreds }, true)
 		setAppMiddlewares(app, genomes, doneLoading, routes)
 
 		console.log('setting server routes ...')
@@ -66,7 +69,6 @@ export async function launch() {
 			- so that a request will be inspected by auth before allowing 
 			to proceed to any *protected* route handler
 		*/
-		const authApi = await getAuthApi(app, genomes, { validatedCreds }, true)
 		await authApi.maySetAuthRoutes(app, genomes, basepath, serverconfig)
 		// an optional route setter may add routes after an await, as in test/routes/gdc.js,
 		// so wait for it to finish before the data routes are set and the routes are frozen

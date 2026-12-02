@@ -145,11 +145,20 @@ export class AuthApi implements AuthInterface {
 		}
 	}
 
+	// returns the app-level middleware for the server-wide credential, or null when there is no '*' dslabel
+	// entry, so that the app does not add a middleware that would only call next()
+	getServerWideMiddleware() {
+		if (!this.#serverWideCred) return null
+		return (req, res, next) => {
+			if (this.#checkServerWide(req, res)) next()
+		}
+	}
+
 	// returns true when the request may continue, otherwise responds with an error and returns false;
 	// the '*' dslabel entry replaces serverconfig.jwt: every request except the forced-open routes
 	// needs the embedder's token header or an active session
-	mayCheckServerWide(req, res): boolean {
-		if (!this.#serverWideCred || isForcedOpenRoute(req.path, this.#auth.basepath)) return true
+	#checkServerWide(req, res): boolean {
+		if (isForcedOpenRoute(req.path, this.#auth.basepath)) return true
 		try {
 			// only string values count, since a request body may have an object at these keys
 			const pick = key => [req.query?.[key], req.body?.[key]].find(v => typeof v == 'string')

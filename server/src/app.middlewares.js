@@ -110,10 +110,11 @@ export function setAppMiddlewares(app, genomes, doneLoading, routes) {
 			mayWrapResponseSend(testDataCacheDir, req, res)
 			next()
 		})
-	// the dsCredentials '*' entry is the server-wide credential, which replaced the legacy serverconfig.jwt
-	app.use((req, res, next) => {
-		if (authApi.mayCheckServerWide(req, res)) next()
-	})
+	// the dsCredentials '*' entry is the server-wide credential, which replaced the legacy serverconfig.jwt;
+	// fail closed if the authApi has not been set up yet, instead of skipping the check
+	if (!authApi) throw 'getAuthApi() must be called before setAppMiddlewares()'
+	const serverWideCheck = authApi.getServerWideMiddleware()
+	if (serverWideCheck) app.use(serverWideCheck)
 	app.use((req, res, next) => {
 		if (req.method.toUpperCase() == 'POST' && req.body && !req.is('application/json')) {
 			res.send({ error: `invalid HTTP request.header['content-type'], must be 'application/json'` })

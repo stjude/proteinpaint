@@ -61,8 +61,8 @@ export const AuthApiOpen: AuthInterface = {
 	isUserLoggedIn() {
 		return true
 	},
-	mayCheckServerWide() {
-		return true
+	getServerWideMiddleware() {
+		return null
 	},
 
 	getUserDatasets() {
