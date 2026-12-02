@@ -85,12 +85,12 @@ type JwtCredEntry = {
 // 		}
 // 	},
 //
-//  NOTE: if none of the above patterns were matched against the current request,
-// 	then any credential with wildcards may be applied instead,
-// 	but only if these 'default' protections are specified as a dsCredential (sub)entry
-// 	'*': { // apply the following creds to all datasets
-// 		'*': { // apply the following creds for all server routes
-// 			'*': BasicCredEntry | JwtCredEntry
+//  NOTE: the '*' dslabel key is not a default for the datasets that do not match another key,
+// 	it is the server-wide credential that every request must meet, see AuthApi.getServerWideMiddleware()
+// 	and server/src/auth/README.md; it replaces the legacy serverconfig.jwt option
+// 	'*': {
+// 		'*': { // only the '*' route is supported, since it applies to every request
+// 			'viz.stjude.cloud': { type: 'jwt', secret: '...' } // only jwt, forbidden, or open, with the default headerKey
 // 		}
 // 	}
 // }
