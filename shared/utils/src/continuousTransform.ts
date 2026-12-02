@@ -21,6 +21,13 @@ export function getContinuousValueTransform(q: any): ContinuousValueTransform | 
 	}
 }
 
+/* returns the name to show for the values of a tw, such as in a legend title, an axis label, or a tooltip row.
+the name tells a q.transform that the values went through, so that they are not read as the stored values */
+export function getTransformedName(q: any, name: string): string {
+	if (q?.mode == 'continuous' && q.transform == 'log10p1') return `log10(${name}+1)`
+	return name
+}
+
 /* converts a range of plotted values to the range of the stored values that a filter tests. the range is widened by
 a tiny fraction, so that a stored value at a bound, whose round trip through forward() and inverse() may end up just
 outside of it, is still in the range */
