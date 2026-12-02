@@ -55,17 +55,35 @@ node emitImports.mjs $SPECPATTERN > ./$TESTFILE
 
 ENV=test node esbuild.config.mjs
 
-# NOTE: npmc ci/install does not have to use PUPPETEER_SKIP_DOWNLOAD=true,
-# in which case chrome and chrome headless will be installed automatically 
-# as part of npm ci/install and puppet.js can use `headless: 'shell'`,
-# so commenting below for now because of unreliable/flaky install
-#
-# puppeteer needs headless chrome, install as needed
-# set +u # disable unbound variable check
-# if [[ "$PUPPETEER_SKIP_DOWNLOAD" != "" ]]; then
-# NODE_TLS_REJECT_UNAUTHORIZED=0 npx puppeteer browsers install chrome
-# fi
-# set -u # reenable unbound variable check
+# Install the browser that puppet.js launches, when it is missing, such as after a puppeteer upgrade that uses a newer
+# browser build, or after an npm ci/install with PUPPETEER_SKIP_DOWNLOAD=true. Then remove the other builds of that
+# browser from the puppeteer cache, so that the builds of past upgrades do not pile up. When the browser is already
+# installed, this takes less than a second and does not download anything. A failed install does not stop the tests,
+# since puppet.js may still find the browser. Skipped when PUPPETEER_EXECUTABLE_PATH is set, such as in CI, where
+# puppet.js launches that browser instead.
+if [[ -z "${PUPPETEER_EXECUTABLE_PATH:-}" ]]; then
+	# puppet.js uses headless: true, which launches chrome, when there is a sjpp dir next to proteinpaint,
+	# or headless: 'shell', which launches chrome-headless-shell
+	BROWSER=chrome-headless-shell
+	if [[ -d ../../../sjpp ]]; then
+		BROWSER=chrome
+	fi
+	# the output is the name of the build dir, such as mac_arm-158.0.8127.88, and the path of the browser executable
+	if BROWSERINFO=$(npx puppeteer browsers install $BROWSER --format '{{platform}}-{{buildId}} {{path}}'); then
+		BUILDDIR=${BROWSERINFO%% *}
+		BROWSERPATH=${BROWSERINFO#* }
+		CACHEDIR=${BROWSERPATH%%/$BROWSER/$BUILDDIR/*}
+		if [[ -n "$BUILDDIR" && "$CACHEDIR" != "$BROWSERPATH" && -d "$CACHEDIR/$BROWSER/$BUILDDIR" ]]; then
+			for dir in "$CACHEDIR/$BROWSER"/*/; do
+				if [[ "$(basename "$dir")" != "$BUILDDIR" ]]; then
+					rm -rf "$dir"
+				fi
+			done
+		fi
+	else
+		echo "WARNING: could not install the puppeteer $BROWSER browser, see the error above"
+	fi
+fi
 
 rm -f passedTests.txt
 # rm -rf .coverage
