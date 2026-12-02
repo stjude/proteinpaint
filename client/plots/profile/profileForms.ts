@@ -595,7 +595,7 @@ export class profileForms extends profilePlot {
 		const catUpperSet = new Set([...this.categories].map(c => c.toUpperCase()))
 		const orderedCategories: string[] = likertLegendOrder.filter(c => catUpperSet.has(c.toUpperCase()))
 		const colorMap = this.state.termdbConfig.colorMap
-		const legendG = this.dom.legendG.attr('transform', `translate(0, ${y + 50})`)
+		const legendG = this.dom.legendG
 		const rectSize = 14
 		const rectTextGap = 5
 		const itemGap = 12
@@ -614,6 +614,26 @@ export class profileForms extends profilePlot {
 				.text(category)
 			x += rectSize + rectTextGap + (label.node() as SVGTextElement).getBBox().width + itemGap
 		}
+		this.placeLegend(0, y + 50)
+	}
+
+	/*
+	places the drawn category legend at x, y, clear of the filter legend that is to the right of the chart.
+	when the filter legend reaches down to the legend, the legend ends to the left of it, or is below it
+	when there is no room. the svg is made taller when needed to show the legend
+	*/
+	placeLegend(x: number, y: number) {
+		const { x: start, y: top, width, height } = this.dom.legendG.node().getBBox()
+		const filterX = this.shift + this.settings.svgw + 60
+		const filterBottom = this.getHeightForFilterLegend(this.shiftTop + 40)
+		if (filterBottom > y + top) {
+			const maxX = filterX - 20 - start - width
+			if (maxX >= 0) x = Math.min(x, maxX)
+			else y = filterBottom - top
+		}
+		this.dom.legendG.attr('transform', `translate(${x}, ${y})`)
+		const svg = this.dom.svg
+		svg.attr('height', Math.max(Number(svg.attr('height')), y + top + height + 20))
 	}
 
 	renderYesNo() {
@@ -717,12 +737,8 @@ export class profileForms extends profilePlot {
 			text.append('tspan').text(name)
 		})
 
-		// below the last item; a fixed offset overlaps the items of a tab with many of them.
-		// left of the filter legend, which may extend below the last item
-		const filterX = shift + this.settings.svgw + 60
-		const { x: legendStart, width: legendWidth } = this.dom.legendG.node().getBBox()
-		const legendX = Math.min(550, filterX - 20 - legendStart - legendWidth)
-		this.dom.legendG.attr('transform', `translate(${legendX}, ${this.shiftTop + y})`)
+		// below the last item; a fixed offset overlaps the items of a tab with many of them
+		this.placeLegend(550, this.shiftTop + y)
 	}
 
 	onMouseOver(event) {
