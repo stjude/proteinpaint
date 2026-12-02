@@ -1,13 +1,14 @@
 import { SunburstChart } from './SunburstChart'
 import { getPlotConfig } from './sunburst'
-import { LINK, TEXT_DARK } from './SunburstRenderer'
+import { DEFAULT_RINGS, LINK, TEXT_DARK } from './SunburstRenderer'
 
 /*
 The sunburst on the About tab (massNav.tabs.about.showSunburst), of the dataset's default rings
-(termdb.sunburst.twLst). It zooms, selects, launches the plots of a selection (in the plots tab) and makes
-groups like the sunburst plot, but its Rings box only names the rings: they are edited in the full chart,
-which a link below them launches, since the About tab has no plot config to keep them in. The counts follow
-the global filter.
+(termdb.sunburst.twLst), as many of them shown around the centre as the dataset sets
+(termdb.sunburst.visibleRings). It zooms, selects, launches the plots of a selection (in the plots tab)
+and makes groups like the sunburst plot, but its Rings box only names the rings: they are edited in the
+full chart, which a link below them launches, since the About tab has no plot config to keep them in. The
+counts follow the global filter.
 */
 
 export class AboutSunburst {
@@ -57,6 +58,8 @@ export class AboutSunburst {
 			this.chart.dom.errdiv.style('display', '').text(e?.message || String(e))
 			return
 		}
+		// checked by getPlotConfig() above
+		this.chart.renderer.setRings(appState.termdbConfig?.sunburst?.visibleRings ?? DEFAULT_RINGS)
 		const drawn = await this.chart.update({
 			genome: appState.vocab.genome,
 			dslabel: appState.vocab.dslabel,

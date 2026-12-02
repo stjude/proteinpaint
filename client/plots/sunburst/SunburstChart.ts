@@ -19,7 +19,6 @@ import {
 	card,
 	badge,
 	pill,
-	SIZE,
 	TEXT_DARK,
 	TEXT_MUTED,
 	LINK,
@@ -27,6 +26,8 @@ import {
 	SELECT_STROKE,
 	RIGHT_W,
 	icon,
+	chartSize,
+	DEFAULT_RINGS,
 	type Card,
 	type HNode
 } from './SunburstRenderer'
@@ -66,6 +67,8 @@ export type SunburstChartOpts = {
 	app: any
 	/** px between the chart and its side columns (SunburstRendererOpts.gap) */
 	gap?: number
+	/** rings shown around the centre (SunburstRendererOpts.rings) */
+	rings?: number
 	/** called before a plot of the selection is created, e.g. to show the plots tab */
 	beforeLaunch?: () => Promise<any> | void
 }
@@ -156,6 +159,7 @@ export class SunburstChart {
 			statLabels: [STAT_SAMPLES, STAT_SELECTED],
 			pathCard: false,
 			gap: opts.gap,
+			rings: opts.rings,
 			hooks: {
 				onClick: (d: HNode, event: any) => this.onWedgeClick(d, event),
 				isSelected: (d: HNode) => this.selected.has(d.data.id),
@@ -330,10 +334,16 @@ export class SunburstChart {
 		return row
 	}
 
-	/** mark the two rings around the current centre: a bar beside the ring number, which is bold */
+	/** px height of the scrolled list of selected wedges: beside the chart, and no shorter than beside a
+	 *  chart of two rings */
+	listMaxHeight() {
+		return Math.max(this.renderer.size, chartSize(DEFAULT_RINGS)) - 200
+	}
+
+	/** mark the rings shown around the current centre: a bar beside the ring number, which is bold */
 	markShownRings() {
 		const first = this.renderer.focus?.depth || 0
-		const shown = (i: number) => i == first || i == first + 1
+		const shown = (i: number) => i >= first && i < first + this.renderer.rings
 		this.dom.rings.body
 			.selectAll('.sjpp-sunburst-ring')
 			.attr('title', (_: any, i: number) => (shown(i) ? 'Shown in the chart' : null))
@@ -464,7 +474,7 @@ export class SunburstChart {
 		const list = body.append('div').attr('data-testid', 'sjpp-sunburst-wedges')
 		/* a long list of wedges scrolls; the compared groups do not, so that every group and the target for a
 		new group stay in view as drop targets, with the actions below them */
-		if (!grouped) list.style('max-height', `${SIZE - 200}px`).style('overflow-y', 'auto')
+		if (!grouped) list.style('max-height', `${this.listMaxHeight()}px`).style('overflow-y', 'auto')
 		if (!n) {
 			list
 				.append('div')
