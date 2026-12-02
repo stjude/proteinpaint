@@ -1,3 +1,6 @@
 Features:
 - New ligandReceptor term type: a cell-cell communication value of each sample for a pair of cell groups (an interaction, a pathway, or the number or sum over all interactions), read from the matrix files of ds.queries.singleCell.LR. It works in summary, scatter and survival plots and in filters when set in the plot state; it is not in the term search yet
 - DMR scan: the confounding factors of the differential methylation volcano now apply to the scan, for a dataset with a CpG matrix of read counts; the model, the Δβ and the region view are adjusted for them, and a sample with no value of a factor is left out
+
+Fixes:
+- Groups tab: on a dataset with patients and samples, a group whose filter joins a patient-level variable and a sample-level one, such as a translocation and gene expression, showed 0 samples and was left out of a new variable; its samples are now counted
