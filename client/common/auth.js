@@ -72,8 +72,10 @@ export function mayAddJwtToRequest(init, body, url) {
 
 const dsAuthOk = new Set()
 let dsAuth, authUi, authUiHolder, getDatasetAccessToken
-export function setDatasetAccessToken(fn) {
+let tokenHeaderKey = 'x-ds-access-token'
+export function setDatasetAccessToken(fn, headerKey) {
 	getDatasetAccessToken = fn
+	tokenHeaderKey = headerKey || 'x-ds-access-token'
 	// the server selects the embedder credential by the embedding page's hostname
 	includeEmbedder = !!fn
 }
@@ -160,7 +162,7 @@ async function mayAddEmbedderToken(init, path) {
 	const token = await getDatasetAccessToken('/**')
 	if (!token) return
 	if (!init.headers) init.headers = {}
-	init.headers['x-ds-access-token'] = token
+	init.headers[tokenHeaderKey] = token
 }
 
 /* 
