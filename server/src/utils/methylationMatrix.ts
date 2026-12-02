@@ -1,6 +1,6 @@
 import { resolveElementQuery } from '#src/diffMeth/elementQuery.ts'
 import { DMR_SCAN_ELEMENT_TYPE } from '#types'
-import { buildGroupValues, isFilterGroup } from '#src/utils/sampleGroups.ts'
+import { buildGroupValues, isFilterGroup, resolveDaContext } from '#src/utils/sampleGroups.ts'
 import serverconfig from '#src/serverconfig.js'
 import { run_rust } from '@sjcrh/proteinpaint-rust'
 import { getAvailableMemoryMB, admitRun, estimatePeakMB, type MemoryCost } from '#src/utils/memory.ts'
@@ -290,6 +290,47 @@ export async function resolveGroupNames(
 		buildGroupValues(group2, eligible, ds, null, null, null, null, __protected__)
 	])
 	return { group1: g1.names, group2: g2.names }
+}
+
+/* The cohort of a DMRcate run: resolveGroupNames() of the request's two groups. When the request has confounding
+factors (q.tw, q.tw2), a sample with no value of one is left out, and `covariates` holds the columns they add to
+dmrcate's model, each with a value per sample: those of group 2 (dmrcate's cases), then those of group 1.
+
+list1, list2: the request's groups, resolved to sample lists */
+export async function resolveDmrCohort(
+	q: { genome: string; dslabel: string; tw?: any; tw2?: any; __protected__?: any; [k: string]: any },
+	list1: any[],
+	list2: any[],
+	eligible: Set<string>,
+	ds: any,
+	genomes: any
+): Promise<{ group1: string[]; group2: string[]; covariates?: number[][] }> {
+	if (!q.tw && !q.tw2) return resolveGroupNames(list1, list2, eligible, ds, q.__protected__)
+	const { term_results, term_results2 } = await resolveDaContext(q as any, genomes)
+	const [g1, g2] = await Promise.all(
+		[list1, list2].map(l =>
+			buildGroupValues(l, eligible, ds, q.tw, q.tw2, term_results, term_results2, q.__protected__)
+		)
+	)
+	return {
+		group1: g1.names,
+		group2: g2.names,
+		covariates: [
+			...covariateColumns([...g2.conf1, ...g1.conf1], q.tw),
+			...covariateColumns([...g2.conf2, ...g1.conf2], q.tw2)
+		]
+	}
+}
+
+/** The columns that a confounding factor adds to a linear model: the values of a continuous one; for a categorical
+ * one, a 0/1 column for each category but the first. */
+export function covariateColumns(values: (string | number)[], tw: any): number[][] {
+	if (!tw) return []
+	const categories = [...new Set(values)].sort()
+	if (categories.length < 2)
+		throw new Error(`The confounding factor "${tw.term?.name}" has the same value in every sample compared.`)
+	if (tw.q.mode == 'continuous') return [values.map(Number)]
+	return categories.slice(1).map(c => values.map(v => (v == c ? 1 : 0)))
 }
 
 /** Peak memory of one rust dmrcate run (the DMR scan, termdb/dmr, geneBodyMeth), by the rows of the matrix files it

@@ -6,7 +6,7 @@ import { formatElapsedTime, sampleLimitAlert } from '#shared'
 import {
 	resolveMethylationMatrix,
 	requireCpgShards,
-	resolveGroupNames,
+	resolveDmrCohort,
 	eligibleMethylationSamples,
 	validateChromosomes,
 	admitDmrcateRun,
@@ -283,6 +283,13 @@ export async function runDmrBatch(
 	const C = inRange('C', q.C ?? 2)
 	const fdr_cutoff = inRange('fdr_cutoff', q.fdr_cutoff ?? 0.05)
 
+	/* One cohort for the whole run, so every chromosome compares the same samples and the matched cohort handed to the
+	expression follow-ups is that one. Resolved when the run is computed; with confounding factors before that, since
+	their values are part of what the result depends on. */
+	const resolveCohort = () =>
+		resolveDmrCohort(q, list1, list2, eligibleMethylationSamples(ds, q.element_type), ds, genomes)
+	const adjusted = q.tw || q.tw2 ? await resolveCohort() : undefined
+
 	const cacheKey = {
 		v: CACHE_VERSION,
 		genome: q.genome,
@@ -299,6 +306,8 @@ export async function runDmrBatch(
 		fdr_cutoff,
 		element_type: q.element_type ?? null,
 		mask: { sources: [...appliedNames].sort(), overlapFrac },
+		// only in the key of a run with confounding factors, so that the key of a run without them is unchanged
+		...(adjusted ? { covariates: adjusted.covariates } : {}),
 		/* how dmrcate reads the values (read counts, betas or M-values), from the dataset's platform and element unit:
 		changing either changes the model, with the files unchanged */
 		values: dmrcateValues(first),
@@ -325,15 +334,7 @@ export async function runDmrBatch(
 		cacheSubdir: 'dmr',
 		computeFresh: async () => {
 			const out: TermdbDmrBatchSuccessResponse['regions'] = []
-			/* One cohort for the whole run, resolved once, so every chromosome compares the same
-			samples and the matched cohort handed to the expression follow-ups is that one. */
-			const { group1, group2 } = await resolveGroupNames(
-				list1,
-				list2,
-				eligibleMethylationSamples(ds, q.element_type),
-				ds,
-				q.__protected__
-			)
+			const { group1, group2, covariates } = adjusted || (await resolveCohort())
 			if (group1.length < 3 || group2.length < 3)
 				throw new Error(
 					`Each group needs at least 3 samples with methylation data (got ${group1.length} and ${group2.length}).`
@@ -359,6 +360,7 @@ export async function runDmrBatch(
 				...dmrcateValues(first),
 				case: group2.join(','),
 				control: group1.join(','),
+				...(covariates ? { covariates } : {}),
 				fdr_cutoff,
 				lambda,
 				C

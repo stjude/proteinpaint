@@ -6,7 +6,7 @@ import type { DiffMethRequest } from '#types'
 import { runDmrBatch } from '#src/routes/termdb.dmrBatch.ts'
 import { dmrScanToRows, restrictScanPayload, dmrBedjLines } from '#src/utils/dmrScanRows.ts'
 import {
-	resolveGroupNames,
+	resolveDmrCohort,
 	matchedSamplelst,
 	matchedSamplelstForResponse,
 	eligibleMethylationSamples,
@@ -50,7 +50,6 @@ export async function getDmrScanAsDm(
 	req: DiffMethRequest,
 	genomes: any
 ): Promise<{ result: DmCacheResult; cacheId: string }> {
-	if (req.tw || req.tw2) throw new Error('Confounding factors are not supported by the DMR scan.')
 	const genome = genomes[req.genome]
 	if (!genome) throw new Error('unknown genome')
 	const ds = genome.datasets?.[req.dslabel]
@@ -75,6 +74,10 @@ export async function getDmrScanAsDm(
 			dslabel: req.dslabel,
 			group1: groups[0].values,
 			group2: groups[1].values,
+			tw: req.tw,
+			tw2: req.tw2,
+			filter: (req as any).filter,
+			filter0: (req as any).filter0,
 			scanChromosomes: runChromosomes,
 			// the genome-wide profile: the metric the methylome literature compares cohorts with
 			binMethylation: true,
@@ -87,13 +90,8 @@ export async function getDmrScanAsDm(
 	)
 	// the analysis-wide eligible set, not whichever one chromosomes[0] happened to resolve
 	const eligible = eligibleMethylationSamples(ds, undefined)
-	const { group1, group2 } = await resolveGroupNames(
-		groups[0].values,
-		groups[1].values,
-		eligible,
-		ds,
-		req.__protected__
-	)
+	// the run's cohort: with confounding factors, without the samples that lack a value of one
+	const { group1, group2 } = await resolveDmrCohort(req, groups[0].values, groups[1].values, eligible, ds, genomes)
 	const view = chromosomes.length < runChromosomes.length ? restrictScanPayload(payload, chromosomes) : payload
 	const { rows, scan } = dmrScanToRows(view, {
 		chromosomes,

@@ -497,7 +497,7 @@ tape('DMR scan rows: one p, scan columns paired to their cells, scan stats and p
 	test.ok(vm.viewData.singlePValue, 'a scan has one p per row')
 	test.equal(vm.viewData.pValueLabel, 'Min smoothed FDR', 'naming no statistic, the p is DMRcate’s smoothed FDR')
 	test.equal(vm.viewData.scan, scan, 'the scan summary is passed through for the view')
-	test.ok(vm.viewData.userActions.noShow.has('confounders'), 'the scan offers no confounders')
+	test.notOk(vm.viewData.userActions.noShow.has('confounders'), 'the scan offers confounders')
 
 	const labels = vm.viewData.statsData.map(d => d.label)
 	test.ok(labels.includes('DMRs with 5+ CpGs'), 'stats state the CpG floor and the count meeting it')
@@ -599,6 +599,6 @@ tape('labels and hidden actions by data type', function (test) {
 		...mockSettings
 	} as any)
 	dm.scan = { yAxis: 'min_smoothed_fdr' } as any
-	test.deepEqual([...dm.setUserActions().noShow], ['confounders'], 'a DMR scan fits no covariates')
+	test.deepEqual([...dm.setUserActions().noShow], [], 'a DMR scan may adjust for confounders')
 	test.end()
 })

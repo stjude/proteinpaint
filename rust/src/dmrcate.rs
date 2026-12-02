@@ -17,6 +17,9 @@
 // A matrix holds betas with read depth per cell (a WGBS CpG matrix), M-values ("mvalues": true, an
 // element matrix), or betas alone ("betas": true, an array's CpG matrix or an element matrix of
 // betas). See read_rows for what each contributes.
+//
+// "covariates": [[a value per sample, the case samples then the control samples, in the order given], ...]
+// adds those columns to the model of a scan and of its region views (see Design). Read counts only.
 
 use base64::{Engine as _, engine::general_purpose::STANDARD as BASE64};
 use hdf5::File;
@@ -749,17 +752,20 @@ struct Cpg {
     log_fc: f64,
     /// residual variance of the two-group fit; the moderated t once moderate() has run
     s2: f64,
-    /// group mean beta over the covered cells, for display: what delta-beta is made of
+    /// group mean beta over the covered cells, for display: what delta-beta is made of. In a run
+    /// with covariates the case level is the control mean plus the adjusted difference (see Design)
     beta_ctrl: f32,
     beta_case: f32,
 }
 
 impl Cpg {
-    fn df(&self) -> f64 {
-        self.n_case as f64 + self.n_ctrl as f64 - 2.0
+    /// residual df, and the group effect's unscaled standard deviation: the design's in a run with
+    /// covariates, the two-group fit's otherwise
+    fn df(&self, design: Option<&Design>) -> f64 {
+        design.map_or(self.n_case as f64 + self.n_ctrl as f64 - 2.0, |d| d.df())
     }
-    fn su(&self) -> f64 {
-        (1.0 / self.n_case as f64 + 1.0 / self.n_ctrl as f64).sqrt()
+    fn su(&self, design: Option<&Design>) -> f64 {
+        design.map_or((1.0 / self.n_case as f64 + 1.0 / self.n_ctrl as f64).sqrt(), |d| d.su())
     }
     fn delta_beta(&self) -> f64 {
         self.beta_case as f64 - self.beta_ctrl as f64
@@ -825,6 +831,111 @@ impl LogRatio {
     }
 }
 
+/* The model of a run with covariates: d ~ intercept + covariates + group, which is the design that
+sequencing.annotate() takes through edgeR::modelMatrixMeth() when its design has more columns than
+the group. By the argument at read_rows, that fit is the ordinary linear model of d on this design.
+
+Every row of a read-count matrix is fitted over every requested sample, so the design is the same
+for every row. It is held as an orthonormal basis of its columns, the group last: a row's fit is
+then one pass over the samples per column, and the group coefficient needs no matrix inverse.
+
+The display delta-beta of such a run is the group coefficient of the same model fitted to the betas
+of the covered samples, so that the effect a reader sees is adjusted as the test is. */
+struct Design {
+    /// the columns: intercept, covariates, then the group (1 for a case); a value per sample, cases
+    /// then controls, as read_rows orders a row
+    cols: Vec<Vec<f64>>,
+    basis: Vec<Vec<f64>>,
+    /// length of the group column once the other columns are taken out of it
+    norm: f64,
+}
+
+impl Design {
+    fn new(covariates: &[Vec<f64>], n_case: usize, n_ctrl: usize) -> Result<Self, String> {
+        let n = n_case + n_ctrl;
+        if covariates
+            .iter()
+            .any(|c| c.len() != n || c.iter().any(|v| !v.is_finite()))
+        {
+            return Err("Each covariate needs one finite value per sample".into());
+        }
+        let mut cols = vec![vec![1.0; n]];
+        cols.extend(covariates.iter().cloned());
+        cols.push((0..n).map(|i| if i < n_case { 1.0 } else { 0.0 }).collect());
+        if n <= cols.len() {
+            return Err("Too few samples for this many covariates".into());
+        }
+        let rows: Vec<usize> = (0..n).collect();
+        let Some((basis, norm)) = orthonormal(&cols, &rows) else {
+            return Err("A covariate is constant, or is determined by the groups and the other covariates".into());
+        };
+        Ok(Design { cols, basis, norm })
+    }
+    fn n(&self) -> usize {
+        self.cols[0].len()
+    }
+    /// residual df of a row
+    fn df(&self) -> f64 {
+        (self.n() - self.cols.len()) as f64
+    }
+    /// the group coefficient's unscaled standard deviation, sqrt of its diagonal of (X'X)^-1
+    fn su(&self) -> f64 {
+        1.0 / self.norm
+    }
+    /// (group coefficient, residual variance) of a row; `y` is left holding the residuals
+    fn fit(&self, y: &mut [f64]) -> (f64, f64) {
+        let a = project(&self.basis, y);
+        (a / self.norm, y.iter().map(|v| v * v).sum::<f64>() / self.df())
+    }
+    /// The group coefficient of the model fitted to the betas of a row's covered samples (the
+    /// others are NaN), or NaN where those samples cannot separate the group from the covariates.
+    fn delta_beta(&self, beta: &mut Vec<f64>) -> f64 {
+        if beta.iter().all(|b| b.is_finite()) {
+            return project(&self.basis, beta) / self.norm;
+        }
+        let rows: Vec<usize> = (0..beta.len()).filter(|&i| beta[i].is_finite()).collect();
+        if rows.len() <= self.cols.len() {
+            return f64::NAN;
+        }
+        let Some((basis, norm)) = orthonormal(&self.cols, &rows) else {
+            return f64::NAN;
+        };
+        beta.retain(|b| b.is_finite());
+        project(&basis, beta) / norm
+    }
+}
+
+/// Gram-Schmidt over the given rows of the columns: the orthonormal basis, and the length the last
+/// column had left once the others were taken out of it. None when a column is determined by the
+/// ones before it.
+fn orthonormal(cols: &[Vec<f64>], rows: &[usize]) -> Option<(Vec<Vec<f64>>, f64)> {
+    let mut basis: Vec<Vec<f64>> = Vec::with_capacity(cols.len());
+    let mut norm = 0.0;
+    for col in cols {
+        let mut v: Vec<f64> = rows.iter().map(|&i| col[i]).collect();
+        let whole = v.iter().map(|x| x * x).sum::<f64>().sqrt();
+        project(&basis, &mut v);
+        norm = v.iter().map(|x| x * x).sum::<f64>().sqrt();
+        if !(norm > 1e-8 * whole) {
+            return None;
+        }
+        v.iter_mut().for_each(|x| *x /= norm);
+        basis.push(v);
+    }
+    Some((basis, norm))
+}
+
+/// Takes each basis vector out of `y` in turn, leaving the residuals, and returns the coefficient
+/// of the last one.
+fn project(basis: &[Vec<f64>], y: &mut [f64]) -> f64 {
+    let mut a = 0.0;
+    for q in basis {
+        a = q.iter().zip(y.iter()).map(|(q, y)| q * y).sum();
+        y.iter_mut().zip(q).for_each(|(y, q)| *y -= a * q);
+    }
+    a
+}
+
 /* What sequencing.annotate() fits, reduced to what it computes.
 
 Upstream builds a 2N-column count matrix -- methylated and unmethylated reads of each sample --
@@ -850,6 +961,7 @@ fn read_rows(
     ctrl_idx: &[usize],
     values: Values,
     model: bool,
+    design: Option<&Design>,
     lr: &LogRatio,
     out: &mut Vec<Cpg>,
 ) -> Result<GlobalBeta, String> {
@@ -857,6 +969,17 @@ fn read_rows(
     if hi <= lo {
         return Ok(gb);
     }
+    if let Some(dz) = design {
+        if values != Values::Counts {
+            return Err("Covariates need a CpG matrix with read depth".into());
+        }
+        // a covariate's values are by position among the requested samples
+        if case_idx.len() + ctrl_idx.len() != dz.n() {
+            return Err("A requested sample is not in this matrix, which a run with covariates needs".into());
+        }
+    }
+    // with a design, a row's betas (NaN where not covered) and its d, cases then controls
+    let (mut bv, mut dv): (Vec<f64>, Vec<f64>) = (Vec::new(), Vec::new());
     let ds = file.dataset("beta/values").map_err(|e| format!("beta/values: {}", e))?;
     let dds = if values != Values::Counts {
         None
@@ -886,6 +1009,7 @@ fn read_rows(
             let brow = beta.row(r);
             dc.clear();
             dk.clear();
+            bv.clear();
             let (mut bc, mut nbc, mut bk, mut nbk) = (0.0f64, 0u32, 0.0f64, 0u32);
             if let Some(dep) = &depth {
                 let drow = dep.row(r);
@@ -905,6 +1029,9 @@ fn read_rows(
                         } else {
                             gb.ctrl_depth += n;
                             gb.ctrl_cells += 1;
+                        }
+                        if design.is_some() {
+                            bv.push(if n > 0.0 { b } else { f64::NAN });
                         }
                         let (m, u) = if n > 0.0 && b.is_finite() {
                             *bsum += b;
@@ -968,20 +1095,29 @@ fn read_rows(
                     continue;
                 }
             }
-            let (log_fc, s2) = if model {
-                two_group(&dc, &dk)
-            } else {
-                (f64::NAN, f64::NAN)
+            let (log_fc, s2) = match design {
+                _ if !model => (f64::NAN, f64::NAN),
+                None => two_group(&dc, &dk),
+                Some(dz) => {
+                    dv.clear();
+                    dv.extend(dc.iter().chain(&dk));
+                    dz.fit(&mut dv)
+                }
             };
             let mean = |s: f64, n: u32| if n > 0 { (s / n as f64) as f32 } else { f32::NAN };
+            let beta_ctrl = mean(bk, nbk);
             out.push(Cpg {
                 pos: starts[cs + r] as u32,
                 n_case: dc.len() as u16,
                 n_ctrl: dk.len() as u16,
                 log_fc,
                 s2,
-                beta_ctrl: mean(bk, nbk),
-                beta_case: mean(bc, nbc),
+                beta_ctrl,
+                // with covariates, the level the cases would have at the controls' covariate values
+                beta_case: match design {
+                    Some(dz) => beta_ctrl + dz.delta_beta(&mut bv) as f32,
+                    None => mean(bc, nbc),
+                },
             });
         }
         cs = ce;
@@ -1030,6 +1166,7 @@ fn read_matrix(
     ctrls: &[&str],
     values: Values,
     model: bool,
+    design: Option<&Design>,
     lr: &LogRatio,
     g: &mut Genome,
 ) -> Result<(), String> {
@@ -1049,6 +1186,7 @@ fn read_matrix(
                 &ki,
                 values,
                 model,
+                design,
                 lr,
                 &mut g.cpgs,
             )?;
@@ -1072,6 +1210,7 @@ fn read_genome(
     ctrls: &[&str],
     values: Values,
     model: bool,
+    design: Option<&Design>,
 ) -> Result<Genome, String> {
     let mut rows = 0usize;
     for job in jobs {
@@ -1092,7 +1231,7 @@ fn read_genome(
     };
     let lr = LogRatio::new();
     for job in jobs {
-        read_matrix(job, cases, ctrls, values, model, &lr, &mut g)?;
+        read_matrix(job, cases, ctrls, values, model, design, &lr, &mut g)?;
     }
     Ok(g)
 }
@@ -1108,8 +1247,9 @@ struct Prior {
 same df -- every CpG matrix, or a matrix with no missing cell -- limma's moment estimate (fitFDist);
 when they differ, its likelihood estimate (fitFDistUnequalDF1). Fails as eBayes stops: when no row
 has a residual df, and when the prior cannot be estimated. */
-fn ebayes(cpgs: &[Cpg]) -> Result<Prior, String> {
-    let df_cap = cpgs.iter().map(|c| c.df()).sum::<f64>();
+fn ebayes(cpgs: &[Cpg], design: Option<&Design>) -> Result<Prior, String> {
+    let df = |c: &Cpg| c.df(design);
+    let df_cap = cpgs.iter().map(df).sum::<f64>();
     if df_cap == 0.0 {
         return Err("No residual degrees of freedom: every row has one value per group".into());
     }
@@ -1122,16 +1262,16 @@ fn ebayes(cpgs: &[Cpg]) -> Result<Prior, String> {
         });
     }
     let (mut lo, mut hi) = (f64::INFINITY, f64::NEG_INFINITY);
-    for d in cpgs.iter().map(|c| c.df()).filter(|&d| d > 0.0) {
+    for d in cpgs.iter().map(df).filter(|&d| d > 0.0) {
         lo = lo.min(d);
         hi = hi.max(d);
     }
     // squeezeVar zeroes the variance of a row with no residual df before fitting
-    let var = |i: usize| if cpgs[i].df() == 0.0 { 0.0 } else { cpgs[i].s2 };
+    let var = |i: usize| if df(&cpgs[i]) == 0.0 { 0.0 } else { cpgs[i].s2 };
     let (s20, df0) = if lo == hi {
-        fit_f_dist_by(cpgs.len(), var, |i| cpgs[i].df())
+        fit_f_dist_by(cpgs.len(), var, |i| df(&cpgs[i]))
     } else {
-        fit_f_dist_unequal_df1_by(cpgs.len(), var, |i| cpgs[i].df())
+        fit_f_dist_unequal_df1_by(cpgs.len(), var, |i| df(&cpgs[i]))
     };
     if df0.is_nan() {
         return Err("Could not estimate the prior df: too few rows have a positive residual variance".into());
@@ -1141,8 +1281,8 @@ fn ebayes(cpgs: &[Cpg]) -> Result<Prior, String> {
 
 /// eBayes then topTable for one row: (moderated t, two-sided p). A row with no residual df takes
 /// the prior's variance, as squeezeVar's zeroed variance gives it.
-fn moderate(c: &Cpg, pr: &Prior) -> (f64, f64) {
-    let df = c.df();
+fn moderate(c: &Cpg, pr: &Prior, design: Option<&Design>) -> (f64, f64) {
+    let df = c.df(design);
     let s2post = if pr.df0 == 0.0 {
         c.s2
     } else if pr.df0.is_infinite() {
@@ -1151,7 +1291,7 @@ fn moderate(c: &Cpg, pr: &Prior) -> (f64, f64) {
         let s2 = if df == 0.0 { 0.0 } else { c.s2 };
         (df * s2 + pr.df0 * pr.s20) / (df + pr.df0)
     };
-    let t = c.log_fc / c.su() / s2post.sqrt();
+    let t = c.log_fc / c.su(design) / s2post.sqrt();
     (t, 2.0 * pt_upper(t.abs(), (df + pr.df0).min(pr.df_cap)))
 }
 
@@ -1231,6 +1371,7 @@ Returns the DMRs, per-row individual significance, and the constants; or an erro
 smoothing, when the prior cannot be estimated or the kernel's work would exceed its bound. */
 fn call_dmrs(
     g: &mut Genome,
+    design: Option<&Design>,
     fdr_cut: f64,
     lambda: f64,
     c_param: f64,
@@ -1248,10 +1389,10 @@ fn call_dmrs(
         .map(|ch| kernel_work(|i| g.cpgs[ch.lo + i].pos as i64, ch.hi - ch.lo, max_d))
         .sum();
     check_kernel_work(work, g.cpgs.len(), lambda, c_param)?;
-    let prior = ebayes(&g.cpgs)?;
+    let prior = ebayes(&g.cpgs, design)?;
     let mut p = vec![0.0f64; g.cpgs.len()];
     for (i, c) in g.cpgs.iter_mut().enumerate() {
-        let (t, pv) = moderate(c, &prior);
+        let (t, pv) = moderate(c, &prior, design);
         c.s2 = t;
         p[i] = pv;
     }
@@ -1834,6 +1975,26 @@ fn main() {
     if let Err(e) = check_params(lambda, c_param, fdr_cut) {
         bail!("{}", e);
     }
+    let covariates: Vec<Vec<f64>> = p["covariates"]
+        .as_array()
+        .map(|a| {
+            a.iter()
+                .map(|c| {
+                    c.as_array()
+                        .map_or(vec![], |v| v.iter().map(|x| x.as_f64().unwrap_or(f64::NAN)).collect())
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    let design = if covariates.is_empty() {
+        None
+    } else {
+        match Design::new(&covariates, cases.len(), ctrls.len()) {
+            Ok(d) => Some(d),
+            Err(e) => bail!("{}", e),
+        }
+    };
+    let design = design.as_ref();
     let diagnostic = |n: usize| {
         json!({
             "total_probes_analyzed": n,
@@ -1846,7 +2007,7 @@ fn main() {
     };
 
     if p["region"].is_object() {
-        region_mode(&p, &jobs, &cases, &ctrls, values, lambda, c_param, &diagnostic);
+        region_mode(&p, &jobs, &cases, &ctrls, values, design, lambda, c_param, &diagnostic);
         return;
     }
 
@@ -1854,7 +2015,7 @@ fn main() {
     let windows = parse_ranges(&p["windows"]);
     if windows.is_empty() {
         // background regions (gene bodies) need only each window's delta-beta, not the model
-        let g = match read_genome(&jobs, &cases, &ctrls, values, false) {
+        let g = match read_genome(&jobs, &cases, &ctrls, values, false, None) {
             Ok(g) => g,
             Err(e) => bail!("{}", e),
         };
@@ -1870,14 +2031,14 @@ fn main() {
         return;
     }
 
-    let mut g = match read_genome(&jobs, &cases, &ctrls, values, true) {
+    let mut g = match read_genome(&jobs, &cases, &ctrls, values, true, design) {
         Ok(g) => g,
         Err(e) => bail!("{}", e),
     };
     if g.cpgs.len() < 3 {
         bail!("Too few probes after filtering ({})", g.cpgs.len());
     }
-    let (dmrs, ind_sig, cons) = match call_dmrs(&mut g, fdr_cut, lambda, c_param, min_cpgs) {
+    let (dmrs, ind_sig, cons) = match call_dmrs(&mut g, design, fdr_cut, lambda, c_param, min_cpgs) {
         Ok(r) => r,
         Err(e) => bail!("{}", e),
     };
@@ -1983,8 +2144,8 @@ fn region_read_range(starts: &[i64], qstart: i64, qstop: i64, lambda: f64, c: f6
 }
 
 /// Each row's moderated p and kernel-smoothed p, recomputed from a run's prior.
-fn recompute(cpgs: &[Cpg], prior: &Prior, lambda: f64, c: f64) -> (Vec<f64>, Vec<f64>) {
-    let (t, ind_p): (Vec<f64>, Vec<f64>) = cpgs.iter().map(|x| moderate(x, prior)).unzip();
+fn recompute(cpgs: &[Cpg], prior: &Prior, design: Option<&Design>, lambda: f64, c: f64) -> (Vec<f64>, Vec<f64>) {
+    let (t, ind_p): (Vec<f64>, Vec<f64>) = cpgs.iter().map(|x| moderate(x, prior, design)).unzip();
     let raw = if cpgs.len() >= 2 {
         smooth(cpgs, &t, lambda, c)
     } else {
@@ -2003,6 +2164,7 @@ fn region_mode(
     cases: &[&str],
     ctrls: &[&str],
     values: Values,
+    design: Option<&Design>,
     lambda: f64,
     c_param: f64,
     diagnostic: &dyn Fn(usize) -> Value,
@@ -2050,6 +2212,7 @@ fn region_mode(
         &ki,
         values,
         true,
+        design,
         &LogRatio::new(),
         &mut cpgs,
     ) {
@@ -2062,7 +2225,7 @@ fn region_mode(
     if let Err(e) = check_kernel_work(work, meta.chr_rows[k], lambda, c_param) {
         bail!("{}", e);
     }
-    let (ind_p, raw) = recompute(&cpgs, &cons.prior, lambda, c_param);
+    let (ind_p, raw) = recompute(&cpgs, &cons.prior, design, lambda, c_param);
     let a = cpgs.partition_point(|c| (c.pos as i64) < qstart);
     let b = cpgs.partition_point(|c| (c.pos as i64) <= qstop);
     let inr = &cpgs[a..b];
@@ -2195,6 +2358,7 @@ mod tests {
             &[2, 3],
             Values::Betas,
             true,
+            None,
             &LogRatio::new(),
             &mut out,
         )
@@ -2435,7 +2599,7 @@ mod tests {
     #[test]
     fn unequal_residual_df_take_limmas_likelihood_estimate_of_the_prior() {
         let cpgs = fitted(&UNEQUAL_DF);
-        let pr = ebayes(&cpgs).unwrap();
+        let pr = ebayes(&cpgs, None).unwrap();
         // fit$df.prior, fit$s2.prior
         assert!(
             close(pr.df0, 25.477641192214342, 1e-8) && close(pr.s20, 1.2470368330277424, 1e-8),
@@ -2444,7 +2608,7 @@ mod tests {
             pr.s20
         );
         // eBayes(..., legacy = TRUE), the moment estimate, differs: the switch is what matters
-        let (s20, df0) = fit_f_dist_by(cpgs.len(), |i| cpgs[i].s2, |i| cpgs[i].df());
+        let (s20, df0) = fit_f_dist_by(cpgs.len(), |i| cpgs[i].s2, |i| cpgs[i].df(None));
         assert!(
             close(df0, 25.378768580888803, 1e-8) && close(s20, 1.2665413106822778, 1e-8),
             "legacy df0 {} s20 {}",
@@ -2457,8 +2621,8 @@ mod tests {
             (1, 0.80451747645135585, 0.42713299909099012, 31.477641192214342),
             (29, 1.3803901612238507, 0.17945873417632563, 25.477641192214342),
         ] {
-            let (gt, gp) = moderate(&cpgs[i], &pr);
-            let gdf = (cpgs[i].df() + pr.df0).min(pr.df_cap);
+            let (gt, gp) = moderate(&cpgs[i], &pr, None);
+            let gdf = (cpgs[i].df(None) + pr.df0).min(pr.df_cap);
             assert!(
                 close(gt, t, 1e-8) && close(gp, p, 1e-7) && close(gdf, df_total, 1e-8),
                 "row {}: t {} p {} df.total {}",
@@ -2478,8 +2642,8 @@ mod tests {
             .map(|r| r.map(|v| if v.is_finite() { v } else { 0.25 }))
             .collect();
         let cpgs = fitted(&complete);
-        let pr = ebayes(&cpgs).unwrap();
-        let (s20, df0) = fit_f_dist_by(cpgs.len(), |i| cpgs[i].s2, |i| cpgs[i].df());
+        let pr = ebayes(&cpgs, None).unwrap();
+        let (s20, df0) = fit_f_dist_by(cpgs.len(), |i| cpgs[i].s2, |i| cpgs[i].df(None));
         assert_eq!((pr.s20, pr.df0), (s20, df0));
     }
 
@@ -2508,27 +2672,28 @@ mod tests {
             &[2, 3],
             Values::MValues,
             true,
+            None,
             &LogRatio::new(),
             &mut out,
         )
         .unwrap();
         std::fs::remove_file(&path).ok();
         assert_eq!(out.iter().map(|c| c.pos).collect::<Vec<_>>(), vec![100, 300]);
-        assert_eq!((out[0].df(), out[0].log_fc), (0.0, 2.0));
+        assert_eq!((out[0].df(None), out[0].log_fc), (0.0, 2.0));
         assert!(out[0].s2.is_nan(), "lmFit leaves sigma NA with no residual df");
     }
 
     #[test]
     fn no_residual_df_or_no_prior_is_an_error_or_nan_never_a_panic() {
         let one_each = fitted(&[[1.0, N, N, N, 0.0, N, N, N]; 4]);
-        assert!(ebayes(&one_each).is_err(), "eBayes stops with no residual df");
+        assert!(ebayes(&one_each, None).is_err(), "eBayes stops with no residual df");
         // a region view carrying a prior with no scale: NaN, not a panic in the t distribution
         let pr = Prior {
             s20: f64::NAN,
             df0: 4.0,
             df_cap: 24.0,
         };
-        let (t, p) = moderate(&fitted(&UNEQUAL_DF[..1])[0], &pr);
+        let (t, p) = moderate(&fitted(&UNEQUAL_DF[..1])[0], &pr, None);
         assert!(t.is_nan() && p.is_nan());
         assert!(pt_upper(f64::NAN, 5.0).is_nan() && pt_upper(2.0, f64::NAN).is_nan() && pt_upper(2.0, 0.0).is_nan());
         assert_eq!(pt_upper(f64::INFINITY, 5.0), 0.0);
@@ -2587,12 +2752,12 @@ mod tests {
             global: GlobalBeta::default(),
             beta_diff: false,
         };
-        let e = call_dmrs(&mut g, 0.05, 1000.0, 2.0, 2)
+        let e = call_dmrs(&mut g, None, 0.05, 1000.0, 2.0, 2)
             .err()
             .expect("refused before smoothing");
         assert!(e.contains("too wide"), "{}", e);
         // a narrow enough window is accepted
-        assert!(call_dmrs(&mut g, 0.05, 100.0, 2.0, 2).is_ok());
+        assert!(call_dmrs(&mut g, None, 0.05, 100.0, 2.0, 2).is_ok());
     }
 
     /* A region view recomputes a window of a run from the run's constants alone. Every row it
@@ -2629,10 +2794,10 @@ mod tests {
             global: GlobalBeta::default(),
             beta_diff: false,
         };
-        let (dmrs, ind_sig, cons) = call_dmrs(&mut g, 0.05, lambda, c, 2).unwrap();
+        let (dmrs, ind_sig, cons) = call_dmrs(&mut g, None, 0.05, lambda, c, 2).unwrap();
         assert!(!dmrs.is_empty() && ind_sig.iter().any(|&s| s) && ind_sig.iter().any(|&s| !s));
         // the run's smoothed significance, as dmrcate() defines it: smoothed FDR at or below its cut
-        let (_, full_raw) = recompute(&cpgs, &cons.prior, lambda, c);
+        let (_, full_raw) = recompute(&cpgs, &cons.prior, None, lambda, c);
         let run_sig: Vec<bool> = bh_adjust(&full_raw)
             .iter()
             .map(|&f| f <= cons.smoothed_fdr_cut.unwrap())
@@ -2647,7 +2812,7 @@ mod tests {
             (last - 2000, last + 5000),
         ] {
             let (lo, hi) = region_read_range(&starts, qstart, qstop, lambda, c);
-            let (ind_p, raw) = recompute(&cpgs[lo..hi], &cons.prior, lambda, c);
+            let (ind_p, raw) = recompute(&cpgs[lo..hi], &cons.prior, None, lambda, c);
             let (a, b) = (
                 lo + starts[lo..hi].partition_point(|&s| s < qstart),
                 lo + starts[lo..hi].partition_point(|&s| s <= qstop),
@@ -2731,5 +2896,66 @@ mod tests {
         assert_eq!(read_h5_metadata(&file).unwrap().samples, ["B", "C", "A"]);
         drop(file);
         std::fs::remove_file(&path).unwrap();
+    }
+
+    /* A run with a covariate fits d ~ covariate + group over every requested sample, and its display
+    delta-beta is the group effect of the same model on the betas of the covered samples. Against R 4.5.2,
+    for 4 cases then 3 controls with methylated reads meth and depth as below, the second CpG lacking one case:
+      d <- log2((meth + 0.5) / (depth - meth + 0.5)); f <- lm(d ~ cov + group)
+      coef(f)["group"]; summary(f)$sigma^2; sqrt(summary(f)$cov.unscaled["group", "group"])
+      coef(lm(ifelse(depth > 0, meth / depth, NA) ~ cov + group))["group"] */
+    #[test]
+    fn a_covariate_adjusts_the_fit_and_the_display_delta_beta() {
+        let depth = [[10u16, 20, 8, 16, 12, 10, 20], [10, 0, 8, 16, 12, 10, 20]];
+        let meth = [
+            [8.0f32, 12.0, 6.0, 8.0, 3.0, 4.0, 4.0],
+            [8.0, 0.0, 6.0, 8.0, 3.0, 4.0, 4.0],
+        ];
+        let beta = ndarray::Array2::from_shape_fn((2, 7), |(r, c)| match depth[r][c] {
+            0 => f32::NAN,
+            n => meth[r][c] / n as f32,
+        });
+        let path = cpg_matrix(
+            "covariate",
+            &["a", "b", "c", "d", "e", "f", "g"],
+            &[10, 20],
+            beta,
+            ndarray::arr2(&depth),
+        );
+        let design = Design::new(&[vec![0.2, 0.5, 0.3, 0.9, 0.4, 0.1, 0.8]], 4, 3).unwrap();
+        let mut out = Vec::new();
+        read_rows(
+            &File::open(&path).unwrap(),
+            0,
+            2,
+            &[10, 20],
+            &[0, 1, 2, 3],
+            &[4, 5, 6],
+            Values::Counts,
+            true,
+            Some(&design),
+            &LogRatio::new(),
+            &mut out,
+        )
+        .unwrap();
+        std::fs::remove_file(&path).unwrap();
+        assert!(close(design.su(), 0.7658873698779303, 1e-12));
+        for (c, (log_fc, s2, delta_beta)) in out.iter().zip([
+            (2.2986391209554573, 0.0646524712802026, 0.3941497659906395),
+            (2.160625794254400, 0.209880135999844, 0.411875),
+        ]) {
+            assert_eq!(c.df(Some(&design)), 4.0);
+            assert!(
+                close(c.log_fc, log_fc, 1e-12) && close(c.s2, s2, 1e-11),
+                "{} {}",
+                c.log_fc,
+                c.s2
+            );
+            // stored as f32, on the control mean
+            assert!(close(c.delta_beta(), delta_beta, 1e-6), "{}", c.delta_beta());
+            assert!(close(c.beta_ctrl as f64, 0.2833333333333333, 1e-6));
+        }
+        // a covariate that the groups determine cannot be separated from them
+        assert!(Design::new(&[vec![1.0, 1.0, 1.0, 1.0, 0.0, 0.0, 0.0]], 4, 3).is_err());
     }
 }

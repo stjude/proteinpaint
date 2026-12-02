@@ -362,6 +362,9 @@ export class VolcanoInteractions {
 				minDeltaBeta: scan.minDeltaBeta
 			},
 			scanChromosomes: scan.runChromosomes,
+			// the scan's confounding factors, as its request sent them (VolcanoModel.addConfounderTw)
+			tw: config.confounderTws?.[0],
+			tw2: config.confounderTws?.[1],
 			// the scan drops DMRs with fewer CpGs; the region view drops them too
 			minCpgs: scan.minCpgs,
 			// and the DMRs without its y-axis statistic

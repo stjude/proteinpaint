@@ -292,9 +292,11 @@ tape('dna methylation request body', async test => {
 					minDeltaBeta: 0.1,
 					lambda: 500
 				},
-				volcanoRender: getExpectedRender({ xField: 'delta_beta' }, { foldChangeCutoff: 0.1 })
+				volcanoRender: getExpectedRender({ xField: 'delta_beta' }, { foldChangeCutoff: 0.1 }),
+				tw: confounderTws[0],
+				tw2: confounderTws[1]
 			},
-			'should send the scan options that differ from the DMRcate defaults, uncentered, and no confounder'
+			'should send the scan options that differ from the DMRcate defaults, uncentered, and both confounders'
 		)
 	}
 	test.end()

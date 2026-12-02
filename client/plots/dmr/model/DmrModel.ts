@@ -34,6 +34,8 @@ export class DmrModel {
 				maxLoessRegion: settings.dmr.maxLoessRegion,
 				colors: settings.dmr.colors,
 				scanChromosomes: this.config.scanChromosomes,
+				tw: this.config.tw,
+				tw2: this.config.tw2,
 				minCpgs: this.config.minCpgs,
 				yAxis: this.config.yAxis,
 				filter0: this.config.filter0

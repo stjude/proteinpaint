@@ -100,10 +100,7 @@ export const dnaMethylationHandler: VolcanoHandler = {
 			volcanoRender: ctx.getVolcanoRender()
 		} as Partial<DiffMethRequest>
 
-		/* The scan fits no covariates and the server rejects a scan request carrying them. Confounders
-		chosen under an element class stay in the config when the class switches to the scan, so they
-		are left off here rather than failing every scan until the user finds and clears them. */
-		if (settings.elementType != DMR_SCAN_ELEMENT_TYPE) ctx.addConfounderTw(body)
+		ctx.addConfounderTw(body)
 
 		return body
 	},
@@ -135,8 +132,6 @@ export const dnaMethylationHandler: VolcanoHandler = {
 	},
 	directions: { up: 'hyper', down: 'hypo' },
 	actions: ['confounders', 'highlight', 'statistics', 'pValueTable', 'starburst'],
-	// the scan resolves its own two groups and fits no covariates
-	getHiddenActions: ({ scan }) => (scan ? ['confounders'] : []),
 	gsea: true,
 
 	/* An element is known by its element id (promoter_id, named before the plot became
