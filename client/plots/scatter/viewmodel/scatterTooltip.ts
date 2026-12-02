@@ -3,7 +3,7 @@ import { rgb } from 'd3-color'
 import { pointer } from 'd3-selection'
 import type { Scatter } from '../scatter'
 import { table2col, shapesArray, DataPointInteractions, type ActionMenuItem } from '#dom'
-import { getCategoryValue, buildSampleTableData } from './scatterSampleTable'
+import { getCategoryValue, getTwName, buildSampleTableData } from './scatterSampleTable'
 
 /** Forgiveness margin around each dot's rendered edge, in SCREEN px. Kept in screen units
  * so the grab area feels the same at any zoom — in serie-local units it would inflate along
@@ -224,14 +224,14 @@ export class ScatterTooltip {
 			testid: 'sjpp-single-hit-table'
 		})
 		if (config.term) {
-			table.addRow(config.term.term.name, this.getCategoryValue('x', sample, config.term))
-			if (config.term2) table.addRow(config.term2.term.name, this.getCategoryValue('y', sample, config.term2))
+			table.addRow(getTwName(config.term), this.getCategoryValue('x', sample, config.term))
+			if (config.term2) table.addRow(getTwName(config.term2), this.getCategoryValue('y', sample, config.term2))
 		}
 		if (sample.category != 'Ref') {
 			if (config.colorTW) this.addTermRow(table, 'category', sample, chart)
 			if (config.shapeTW) this.addTermRow(table, 'shape', sample, chart)
 			if (config.scaleDotTW)
-				table.addRow(config.scaleDotTW.term.name, this.getCategoryValue('scale', sample, config.scaleDotTW))
+				table.addRow(getTwName(config.scaleDotTW), this.getCategoryValue('scale', sample, config.scaleDotTW))
 		}
 
 		if ('info' in sample) for (const [k, v] of Object.entries(sample.info)) table.addRow(k, v)
@@ -244,7 +244,7 @@ export class ScatterTooltip {
 	addTermRow(table, category: 'category' | 'shape', sample, chart) {
 		const tw = this.getTW(category)
 		const [tdlabel, td] = table.addRow()
-		tdlabel.text(tw.term.name)
+		tdlabel.text(getTwName(tw))
 
 		const isColor = category == 'category'
 		const color = isColor

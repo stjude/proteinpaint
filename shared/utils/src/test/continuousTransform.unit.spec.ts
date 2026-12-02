@@ -1,9 +1,10 @@
 import tape from 'tape'
-import { getContinuousValueTransform, getStoredValueRange } from '../continuousTransform.ts'
+import { getContinuousValueTransform, getStoredValueRange, getTransformedName } from '../continuousTransform.ts'
 
 /* Tests
 	- getContinuousValueTransform()
 	- getStoredValueRange()
+	- getTransformedName()
 */
 
 tape('\n', test => {
@@ -62,5 +63,22 @@ tape('getStoredValueRange()', test => {
 
 	const scaled = getStoredValueRange({ mode: 'continuous', scale: 10 }, 0.03, 0.07)
 	test.ok(scaled.start <= 0.3 && scaled.stop >= 0.7, 'should multiply the bounds by q.scale')
+	test.end()
+})
+
+tape('getTransformedName()', test => {
+	test.equal(
+		getTransformedName({ mode: 'continuous', transform: 'log10p1' }, 'TP53 FPKM'),
+		'log10(TP53 FPKM+1)',
+		"should tell q.transform='log10p1' in the name"
+	)
+	for (const q of [undefined, {}, { mode: 'continuous' }, { mode: 'continuous', scale: 10 }]) {
+		test.equal(getTransformedName(q, 'TP53 FPKM'), 'TP53 FPKM', `should keep the name for q=${JSON.stringify(q)}`)
+	}
+	test.equal(
+		getTransformedName({ mode: 'discrete', transform: 'log10p1' }, 'TP53 FPKM'),
+		'TP53 FPKM',
+		'should keep the name for a q that is not continuous'
+	)
 	test.end()
 })
