@@ -85,12 +85,12 @@ type JwtCredEntry = {
 // 		}
 // 	},
 //
-//  NOTE: if none of the above patterns were matched against the current request,
-// 	then any credential with wildcards may be applied instead,
-// 	but only if these 'default' protections are specified as a dsCredential (sub)entry
-// 	'*': { // apply the following creds to all datasets
-// 		'*': { // apply the following creds for all server routes
-// 			'*': BasicCredEntry | JwtCredEntry
+//  NOTE: the '*' dslabel key is not a default for the datasets that do not match another key,
+// 	it is the server-wide credential that every request must meet, see AuthApi.serverWideMiddleware()
+// 	and server/src/auth/README.md; it replaces the legacy serverconfig.jwt option
+// 	'*': {
+// 		'*': { // only the '*' route is supported, since it applies to every request
+// 			'viz.stjude.cloud': { type: 'jwt', secret: '...' } // only jwt, forbidden, or open, with the default headerKey
 // 		}
 // 	}
 // }
@@ -119,7 +119,7 @@ export async function validateDsCredentials(creds: ServerConfigDsCredentials, ge
 	if (genomes) {
 		for (const dslabel of new Set(loadedDslabels)) {
 			const keys = Object.keys(creds).filter(
-				key => key[0] != '#' && !key.startsWith('__') && patternMatches(dslabel, key)
+				key => key != '*' && key[0] != '#' && !key.startsWith('__') && patternMatches(dslabel, key)
 			)
 			if (keys.length > 1)
 				throw `dataset '${dslabel}' matches more than one dsCredentials key: ${keys.join(
@@ -150,6 +150,11 @@ export async function validateDsCredentials(creds: ServerConfigDsCredentials, ge
 			ds['/**'] = ds['*']
 			delete ds['*']
 		}
+		// the '*' dslabel entry is the server-wide credential, which the app applies to every request when the
+		// entry is present, see hasServerWideCred() in ../auth.ts; without any embedder entry, no auth would be
+		// set up to apply it, so stop at startup instead
+		if (dslabel == '*' && !Object.values(ds).some(r => r && typeof r == 'object' && Object.keys(r).length))
+			throw `dsCredentials['*'] must have at least one embedder entry in its '*' route`
 		const headerKey = ds.headerKey || 'x-ds-access-token'
 		delete ds.headerKey
 

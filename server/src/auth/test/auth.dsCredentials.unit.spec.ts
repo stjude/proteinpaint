@@ -93,6 +93,22 @@ tape(
 	}
 )
 
+tape('validateDsCredentials: rejects a * dslabel entry without embedders', async function (test) {
+	const genomes = { hg38: { datasets: { ds0: {} } } }
+	for (const creds of [{ '*': {} }, { '*': { '*': {} } }, { '*': { '/**': {} } }]) {
+		try {
+			await validateDsCredentials(structuredClone(creds) as any, genomes)
+			test.fail(`should throw for ${JSON.stringify(creds)}`)
+		} catch (e: any) {
+			test.match(String(e), /at least one embedder entry/, `should throw for ${JSON.stringify(creds)}`)
+		}
+	}
+	// an empty entry of a dataset only means that the dataset has no credentials
+	const credEmbedders = await validateDsCredentials({ ds0: { termdb: {} } } as any, genomes)
+	test.equal(credEmbedders.size, 0, 'should not throw for an empty dataset entry')
+	test.end()
+})
+
 tape('validateDsCredentials: basic type gets expected defaults', async function (test) {
 	test.timeoutAfter(500)
 	test.plan(6)
@@ -190,7 +206,6 @@ tape('validateDsCredentials: rejects a dataset that matches more than one dslabe
 	const route = () => ({ termdb: { 'viz.example.org': { type: 'jwt', secret } } })
 	const genomes = { hg38: { datasets: { realDs1: {}, otherDs: {} } } }
 	for (const [label, keys] of [
-		[`an exact and a '*' key`, ['realDs1', '*']],
 		['an exact and a glob key', ['realDs1', 'realD*']],
 		['two glob keys', ['real*', '*Ds1']],
 		['exact keys that differ only by case', ['realDs1', 'REALDS1']]

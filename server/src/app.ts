@@ -11,7 +11,7 @@ import * as augen from '@sjcrh/augen'
 import serverconfig, { lockServerconfig } from './serverconfig.js'
 import { genomes, initGenomesDs } from './initGenomesDs.js'
 import { setAppMiddlewares, jsonErrorHandler } from './app.middlewares.js'
-import { getAuthApi, extractValidatedCreds } from './auth.ts'
+import { getAuthApi, extractValidatedCreds, hasServerWideCred } from './auth.ts'
 import { sendMessageToSlack, getSlackHashFile } from './postOnSlack.ts'
 import { routeFiles } from './app.routes.js'
 import { setPythonBinPath } from '@sjcrh/proteinpaint-python'
@@ -56,7 +56,8 @@ export async function launch() {
 		app.disable('x-powered-by')
 
 		const routes = await Promise.all(routeFiles)
-		setAppMiddlewares(app, genomes, doneLoading, routes)
+		// only the presence of a server-wide credential is passed, not the credentials
+		setAppMiddlewares(app, genomes, doneLoading, routes, hasServerWideCred(validatedCreds))
 
 		console.log('setting server routes ...')
 		const routeCallbacks = await setOptionalRoutes(app, genomes)

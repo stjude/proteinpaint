@@ -117,6 +117,46 @@ tape('mayShowAuthUi()', async test => {
 	})
 })
 
+tape('mayShowAuthUi() with getDatasetAccessToken', async test => {
+	const token = 'fake-embedder-token'
+	const routes = []
+	const getDatasetAccessToken = route => {
+		routes.push(route)
+		return token
+	}
+	await auth.setDsAuthOk({ dsAuth: [], getDatasetAccessToken })
+	test.equal(auth.includeEmbedder, true, 'should include the embedder in requests')
+
+	const init = { body: JSON.stringify({}) }
+	await auth.mayShowAuthUi(init, 'http://localhost/genomes')
+	test.equal(init.headers?.['x-ds-access-token'], token, 'should add the embedder token header')
+	test.deepEqual(routes, ['/**'], `should request the token for the '/**' route`)
+
+	const init1 = { body: JSON.stringify({}), headers: { 'x-ds-access-token': 'fake-dataset-token' } }
+	await auth.mayShowAuthUi(init1, 'http://localhost/termdb/config')
+	test.equal(
+		init1.headers['x-ds-access-token'],
+		token,
+		'should replace a dataset token, since the server-wide check verifies this header'
+	)
+
+	const init2 = { body: JSON.stringify({}) }
+	await auth.mayShowAuthUi(init2, 'http://localhost/jwt-status')
+	test.notOk(init2.headers?.['x-ds-access-token'], 'should not add the embedder token header for /jwt-status')
+
+	await auth.setDsAuthOk({ dsAuth: [], getDatasetAccessToken: () => undefined })
+	const init3 = { body: JSON.stringify({}) }
+	await auth.mayShowAuthUi(init3, 'http://localhost/genomes')
+	test.notOk(init3.headers?.['x-ds-access-token'], 'should not add a header when there is no token')
+
+	await auth.setDsAuthOk({ dsAuth: [] })
+	const init4 = { body: JSON.stringify({}) }
+	await auth.mayShowAuthUi(init4, 'http://localhost/genomes')
+	test.notOk(init4.headers?.['x-ds-access-token'], 'should not add a header without getDatasetAccessToken')
+	test.equal(auth.includeEmbedder, false, 'should not include the embedder without getDatasetAccessToken')
+	test.end()
+})
+
 tape('getRequiredAuth()', async test => {
 	test.timeoutAfter(200)
 	test.plan(1)

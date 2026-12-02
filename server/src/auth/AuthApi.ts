@@ -1,8 +1,8 @@
 import jsonwebtoken from 'jsonwebtoken'
 import { getApplicableSecret } from './auth.demoToken.ts'
 import { type AuthInterface, type ProtectedRouteMiddlewares } from '../auth.ts'
-import { Auth, assertStringOrUndefined, getCredSessionEntry, getStringArray } from './Auth.ts'
-import { setAuthMiddleware, getProtectedRouteMiddlewares, getSampleLogin } from './AuthMiddleWare.ts'
+import { Auth, assertStringOrUndefined, getCredSessionEntry, getStringArray, getMatchedEntry } from './Auth.ts'
+import { setAuthMiddleware, getProtectedRouteMiddlewares, getSampleLogin, isForcedOpenRoute } from './AuthMiddleWare.ts'
 import { setAuthRoutes } from './AuthRoutes.ts'
 import { sleep } from '../utils.js'
 
@@ -75,12 +75,35 @@ function hasGroupFilterTerm(tw, termIds: string[]): boolean {
 // routes handlers via closure, and not exposed to any other code.
 export class AuthApi implements AuthInterface {
 	#auth: Auth
+	#serverWideCred: any
 	credEmbedders: string[] = []
 	// see ./protectedRoutes.ts for the route-level usage of these middlewares
 	routeMiddlewares: ProtectedRouteMiddlewares
 
 	constructor(creds, app, genome, serverconfig) {
-		this.#auth = new Auth(creds, app, genome, serverconfig)
+		// the '*' dslabel entry is the server-wide credential that replaces serverconfig.jwt,
+		// so keep it out of the dataset credentials that the Auth instance matches requests against
+		const { '*': serverWideCred, ...dsCreds } = creds
+		if (serverWideCred) {
+			// fail closed: do not silently drop a credential that this server-wide check cannot apply
+			if (Object.keys(serverWideCred).some(route => route != '/**'))
+				throw `dsCredentials['*'] must have only a '*' route, since it applies to every request`
+			const creds = Object.values<any>(serverWideCred['/**'] || {})
+			// validateDsCredentials() also checks this, but AuthApi may be given credentials that it did not validate
+			if (!creds.length) throw `dsCredentials['*'] must have at least one embedder entry in its '*' route`
+			for (const cred of creds) {
+				if (!['jwt', 'forbidden', 'open'].includes(cred.type))
+					throw `dsCredentials['*'] supports only the credential types jwt, forbidden, and open`
+				// the first request is sent before the client can learn a custom header name,
+				// and the CORS preflight allows only a fixed list of header names
+				if (cred.headerKey && cred.headerKey.toLowerCase() != 'x-ds-access-token')
+					throw `dsCredentials['*'] must use the default headerKey 'x-ds-access-token'`
+				// Express has lowercase incoming header names, so match the accepted header name the same way
+				if (cred.headerKey) cred.headerKey = 'x-ds-access-token'
+			}
+		}
+		this.#serverWideCred = serverWideCred
+		this.#auth = new Auth(dsCreds, app, genome, serverconfig)
 		this.routeMiddlewares = getProtectedRouteMiddlewares(this, this.#auth)
 	}
 
@@ -117,6 +140,77 @@ export class AuthApi implements AuthInterface {
 			return !!displaySampleIds(clientAuthResult)
 		} catch {
 			return false
+		}
+	}
+
+	// the app-level middleware for the server-wide credential, which the app adds only when hasServerWideCred()
+	// in ../auth.ts is true; fails closed if there is no '*' entry, since the app would then have added it by mistake
+	serverWideMiddleware(req, res, next) {
+		if (!this.#serverWideCred) {
+			res.status(500).send({ error: 'no server-wide credential is set up' })
+			return
+		}
+		if (this.#checkServerWide(req, res)) next()
+	}
+
+	// returns true when the request may continue, otherwise responds with an error and returns false;
+	// the '*' dslabel entry replaces serverconfig.jwt: every request except the forced-open routes
+	// needs the embedder's token header or an active session
+	#checkServerWide(req, res): boolean {
+		if (isForcedOpenRoute(req.path, this.#auth.basepath)) return true
+		try {
+			// only string values count, since a request body may have an object at these keys
+			const pick = key => [req.query?.[key], req.body?.[key]].find(v => typeof v == 'string')
+			const q = { embedder: pick('embedder') || req.get('host')?.split(':')[0], dslabel: pick('dslabel') }
+			const cred = getMatchedEntry(this.#serverWideCred['/**'], q.embedder)
+			if (!cred || cred.type == 'open') return true
+			if (cred.type == 'forbidden') {
+				res.status(403).send({ error: 'no credentials set up for this embedder' })
+				return false
+			}
+			if (req.headers[cred.headerKey]) {
+				// the server-wide token is not specific to a dataset, so its payload.datasets is not matched against
+				// the requested dslabel, the same as the legacy serverconfig.jwt check; the dataset's own credential,
+				// if any, still decides access to that dataset, and a dsnames list in the '*' entry still requires
+				// the listed names in payload.datasets
+				const payload = this.#auth.getJwtPayload(q, req.headers, cred, null, true)
+				this.#auth.checkIPaddress(req, payload?.ip, cred)
+				return true
+			}
+			// no session is created from the server-wide credential, so the session here is one that was
+			// established with the requested dataset's own credential, such as from /jwt-status or /dslogin;
+			// a user who logged in to a dataset may use that dataset without the embedder token
+			const d = this.#getDatasetSession(req, q)
+			if (!d) throw { status: 401, error: 'missing credentials' }
+			this.#auth.checkIPaddress(req, d.session.ip, d.cred)
+			return true
+		} catch (e: any) {
+			console.log(e)
+			res.status([e?.code, e?.status].find(c => Number.isInteger(c)) || 401)
+			res.send({ error: e?.message || e?.error || e })
+			return false
+		}
+	}
+
+	// returns the session of the requested dataset and the dataset credential that it was established with,
+	// using that credential to find the session, since its cookie name and the secret to verify a bearer
+	// session jwt from another server process are specific to the credential
+	#getDatasetSession(req, q) {
+		if (!q.dslabel) return
+		// this middleware runs before a request body is merged into req.query, so use the dslabel and embedder
+		// from either one, which getSessionId() and mayAddSessionFromJwt() read from req.query
+		const dsReq = Object.create(req, { query: { value: { ...req.query, ...q } } })
+		for (const routeKey of this.#auth.getMatchedRouteKeys(q.dslabel)) {
+			const cred = this.#auth.getRouteCred(q.dslabel, [routeKey], q.embedder)
+			if (!cred || cred.type == 'forbidden') continue
+			try {
+				const id = this.#auth.getSessionId(dsReq, cred)
+				const session = id && getCredSessionEntry(this.#auth.sessions, q.dslabel, id, cred)
+				if (session) return { session, cred }
+			} catch (e) {
+				// for example, a bearer token for a different credential of the dataset
+				console.log(e)
+			}
 		}
 	}
 

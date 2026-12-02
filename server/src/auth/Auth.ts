@@ -337,7 +337,7 @@ export class Auth {
 		NOTE: Embedder/login jwt is expected to not include a dslabel property,
 		while a session jwt is expected to have a dslabel property.
 	*/
-	getJwtPayload(q, headers, cred, session = null) {
+	getJwtPayload(q, headers, cred, session = null, datasetIndependent = false) {
 		if (!cred) return
 		if (!q.embedder) throw `missing q.embedder`
 		// const embedder = cred.embedders[q.embedder]
@@ -411,7 +411,8 @@ export class Auth {
 			const { datasets } = payload
 			if (
 				datasets !== undefined &&
-				(!Array.isArray(datasets) || (datasets.length && !getStringArray(datasets).includes(q.dslabel)))
+				(!Array.isArray(datasets) ||
+					(!datasetIndependent && datasets.length && !getStringArray(datasets).includes(q.dslabel)))
 			) {
 				throw { error: 'Missing access', linkKey: q.dslabel }
 			}

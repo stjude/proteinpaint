@@ -107,7 +107,8 @@ tape(`initialization, empty credentials`, async test => {
 			'isUserLoggedIn',
 			'mayAdjustFilter',
 			'maySetAuthRoutes',
-			'routeMiddlewares'
+			'routeMiddlewares',
+			'serverWideMiddleware'
 		],
 		'should set the expected methods with an empty dsCredentials'
 	)
@@ -239,7 +240,8 @@ tape(`initialization, non-empty credentials`, async test => {
 				'isUserLoggedIn',
 				'mayAdjustFilter',
 				'maySetAuthRoutes',
-				'routeMiddlewares'
+				'routeMiddlewares',
+				'serverWideMiddleware'
 			],
 			'should set the expected methods with a non-empty dsCredentials'
 		)
@@ -610,7 +612,7 @@ tape(`sample-level access without a session, all-routes credential with a glob e
 		debugmode,
 		dsCredentials: {
 			// validateDsCredentials() rewrites the '*' route key to '/**'
-			'*': { '*': { '*.example.org': { type: 'jwt', secret } } }
+			'ds*': { '*': { '*.example.org': { type: 'jwt', secret } } }
 		},
 		cachedir
 	}

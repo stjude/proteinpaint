@@ -43,8 +43,9 @@ object, so that other code that imports serverconfig cannot read them.
 ```
 
 - `dslabelPattern`, `embedderPattern`: an exact value or a glob pattern; list the catch-all `'*'` last.
-  A loaded dataset must match only one `dslabelPattern` key, including a `'*'` key, otherwise the server
-  will not start.
+  A loaded dataset must match only one `dslabelPattern` key, not counting the `'*'` key, otherwise the server
+  will not start. The `'*'` dslabel key is the server-wide credential, see below, and is not a default for
+  datasets that do not match another key.
   An embedder that does not match any `embedderPattern` key of a route is forbidden, so a catch-all
   `'*': { type: 'forbidden' }` entry is not required. To allow other embedders, add `'*': { type: 'open' }`.
   A key that starts with `#` is treated as a comment and ignored.
@@ -52,6 +53,25 @@ object, so that other code that imports serverconfig cannot read them.
   `'burden'` is for the cumulative burden app.
 - `type: 'jwt'`: `secret`, and optionally `dsnames`, `headerKey`, `processor`, `demoToken`.
 - `type: 'basic'`: `secret`, or the legacy `password`.
+
+### Server-wide credential
+
+The `'*'` dslabel entry applies to every request, except the login routes such as `/jwt-status` and
+`/dslogin`, and replaces the legacy `serverconfig.jwt` option, which now stops the server at startup.
+For example, `{ "*": { "*": { "portal.example.org": { "type": "jwt", "secret": "..." } } } }`.
+
+- It must have only a `'*'` route, and only `jwt`, `forbidden`, or `open` credentials that use the default
+  `x-ds-access-token` header, otherwise the server will not start. The client sends this header on its first
+  request, before it could learn another header name, and the CORS preflight allows a fixed list of headers.
+- A request passes with a valid embedder token in the `x-ds-access-token` header, or with an active session
+  that was established with the requested dataset's own credential.
+- The token's `datasets` list is not matched against the requested dataset. A `dsnames` list in the `'*'`
+  credential still requires each listed name in the token's `datasets`. A dataset's own credential, if any,
+  still decides access to that dataset.
+- The client gets the embedder token from the `getDatasetAccessToken('/**')` argument of `runpp()`. The
+  legacy `runpp({ jwt })` argument is no longer supported.
+- A dataset with `requiresAuthCred: true` in its dataset file is loaded when any `dslabelPattern` key matches
+  it, including the `'*'` key.
 
 See `ServerConfigDsCredentials` and the examples in `auth.dsCredentials.ts`. Older formats are converted by
 `mayReshapeDsCredentials()` in the same file.

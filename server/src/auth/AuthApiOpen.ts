@@ -61,6 +61,11 @@ export const AuthApiOpen: AuthInterface = {
 	isUserLoggedIn() {
 		return true
 	},
+	// the app adds this middleware only when there is a dsCredentials '*' entry, in which case AuthApi
+	// is used instead; fail closed in case it is added by mistake
+	serverWideMiddleware(req, res) {
+		res.status(500).send({ error: 'no server-wide credential is set up' })
+	},
 
 	getUserDatasets() {
 		return []
