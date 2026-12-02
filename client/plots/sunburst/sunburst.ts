@@ -3,13 +3,15 @@ import { PlotBase } from '#plots/PlotBase.ts'
 import { getCombinedTermFilter } from '#filter'
 import { fillTermWrapper, termsettingInit } from '#termsetting'
 import { SunburstChart } from './SunburstChart'
+import { DEFAULT_RINGS } from './SunburstRenderer'
 import { allowedSampleTypes } from './sunburst.data'
 
 /*
 Sunburst of nested sample counts, one dictionary term per ring (categorical, or numeric binned),
 inside out. The dataset sets the default rings (termdb.sunburst.twLst); the Rings box left of the
-chart switches, edits, adds and removes them (from each term pill's menu). Counts follow the
-global and plot filters.
+chart switches, edits, adds and removes them (from each term pill's menu), and its head picks how many
+rings are shown around the centre (settings.sunburst.visibleRings, default termdb.sunburst.visibleRings).
+Counts follow the global and plot filters.
 
 The chart itself, its wedge selection and the sample group made from it are in SunburstChart.ts, which
 the About tab also uses.
@@ -20,6 +22,9 @@ pickers offer only terms of its line of descent. The server returns the counted 
 primary samples), which the chart's wording follows.
 */
 
+/** the choices of rings shown around the centre */
+const RING_CHOICES = [1, 2, 3]
+
 class Sunburst extends PlotBase implements RxComponent {
 	static type = 'sunburst'
 	type: string
@@ -29,6 +34,11 @@ class Sunburst extends PlotBase implements RxComponent {
 	ringsShown = ''
 	/** the Rings box pills and their main() argument without the filter, which follows the state */
 	ringPills: { pill: any; arg: any }[] = []
+	/** picks the rings shown around the centre, in the head of the Rings box */
+	visibleRingsSelect: any
+	/** the rings and filters of the shown counts, to re-fetch only when they change (not when only the
+	 *  number of shown rings does) */
+	countsShown = ''
 
 	constructor(opts: any, api: ComponentApi) {
 		super(opts, api)
@@ -62,13 +72,34 @@ class Sunburst extends PlotBase implements RxComponent {
 		this.chart.dom.rings.box
 			.append('style')
 			.text('.sjpp-sunburst-ringpill > div:nth-child(4) { display: none !important; }')
+		this.visibleRingsSelect = this.chart.dom.rings.headRight
+			.append('select')
+			.attr('data-testid', 'sjpp-sunburst-visible-rings')
+			.attr('aria-label', 'Rings shown around the centre')
+			.attr('title', 'Rings shown around the centre')
+			.style('font-size', '.8em')
+			.style('margin-bottom', '8px')
+			.on('change', (event: any) =>
+				this.app.dispatch({
+					type: 'plot_edit',
+					id: this.id,
+					config: { settings: { sunburst: { visibleRings: Number(event.target.value) } } }
+				})
+			)
+		for (const n of RING_CHOICES) this.visibleRingsSelect.append('option').attr('value', n).text(`Show ${n}`)
 	}
 
 	async main() {
 		const config = this.state.config
 		this.twLst = config.twLst || []
+		const visibleRings = config.settings.sunburst.visibleRings
+		this.visibleRingsSelect.property('value', visibleRings)
+		this.chart.renderer.setRings(visibleRings)
 		await this.renderRings()
-		await this.chart.update(
+		const sig = JSON.stringify([this.twLst.map(tw => [tw.$id, tw.q]), this.state.termfilter, config.filter])
+		if (sig == this.countsShown) return
+		this.countsShown = sig
+		const drawn = await this.chart.update(
 			{
 				genome: this.state.genome,
 				dslabel: this.state.dslabel,
@@ -79,6 +110,8 @@ class Sunburst extends PlotBase implements RxComponent {
 			},
 			'Add a ring in the Rings box to draw the sunburst.'
 		)
+		// a failed request is retried on the next state change, unless a newer one has recorded its own counts
+		if (drawn === false && this.countsShown == sig) this.countsShown = ''
 	}
 
 	/************ rings box ************/
@@ -169,9 +202,14 @@ class Sunburst extends PlotBase implements RxComponent {
 export async function getPlotConfig(opts: any, app: any) {
 	const config: any = {
 		chartType: 'sunburst',
-		settings: {}
+		settings: {
+			sunburst: { visibleRings: app.vocabApi.termdbConfig?.sunburst?.visibleRings ?? DEFAULT_RINGS }
+		}
 	}
 	copyMerge(config, opts)
+	const visibleRings = config.settings.sunburst.visibleRings
+	if (!RING_CHOICES.includes(visibleRings))
+		throw `invalid sunburst visibleRings ${JSON.stringify(visibleRings)}, must be one of ${RING_CHOICES.join(', ')}`
 	// default rings from the dataset; a saved session or another chart may give its own
 	if (!config.twLst) config.twLst = structuredClone(app.vocabApi.termdbConfig?.sunburst?.twLst || [])
 	config.twLst = await Promise.all(

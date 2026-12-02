@@ -10,7 +10,6 @@ import {
 	badge,
 	pill,
 	icon,
-	SIZE,
 	WARN,
 	TEXT_DARK,
 	TEXT_MUTED,
@@ -236,7 +235,7 @@ class CohortSunburst extends PlotBase implements RxComponent {
 		}
 		const list = body
 			.append('div')
-			.style('max-height', `${SIZE - 200}px`)
+			.style('max-height', `${this.renderer!.size - 200}px`)
 			.style('overflow-y', 'auto')
 		if (!n) {
 			list

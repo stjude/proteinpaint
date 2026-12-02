@@ -3,6 +3,8 @@ import * as helpers from '../../../test/front.helpers.js'
 import { getActiveCohortStr } from '#mass/charts'
 import { dtfusionrna, dtsv } from '#shared/common.js'
 import { filterJoin } from '#filter'
+import { getPlotConfig } from '../sunburst'
+import { chartSize, ringWidth } from '../SunburstRenderer'
 
 /*
 Tests:
@@ -10,6 +12,9 @@ Tests:
 	- Select wedges and create a group
 	- Create a group with the plot filter
 	- Edit rings in the Rings box
+	- Default the shown rings to the dataset's
+	- Enlarge the chart by half a ring for each ring after the second
+	- Show three rings around the centre, and again after zooming in and back; then one ring
 	- Pass a changed filter to the Rings box pills
 	- Select the wedge at the centre
 	- Show the available data of a selection
@@ -718,6 +723,122 @@ tape('Edit rings in the Rings box', test => {
 			)
 			test.equal(rings.selectAll('.sjpp-sunburst-ring').size(), 1, 'Should show one line after removing a ring')
 			test.equal(inner.chart.renderer.root.height, 1, 'Should redraw the chart with one ring')
+			if (test['_ok']) inner.app.destroy()
+			test.end()
+		}
+	}
+})
+
+tape("Default the shown rings to the dataset's", async test => {
+	const app = (sunburst?: any) => ({ vocabApi: { termdbConfig: { sunburst } } })
+	const visibleRings = async (opts: any, sunburst?: any) =>
+		(await getPlotConfig({ twLst: [], ...opts }, app(sunburst))).settings.sunburst.visibleRings
+	test.equal(await visibleRings({}), 2, 'Should show 2 rings when the dataset does not set them')
+	test.equal(await visibleRings({}, { visibleRings: 3 }), 3, 'Should show the rings the dataset sets')
+	test.equal(
+		await visibleRings({ settings: { sunburst: { visibleRings: 2 } } }, { visibleRings: 3 }),
+		2,
+		'Should keep the rings of a saved plot'
+	)
+	const message = await visibleRings({ settings: { sunburst: { visibleRings: 5 } } }).catch(e => e)
+	test.ok(String(message).includes('invalid sunburst visibleRings 5'), 'Should reject a number of rings not offered')
+	test.equal(
+		await visibleRings({}, { visibleRings: 0 }).catch(e => String(e).startsWith('invalid')),
+		true,
+		'Should reject a number of rings from the dataset that is not offered'
+	)
+	test.end()
+})
+
+tape('Enlarge the chart by half a ring for each ring after the second', test => {
+	test.equal(ringWidth(1), ringWidth(2), 'Should keep the ring width of one and two rings')
+	// the size is a diameter: a ring adds its width on both sides
+	test.equal((chartSize(2) - chartSize(1)) / 2, ringWidth(2), 'Should add a whole ring for the second ring')
+	test.equal((chartSize(3) - chartSize(2)) / 2, ringWidth(2) / 2, 'Should add half a ring for the third ring')
+	test.ok(ringWidth(3) < ringWidth(2), 'Should narrow the rings of a three-ring chart to share its space')
+	test.end()
+})
+
+tape('Show three rings around the centre, and again after zooming in and back; then one ring', test => {
+	test.timeoutAfter(10000)
+	runpp({
+		state: {
+			plots: [{ chartType: 'sunburst', twLst: [{ id: 'diaggrp' }, { id: 'sex' }, { id: 'genetic_race' }] }]
+		},
+		sunburst: { callbacks: { 'postRender.test': runTests } }
+	})
+
+	/** the visible wedges of ring `depth` */
+	const visibleWedges = (inner: any, depth: number) =>
+		inner.chart.renderer.dom.paths
+			.filter((d: any, i: number, els: any[]) => d.depth == depth && els[i].getAttribute('fill-opacity') == '1')
+			.size()
+	const boldRings = (inner: any) =>
+		inner.chart.dom.rings.body
+			.selectAll('.sjpp-sunburst-ringnum')
+			.nodes()
+			.map((n: any) => n.style.fontWeight)
+
+	function runTests(sunburst) {
+		sunburst.on('postRender.test', null)
+		const inner = sunburst.Inner
+		const select = inner.chart.dom.rings.headRight.select('[data-testid=sjpp-sunburst-visible-rings]')
+		test.equal(select.property('value'), '2', 'Should pick 2 shown rings by default')
+		test.ok(visibleWedges(inner, 2) > 0, 'Should show the second ring')
+		test.equal(visibleWedges(inner, 3), 0, 'Should hide the third ring')
+		test.deepEqual(boldRings(inner), ['bold', 'bold', 'normal'], 'Should mark the first two rings as shown')
+		const size2 = inner.chart.renderer.size
+		const root = inner.chart.renderer.root
+		sunburst.on('postRender.test', testThree)
+		select.property('value', '3').node().dispatchEvent(new Event('change'))
+
+		async function testThree() {
+			sunburst.on('postRender.test', null)
+			const renderer = inner.chart.renderer
+			test.equal(inner.state.config.settings.sunburst.visibleRings, 3, 'Should save the shown rings in the plot config')
+			test.equal(renderer.root, root, 'Should redraw the shown counts without fetching them again')
+			test.ok(visibleWedges(inner, 3) > 0, 'Should show the third ring')
+			test.deepEqual(boldRings(inner), ['bold', 'bold', 'bold'], 'Should mark all three rings as shown')
+			const size = renderer.size
+			test.ok(size > size2, 'Should enlarge the chart for the third ring')
+			test.equal(Number(renderer.dom.svg.attr('width')), size, 'Should size the svg to the chart')
+			const wedge = renderer.root.children[0]
+			test.equal(
+				renderer.strokeWidth(wedge, { x0: 0, x1: 0.001, y0: 2, y1: 3 }),
+				0,
+				'Should draw no divider on a wedge too thin for it'
+			)
+			test.equal(
+				renderer.strokeWidth(wedge, { x0: 0, x1: 0.5, y0: 2, y1: 3 }),
+				1,
+				'Should draw the divider on a wider wedge'
+			)
+
+			// zoom into a wedge and back; the wedges fade in and out over the zoom transition, and Back
+			// is clicked once the first ring has faded out completely
+			const firstRing = renderer.root.children.length
+			const hiddenFirstRing = () =>
+				renderer.dom.paths
+					.filter((d: any, i: number, els: any[]) => d.depth == 1 && els[i].getAttribute('fill-opacity') == '0')
+					.size()
+			renderer.zoomTo(renderer.root.children.find(d => d.data.name == ALL))
+			await waitFor(() => hiddenFirstRing() == firstRing).catch(() => undefined)
+			test.equal(hiddenFirstRing(), firstRing, 'Should hide the first ring when zoomed in')
+			renderer.dom.centre.select('circle').node().dispatchEvent(new MouseEvent('click'))
+			await waitFor(() => visibleWedges(inner, 1) == firstRing).catch(() => undefined)
+			test.equal(visibleWedges(inner, 1), firstRing, 'Should show every first-ring wedge again after Back')
+			test.ok(visibleWedges(inner, 3) > 0, 'Should show the third ring again after Back')
+			sunburst.on('postRender.test', testOne)
+			select.property('value', '1').node().dispatchEvent(new Event('change'))
+		}
+
+		function testOne() {
+			sunburst.on('postRender.test', null)
+			test.equal(inner.state.config.settings.sunburst.visibleRings, 1, 'Should save one shown ring')
+			test.ok(visibleWedges(inner, 1) > 0, 'Should show the first ring')
+			test.equal(visibleWedges(inner, 2), 0, 'Should hide the second ring')
+			test.deepEqual(boldRings(inner), ['bold', 'normal', 'normal'], 'Should mark only the first ring as shown')
+			test.ok(inner.chart.renderer.size < size2, 'Should shrink the chart to one ring')
 			if (test['_ok']) inner.app.destroy()
 			test.end()
 		}

@@ -2303,6 +2303,9 @@ export type SunburstConfig = {
 	/** default rings, inside out: categorical terms, or numeric terms binned by their default or
 	 *  given q. Users can add, replace, edit and remove rings in the chart's Rings box */
 	twLst: { id: string; q?: any }[]
+	/** rings shown around the centre, default 2; a larger number draws a larger chart. Users pick
+	 *  1, 2 or 3 in the chart */
+	visibleRings?: 1 | 2 | 3
 	/** base colour per first-ring category key, ahead of the term's own colours and the palette */
 	colors?: { [key: string]: string }
 }

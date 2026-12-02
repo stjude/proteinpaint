@@ -10,12 +10,13 @@ import { schemeTableau10 } from 'd3-scale-chromatic'
 /*
 Zoomable sunburst renderer, shared by the term-based sunburst chart and the panNDA cohort sunburst.
 
-Draws a tree of SunNode: each wedge is sized by the summed `value` of its subtree. Two rings are shown
-around the centre; zoomTo() makes a wedge the centre so the next two rings appear, and the centre
-offers Back. The renderer owns the chart, the path card on the left (or, with pathCard: false, a
-breadcrumb above the chart and an empty left column for the caller), the controls above the chart and
-the stat boxes on the right; what a click does, what is selected or dimmed, the tooltip body and the
-stat values come from the caller's hooks, so the caller decides what the wedges mean.
+Draws a tree of SunNode: each wedge is sized by the summed `value` of its subtree. opts.rings rings
+(default 2) are shown around the centre, and the chart is sized to fit them (see ringWidth); zoomTo()
+makes a wedge the centre so the rings beneath it appear, and the centre offers Back. The renderer owns
+the chart, the path card on the left (or, with pathCard: false, a breadcrumb above the chart and an
+empty left column for the caller), the controls above the chart and the stat boxes on the right; what
+a click does, what is selected or dimmed, the tooltip body and the stat values come from the caller's
+hooks, so the caller decides what the wedges mean.
 
 Zooming is animated the way d3's zoomable sunburst does it: every node keeps a `current` geometry
 (angles + ring units, see Geom); zoomTo() assigns each node a `target` relative to the new centre, and
@@ -25,13 +26,16 @@ fades as its children unfold into the rings; Back runs the same interpolation th
 wedges are created once per setTree() and only their attributes change afterwards.
 */
 
-const RINGS = 2
+/** rings shown around the centre when opts.rings is not given */
+export const DEFAULT_RINGS = 2
 const R0 = 74 // centre radius
+/** px width of a ring in a chart of up to 2 rings */
 const RING_W = 74
+/** px of a wedge's arc at its mid radius below which it has no divider: on so thin a wedge the divider would
+ *  cover most of its colour and blur it into the white */
+const MIN_DIVIDED_ARC = 3
 /** px width of the column right of the chart, which a caller may widen to fit its content */
 export const RIGHT_W = 300
-const RADIUS = R0 + RINGS * RING_W
-export const SIZE = RADIUS * 2 + 12
 const DURATION = 750 // ms, zoom transition
 const HOVER_DARKEN = 0.5 // d3-color darker() amount on hover
 /** how far a dimmed wedge fades towards white */
@@ -49,17 +53,25 @@ export const LINK = '#2563eb'
 const CARD_BORDER = '#d1d5db'
 const PILL_BG = '#e5e7eb'
 export const RULE = '#e5e7eb'
-/** shade of a ring relative to the centre: the inner ring a touch darker than its hue */
-const RING_SHADE = [-0.35, 0]
+/** shade of the innermost ring around the centre, darker than its hue; the rings outside it lighten
+ *  evenly to the hue itself in the outermost ring */
+const INNER_SHADE = -0.35
 const LABEL_FONT = 12 // px, bold
 const LABEL_LINE_H = LABEL_FONT * 1.15
 const LABEL_CHAR_W = LABEL_FONT * 0.55 // rough advance of a bold glyph
 const LABEL_MAX_LINES = 2
 const NO_HUE = '#9ca3af'
 
-/** radius of a ring-unit coordinate: the centre disc spans 0..1, every ring after is RING_W */
-const radius = (y: number) => (y < 1 ? y * R0 : R0 + (y - 1) * RING_W)
-const midRadius = (g: Geom) => (radius(g.y0) + radius(g.y1)) / 2
+/** px width of each ring in a chart of `rings` rings: RING_W for up to 2; each ring after that adds half of
+ *  RING_W to the chart, which all its rings share */
+export const ringWidth = (rings: number) => (rings <= 2 ? RING_W : (2 * RING_W + ((rings - 2) * RING_W) / 2) / rings)
+
+/** px width and height of a chart of `rings` rings around the centre */
+export const chartSize = (rings: number) => (R0 + rings * ringWidth(rings)) * 2 + 12
+
+/** radius of a ring-unit coordinate: the centre disc spans 0..1, every ring after is `ringW` wide */
+const radius = (y: number, ringW: number) => (y < 1 ? y * R0 : R0 + (y - 1) * ringW)
+const midRadius = (g: Geom, ringW: number) => (radius(g.y0, ringW) + radius(g.y1, ringW)) / 2
 
 /** small inline stroke icon for the controls above the chart; `paths` is the svg content */
 export const icon = (paths: string) =>
@@ -112,6 +124,8 @@ export type SunburstRendererOpts = {
 	pathCard?: boolean
 	/** px between the chart and the columns beside it, default 24; the chart has 6px of its own */
 	gap?: number
+	/** rings shown around the centre, default DEFAULT_RINGS; setRings() changes it */
+	rings?: number
 	hooks: SunburstHooks
 }
 
@@ -127,6 +141,8 @@ export class SunburstRenderer {
 		crumbs?: any
 		toolbar: any
 		reset: any
+		/** the toolbar and the chart, as wide as the chart */
+		panel: any
 		svg: any
 		g: any
 		/** centre disc (drawn beneath the wedges) and the text on it */
@@ -146,10 +162,13 @@ export class SunburstRenderer {
 	/** stat box elements and the value they currently show, for the count animation */
 	statValues: Map<string, { el: any; value: number; title: any }> = new Map()
 	baseColor: Map<string, string> = new Map()
+	/** rings shown around the centre */
+	rings: number
 
 	constructor(opts: SunburstRendererOpts) {
 		this.opts = opts
 		this.hooks = opts.hooks
+		this.rings = opts.rings ?? DEFAULT_RINGS
 		const layout = opts.holder
 			.append('div')
 			.style('display', 'flex')
@@ -168,7 +187,7 @@ export class SunburstRenderer {
 					.style('display', 'flex')
 					.style('flex-direction', 'column')
 					.style('gap', '12px')
-		const panel = layout.append('div').append('div').style('width', `${SIZE}px`)
+		const panel = layout.append('div').append('div')
 		// controls above the chart, in spaced capitals: reset, then any of the caller's (addControl)
 		const toolbar = panel
 			.append('div')
@@ -187,8 +206,6 @@ export class SunburstRenderer {
 					.style('min-height', '16px')
 		const svg = panel
 			.append('svg')
-			.attr('width', SIZE)
-			.attr('height', SIZE)
 			.style('display', 'block')
 			.style('user-select', 'none')
 			.on('mousedown', (event: MouseEvent) => {
@@ -214,8 +231,9 @@ export class SunburstRenderer {
 			crumbs,
 			toolbar,
 			reset: undefined,
+			panel,
 			svg,
-			g: svg.append('g').attr('transform', `translate(${SIZE / 2},${SIZE / 2})`),
+			g: svg.append('g'),
 			centre: undefined,
 			centreText: undefined,
 			paths: undefined,
@@ -224,6 +242,7 @@ export class SunburstRenderer {
 			right,
 			tip: new Menu({ padding: '' })
 		}
+		this.setSize()
 		this.dom.reset = this.addControl()
 			.html(`${icon('<path d="M3 12a9 9 0 1 0 3-6.7"/><polyline points="3 3 3 9 9 9"/>')}RESET`)
 			.on('click', () => {
@@ -262,6 +281,35 @@ export class SunburstRenderer {
 			.style('cursor', 'pointer')
 			.style('user-select', 'none')
 			.style('white-space', 'nowrap')
+	}
+
+	/** px width and height of the chart, which fits the shown rings */
+	get size(): number {
+		return chartSize(this.rings)
+	}
+
+	/** px width of each shown ring */
+	get ringW(): number {
+		return ringWidth(this.rings)
+	}
+
+	setSize() {
+		const size = this.size
+		this.dom.panel.style('width', `${size}px`)
+		this.dom.svg.attr('width', size).attr('height', size)
+		this.dom.g.attr('transform', `translate(${size / 2},${size / 2})`)
+	}
+
+	/** show `n` rings around the centre: resizes the chart, and redraws a drawn tree at its current centre */
+	setRings(n: number) {
+		if (n == this.rings) return
+		this.rings = n
+		this.setSize()
+		if (!this.root) return
+		this.dom.g.interrupt()
+		this.dom.g.selectAll('*').interrupt()
+		this.buildChart()
+		this.hooks.onFocus(this.focus)
 	}
 
 	unitText(n: number): string {
@@ -304,9 +352,18 @@ export class SunburstRenderer {
 	 *  hue at every zoom level), faded when dimmed */
 	color(d: HNode): string {
 		if (d.depth === 0) return CENTRE_FILL
-		const ring = Math.max(0, Math.min(RING_SHADE.length - 1, d.depth - (this.focus?.depth ?? 0) - 1))
-		const c = d3rgb(this.hue(d)).brighter(RING_SHADE[ring]).formatHex()
+		const outer = Math.max(1, this.rings - 1)
+		const ring = Math.max(0, Math.min(outer, d.depth - (this.focus?.depth ?? 0) - 1))
+		const c = d3rgb(this.hue(d))
+			.brighter(INNER_SHADE * (1 - ring / outer))
+			.formatHex()
 		return d.dim ? d3rgb(interpolate(c, '#ffffff')(DIM)).formatHex() : c
+	}
+
+	/** px of a wedge's outline at geometry `g`: thick when selected, else a divider unless the wedge is too thin */
+	strokeWidth(d: HNode, g: Geom): number {
+		if (this.hooks.isSelected(d)) return 3
+		return (g.x1 - g.x0) * midRadius(g, this.ringW) < MIN_DIVIDED_ARC ? 0 : 1
 	}
 
 	hoverColor(d: HNode): string {
@@ -318,15 +375,16 @@ export class SunburstRenderer {
 	arc = d3arc()
 		.startAngle((d: any) => d.x0)
 		.endAngle((d: any) => d.x1)
-		.innerRadius((d: any) => radius(d.y0))
-		.outerRadius((d: any) => Math.max(radius(d.y0), radius(d.y1)))
+		.innerRadius((d: any) => radius(d.y0, this.ringW))
+		.outerRadius((d: any) => Math.max(radius(d.y0, this.ringW), radius(d.y1, this.ringW)))
 
 	/** build every wedge and label once; zoomTo() then only animates their attributes */
 	buildChart() {
 		const g = this.dom.g
 		g.selectAll('*').remove()
 		const root = this.root!
-		root.each((d: HNode) => (d.current = { x0: d.x0, x1: d.x1, y0: d.y0, y1: d.y1 } as Geom))
+		// where each wedge sits around the current centre; at the root, its own geometry
+		root.each((d: HNode) => (d.current = zoomTarget(d, this.focus!)))
 		const nodes = root.descendants().slice(1)
 
 		// centre sits beneath the wedges so a clicked wedge can sweep over it as it grows;
@@ -350,9 +408,9 @@ export class SunburstRenderer {
 			.join('path')
 			.attr('class', 'sjpp-sunburst-wedge')
 			.attr('fill', (d: HNode) => this.color(d))
-			.attr('fill-opacity', (d: HNode) => (arcVisible(d.current, RINGS) ? 1 : 0))
-			.attr('stroke-opacity', (d: HNode) => (arcVisible(d.current, RINGS) ? 1 : 0))
-			.attr('pointer-events', (d: HNode) => (arcVisible(d.current, RINGS) ? 'auto' : 'none'))
+			.attr('fill-opacity', (d: HNode) => (arcVisible(d.current, this.rings) ? 1 : 0))
+			.attr('stroke-opacity', (d: HNode) => (arcVisible(d.current, this.rings) ? 1 : 0))
+			.attr('pointer-events', (d: HNode) => (arcVisible(d.current, this.rings) ? 'auto' : 'none'))
 			.attr('d', (d: HNode) => this.arc(d.current))
 			.style('cursor', 'pointer')
 			.on('mouseenter', (event: any, d: HNode) => {
@@ -387,21 +445,21 @@ export class SunburstRenderer {
 
 	/** a label shows only where its wedge is visible and at least one line fits along the arc */
 	labelVisible(g: Geom): boolean {
-		return arcVisible(g, RINGS) && (g.x1 - g.x0) * midRadius(g) >= LABEL_LINE_H + 2
+		return arcVisible(g, this.rings) && (g.x1 - g.x0) * midRadius(g, this.ringW) >= LABEL_LINE_H + 2
 	}
 
 	/** along the wedge's mid radius, reading outward; flipped in the left half so it is upright */
 	labelTransform(g: Geom): string {
 		const a = ((g.x0 + g.x1) / 2) * (180 / Math.PI)
-		return `rotate(${a - 90}) translate(${midRadius(g)},0) rotate(${a < 180 ? 0 : 180})`
+		return `rotate(${a - 90}) translate(${midRadius(g, this.ringW)},0) rotate(${a < 180 ? 0 : 180})`
 	}
 
 	/** wrap the node name into as many lines as the wedge's arc length allows (max 2), each
 	 *  no longer than the ring is thick */
 	setLabelText(text: any, d: HNode, g: Geom) {
-		const arcLen = (g.x1 - g.x0) * midRadius(g)
+		const arcLen = (g.x1 - g.x0) * midRadius(g, this.ringW)
 		const nLines = Math.max(1, Math.min(LABEL_MAX_LINES, Math.floor(arcLen / LABEL_LINE_H)))
-		const maxChars = Math.floor((RING_W - 8) / LABEL_CHAR_W)
+		const maxChars = Math.floor((this.ringW - 8) / LABEL_CHAR_W)
 		const lines = splitLabel(d.data.name, maxChars, nLines)
 		text.selectAll('tspan').remove()
 		lines.forEach((l: string, i: number) => {
@@ -449,7 +507,8 @@ export class SunburstRenderer {
 		this.dom.paths
 			.attr('fill', (d: HNode) => this.color(d))
 			.attr('stroke', (d: HNode) => (this.hooks.isSelected(d) ? SELECT_STROKE : DIVIDER))
-			.attr('stroke-width', (d: HNode) => (this.hooks.isSelected(d) ? 3 : 1))
+			// by where the wedge ends up, should a zoom be under way
+			.attr('stroke-width', (d: HNode) => this.strokeWidth(d, d.target || d.current))
 			.attr('stroke-linejoin', 'round')
 			.style('cursor', (d: HNode) => this.hooks.cursor?.(d) || 'pointer')
 		this.dom.labels.attr('fill', (d: HNode) => (d.dim ? TEXT_MUTED : '#fff'))
@@ -596,6 +655,8 @@ export class SunburstRenderer {
 		this.focus = p
 		this.dom.tip.hide()
 		const root = this.root!
+		// the wedge filter below is a plain function, whose `this` is the wedge element
+		const rings = this.rings
 		root.each((d: HNode) => (d.target = zoomTarget(d, p)))
 		const t = this.dom.g.transition().duration(DURATION)
 
@@ -606,7 +667,7 @@ export class SunburstRenderer {
 		// judged by the target, not d.current: the group's end event fires a tick before the
 		// wedge tweens write their final frame, so current would still be a hair short of it
 		t.on('end', () =>
-			this.dom.paths.attr('pointer-events', (d: HNode) => (arcVisible(d.target, RINGS) ? 'auto' : 'none'))
+			this.dom.paths.attr('pointer-events', (d: HNode) => (arcVisible(d.target, this.rings) ? 'auto' : 'none'))
 		)
 		this.dom.paths
 			.transition(t)
@@ -616,10 +677,11 @@ export class SunburstRenderer {
 				return (k: number) => (d.current = i(k))
 			})
 			.filter(function (this: any, d: HNode) {
-				return +this.getAttribute('fill-opacity') || arcVisible(d.target, RINGS)
+				return +this.getAttribute('fill-opacity') || arcVisible(d.target, rings)
 			})
-			.attr('fill-opacity', (d: HNode) => (arcVisible(d.target, RINGS) ? 1 : 0))
-			.attr('stroke-opacity', (d: HNode) => (arcVisible(d.target, RINGS) ? 1 : 0))
+			.attr('fill-opacity', (d: HNode) => (arcVisible(d.target, this.rings) ? 1 : 0))
+			.attr('stroke-opacity', (d: HNode) => (arcVisible(d.target, this.rings) ? 1 : 0))
+			.attr('stroke-width', (d: HNode) => this.strokeWidth(d, d.target))
 			.attr('fill', (d: HNode) => this.color(d))
 			.attrTween('d', (d: HNode) => () => this.arc(d.current))
 
