@@ -474,10 +474,14 @@ tape('DMR scan rows: one p, scan columns paired to their cells, scan stats and p
 		scanChromosome: '',
 		minCpgs: 5
 	}
+	const scanResponse = { ...mockResponse, scan, data: { ...mockResponse.data, dots: [scanDot] as any } } as any
+	// a dataset whose scan runs on a CpG matrix with read depth
+	const canAdjust = { queries: { dnaMethylation: { scanCovariates: true } } }
 	const vm = new VolcanoViewModel(
 		{ ...mockConfig, termType: 'dnaMethylation' } as any,
-		{ ...mockResponse, scan, data: { ...mockResponse.data, dots: [scanDot] as any } } as any,
-		settings as any
+		scanResponse,
+		settings as any,
+		canAdjust
 	)
 	const cols = vm.pValueTable.columns.map(c => c.label)
 	const row = vm.pValueTable.rows[0]
@@ -497,7 +501,21 @@ tape('DMR scan rows: one p, scan columns paired to their cells, scan stats and p
 	test.ok(vm.viewData.singlePValue, 'a scan has one p per row')
 	test.equal(vm.viewData.pValueLabel, 'Min smoothed FDR', 'naming no statistic, the p is DMRcate’s smoothed FDR')
 	test.equal(vm.viewData.scan, scan, 'the scan summary is passed through for the view')
-	test.ok(vm.viewData.userActions.noShow.has('confounders'), 'the scan offers no confounders')
+	test.notOk(vm.viewData.userActions.noShow.has('confounders'), 'the scan offers confounders')
+	const cannotAdjust = { queries: { dnaMethylation: { scanCovariates: false } } }
+	const withConf = { ...mockConfig, termType: 'dnaMethylation', confounderTws: [{ term: { name: 'Sex' } }] } as any
+	const noConf = new VolcanoViewModel(withConf, scanResponse, settings as any, cannotAdjust)
+	test.ok(
+		noConf.viewData.userActions.noShow.has('confounders'),
+		'the scan of a dataset whose scan cannot take confounders does not offer them'
+	)
+	test.ok(noConf.viewData.provenance.includes('confounders: none'), 'and its provenance names none')
+	test.ok(
+		new VolcanoViewModel(withConf, scanResponse, settings as any, canAdjust).viewData.provenance.includes(
+			'confounders: Sex'
+		),
+		'where the scan can take them, its provenance names them'
+	)
 
 	const labels = vm.viewData.statsData.map(d => d.label)
 	test.ok(labels.includes('DMRs with 5+ CpGs'), 'stats state the CpG floor and the count meeting it')
@@ -599,6 +617,6 @@ tape('labels and hidden actions by data type', function (test) {
 		...mockSettings
 	} as any)
 	dm.scan = { yAxis: 'min_smoothed_fdr' } as any
-	test.deepEqual([...dm.setUserActions().noShow], ['confounders'], 'a DMR scan fits no covariates')
+	test.deepEqual([...dm.setUserActions().noShow], [], 'a DMR scan may adjust for confounders')
 	test.end()
 })

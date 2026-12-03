@@ -6,7 +6,7 @@ import { formatElapsedTime, sampleLimitAlert } from '#shared'
 import {
 	resolveMethylationMatrix,
 	requireCpgShards,
-	resolveGroupNames,
+	resolveDmrCohort,
 	eligibleMethylationSamples,
 	validateChromosomes,
 	admitDmrcateRun,
@@ -283,6 +283,13 @@ export async function runDmrBatch(
 	const C = inRange('C', q.C ?? 2)
 	const fdr_cutoff = inRange('fdr_cutoff', q.fdr_cutoff ?? 0.05)
 
+	/* One cohort for the whole run, so every chromosome compares the same samples and the matched cohort handed to the
+	expression follow-ups is that one. Resolved when the run is computed; with confounding factors before that, since
+	their values are part of what the result depends on. */
+	const resolveCohort = () =>
+		resolveDmrCohort(q, list1, list2, eligibleMethylationSamples(ds, q.element_type), ds, genomes)
+	const adjusted = q.tw || q.tw2 ? await resolveCohort() : undefined
+
 	const cacheKey = {
 		v: CACHE_VERSION,
 		genome: q.genome,
@@ -299,6 +306,8 @@ export async function runDmrBatch(
 		fdr_cutoff,
 		element_type: q.element_type ?? null,
 		mask: { sources: [...appliedNames].sort(), overlapFrac },
+		// only in the key of a run with confounding factors, so that the key of a run without them is unchanged
+		...(adjusted ? { covariates: adjustedCohortKey(adjusted) } : {}),
 		/* how dmrcate reads the values (read counts, betas or M-values), from the dataset's platform and element unit:
 		changing either changes the model, with the files unchanged */
 		values: dmrcateValues(first),
@@ -325,15 +334,7 @@ export async function runDmrBatch(
 		cacheSubdir: 'dmr',
 		computeFresh: async () => {
 			const out: TermdbDmrBatchSuccessResponse['regions'] = []
-			/* One cohort for the whole run, resolved once, so every chromosome compares the same
-			samples and the matched cohort handed to the expression follow-ups is that one. */
-			const { group1, group2 } = await resolveGroupNames(
-				list1,
-				list2,
-				eligibleMethylationSamples(ds, q.element_type),
-				ds,
-				q.__protected__
-			)
+			const { group1, group2, covariates } = adjusted || (await resolveCohort())
 			if (group1.length < 3 || group2.length < 3)
 				throw new Error(
 					`Each group needs at least 3 samples with methylation data (got ${group1.length} and ${group2.length}).`
@@ -359,6 +360,7 @@ export async function runDmrBatch(
 				...dmrcateValues(first),
 				case: group2.join(','),
 				control: group1.join(','),
+				...(covariates ? { covariates } : {}),
 				fdr_cutoff,
 				lambda,
 				C
@@ -544,3 +546,16 @@ least recently used dropped first. The cacheId names the data files' fingerprint
 new entry rather than a stale one. */
 const chrViews = new Map<string, { payload: TermdbDmrBatchSuccessResponse; cacheId: string }>()
 const MAX_CHR_VIEWS = 8
+
+/** The cache identity of a run with confounding factors: each sample of each group with its covariate values, sorted by
+ * name. The samples, since a factor's missing values leave some out, and sorted, as the key's group ids are, so that
+ * two callers naming the same cohort in another order share one run. */
+export function adjustedCohortKey(c: { group1: string[]; group2: string[]; covariates?: number[][] }) {
+	// covariates hold a value per sample, group 2 (dmrcate's cases) then group 1
+	const row = (name: string, i: number) => [name, ...(c.covariates || []).map(col => col[i])]
+	const byName = (a: any[], b: any[]) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0)
+	return {
+		case: c.group2.map((n, i) => row(n, i)).sort(byName),
+		control: c.group1.map((n, i) => row(n, c.group2.length + i)).sort(byName)
+	}
+}

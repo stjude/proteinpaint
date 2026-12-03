@@ -8,13 +8,15 @@ export type DERequest = {
 	/** dataset label */
 	dslabel: string
 	/* Object containing two arrays of RNA seq count for DE analysis.
-	`matchMethylation: true` on it keeps each group to its samples that have methylation data */
+	`matchMethylation: true` on it keeps each group to its samples that have methylation data, and its `matchConfounders`
+	to the samples with a value of each of these factors; they only select samples, unlike tw and tw2 */
 	samplelst: any //{number[]; number[];}
 	/** Minimum count per sample for edgeR's filterByExpr */
 	min_count: number
 	/** Minimum total count across samples for edgeR's filterByExpr */
 	min_total_count: number
-	/** Minimum normalized expression threshold to retain only genes with sufficient expression */
+	/** Minimum normalized expression threshold to retain only genes with sufficient expression: after filterByExpr, a
+	 * gene stays when its CPM is above this in at least as many samples as the smaller group has. For every method. */
 	cpm_cutoff: number
 	/** Method of DE used wilcoxon/edgeR */
 	method?: string

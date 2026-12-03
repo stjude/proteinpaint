@@ -132,6 +132,10 @@ async function getSampleCount(q, ds) {
 		// anyway so the next one does not inherit the gap. empty routeTwLst: the response is an
 		// aggregate count, so no term is protected
 		authApi.mayAdjustFilter(q, ds, [])
+		/* as getSampleList() below and termdbsql.get_samplecount() do: a filter that joins a patient-level term and a
+		sample-level term counts samples, the patients mapped to theirs. Without it the two sets of ids share none,
+		and the count is 0 */
+		resolveSampleMapping(q, ds)
 		// dataset supplied method. returnAllSamples: with no filter the answer is the whole cohort,
 		// not "unknown" -- unlike getSampleList(), a count has no way to express undefined
 		const samples = await ds.cohort.termdb.filterSamples(q, ds, true)
