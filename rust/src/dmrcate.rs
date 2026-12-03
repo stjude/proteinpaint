@@ -753,7 +753,8 @@ struct Cpg {
     /// residual variance of the two-group fit; the moderated t once moderate() has run
     s2: f64,
     /// group mean beta over the covered cells, for display: what delta-beta is made of. In a run
-    /// with covariates the case level is the control mean plus the adjusted difference (see Design)
+    /// with covariates the case level is the control mean plus the adjusted difference (see Design),
+    /// held to 0..1 like any beta, so delta_beta() is the difference of the two levels shown
     beta_ctrl: f32,
     beta_case: f32,
 }
@@ -840,7 +841,9 @@ for every row. It is held as an orthonormal basis of its columns, the group last
 then one pass over the samples per column, and the group coefficient needs no matrix inverse.
 
 The display delta-beta of such a run is the group coefficient of the same model fitted to the betas
-of the covered samples, so that the effect a reader sees is adjusted as the test is. */
+of the covered samples, so that the effect a reader sees is adjusted as the test is. Most rows of a
+large cohort lack a sample or two, so that fit is solved from X'X of every sample less the rows of
+the uncovered ones, rather than from a basis rebuilt for each row. */
 struct Design {
     /// the columns: intercept, covariates, then the group (1 for a case); a value per sample, cases
     /// then controls, as read_rows orders a row
@@ -848,6 +851,10 @@ struct Design {
     basis: Vec<Vec<f64>>,
     /// length of the group column once the other columns are taken out of it
     norm: f64,
+    /// the design by sample (k values a sample), every column but the intercept centred, which
+    /// leaves the group coefficient as it is and keeps X'X well conditioned; and X'X of every sample
+    x: Vec<f64>,
+    xtx: Vec<f64>,
 }
 
 impl Design {
@@ -869,7 +876,24 @@ impl Design {
         let Some((basis, norm)) = orthonormal(&cols, &rows) else {
             return Err("A covariate is constant, or is determined by the groups and the other covariates".into());
         };
-        Ok(Design { cols, basis, norm })
+        let k = cols.len();
+        let mean: Vec<f64> = cols.iter().map(|c| c.iter().sum::<f64>() / n as f64).collect();
+        let x: Vec<f64> = (0..n * k)
+            .map(|ij| match (ij / k, ij % k) {
+                (_, 0) => 1.0,
+                (i, j) => cols[j][i] - mean[j],
+            })
+            .collect();
+        let xtx = (0..k * k)
+            .map(|rc| (0..n).map(|i| x[i * k + rc / k] * x[i * k + rc % k]).sum())
+            .collect();
+        Ok(Design {
+            cols,
+            basis,
+            norm,
+            x,
+            xtx,
+        })
     }
     fn n(&self) -> usize {
         self.cols[0].len()
@@ -889,19 +913,48 @@ impl Design {
     }
     /// The group coefficient of the model fitted to the betas of a row's covered samples (the
     /// others are NaN), or NaN where those samples cannot separate the group from the covariates.
-    fn delta_beta(&self, beta: &mut Vec<f64>) -> f64 {
+    fn delta_beta(&self, beta: &mut [f64]) -> f64 {
         if beta.iter().all(|b| b.is_finite()) {
             return project(&self.basis, beta) / self.norm;
         }
-        let rows: Vec<usize> = (0..beta.len()).filter(|&i| beta[i].is_finite()).collect();
-        if rows.len() <= self.cols.len() {
+        let k = self.cols.len();
+        if beta.iter().filter(|b| b.is_finite()).count() <= k {
             return f64::NAN;
         }
-        let Some((basis, norm)) = orthonormal(&self.cols, &rows) else {
-            return f64::NAN;
-        };
-        beta.retain(|b| b.is_finite());
-        project(&basis, beta) / norm
+        // X'X and X'y over the covered samples
+        let (mut a, mut z) = (self.xtx.clone(), vec![0.0; k]);
+        for (y, xi) in beta.iter().zip(self.x.chunks_exact(k)) {
+            if y.is_finite() {
+                z.iter_mut().zip(xi).for_each(|(z, x)| *z += x * y);
+            } else {
+                for r in 0..k {
+                    for c in 0..=r {
+                        a[r * k + c] -= xi[r] * xi[c];
+                    }
+                }
+            }
+        }
+        /* Cholesky of the lower triangle, then L z = X'y. A pivot is a column's squared length once
+        the columns before it are taken out of it, as in orthonormal(): a column is taken as
+        determined by the ones before it when that is at most 1e-10 of its squared length (1e-5 of
+        the length), well above the rounding that forming X'X leaves (a few 1e-16 per sample) and well
+        below what a covariate that the covered samples do separate leaves. The group coefficient is
+        then the last z over the last pivot. */
+        for j in 0..k {
+            for i in j..k {
+                let s = a[i * k + j] - (0..j).map(|l| a[i * k + l] * a[j * k + l]).sum::<f64>();
+                if i == j {
+                    if !(s > 1e-10 * a[j * k + j]) {
+                        return f64::NAN;
+                    }
+                    a[j * k + j] = s.sqrt();
+                } else {
+                    a[i * k + j] = s / a[j * k + j];
+                }
+            }
+            z[j] = (z[j] - (0..j).map(|l| a[j * k + l] * z[l]).sum::<f64>()) / a[j * k + j];
+        }
+        z[k - 1] / a[k * k - 1]
     }
 }
 
@@ -1115,7 +1168,8 @@ fn read_rows(
                 beta_ctrl,
                 // with covariates, the level the cases would have at the controls' covariate values
                 beta_case: match design {
-                    Some(dz) => beta_ctrl + dz.delta_beta(&mut bv) as f32,
+                    // the adjusted difference can carry it past 0 or 1; NaN stays NaN
+                    Some(dz) => (beta_ctrl + dz.delta_beta(&mut bv) as f32).clamp(0.0, 1.0),
                     None => mean(bc, nbc),
                 },
             });
@@ -2957,5 +3011,89 @@ mod tests {
         }
         // a covariate that the groups determine cannot be separated from them
         assert!(Design::new(&[vec![1.0, 1.0, 1.0, 1.0, 0.0, 0.0, 0.0]], 4, 3).is_err());
+    }
+
+    /* The adjusted case level is the control mean plus an effect extrapolated along the covariate,
+    which can pass 1: here 0.4 + 1.0167 (lm(beta ~ cov + group)). It shows as 1, and delta-beta as
+    the difference of the two levels shown. */
+    #[test]
+    fn an_adjusted_case_level_stays_within_0_and_1() {
+        let depth = [[10u16; 6]];
+        let meth = [9.0f32, 10.0, 10.0, 0.0, 4.0, 8.0];
+        let beta = ndarray::Array2::from_shape_fn((1, 6), |(_, c)| meth[c] / 10.0);
+        let path = cpg_matrix(
+            "covariate_clamp",
+            &["a", "b", "c", "d", "e", "f"],
+            &[10],
+            beta,
+            ndarray::arr2(&depth),
+        );
+        let design = Design::new(&[vec![-2.0, -1.0, 0.0, 0.0, 1.0, 2.0]], 3, 3).unwrap();
+        let mut out = Vec::new();
+        read_rows(
+            &File::open(&path).unwrap(),
+            0,
+            1,
+            &[10],
+            &[0, 1, 2],
+            &[3, 4, 5],
+            Values::Counts,
+            true,
+            Some(&design),
+            &LogRatio::new(),
+            &mut out,
+        )
+        .unwrap();
+        std::fs::remove_file(&path).unwrap();
+        let c = &out[0];
+        assert_eq!(c.beta_case, 1.0);
+        assert!(close(c.beta_ctrl as f64, 0.4, 1e-6) && close(c.delta_beta(), 0.6, 1e-6));
+    }
+
+    /* The display delta-beta of a row lacking some samples is solved from X'X less the uncovered
+    rows. Against a basis built over the covered samples alone, for a numeric and a two-level
+    covariate: the same coefficient to a relative 1e-10 (the level is stored as f32, about 6e-8 of a
+    beta), and NaN exactly where the covered samples cannot separate the group from the covariates.
+    5 cases and 7 controls, 5 of 12 of one sex, so the centred columns are not exact in binary and a
+    collinear pivot is rounding rather than 0. */
+    #[test]
+    fn a_row_lacking_samples_takes_the_group_effect_of_its_covered_samples() {
+        let age = vec![61.0, 47.5, 70.2, 55.0, 82.1, 39.9, 66.3, 58.8, 44.0, 73.4, 50.6, 69.0];
+        let sex = vec![1.0, 0.0, 1.0, 1.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0];
+        let design = Design::new(&[age, sex], 5, 7).unwrap();
+        let beta: Vec<f64> = (0..12).map(|i| ((i * 7 + 3) % 11) as f64 / 10.0).collect();
+        let by_basis = |rows: &[usize]| {
+            if rows.len() <= design.cols.len() {
+                return f64::NAN;
+            }
+            orthonormal(&design.cols, rows).map_or(f64::NAN, |(basis, norm)| {
+                project(&basis, &mut rows.iter().map(|&i| beta[i]).collect::<Vec<_>>()) / norm
+            })
+        };
+        for (uncovered, separable) in [
+            (vec![0], true),
+            (vec![3, 7], true),
+            (vec![0, 1, 2, 9], true),
+            (vec![5, 6, 11], true),
+            // the covered cases are all sex 1 and the covered controls all sex 0
+            (vec![1, 4, 5, 9], false),
+            // every covered sample of one sex
+            (vec![0, 2, 3, 5, 9], false),
+            // no covered control
+            (vec![5, 6, 7, 8, 9, 10, 11], false),
+            // as many covered samples as columns
+            (vec![0, 1, 2, 3, 6, 7, 8, 9], false),
+        ] {
+            let rows: Vec<usize> = (0..12).filter(|i| !uncovered.contains(i)).collect();
+            let mut b: Vec<f64> = (0..12)
+                .map(|i| if rows.contains(&i) { beta[i] } else { f64::NAN })
+                .collect();
+            let (got, want) = (design.delta_beta(&mut b), by_basis(&rows));
+            if separable {
+                assert!(close(got, want, 1e-10), "{:?}: {} vs {}", uncovered, got, want);
+            } else {
+                assert!(got.is_nan() && want.is_nan(), "{:?}: {} vs {}", uncovered, got, want);
+            }
+        }
     }
 }
