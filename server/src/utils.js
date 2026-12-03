@@ -886,7 +886,10 @@ export function doUpdateAttr(obj, updates) {
 		}
 		if (o) {
 			// target is valid. update
-			o[path[path.length - 1]] = value
+			// an object value is copied, so that the updated obj, such as a dataset, does not share an object
+			// with the updates[] that came from serverconfig, since an object that dataset code later adds to,
+			// such as a db connection, would then also be in serverconfig, which lockServerconfig() rejects
+			o[path[path.length - 1]] = value && typeof value == 'object' ? structuredClone(value) : value
 		}
 	}
 }
