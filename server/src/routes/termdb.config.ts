@@ -9,6 +9,7 @@ import { getUnavailableAnalysesOnce } from '#src/utils/unavailableAnalyses.ts'
 import { getDriverKb } from '#src/driverRank/kb.ts'
 import { isAllowedByDsHook } from '#routes/termdb.getSamplesByName.ts'
 import { getGvQueryMethods } from '#src/mds3.gvQueryMethods.ts'
+import { dmrScanTakesCovariates } from '#src/utils/methylationMatrix.ts'
 import {
 	SINGLECELL_CELLTYPE,
 	GENE_EXPRESSION,
@@ -570,6 +571,8 @@ export function addNonDictionaryQueries(c, ds: Mds3, genome): void {
 		region analysis can run. It is not a matrix: the server recognises the key and runs
 		termdb/dmrBatch across the genome instead of testing pre-annotated elements. */
 		if (q2.dnaMethylation.regionAnalysis) {
+			// whether the scan can take the volcano's confounding factors; where it cannot, the client does not send them
+			q2.dnaMethylation.scanCovariates = dmrScanTakesCovariates(ds)
 			const scanEntry = { key: DMR_SCAN_ELEMENT_TYPE, label: 'DMRs called de novo (genome scan)' }
 			/* scanOnly: the matrices stay configured for terms and the region view, but the picker
 			offers nothing else, so the client shows no class control at all and opens on the scan. */

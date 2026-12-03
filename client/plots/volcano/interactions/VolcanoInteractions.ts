@@ -11,6 +11,7 @@ import { CCRE_TRACK_NAME } from '#plots/dmr/viewModel/DmrViewModel.ts'
 import { getGEunit } from '#tw/geneExpression'
 import { getDNAMethUnit, getDNAMethTermName } from '#tw/dnaMethylation'
 import { elementNoun } from '../promoterLabel'
+import { sendsConfounders } from '../handlers/dnaMethylation'
 import { HYPER_COLOR, HYPO_COLOR } from '#shared/dmrColors.js'
 import { dofetch3 } from '#common/dofetch'
 import { launchMethylationBrowser } from '../../../dnameth/launch'
@@ -362,9 +363,12 @@ export class VolcanoInteractions {
 				minDeltaBeta: scan.minDeltaBeta
 			},
 			scanChromosomes: scan.runChromosomes,
-			// the scan's confounding factors, as its request sent them (VolcanoModel.addConfounderTw)
-			tw: config.confounderTws?.[0],
-			tw2: config.confounderTws?.[1],
+			// the scan's confounding factors, as its request sent them (VolcanoModel.addConfounderTw, sendsConfounders)
+			...(sendsConfounders(s, this.app.vocabApi.termdbConfig)
+				? { tw: config.confounderTws?.[0], tw2: config.confounderTws?.[1] }
+				: {}),
+			// the filter the scan request sent, which leaves out the samples with no value of a factor in it
+			filter: termfilter.filter,
 			// the scan drops DMRs with fewer CpGs; the region view drops them too
 			minCpgs: scan.minCpgs,
 			// and the DMRs without its y-axis statistic

@@ -7,7 +7,6 @@ import { runDmrBatch } from '#src/routes/termdb.dmrBatch.ts'
 import { dmrScanToRows, restrictScanPayload, dmrBedjLines } from '#src/utils/dmrScanRows.ts'
 import {
 	resolveDmrCohort,
-	matchedSamplelst,
 	matchedSamplelstForResponse,
 	eligibleMethylationSamples,
 	validateChromosomes
@@ -100,9 +99,18 @@ export async function getDmrScanAsDm(
 		yAxis: req.scan?.yAxis,
 		minDeltaBeta: req.scan?.minDeltaBeta
 	})
+	/* the run's cohort, as matchedSamplelst() gives it, so the expression follow-ups also leave out the samples that
+	lack a value of a confounding factor */
+	const toIds = (names: string[]) => names.map(n => ({ sampleId: ds.cohort?.termdb?.q?.sampleName2id?.(n) ?? n }))
 	scan.matchedSamplelst = matchedSamplelstForResponse(
 		req.samplelst.groups,
-		await matchedSamplelst({ groups }, eligible, ds, req.__protected__)
+		{
+			groups: [
+				{ ...groups[0], values: toIds(group1) },
+				{ ...groups[1], values: toIds(group2) }
+			]
+		},
+		[req.tw, req.tw2]
 	)
 	scan.cacheId = cacheId
 	/* The DMRs as a track file, so a genome browser opened on the scan is a plain bedj tk. The

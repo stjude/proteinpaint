@@ -42,6 +42,7 @@ export type VolcanoRunContext = {
 	config: any
 	/** set on a DMR scan */
 	scan?: any
+	termdbConfig?: any
 }
 
 /** A column of the p-value table, and of the hover table of several dots. Its header and its cells

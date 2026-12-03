@@ -307,7 +307,7 @@ export async function runDmrBatch(
 		element_type: q.element_type ?? null,
 		mask: { sources: [...appliedNames].sort(), overlapFrac },
 		// only in the key of a run with confounding factors, so that the key of a run without them is unchanged
-		...(adjusted ? { covariates: adjusted.covariates } : {}),
+		...(adjusted ? { covariates: adjustedCohortKey(adjusted) } : {}),
 		/* how dmrcate reads the values (read counts, betas or M-values), from the dataset's platform and element unit:
 		changing either changes the model, with the files unchanged */
 		values: dmrcateValues(first),
@@ -546,3 +546,16 @@ least recently used dropped first. The cacheId names the data files' fingerprint
 new entry rather than a stale one. */
 const chrViews = new Map<string, { payload: TermdbDmrBatchSuccessResponse; cacheId: string }>()
 const MAX_CHR_VIEWS = 8
+
+/** The cache identity of a run with confounding factors: each sample of each group with its covariate values, sorted by
+ * name. The samples, since a factor's missing values leave some out, and sorted, as the key's group ids are, so that
+ * two callers naming the same cohort in another order share one run. */
+export function adjustedCohortKey(c: { group1: string[]; group2: string[]; covariates?: number[][] }) {
+	// covariates hold a value per sample, group 2 (dmrcate's cases) then group 1
+	const row = (name: string, i: number) => [name, ...(c.covariates || []).map(col => col[i])]
+	const byName = (a: any[], b: any[]) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0)
+	return {
+		case: c.group2.map((n, i) => row(n, i)).sort(byName),
+		control: c.group1.map((n, i) => row(n, c.group2.length + i)).sort(byName)
+	}
+}

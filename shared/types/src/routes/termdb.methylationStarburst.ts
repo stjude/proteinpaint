@@ -1,8 +1,10 @@
 export type MethylationStarburstRequest = {
 	genome: string
 	dslabel: string
-	/** the two groups as a two-group analysis sends them: group1 is the control, group2 the case */
-	samplelst: { groups: any[] }
+	/** the two groups as a two-group analysis sends them: group1 is the control, group2 the case. matchConfounders: the
+	 * confounding factors of the DMR scan beside it, whose samples with no value of one are left out, as the scan left them
+	 * out; they only select samples */
+	samplelst: { groups: any[]; matchConfounders?: any[] }
 	/** leave out transcripts on chrX and chrY, whose methylation follows sex */
 	excludeSexChr?: boolean
 	/** differential expression settings, named as the DE volcano sends them: a volcano run with the same ones is the same

@@ -9,6 +9,7 @@ import { getDefaultVolcanoSettings } from '../volcano/settings/defaults'
 import type { MethylationStarburstResponse } from '#types'
 import { stripAccessionVersion } from '#shared'
 import { getIsoformTerm, sampleLevelGroups } from '../volcano/handlers/isoformExpression'
+import { sendsConfounders } from '../volcano/handlers/dnaMethylation'
 import { DMR_SCAN_ELEMENT_TYPE } from '#types'
 import { drawStarburst, type Cutoffs, type StarburstData } from './view'
 
@@ -56,6 +57,9 @@ class MethylationStarburst extends PlotBase implements RxComponent {
 			show:
 				!embedded || (volcano.elementType == DMR_SCAN_ELEMENT_TYPE && !!config.settings?.methylationStarburst?.open),
 			groups: config.tw.q.groups,
+			// embedded, the confounding factors that the scan sent: its samples with no value of one are left out here too
+			matchConfounders:
+				embedded && sendsConfounders(volcano, this.app.vocabApi.termdbConfig) ? config.confounderTws : undefined,
 			term: config.tw.term,
 			filter: config.filter,
 			excludeSexChr: !!(embedded ? volcano.excludeSexChr : config.excludeSexChr),
@@ -91,7 +95,8 @@ class MethylationStarburst extends PlotBase implements RxComponent {
 		const body = {
 			genome,
 			dslabel,
-			samplelst: { groups },
+			// only to select samples, as the scan did: not factors of the DE run
+			samplelst: { groups, ...(state.matchConfounders?.length ? { matchConfounders: state.matchConfounders } : {}) },
 			excludeSexChr: state.excludeSexChr,
 			// an isoform volcano run with this method and these filters is the same cached run
 			method: de.method,

@@ -26,7 +26,7 @@ import {
 	type SampleGroups
 } from '#src/utils/sampleGroups.ts'
 import type { DeCacheResult } from './types.ts'
-import { matchedSamplelst, eligibleMethylationSamples } from '#src/utils/methylationMatrix.ts'
+import { matchedSamplelst, matchConfounders, eligibleMethylationSamples } from '#src/utils/methylationMatrix.ts'
 import { genomes } from '#src/initGenomesDs.js'
 import { GENE_EXPRESSION, ISOFORM_EXPRESSION } from '#types'
 import { isGeneRefChecked, isKnownGeneName } from '#src/geneRefValidation.ts'
@@ -212,13 +212,16 @@ export async function getDeCacheResult(
 	const ds = genomes?.[req.genome]?.datasets?.[req.dslabel]
 	// the cache key holds the samples of the groups, also for a group that is defined by a filter
 	req = await withResolvedGroups(req, ds)
-	// a contrast that follows a methylation analysis keeps to the samples that have methylation data
+	/* a contrast that follows a methylation analysis keeps to the samples that have methylation data, and that have a
+	value of each of its confounding factors (samplelst.matchConfounders): these only select samples, and are not the
+	request's own tw and tw2 */
 	if (ds && req.samplelst?.matchMethylation) {
 		const samplelst = await matchedSamplelst(
 			req.samplelst,
 			eligibleMethylationSamples(ds, undefined),
 			ds,
-			req.__protected__
+			req.__protected__,
+			await matchConfounders(req, genomes)
 		)
 		req = { ...req, samplelst }
 	}

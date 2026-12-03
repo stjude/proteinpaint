@@ -8,7 +8,8 @@ export type DERequest = {
 	/** dataset label */
 	dslabel: string
 	/* Object containing two arrays of RNA seq count for DE analysis.
-	`matchMethylation: true` on it keeps each group to its samples that have methylation data */
+	`matchMethylation: true` on it keeps each group to its samples that have methylation data, and its `matchConfounders`
+	to the samples with a value of each of these factors; they only select samples, unlike tw and tw2 */
 	samplelst: any //{number[]; number[];}
 	/** Minimum count per sample for edgeR's filterByExpr */
 	min_count: number

@@ -2,7 +2,7 @@ import type { RoutePayload, RouteApi, MethylationStarburstRequest, MethylationSt
 import { getDeCacheResult } from '#src/routes/termdb.DE.ts'
 import { getGeneBodyDeltas } from '#src/routes/termdb.geneBodyMeth.ts'
 import { scanChromosomes } from '#src/diffMeth/dmrScan.ts'
-import { matchedSamplelst, eligibleMethylationSamples } from '#src/utils/methylationMatrix.ts'
+import { matchedSamplelst, matchConfounders, eligibleMethylationSamples } from '#src/utils/methylationMatrix.ts'
 import { resolveGroups, samplesOfRequest } from '#src/utils/sampleGroups.ts'
 import { mayLog } from '#src/helpers.ts'
 import { formatElapsedTime, stripAccessionVersion } from '#shared'
@@ -64,7 +64,15 @@ async function getStarburst(q: MethylationStarburstRequest, genomes: any): Promi
 	const eligible = new Set([...eligibleMethylationSamples(ds, undefined)].filter(n => rna.has(n)))
 	// of those, the samples that the request's filter leaves, as the methylation track shows them
 	const both = new Set(await samplesOfRequest(q, ds, eligible))
-	const samplelst = await matchedSamplelst({ groups: await resolveGroups(groups, q, ds) }, both, ds, q.__protected__)
+	/* and, beside a scan with confounding factors, that have a value of each (samplelst.matchConfounders), as the scan
+	compared; the factors only select samples, the DE run below has none */
+	const samplelst = await matchedSamplelst(
+		{ groups: await resolveGroups(groups, q, ds) },
+		both,
+		ds,
+		q.__protected__,
+		await matchConfounders(q, genomes)
+	)
 
 	// major chromosomes less chrM, which has no CpG shard
 	const chromosomes = scanChromosomes({ exclude_sex_chr: q.excludeSexChr } as any, genome)

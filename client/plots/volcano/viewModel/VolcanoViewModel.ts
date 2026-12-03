@@ -7,6 +7,7 @@ import type {
 } from '../VolcanoTypes'
 import type { ValidatedVolcanoSettings } from '../settings/Settings'
 import type { DEFullResponse, DmrScanSummary } from '#types'
+import { DNA_METHYLATION } from '#types'
 import { bplen } from '#shared/common.js'
 import { scaleLinear } from 'd3-scale'
 import { roundValueAuto } from '#shared/roundValue.js'
@@ -20,6 +21,7 @@ import {
 	type VolcanoColumn,
 	type VolcanoHandler
 } from '../handlers'
+import { sendsConfounders } from '../handlers/dnaMethylation'
 
 /* Group names are user-supplied and can be arbitrarily long, so they are shortened before going
 into any label. Shared by the two group labels above the plot and by the delta-beta axis label,
@@ -80,8 +82,17 @@ export class VolcanoViewModel {
 	 * significance. The full scatter lives in `response.volcanoPng`. */
 	dataRows: DataPointEntry[]
 
-	constructor(config: VolcanoPlotConfig, response: DEFullResponse, settings: ValidatedVolcanoSettings) {
+	/** the dataset's termdbConfig, for the actions that depend on what the dataset serves */
+	termdbConfig: any
+
+	constructor(
+		config: VolcanoPlotConfig,
+		response: DEFullResponse,
+		settings: ValidatedVolcanoSettings,
+		termdbConfig?: any
+	) {
 		this.config = config
+		this.termdbConfig = termdbConfig
 		this.response = response
 		this.plotX = this.horizPad + this.offset * 2
 
@@ -402,7 +413,9 @@ export class VolcanoViewModel {
 			parts.push(`group2 (case) "${g2.name}" n=${this.response.sample_size2}`)
 		}
 
-		const conf = this.config.confounderTws?.map((t: any) => t?.term?.name || t?.term?.id).filter(Boolean)
+		// a DMR scan that cannot take confounding factors was sent none, see sendsConfounders()
+		const sent = this.termType != DNA_METHYLATION || sendsConfounders(s, this.termdbConfig)
+		const conf = sent ? this.config.confounderTws?.map((t: any) => t?.term?.name || t?.term?.id).filter(Boolean) : []
 		parts.push(`confounders: ${conf?.length ? conf.join(' + ') : 'none'}`)
 
 		// the settings of the data type, such as the method or the element class
@@ -616,7 +629,7 @@ export class VolcanoViewModel {
 
 	/** the actions of the data type that this run cannot offer */
 	setUserActions() {
-		const run = { settings: this.settings, config: this.config, scan: this.scan }
+		const run = { settings: this.settings, config: this.config, scan: this.scan, termdbConfig: this.termdbConfig }
 		return { noShow: new Set<VolcanoAction>(this.handler.getHiddenActions?.(run) || []) }
 	}
 }

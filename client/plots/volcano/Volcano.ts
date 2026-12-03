@@ -191,7 +191,7 @@ export class Volcano extends PlotBase implements RxComponent {
 			this.opts.showTabs?.(true)
 
 			/** Format response into an object for rendering */
-			const viewModel = new VolcanoViewModel(config, response, settings)
+			const viewModel = new VolcanoViewModel(config, response, settings, this.app.vocabApi.termdbConfig)
 			//Pass table data for downloading
 			this.interactions.pValueTableData = viewModel.viewData.pValueTableData
 			this.interactions.data = response.data.dots
@@ -212,7 +212,7 @@ export class Volcano extends PlotBase implements RxComponent {
 					maxInteractiveDots: null
 				})
 				if (!full || full.error || !full.data?.dots) throw new Error(full?.error || 'no rows returned')
-				return new VolcanoViewModel(config, full, settings).viewData.pValueTableData
+				return new VolcanoViewModel(config, full, settings, this.app.vocabApi.termdbConfig).viewData.pValueTableData
 			}
 
 			/** Render formatted data */

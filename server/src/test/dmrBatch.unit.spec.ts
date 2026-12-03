@@ -1,5 +1,5 @@
 import tape from 'tape'
-import { mergeWindows, buildScanRegions, inRange } from '#src/routes/termdb.dmrBatch.ts'
+import { mergeWindows, buildScanRegions, inRange, adjustedCohortKey } from '#src/routes/termdb.dmrBatch.ts'
 import { runDmrcate } from '#src/utils/methylationMatrix.ts'
 
 /*
@@ -8,6 +8,7 @@ test sections:
 mergeWindows: overlapping and abutting windows collapse, members are tracked, chromosomes stay separate
 mergeWindows: input order does not matter; disjoint windows survive intact
 inRange: a DMRcate parameter outside its range is refused
+adjustedCohortKey: the samples kept count, their order does not
 runDmrcate: a run past its deadline fails with the limit and what to change
 */
 
@@ -87,6 +88,20 @@ tape('inRange: a DMRcate parameter outside its range is refused', t => {
 		['C', null]
 	] as [any, any][])
 		t.throws(() => inRange(name, v), /must be a number from/, `${name} ${v} is refused`)
+	t.end()
+})
+
+tape('adjustedCohortKey: the samples kept count, their order does not', t => {
+	// covariates hold a value per sample, group 2 then group 1
+	const a = adjustedCohortKey({ group1: ['c1', 'c2'], group2: ['x1', 'x2', 'x3'], covariates: [[1, 0, 1, 0, 0]] })
+	// the same cohort in another order
+	const b = adjustedCohortKey({ group1: ['c2', 'c1'], group2: ['x3', 'x1', 'x2'], covariates: [[1, 1, 0, 0, 0]] })
+	t.deepEqual(a, b, 'the same samples and values in another order give the same key')
+	// x2 left out instead of x3: the covariate column is the same, the cohort is not
+	const c = adjustedCohortKey({ group1: ['c1', 'c2'], group2: ['x1', 'x3'], covariates: [[1, 0, 0, 0]] })
+	const d = adjustedCohortKey({ group1: ['c1', 'c2'], group2: ['x1', 'x2'], covariates: [[1, 0, 0, 0]] })
+	t.notDeepEqual(c, d, 'other samples with the same covariate values give another key')
+	t.deepEqual(a.case[1], ['x2', 0], 'each sample keeps its own covariate value')
 	t.end()
 })
 

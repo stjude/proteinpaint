@@ -3,12 +3,14 @@ import { VolcanoModel } from '../model/VolcanoModel'
 import { DATermTypes as tt } from '../../diffAnalysis/enabledTermTypes'
 import { DMR_SCAN_ELEMENT_TYPE } from '#types'
 import { getVolcanoHandler } from '../handlers'
+import { sendsConfounders } from '../handlers/dnaMethylation'
 import { VolcanoControlInputs } from '../VolcanoControlInputs'
 import { DiffAnalysisView } from '../../diffAnalysis/view/DiffAnalysisView'
 import { select } from 'd3-selection'
 
 /* Tests:
 	- the request body of each data type
+	- sendsConfounders(): which scans send confounders, for the scan and its follow-ups
 	- the isoform expression handler
 	- an unsupported data type is rejected
 	- getVolcanoHandler()
@@ -37,11 +39,11 @@ const confounderTws = [
 	{ term: { id: 'conf2', type: 'float' }, q: { mode: 'continuous' } }
 ]
 
-function getModel(termType: string, config: any, settings: any) {
+function getModel(termType: string, config: any, settings: any, termdbConfig?: any) {
 	const plot = {
 		app: {
 			getState: () => ({ termfilter }),
-			vocabApi: { vocab: { genome: 'hg38-test', dslabel: 'TermdbTest' } }
+			vocabApi: { vocab: { genome: 'hg38-test', dslabel: 'TermdbTest' }, termdbConfig }
 		}
 	}
 	const model = new VolcanoModel(plot, termType)
@@ -280,25 +282,50 @@ tape('dna methylation request body', async test => {
 			fdrCutoff: 0.05
 		})
 		const config = { samplelst: getSamplelst(), confounderTws }
-		test.deepEqual(
-			await getRequestBody(getModel(tt.DNA_METHYLATION, config, settings)),
-			{
-				...base,
-				element_type: DMR_SCAN_ELEMENT_TYPE,
-				scan: {
-					chromosome: 'chr1',
-					yAxis: 'min_smoothed_fdr',
-					minCpgs: 4,
-					minDeltaBeta: 0.1,
-					lambda: 500
-				},
-				volcanoRender: getExpectedRender({ xField: 'delta_beta' }, { foldChangeCutoff: 0.1 }),
-				tw: confounderTws[0],
-				tw2: confounderTws[1]
+		const scanBody = {
+			...base,
+			element_type: DMR_SCAN_ELEMENT_TYPE,
+			scan: {
+				chromosome: 'chr1',
+				yAxis: 'min_smoothed_fdr',
+				minCpgs: 4,
+				minDeltaBeta: 0.1,
+				lambda: 500
 			},
+			volcanoRender: getExpectedRender({ xField: 'delta_beta' }, { foldChangeCutoff: 0.1 })
+		}
+		// a dataset whose scan runs on a CpG matrix with read depth
+		const canAdjust = { queries: { dnaMethylation: { scanCovariates: true } } }
+		test.deepEqual(
+			await getRequestBody(getModel(tt.DNA_METHYLATION, config, settings, canAdjust)),
+			{ ...scanBody, tw: confounderTws[0], tw2: confounderTws[1] },
 			'should send the scan options that differ from the DMRcate defaults, uncentered, and both confounders'
 		)
+		const cannotAdjust = { queries: { dnaMethylation: { scanCovariates: false } } }
+		test.deepEqual(
+			await getRequestBody(getModel(tt.DNA_METHYLATION, config, settings, cannotAdjust)),
+			scanBody,
+			'should send no confounder with the scan of a dataset whose scan cannot take them'
+		)
+		test.deepEqual(config.confounderTws, confounderTws, 'and keep the confounders in the plot config')
+		const promoterSettings = getRenderSettings({ ...dmSettings, elementType: 'promoter', xAxis: 'fold_change' })
+		test.deepEqual(
+			((await getRequestBody(getModel(tt.DNA_METHYLATION, config, promoterSettings, cannotAdjust))) as any).tw2,
+			confounderTws[1],
+			'which an element class of that dataset still sends'
+		)
 	}
+	test.end()
+})
+
+tape('sendsConfounders(): which scans send confounders, for the scan and its follow-ups', test => {
+	const can = { queries: { dnaMethylation: { scanCovariates: true } } }
+	const cannot = { queries: { dnaMethylation: { scanCovariates: false } } }
+	const scan = { elementType: DMR_SCAN_ELEMENT_TYPE }
+	test.equal(sendsConfounders(scan, can), true, 'a scan on a matrix with read depth sends them')
+	test.equal(sendsConfounders(scan, cannot), false, 'a scan on another matrix does not')
+	test.equal(sendsConfounders(scan, undefined), false, 'nor where termdbConfig does not say')
+	test.equal(sendsConfounders({ elementType: 'promoter' }, cannot), true, 'an element class always sends them')
 	test.end()
 })
 
