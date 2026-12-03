@@ -26,15 +26,12 @@ type AppHeaderOpts = {
 	app: any
 	/** server returned data */
 	data: any
-	/** token */
-	jwt: any
 }
 
 export class AppHeader {
 	headtip: Menu
 	app: any
 	data: any
-	jwt: any
 	/** List of publications defined in the app drawer
 	 * Appears in button in the header and in search results
 	 */
@@ -75,7 +72,6 @@ export class AppHeader {
 		this.headtip = opts.headtip
 		this.app = opts.app
 		this.data = opts.data
-		this.jwt = opts.jwt
 		this.publications = []
 	}
 
@@ -189,7 +185,7 @@ export class AppHeader {
 			placeholder: 'Gene, position, SNP, app, or dataset',
 			title: 'Search by gene, SNP, position, app, or dataset',
 			searchItems: async () => {
-				return await searchItems(this.app, this.headtip, AppHeader.help, this.publications, this.jwt)
+				return await searchItems(this.app, this.headtip, AppHeader.help, this.publications)
 			}
 		})
 
@@ -223,7 +219,7 @@ export class AppHeader {
 		for (const n of filterGenomes) {
 			this.app.selectgenome.append('option').attr('n', n.name).text(`${n.species} ${n.name}`).property('value', n.name)
 		}
-		this.app.genome_browser_btn = this.make_genome_browser_btn(this.app, headbox, this.jwt)
+		this.app.genome_browser_btn = this.make_genome_browser_btn(this.app, headbox)
 
 		this.app.drawer = await appDrawerInit({
 			holder: this.app.holder,
@@ -291,7 +287,7 @@ export class AppHeader {
 		}
 	}
 
-	make_genome_browser_btn(app, headbox, jwt) {
+	make_genome_browser_btn(app, headbox) {
 		if (app.selectgenome.node().options.length === 0) {
 			console.error(`No selected selectgenome options.`)
 			return
@@ -320,7 +316,6 @@ export class AppHeader {
 
 				const par = {
 					hostURL: app.hostURL,
-					jwt,
 					holder: sandbox_div.body,
 					genome: g,
 					chr: g.defaultcoord.chr,

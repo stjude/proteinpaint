@@ -17,7 +17,6 @@ b: boxplot
 
 ************ mavb object **********
 - hostURL
-- jwt
 - filename
 - genome {}
 - tracks []
@@ -37,7 +36,7 @@ const hlcolor = '#ffa200'
 
 const tip = new client.Menu()
 
-export function mavbparseinput(mavb, sayerror, holder, jwt) {
+export function mavbparseinput(mavb, sayerror, holder) {
 	/*
 	called by embedding api
 	*/
@@ -53,8 +52,7 @@ export function mavbparseinput(mavb, sayerror, holder, jwt) {
 				filename: mavb.dataname,
 				holder: holder,
 				tracks: mavb.tracks,
-				hostURL: mavb.hostURL,
-				jwt: jwt
+				hostURL: mavb.hostURL
 			},
 			textinput.trim().split('\n')
 		)
@@ -68,14 +66,14 @@ export function mavbparseinput(mavb, sayerror, holder, jwt) {
 		request = new Request(mavb.hostURL + '/urltextfile', {
 			method: 'POST',
 			headers: { 'content-type': 'application/json' },
-			body: JSON.stringify({ url: mavb.url, jwt: jwt })
+			body: JSON.stringify({ url: mavb.url })
 		})
 		delete mavb.url
 	} else if (mavb.file) {
 		request = new Request(mavb.hostURL + '/textfile', {
 			method: 'POST',
 			headers: { 'content-type': 'application/json' },
-			body: JSON.stringify({ file: mavb.file, jwt: jwt })
+			body: JSON.stringify({ file: mavb.file })
 		})
 		delete mavb.file
 	} else {
@@ -103,8 +101,7 @@ export function mavbparseinput(mavb, sayerror, holder, jwt) {
 					filename: mavb.dataname,
 					holder: holder,
 					tracks: mavb.tracks,
-					hostURL: mavb.hostURL,
-					jwt: jwt
+					hostURL: mavb.hostURL
 				},
 				data.text.trim().split('\n')
 			)
@@ -119,7 +116,7 @@ export function mavbparseinput(mavb, sayerror, holder, jwt) {
 		})
 }
 
-export function mavbui(genomes, hostURL, jwt, holder, sandbox_header) {
+export function mavbui(genomes, hostURL, holder, sandbox_header) {
 	/*
 	create GUI to collect user input
 	*/
@@ -162,7 +159,6 @@ export function mavbui(genomes, hostURL, jwt, holder, sandbox_header) {
 							genome: genomes[usegenome],
 							filename: file.name,
 							hostURL: hostURL,
-							jwt: jwt,
 							holder,
 							sandbox_header
 						},
@@ -1006,7 +1002,7 @@ function showTracks(mavb, gene, holder) {
 		new Request(mavb.hostURL + '/genelookup', {
 			method: 'POST',
 			headers: { 'content-type': 'application/json' },
-			body: JSON.stringify({ deep: 1, input: gene, genome: mavb.genome.name, jwt: mavb.jwt })
+			body: JSON.stringify({ deep: 1, input: gene, genome: mavb.genome.name })
 		})
 	)
 		.then(data => {
@@ -1034,7 +1030,6 @@ function showTracks(mavb, gene, holder) {
 			blocklazyload({
 				holder: holder,
 				hostURL: mavb.hostURL,
-				jwt: mavb.jwt,
 				genome: mavb.genome,
 				chr: coord.chr,
 				start: coord.start,

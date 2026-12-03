@@ -1797,7 +1797,6 @@ sort samples by f.issampleattribute
 
 			const pane = client.newpane({ x: 100, y: 100 })
 			const blockarg = {
-				jwt: this.jwt,
 				hostURL: this.hostURL,
 				nobox: 1,
 				genome: this.genome,

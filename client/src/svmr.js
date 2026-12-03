@@ -4,7 +4,7 @@ import { genomic2gm } from '#shared/gmcoord.js'
 import { bplen as bplength } from '#shared/common.js'
 import Svmr, { findType2, ratingGrades } from './svmr.c'
 
-export function svmrparseinput(arg, sayerror, genome, holder, hostURL, jwt) {
+export function svmrparseinput(arg, sayerror, genome, holder, hostURL) {
 	if (!arg.dataname) {
 		arg.dataname = 'Unnamed dataset'
 	}
@@ -14,7 +14,7 @@ export function svmrparseinput(arg, sayerror, genome, holder, hostURL, jwt) {
 			sayerror('Fusion Editor input error: ' + e)
 			return
 		}
-		svmrlaunch(genome, header, items, arg.dataname, holder, hostURL, jwt)
+		svmrlaunch(genome, header, items, arg.dataname, holder, hostURL)
 		return
 	}
 	if (!arg.urls) {
@@ -44,7 +44,7 @@ export function svmrparseinput(arg, sayerror, genome, holder, hostURL, jwt) {
 				new Request(hostURL + '/urltextfile', {
 					method: 'POST',
 					headers: { 'content-type': 'application/json' },
-					body: JSON.stringify({ url: url, jwt: jwt })
+					body: JSON.stringify({ url: url })
 				})
 			)
 				.then(data => {
@@ -98,7 +98,7 @@ export function svmrparseinput(arg, sayerror, genome, holder, hostURL, jwt) {
 				sayerror('No fusion genes parsed from fusioneditor')
 				return
 			}
-			svmrlaunch(genome, header, items, arg.dataname, holder, hostURL, jwt)
+			svmrlaunch(genome, header, items, arg.dataname, holder, hostURL)
 		})
 		.catch(err => {
 			wait.remove()
@@ -107,7 +107,7 @@ export function svmrparseinput(arg, sayerror, genome, holder, hostURL, jwt) {
 		})
 }
 
-export function svmrui(dlst, genomes, hostURL, jwt) {
+export function svmrui(dlst, genomes, hostURL) {
 	const [pane, inputdiv, gselect, filediv, saydiv, visualdiv] = dlst
 	inputdiv
 		.append('div')
@@ -149,7 +149,7 @@ export function svmrui(dlst, genomes, hostURL, jwt) {
 						fileui()
 						return
 					}
-					svmrlaunch(genomeobj, header, items, file.name, visualdiv, hostURL, jwt)
+					svmrlaunch(genomeobj, header, items, file.name, visualdiv, hostURL)
 					filediv.remove()
 					inputdiv.remove()
 				}
@@ -166,8 +166,8 @@ export function svmrui(dlst, genomes, hostURL, jwt) {
 	fileui()
 }
 
-export function svmrlaunch(genome, header, items, filename, holder, hostURL, jwt) {
-	new Svmr(genome, header, items, filename, holder, hostURL, jwt)
+export function svmrlaunch(genome, header, items, filename, holder, hostURL) {
+	new Svmr(genome, header, items, filename, holder, hostURL)
 }
 
 export function svmrparseraw(raw, genome) {

@@ -20,18 +20,18 @@ getExampleNames()
 getFilteredElements()
 */
 
-export async function searchItems(app, tip, help, publications, jwt) {
+export async function searchItems(app, tip, help, publications) {
 	const userInput = d3select('input').property('value').trim()
 	const data = [
 		{
 			title: 'Genes',
 			default: true,
-			items: await findgenelst(userInput, app.selectgenome.property('value'), jwt),
+			items: await findgenelst(userInput, app.selectgenome.property('value')),
 			color: '#F2F2F2',
 			callback: d => {
 				app.drawer.dispatch({ type: 'is_apps_btn_active', value: false })
 				tip.hide()
-				findgene2paint(d, app, app.selectgenome.property('value'), jwt)
+				findgene2paint(d, app, app.selectgenome.property('value'))
 			}
 		}
 	]
@@ -141,15 +141,14 @@ function getFilteredElements(elements, userInput) {
 		.sort((a, b) => a.name.localeCompare(b.name))
 }
 
-export async function findgenelst(str, genome, jwt) {
+export async function findgenelst(str, genome) {
 	//TODO - including something here about if user input includes a special character to return rather than comment out catch
 	if (str.length == 0) return
 	try {
 		const data = await dofetch3('/genelookup', {
 			body: {
 				input: str,
-				genome,
-				jwt
+				genome
 			}
 		})
 
@@ -163,7 +162,7 @@ export async function findgenelst(str, genome, jwt) {
 	}
 }
 
-export async function findgene2paint(str, app, genomename, jwt) {
+export async function findgene2paint(str, app, genomename) {
 	const g = app.genomes[genomename]
 	if (!g) {
 		console.error('unknown genome ' + genomename)
@@ -186,7 +185,6 @@ export async function findgene2paint(str, app, genomename, jwt) {
 		// input is coordinate, launch block
 		const par = {
 			hostURL: app.hostURL,
-			jwt,
 			holder: sandbox_div.body,
 			genome: g,
 			nobox: true,
@@ -210,7 +208,6 @@ export async function findgene2paint(str, app, genomename, jwt) {
 	// input string is not coordinate, find gene match
 	const par = {
 		hostURL: app.hostURL,
-		jwt,
 		query: str,
 		genome: g,
 		holder: sandbox_div.body,

@@ -267,8 +267,7 @@ export function runproteinpaint(arg) {
 				const appHeader = new _.AppHeader({
 					headtip,
 					app,
-					data,
-					jwt: arg.jwt
+					data
 				})
 
 				await appHeader.makeheader()
@@ -511,7 +510,7 @@ async function parseEmbedThenUrl(arg, app) {
 	after exhausting embedding options, try URL parameters
 
 	arg: embedding param
-	app: {genomes, study, holder0, hostURL, debugmode, jwt?, selectgenome, genome_browser_btn}
+	app: {genomes, study, holder0, hostURL, debugmode, selectgenome, genome_browser_btn}
 
 	*/
 
@@ -553,13 +552,11 @@ async function parseEmbedThenUrl(arg, app) {
 	}
 
 	if (arg.samplematrix) {
-		arg.samplematrix.jwt = arg.jwt
 		launchsamplematrix(arg.samplematrix, app)
 		return app
 	}
 
 	if (arg.hic) {
-		arg.hic.jwt = arg.jwt
 		launchhic(arg.hic, app)
 		return app
 	}
@@ -576,7 +573,6 @@ async function parseEmbedThenUrl(arg, app) {
 			arg.study,
 			app.holder0,
 			app.hostURL,
-			arg.jwt,
 			false, // no show
 			app
 		)
@@ -590,7 +586,6 @@ async function parseEmbedThenUrl(arg, app) {
 		const gn = obj.genome || arg.genome
 		obj.genome = app.genomes[gn]
 		obj.hostURL = app.hostURL
-		obj.jwt = arg.jwt
 		obj.holder = app.holder0
 		bulkembed(obj)
 		return app
@@ -636,10 +631,6 @@ async function parseEmbedThenUrl(arg, app) {
 	}
 
 	if (arg.parseurl && location.search.length) {
-		/*
-		since jwt token is only passed from arg of runpp()
-		so no way of sending it via url parameter, thus url parameter won't work when jwt is activated
-		*/
 		try {
 			return await parseurl.parse({
 				app,
@@ -921,7 +912,6 @@ async function launchgeneview(arg, app) {
 	}
 
 	const pa = {
-		jwt: arg.jwt,
 		hostURL: app.hostURL,
 		query: arg.gene,
 		genome: app.genomes[arg.genome],
@@ -1007,7 +997,6 @@ async function launchblock(arg, app) {
 			arg.study,
 			app.holder0,
 			app.hostURL,
-			arg.jwt,
 			true, // no show
 			app
 		)
@@ -1044,7 +1033,6 @@ async function launchblock(arg, app) {
 	const blockinitarg = {
 		genome: genomeobj,
 		hostURL: app.hostURL,
-		jwt: arg.jwt,
 		holder: app.holder0,
 		nativetracks: arg.nativetracks,
 		tklst: arg.tracks,
@@ -1181,7 +1169,7 @@ function launchfusioneditor(arg, app) {
 		// created seperate function in clinet for same page block div
 		const [inputdiv, gselect, filediv, saydiv, visualdiv] = renderSandboxFormDiv(app.holder0, app.genomes)
 		import('./svmr').then(p => {
-			p.svmrui([null, inputdiv, gselect, filediv, saydiv, visualdiv], app.genomes, app.hostURL, arg.jwt)
+			p.svmrui([null, inputdiv, gselect, filediv, saydiv, visualdiv], app.genomes, app.hostURL)
 		})
 		return
 	}
@@ -1191,7 +1179,7 @@ function launchfusioneditor(arg, app) {
 		return
 	}
 	import('./svmr').then(p => {
-		p.svmrparseinput(arg.fusioneditor, app.error0, genomeobj, app.holder0, app.hostURL, arg.jwt)
+		p.svmrparseinput(arg.fusioneditor, app.error0, genomeobj, app.holder0, app.hostURL)
 	})
 }
 
@@ -1203,7 +1191,7 @@ async function launchSelectGenomeWithTklst(arg, app) {
 function launchmavb(arg, app) {
 	if (arg.mavolcanoplot.uionly) {
 		import('./mavb').then(p => {
-			p.mavbui(app.genomes, app.hostURL, arg.jwt, app.holder0, app.sandbox_header)
+			p.mavbui(app.genomes, app.hostURL, app.holder0, app.sandbox_header)
 		})
 		return
 	}
@@ -1215,7 +1203,7 @@ function launchmavb(arg, app) {
 	arg.mavolcanoplot.hostURL = app.hostURL
 	arg.mavolcanoplot.genome = genomeobj
 	import('./mavb').then(p => {
-		p.mavbparseinput(arg.mavolcanoplot, app.error0, app.holder0, arg.jwt)
+		p.mavbparseinput(arg.mavolcanoplot, app.error0, app.holder0)
 	})
 }
 
@@ -1249,7 +1237,7 @@ function launchmaftimeline(arg, app) {
 function launchJunctionbyMatrix(arg, app) {
 	if (arg.junctionbymatrix.uionly) {
 		import('./block.tk.junction.textmatrixui').then(p => {
-			p.default(app.genomes, app.hostURL, arg.jwt, app.holder0)
+			p.default(app.genomes, app.hostURL, app.holder0)
 		})
 	}
 }

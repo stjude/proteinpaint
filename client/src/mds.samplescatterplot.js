@@ -1765,7 +1765,6 @@ function make_sample_matrix(args) {
 		ismutation_allsymbolic: true,
 		hostURL: sessionStorage.getItem('hostURL') || '',
 		limitbysamplesetgroup: { samples },
-		jwt: sessionStorage.getItem('jwt') || '',
 		holder: holder.append('div').style('margin', '20px')
 	}
 
@@ -1781,7 +1780,6 @@ function launch_singlesample(p) {
 	const arg = {
 		genome: obj.genome,
 		hostURL: sessionStorage.getItem('hostURL') || '',
-		jwt: sessionStorage.getItem('jwt') || '',
 		holder: holder,
 		chr: obj.genome.defaultcoord.chr,
 		start: obj.genome.defaultcoord.start,

@@ -20,7 +20,6 @@ get_tklst()
 export async function parse(arg) {
 	/*
 arg
-	.jwt
 	.genomes{}
 	.hostURL
 	.variantPageCall_snv
@@ -379,8 +378,7 @@ upon error, throw err message as a string
 				file: urlp.get('mavbfile')
 			},
 			() => {},
-			arg.holder,
-			arg.jwt
+			arg.holder
 		)
 		return
 	}
@@ -398,8 +396,7 @@ upon error, throw err message as a string
 				url: urlp.get('mavburl')
 			},
 			() => {},
-			arg.holder,
-			arg.jwt
+			arg.holder
 		)
 		return
 	}
@@ -446,7 +443,6 @@ upon error, throw err message as a string
 		const par = {
 			nobox: 1,
 			hostURL: arg.hostURL,
-			jwt: arg.jwt,
 			holder: arg.holder,
 			genome: genomeobj,
 			dogtag: genomename,
@@ -638,7 +634,6 @@ upon error, throw err message as a string
 				v,
 				arg.holder,
 				arg.hostURL,
-				undefined, // jwt
 				false, // no show
 				arg.app || {
 					debugmode: arg.debugmode,

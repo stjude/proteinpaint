@@ -84,11 +84,10 @@ function getBucket(prod) {
 }
 
 export default class {
-	constructor(genome, atlst, items, filename, holder, hostURL, jwt) {
+	constructor(genome, atlst, items, filename, holder, hostURL) {
 		window.svmr = this
 
 		this.hostURL = hostURL
-		this.jwt = jwt
 		this.id = Math.random()
 		this.items = items
 		this.genome = genome
@@ -484,7 +483,7 @@ for(const i of atlst) {
 			new Request(this.hostURL + '/isoformlst', {
 				method: 'POST',
 				headers: { 'content-type': 'application/json' },
-				body: JSON.stringify({ genome: this.genome.name, lst: newisoform, jwt: this.jwt })
+				body: JSON.stringify({ genome: this.genome.name, lst: newisoform })
 			})
 		)
 			.then(data => {
@@ -1510,8 +1509,7 @@ for(const i of atlst) {
 								pairlst: joinlst,
 								genome: this.genome,
 								holder: pane.body,
-								hostURL: this.hostURL,
-								jwt: this.jwt
+								hostURL: this.hostURL
 							}
 							import('./svgraph').then(p => {
 								p.default(par)
@@ -2498,8 +2496,7 @@ for(const i of atlst) {
 				genome: this.genome,
 				holder: td,
 				quiet: true,
-				hostURL: this.hostURL,
-				jwt: this.jwt
+				hostURL: this.hostURL
 			}
 			import('./svgraph').then(p => {
 				p.default(par)

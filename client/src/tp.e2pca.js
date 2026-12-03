@@ -10,7 +10,7 @@ and gene expression boxplot for categorized samples
 
 */
 
-export default function(cohort, folder) {
+export default function (cohort, folder) {
 	for (const obj of cohort.e2pca.list) {
 		const holder = folder
 			.append('div')
@@ -21,11 +21,7 @@ export default function(cohort, folder) {
 			holder.style('border', 'solid 1px #ededed')
 		}
 		if (obj.name) {
-			holder
-				.append('div')
-				.text(obj.name)
-				.style('background-color', '#f1f1f1')
-				.style('padding', '5px 10px')
+			holder.append('div').text(obj.name).style('background-color', '#f1f1f1').style('padding', '5px 10px')
 		}
 
 		/*
@@ -36,7 +32,7 @@ export default function(cohort, folder) {
 	*/
 		const toprow = holder.append('div').style('margin', '20px')
 
-		d3json(cohort.hostURL + '/textfile').post(JSON.stringify({ file: obj.vectorfile, jwt: cohort.jwt }), data => {
+		d3json(cohort.hostURL + '/textfile').post(JSON.stringify({ file: obj.vectorfile }), data => {
 			if (data.error) {
 				client.sayerror(holder, 'Error getting vector file: ' + data.error)
 				return
@@ -61,7 +57,6 @@ export default function(cohort, folder) {
 					holder: toprow,
 					numdata2plot: numdata2plot,
 					hostURL: cohort.hostURL,
-					jwt: cohort.jwt,
 					obj: obj,
 					callback: () => {
 						boxplot4sampleannotation(cohort, obj)
@@ -76,10 +71,7 @@ export default function(cohort, folder) {
 				*/
 					obj.boxplotdiv = holder.append('div')
 
-					const div = toprow
-						.append('div')
-						.style('display', 'inline-block')
-						.style('margin-left', '10px')
+					const div = toprow.append('div').style('display', 'inline-block').style('margin-left', '10px')
 					metadataselector4pca(cohort, obj, div)
 				}
 			})
@@ -239,11 +231,7 @@ function metadataselector4pca(cohort, obj, holder) {
 
 						// legend
 						obj.legendholder.selectAll('*').remove()
-						obj.legendholder
-							.append('div')
-							.style('margin-bottom', '5px')
-							.text(term.label)
-							.style('font-weight', 'bold')
+						obj.legendholder.append('div').style('margin-bottom', '5px').text(term.label).style('font-weight', 'bold')
 						for (const v of term.values) {
 							const row = obj.legendholder.append('div').style('margin-bottom', '3px')
 							row

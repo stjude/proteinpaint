@@ -439,7 +439,6 @@ async function loadStrawdata(tk: any, block: any): Promise<string | undefined> {
 	}
 
 	const par: any = {
-		jwt: block.jwt,
 		file: tk.file,
 		url: tk.url,
 		nmeth: tk.normalizationmethod,

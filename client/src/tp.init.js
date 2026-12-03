@@ -226,7 +226,7 @@ export function tpinit(cohort) {
 	return
 }
 
-export function loadstudycohort(genomes, file, holder, hostURL, jwt, noshow, app) {
+export function loadstudycohort(genomes, file, holder, hostURL, noshow, app) {
 	/*
 	tp entry point
 	app.js calls this to load a study json file from server
@@ -239,7 +239,7 @@ export function loadstudycohort(genomes, file, holder, hostURL, jwt, noshow, app
 	return fetch(hostURL + '/study', {
 		method: 'POST',
 		headers: { 'content-type': 'application/json' },
-		body: JSON.stringify({ file: file, jwt: jwt })
+		body: JSON.stringify({ file: file })
 	})
 		.then(res => res.json())
 		.then(data => {
@@ -267,7 +267,6 @@ export function loadstudycohort(genomes, file, holder, hostURL, jwt, noshow, app
 			}
 
 			cohort.genome = g
-			cohort.jwt = jwt
 
 			if (!data.flagset) {
 				wait.text('.flagset missing')

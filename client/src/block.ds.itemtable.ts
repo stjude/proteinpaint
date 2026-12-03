@@ -1198,7 +1198,6 @@ function tosvgraph(pairlst: any[], block: any, holder: any) {
 		}
 	}
 	const svarg = {
-		jwt: block.jwt,
 		hostURL: block.hostURL,
 		pairlst: pairlst,
 		genome: block.genome,
@@ -2460,7 +2459,6 @@ export function query_vcfcohorttrack(m: any, tk: any, block: any): Promise<any> 
 			}
 
 			const par = {
-				jwt: block.jwt,
 				file: vobj.file,
 				url: vobj.url,
 				indexURL: vobj.indexURL,
@@ -2501,7 +2499,6 @@ export function query_vcfcohorttrack(m: any, tk: any, block: any): Promise<any> 
 		.then(() => {
 			// fetch sample data from cohort vcf
 			const par = {
-				jwt: block.jwt,
 				file: vobj.file,
 				url: vobj.url,
 				indexURL: vobj.indexURL,

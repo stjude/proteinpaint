@@ -108,7 +108,6 @@ function initblocktrack(jdv, spobj) {
 		client.first_genetrack_tolist(jdv.genome, lst)
 		const param = {
 			hostURL: jdv.hostURL,
-			jwt: jdv.jwt,
 			holder: spobj.ui.column2,
 			genome: jdv.genome,
 			chr: jdv.genome.defaultcoord.chr,

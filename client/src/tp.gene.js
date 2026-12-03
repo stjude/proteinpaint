@@ -802,7 +802,6 @@ export default function (cohort, ds2clst, butt, folder, defaulthide, host) {
 			}
 			blockinit({
 				hostURL: hostURL,
-				jwt: cohort.jwt,
 				holder: pane.body,
 				genome: cohort.genome,
 				query: isoform,
@@ -817,7 +816,6 @@ export default function (cohort, ds2clst, butt, folder, defaulthide, host) {
 				genome: cohort.genome.name,
 				loadgeneexpressionfromofficialds: cohort.loadgeneexpressionfromofficialds,
 				hostURL: cohort.hostURL,
-				jwt: cohort.jwt,
 				x: 1000,
 				y: 80
 			})

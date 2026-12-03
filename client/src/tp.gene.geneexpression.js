@@ -39,8 +39,7 @@ arg
 				genome: arg.genome,
 				dsname: arg.loadgeneexpressionfromofficialds.dataset,
 				expressiononly: 1,
-				genename: arg.gene,
-				jwt: arg.jwt
+				genename: arg.gene
 			}
 			return fetch(
 				new Request(arg.hostURL + '/dsdata', {

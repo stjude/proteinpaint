@@ -1259,9 +1259,9 @@ export function tooltip_multi_vcfdense(g, tk, block) {
 								.slice(0, 6)
 								.map(i => i.sampleobj.name)
 								.join('<br>') +
-							'<br><i>... and ' +
-							(m.sampledata.length - 6) +
-							' more samples</i>'
+						  '<br><i>... and ' +
+						  (m.sampledata.length - 6) +
+						  ' more samples</i>'
 						: m.sampledata.map(i => i.sampleobj.name).join('<br>')
 			})
 
@@ -2100,7 +2100,6 @@ function may_show_matrixbutton(samplegroup, tk, block) {
 					debugmode: block.debugmode,
 					genome: block.genome,
 					hostURL: block.hostURL,
-					jwt: block.jwt,
 					holder: pane.body.append('div').style('margin', '20px')
 				}
 
@@ -2202,7 +2201,6 @@ export async function make_svgraph(p, holder) {
 		wait.remove()
 
 		const svarg = {
-			//jwt: p.block.jwt,
 			//hostURL: p.block.hostURL,
 			pairlst: [svpair],
 			genome: p.block.genome,

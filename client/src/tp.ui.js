@@ -31,8 +31,6 @@ export default async function tpui(cohort, holder, hostURL, app = { callbacks: {
 
 	if (!('hostURL' in cohort)) cohort.hostURL = hostURL
 
-	// cohort already has jwt
-
 	// all data parsed
 	if (cohort.headerhtml) {
 		holder.append('div').html(cohort.headerhtml)
@@ -355,7 +353,6 @@ if(cohort.variantgene) {
 				debugmode: debugmode,
 				dogtag: cohort.genome.name,
 				hostURL: hostURL,
-				jwt: cohort.jwt,
 				cohort: cohort,
 				nobox: cohort.browserview.nobox,
 				datasetqueries: cohort.browserview.datasetqueries,

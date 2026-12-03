@@ -20,7 +20,7 @@ e2pca_genesearchui()
 
 const dullcolor = '#ccc'
 
-export function e2pca_inputui(hostURL, jwt) {
+export function e2pca_inputui(hostURL) {
 	const pane = client.newpane({ x: 100, y: 100 })
 	pane.header.text('PCA - expression plot')
 	const butrow = pane.body.append('div').style('margin', '20px')
@@ -53,7 +53,7 @@ export function e2pca_inputui(hostURL, jwt) {
 				div.text('No db file')
 				return
 			}
-			d3json(hostURL + '/textfile').post(JSON.stringify({ file: filepca, jwt: jwt }), data => {
+			d3json(hostURL + '/textfile').post(JSON.stringify({ file: filepca }), data => {
 				if (data.error) {
 					div.text('Error getting file: ' + data.error)
 					return
@@ -72,7 +72,6 @@ export function e2pca_inputui(hostURL, jwt) {
 					holder: div.append('div'),
 					numdata2plot: numdata2plot,
 					hostURL: hostURL,
-					jwt: jwt,
 					obj: {
 						dbfile: filedb
 					}
@@ -222,11 +221,7 @@ where numdata2plot scopes sample circles for coloring by gene numeric value
 	const xaxisg = svg.append('g')
 	const yaxisg = svg.append('g')
 	const dotg = svg.append('g')
-	const dots = dotg
-		.selectAll()
-		.data(samples)
-		.enter()
-		.append('g')
+	const dots = dotg.selectAll().data(samples).enter().append('g')
 	const circles = dots
 		.append('circle')
 		.attr('fill', '#aaa')
@@ -385,7 +380,7 @@ where numdata2plot scopes sample circles for coloring by gene numeric value
 		})
 
 		// move colored dots to foreground
-		dots.each(function(d) {
+		dots.each(function (d) {
 			if (d.value != undefined) {
 				this.parentNode.appendChild(this)
 			}
@@ -420,10 +415,7 @@ where numdata2plot scopes sample circles for coloring by gene numeric value
 				usezscore = !usezscore
 				numdata2plot(data, genename)
 			})
-		row
-			.append('label')
-			.attr('for', id)
-			.text('apply Z-score')
+		row.append('label').attr('for', id).text('apply Z-score')
 	}
 	return [null, numdata2plot]
 }
@@ -440,10 +432,7 @@ export function e2pca_genesearchui(arg) {
 	resulting gene expression data will be attached to .obj
 	*/
 
-	const geneta = arg.holder
-		.append('input')
-		.attr('placeholder', 'search gene')
-		.attr('padding-right', '20px')
+	const geneta = arg.holder.append('input').attr('placeholder', 'search gene').attr('padding-right', '20px')
 	const genesearchsays = arg.holder.append('span')
 
 	geneta.on('keyup', event => {
@@ -454,7 +443,7 @@ export function e2pca_genesearchui(arg) {
 		geneta.property('value', '')
 
 		d3json(arg.hostURL + '/dbdata').post(
-			JSON.stringify({ db: arg.obj.dbfile, tablename: 'data', keyname: 'gene', key: gene.toLowerCase(), jwt: arg.jwt }),
+			JSON.stringify({ db: arg.obj.dbfile, tablename: 'data', keyname: 'gene', key: gene.toLowerCase() }),
 			data => {
 				if (data.error) {
 					genesearchsays.text('error getting data: ' + data.error)

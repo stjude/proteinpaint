@@ -173,7 +173,6 @@ async function dstkload_fromclientdata(tk, block) {
 		if (tk.ds.dbexpression && (!tk.eplst || tk.eplst.length == 0)) {
 			// custom expression set
 			const par = {
-				jwt: block.jwt,
 				db: tk.ds.dbexpression.dbfile,
 				tablename: tk.ds.dbexpression.tablename,
 				keyname: tk.ds.dbexpression.keyname,
