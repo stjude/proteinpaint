@@ -383,24 +383,6 @@ upon error, throw err message as a string
 		return
 	}
 
-	if (urlp.has('mavburl')) {
-		if (!urlp.has('genome')) throw '"genome" is required for "mavb"'
-		const genomename = urlp.get('genome')
-		const genome = arg.genomes[genomename]
-		if (!genome) throw 'invalid genome: ' + genomename
-		const _ = await import('./mavb')
-		_.mavbparseinput(
-			{
-				genome,
-				hostURL: arg.hostURL,
-				url: urlp.get('mavburl')
-			},
-			() => {},
-			arg.holder
-		)
-		return
-	}
-
 	//////////// legacy, replaced by sampleScatter (just need to support adhoc data), kept for existing views on vizcom
 	if (urlp.has('scatterplot')) {
 		if (!urlp.has('genome')) throw '"genome" is required for "scatterplot"'
@@ -409,10 +391,8 @@ upon error, throw err message as a string
 		if (!genome) throw 'invalid genome: ' + genomename
 
 		let plot_data
-		if (urlp.has('mdsjson') || urlp.has('mdsjsonurl')) {
-			const url_str = urlp.get('mdsjsonurl')
-			const file_str = urlp.get('mdsjson')
-			plot_data = await mdsjson.get_scatterplot_data(file_str, url_str)
+		if (urlp.has('mdsjson')) {
+			plot_data = await mdsjson.get_scatterplot_data(urlp.get('mdsjson'))
 		}
 		if (urlp.has('tsnejson')) {
 			const file_str = urlp.get('tsnejson')
@@ -789,11 +769,8 @@ export async function mayGetTkobj(key, value, urlp, genomeobj) {
 		return tks
 	}
 
-	if (key == 'mdsjson' || key == 'mdsjsonurl') {
-		let url_str, file_str
-		if (key == 'mdsjson') file_str = value
-		else url_str = value
-		return await mdsjson.init_mdsjson(file_str, url_str)
+	if (key == 'mdsjson') {
+		return await mdsjson.init_mdsjson(value)
 	}
 
 	if (key == 'tkjsonfile') {
@@ -986,6 +963,7 @@ export async function mayGetTkobj(key, value, urlp, genomeobj) {
 		return tks
 	}
 	/*
+		// DEAD-FEATURE(legacy-vcf-track): the vcffile and vcfurl parameters create type:'vcf' tracks
 	if (urlp.has('vcffile')) {
 		const lst = urlp.get('vcffile').split(',')
 		for (let i = 0; i < lst.length; i += 2) {

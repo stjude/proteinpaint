@@ -56,6 +56,7 @@ export function tpinit(cohort) {
 		if (!config.type) {
 			return '.config.type missing for assay "' + assayname + '"'
 		}
+		// DEAD-FEATURE(legacy-vcf-track): vcf assays become tracks that can no longer load data
 		if (config.type.toLowerCase() == 'vcf') {
 			config.type = client.tkt.ds
 			config.isvcf = true
@@ -141,6 +142,7 @@ export function tpinit(cohort) {
 						// no name
 						tk.name = pn + (st == pn ? '' : ' ' + st) + ' ' + assayname
 					}
+					// DEAD-FEATURE(legacy-vcf-track): see vcf2dstk()
 					if (config.isvcf) {
 						const [err, tk2] = vcf2dstk({
 							name: tk.name,
@@ -476,6 +478,7 @@ function parse_browserview(cohort) {
 						}
 					}
 				}
+				// DEAD-FEATURE(legacy-vcf-track): see vcf2dstk()
 				if (combinetk.isvcf) {
 					// gather vcf tracks into ds
 					combinetk.ds = {

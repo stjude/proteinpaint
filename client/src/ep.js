@@ -882,47 +882,6 @@ arg
 
 function showgene(ep, name) {
 	// not in use
-	// see if its dataset has custom expression db
-	const ds = ep.genome.datasets[ep.dsname]
-	if (ds.dbexpression) {
-		// has custom expression db
-		const par = {
-			db: ds.dbexpression.dbfile,
-			tablename: ds.dbexpression.tablename,
-			keyname: ds.dbexpression.keyname,
-			key: name
-		}
-		client
-			.dofetch3('dbdata', { method: 'POST', body: par })
-			.then(data => {
-				if (data.error) throw { message: data.error }
-				if (ds.dbexpression.tidy) {
-					ds.dbexpression.tidy(data.rows)
-				}
-				const p = ep.pane.pane.node().getBoundingClientRect()
-				new EPaint({
-					hostURL: ep.hostURL,
-					data: data.rows,
-					expp: ep.p,
-					presize: {
-						x: p.left + 30,
-						y: p.top + 50,
-						width: ep.width,
-						height: ep.height
-					},
-					genome: ep.genome,
-					dsname: ep.dsname,
-					genename: name,
-					samplecart: ep.samplecart
-				})
-			})
-			.catch(err => {
-				window.alert(err.message)
-				if (err.stack) console.log(err.stack)
-			})
-		return
-	}
-
 	// server-configed, no db info exposed
 	client
 		.dofetch3('dsdata', {

@@ -808,6 +808,7 @@ export class Block {
 				const hidden = pre_tk.hidden
 				delete pre_tk.hidden
 
+				// DEAD-FEATURE(legacy-vcf-track): type:'vcf' tracks can no longer load data
 				if (pre_tk.type == 'vcf') {
 					// convert vcf to dstk, this is duplicated in tk.menu
 					const [err, dstk] = vcf2dstk(pre_tk)

@@ -1007,9 +1007,9 @@ async function launchblock(arg, app) {
 		for (const t of arg.tracks) {
 			if (t.type == client.tkt.mds3 && t.dslabel) continue // is an official mds3, do not flag as custom
 
-			if (t.mdsjsonfile || t.mdsjsonurl) {
+			if (t.mdsjsonfile) {
 				try {
-					const tks = await init_mdsjson(t.mdsjsonfile, t.mdsjsonurl)
+					const tks = await init_mdsjson(t.mdsjsonfile)
 					arg.tracks = arg.tracks.filter(tk => tk != t)
 					arg.tracks.push(...tks)
 				} catch (e) {

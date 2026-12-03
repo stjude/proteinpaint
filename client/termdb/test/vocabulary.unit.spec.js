@@ -158,7 +158,7 @@ tape('getVocabFromSamplesArray() does not pollute Object.prototype', test => {
 	test.timeoutAfter(100)
 	test.plan(4)
 
-	// simulates a mdsjsonurl-supplied analysisdata.samples entry with sample name "__proto__"
+	// simulates a mdsjson-supplied analysisdata.samples entry with sample name "__proto__"
 	// (code-scanning #146); JSON.parse (not an object literal) so "__proto__" lands as a
 	// regular own key, matching what a real attacker JSON payload produces
 	const samplesWithProtoName = JSON.parse('[{"sample":"__proto__","s":{"a":"payload"}}]')

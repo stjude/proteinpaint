@@ -48,7 +48,7 @@ export function q_to_param(q) {
 
 export function getVocabFromSamplesArray({ samples, sample_attributes }) {
 	// sample names and attribute keys below come from attacker-reachable data
-	// (mdsjsonurl, tabular_data, embedder args); use null-prototype objects so a
+	// (mdsjson, tabular_data, embedder args); use null-prototype objects so a
 	// name/key of "__proto__"/"constructor" cannot pollute Object.prototype
 	const terms = Object.create(null)
 	terms.__root = {

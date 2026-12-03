@@ -82,6 +82,7 @@ export async function dstkload(tk, block) {
 		}
 		delete tk.viewrangeupperlimit_above
 
+		// DEAD-FEATURE(legacy-vcf-track): tk.isvcf tracks can only show the loadvcftk() error
 		if (tk.isvcf) {
 			/* is one or a set of vcf tracks
 			in this case won't require tk.ds (should be undefined)
@@ -169,29 +170,6 @@ async function dstkload_fromclientdata(tk, block) {
 			}
 		} else {
 			throw 'No data from ' + tk.ds.label + ' for ' + block.usegm.name
-		}
-		if (tk.ds.dbexpression && (!tk.eplst || tk.eplst.length == 0)) {
-			// custom expression set
-			const par = {
-				db: tk.ds.dbexpression.dbfile,
-				tablename: tk.ds.dbexpression.tablename,
-				keyname: tk.ds.dbexpression.keyname,
-				key: block.usegm.name
-			}
-			const data = await client.dofetch2('dbdata', { method: 'POST', body: JSON.stringify(par) })
-			if (data.error) throw data.error
-			if (!tk.eplst) tk.eplst = []
-			if (tk.ds.dbexpression.tidy) tk.ds.dbexpression.tidy(data.rows)
-			const eparg = {
-				data: data.rows,
-				expp: tk.ds.dbexpression.config,
-				block,
-				genome: block.genome,
-				genename: block.usegm.name,
-				dsname: tk.ds.label
-			}
-			const p = await import('./ep')
-			tk.eplst.push(new p.default(eparg))
 		}
 	} else {
 		// genomic view
@@ -386,6 +364,7 @@ export function load2tk(datalst, block, tk) {
 			eploaders.push(dsqueryresult_geneexpression(dat, tk, block))
 			continue
 		}
+		// DEAD-FEATURE(legacy-vcf-track): data with a vcfid came from the removed vcf route
 		if (dat.vcfid) {
 			// single vcf
 			vcftk.data2tk(dat, tk, block)
@@ -3265,11 +3244,7 @@ export function mlst_pretreat(tk, block, originhidden) {
 			}
 			if (hiddenattrcount > 0) {
 				// there are indeed hidden attributes, so commence filtering
-				if (tk.ds.vcfcohorttrack) {
-					/*
-					slim matrix
-					*/
-				} else if (m.sampledata) {
+				if (m.sampledata) {
 					/*
 					loaded from multi-sample vcf
 					*/

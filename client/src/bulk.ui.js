@@ -430,18 +430,6 @@ export function bulkin(p, callback = null) {
 		}
 		flag.genome.datasets[dsname] = dsc
 		cohort.dsset[dsname] = dsc
-		if (cohort.dbexpression) {
-			if (cohort.dbexpression.tidy) {
-				try {
-					cohort.dbexpression.tidy = new Function(...cohort.dbexpression.tidy)
-				} catch (e) {
-					err('invalid JavaScript for dbexpression.tidy')
-					// disable whole thing
-					delete cohort.dbexpression
-				}
-			}
-			dsc.dbexpression = cohort.dbexpression
-		}
 		if (hasdisease) {
 			dsc.stratify = [
 				{
@@ -595,15 +583,6 @@ export function bulkembed(arg) {
 					})
 					tasks.push(task)
 				}
-				if (mset.snvindel_url) {
-					tasks.push(
-						client.dofetch('urltextfile', { url: mset.snvindel_url }).then(data => {
-							if (data.error) throw { message: 'cannot get snvindel file from url' }
-							const e = parse_snvindel(data.text, flag)
-							if (e) throw { message: 'error with snvindel file: ' + e }
-						})
-					)
-				}
 
 				if (mset.cnv) {
 					// not cached, since a data file may be large
@@ -615,16 +594,6 @@ export function bulkembed(arg) {
 					tasks.push(task)
 				}
 
-				if (mset.cnv_url) {
-					tasks.push(
-						client.dofetch('urltextfile', { url: mset.cnv_url }).then(data => {
-							if (data.error) throw { message: 'cannot get cnv file from url' }
-							const e = parse_cnv(data.text, flag)
-							if (e) throw { message: 'error with cnv file: ' + e }
-						})
-					)
-				}
-
 				if (mset.sv) {
 					// not cached, since a data file may be large
 					const task = client.dofetch2('textfile', { method: 'POST', body: { file: mset.sv } }).then(data => {
@@ -633,16 +602,6 @@ export function bulkembed(arg) {
 						if (e) throw { message: 'error with sv file: ' + e }
 					})
 					tasks.push(task)
-				}
-
-				if (mset.sv_url) {
-					tasks.push(
-						client.dofetch('urltextfile', { url: mset.sv_url }).then(data => {
-							if (data.error) throw { message: 'cannot get sv file from url' }
-							const e = parse_sv(data.text, flag)
-							if (e) throw { message: 'error with sv file: ' + e }
-						})
-					)
 				}
 
 				if (mset.fusion) {
@@ -673,16 +632,6 @@ export function bulkembed(arg) {
 					tasks.push(task)
 				}
 
-				if (mset.deletion_url) {
-					tasks.push(
-						client.dofetch('urltextfile', { url: mset.deletion_url }).then(data => {
-							if (data.error) throw { message: 'cannot get deletion file from url' }
-							const e = parse_del(data.text, flag)
-							if (e) throw { message: 'error with deletion file: ' + e }
-						})
-					)
-				}
-
 				if (mset.truncation) {
 					// not cached, since a data file may be large
 					const task = client.dofetch2('textfile', { method: 'POST', body: { file: mset.truncation } }).then(data => {
@@ -693,16 +642,6 @@ export function bulkembed(arg) {
 					tasks.push(task)
 				}
 
-				if (mset.truncation_url) {
-					tasks.push(
-						client.dofetch('urltextfile', { url: mset.truncation_url }).then(data => {
-							if (data.error) throw { message: 'cannot get truncation file from url' }
-							const e = parse_trunc(data.text, flag, false)
-							if (e) throw { message: 'error with truncation file: ' + e }
-						})
-					)
-				}
-
 				if (mset.itd) {
 					// not cached, since a data file may be large
 					const task = client.dofetch2('textfile', { method: 'POST', body: { file: mset.itd } }).then(data => {
@@ -711,16 +650,6 @@ export function bulkembed(arg) {
 						if (e) throw { message: 'error with itd file: ' + e }
 					})
 					tasks.push(task)
-				}
-
-				if (mset.itd_url) {
-					tasks.push(
-						client.dofetch('urltextfile', { url: mset.itd_url }).then(data => {
-							if (data.error) throw { message: 'cannot get itd file from url' }
-							const e = parse_itd(data.text, flag, false)
-							if (e) throw { message: 'error with itd file: ' + e }
-						})
-					)
 				}
 
 				const task2 = Promise.all(tasks).then(data => {

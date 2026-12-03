@@ -61,19 +61,12 @@ export function mavbparseinput(mavb, sayerror, holder) {
 		}
 		return
 	}
-	let route, body
-	if (mavb.url) {
-		route = 'urltextfile'
-		body = { url: mavb.url }
-		delete mavb.url
-	} else if (mavb.file) {
-		route = 'textfile'
-		body = { file: mavb.file }
-		delete mavb.file
-	} else {
-		sayerror('neither .input nor .url given for MA-Volcano plot')
+	if (!mavb.file) {
+		sayerror('neither .input nor .file given for MA-Volcano plot')
 		return
 	}
+	const body = { file: mavb.file }
+	delete mavb.file
 	const wait = holder
 		.append('div')
 		.style('margin', '20px')
@@ -83,7 +76,7 @@ export function mavbparseinput(mavb, sayerror, holder) {
 
 	// not cached, since a data file may be large
 	client
-		.dofetch2(route, { method: 'POST', body })
+		.dofetch2('textfile', { method: 'POST', body })
 		.then(data => {
 			if (data.error) throw { message: data.error }
 			if (!data.text) throw { message: 'no data loaded' }
