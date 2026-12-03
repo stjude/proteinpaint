@@ -25,6 +25,7 @@ export const routedTermTypes = new Set([
 	tt.SINGLECELL_NUMERIC_VALUE,
 	tt.SINGLECELL_CELLTYPE,
 	tt.PSEUDOBULK,
+	tt.LIGAND_RECEPTOR,
 	tt.TERM_COLLECTION,
 	tt.DNA_METHYLATION
 ])
@@ -114,6 +115,7 @@ export class TwRouter {
 			case tt.SINGLECELL_GENE_EXPRESSION:
 			case tt.SINGLECELL_NUMERIC_VALUE:
 			case tt.PSEUDOBULK:
+			case tt.LIGAND_RECEPTOR:
 			case 'dnaMethylation':
 				return await NumericBase.fill(tw, opts)
 

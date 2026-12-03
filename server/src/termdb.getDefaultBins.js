@@ -1,4 +1,10 @@
-import { SINGLECELL_GENE_EXPRESSION, SINGLECELL_NUMERIC_VALUE, PROTEOME_ABUNDANCE, PSEUDOBULK } from '#types'
+import {
+	SINGLECELL_GENE_EXPRESSION,
+	SINGLECELL_NUMERIC_VALUE,
+	PROTEOME_ABUNDANCE,
+	PSEUDOBULK,
+	LIGAND_RECEPTOR
+} from '#types'
 import initBinConfig from '#shared/termdb.initbinconfig.js'
 import { resolveSampleMapping } from './termdb.matrix.js'
 import { getSingleCellCellValues } from './singleCell/matrixData.ts'
@@ -83,8 +89,10 @@ export async function trigger_getDefaultBins(q, ds, res) {
 					? ds.queries?.proteome
 					: tw.term.type == PSEUDOBULK
 					? ds.queries?.singleCell?.pseudobulk
+					: tw.term.type == LIGAND_RECEPTOR
+					? ds.queries?.singleCell?.LR
 					: ds.queries?.[tw.term.type]
-			if (!queryHandler) throw `term type ${tw.term.type} not supported by this dataset`
+			if (!queryHandler?.get) throw `term type ${tw.term.type} not supported by this dataset`
 			// this cache ignores filter, can lead to misleading result caused by different filter usage; also assumes that filter is infinite and impossible to cache
 			//binsCache = ds.queries[tw.term.type][`${tw.term.type}2bins`]
 			//if (binsCache[tw.term.name]) return res.send(binsCache[tw.term.name])

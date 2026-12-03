@@ -17,6 +17,7 @@ import {
 	CATEGORICAL,
 	INTEGER,
 	JUNCTION,
+	LIGAND_RECEPTOR,
 	FLOAT,
 	SNP,
 	SNP_LIST,
@@ -89,6 +90,7 @@ export const typeGroup = {
 	[METABOLITE_INTENSITY]: TermTypeGroups.METABOLITE_INTENSITY,
 	[PROTEOME_ABUNDANCE]: TermTypeGroups.PROTEOME_ABUNDANCE,
 	[PSEUDOBULK]: TermTypeGroups.PSEUDOBULK,
+	[LIGAND_RECEPTOR]: TermTypeGroups.LIGAND_RECEPTOR,
 	[TERM_COLLECTION]: TermTypeGroups.TERM_COLLECTION,
 	[SINGLECELL_CELLTYPE]: TermTypeGroups.SINGLECELL_CELLTYPE,
 	[SINGLECELL_GENE_EXPRESSION]: TermTypeGroups.SINGLECELL_GENE_EXPRESSION,
@@ -109,6 +111,7 @@ const nonDictTypes = new Set([
 	METABOLITE_INTENSITY,
 	PROTEOME_ABUNDANCE,
 	PSEUDOBULK,
+	LIGAND_RECEPTOR,
 	SINGLECELL_CELLTYPE,
 	SINGLECELL_GENE_EXPRESSION,
 	SINGLECELL_NUMERIC_VALUE,
@@ -132,7 +135,8 @@ export const numericTypes = new Set([
 	SINGLECELL_GENE_EXPRESSION,
 	SINGLECELL_NUMERIC_VALUE,
 	DATE,
-	PSEUDOBULK
+	PSEUDOBULK,
+	LIGAND_RECEPTOR
 ])
 
 // dictionary numeric term types, exists in db tables, exclude non-dictionary term types
@@ -221,6 +225,10 @@ export function equals(t1: any, t2: any) {
 		case METABOLITE_INTENSITY:
 		case PROTEOME_ABUNDANCE:
 			return t1.name == t2.name
+		case LIGAND_RECEPTOR:
+			return (
+				t1.source == t2.source && t1.target == t2.target && t1.featureType == t2.featureType && t1.feature == t2.feature
+			)
 		case GENE_VARIANT:
 			return t1.gene == t2.gene || (t1.chr == t2.chr && t1.start == t2.start && t1.stop == t2.stop)
 
@@ -852,6 +860,7 @@ const typeMap: { [key: string]: string } = {
 	geneExpression: 'Gene Expression',
 	isoformExpression: 'Isoform Expression',
 	[JUNCTION]: 'Splice Junction',
+	[LIGAND_RECEPTOR]: 'Cell-Cell Communication',
 	ssGSEA: 'Geneset Expression',
 	dnaMethylation: 'DNA Methylation',
 	geneVariant: 'Gene Variant',

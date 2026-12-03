@@ -1,1 +1,2 @@
-
+Features:
+- New ligandReceptor term type: a cell-cell communication value of each sample for a pair of cell groups (an interaction, a pathway, or the number or sum over all interactions), read from the matrix files of ds.queries.singleCell.LR. It works in summary, scatter and survival plots and in filters when set in the plot state; it is not in the term search yet

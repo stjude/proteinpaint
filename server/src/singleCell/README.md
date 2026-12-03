@@ -184,8 +184,12 @@ the sample.
   `source`, `target`, `interaction`, `prob`, `pval` of its significant entries;
 - `groups`: optional label and color by group name. The order of its keys is the order in which
   the groups are shown;
-- `matrix`: optional HDF5 files of every sample by `source|target|feature`. They are only checked
-  to be readable; nothing reads them yet.
+- `matrix`: optional HDF5 files of every sample by `source|target|feature`, one per feature type
+  (`interaction`, `pathway`, `aggregate`). With them the dataset has `ligandReceptor` terms: a
+  term names a sender, a receiver, a feature type and a feature, which is one row of a matrix, and
+  `LR.get()` gives its values by sample as the getters of the other numeric non-dictionary terms
+  do. A term that names a row the matrix does not have is rejected. At startup the samples and
+  the row names of each file are checked against the group and interaction files.
 
 The groups have two levels. A sample has a subtype only together with its lineage, and a lineage
 is analysed on all of its cells pooled: its values are not a sum of the values of its subtypes. A

@@ -686,7 +686,10 @@ export function addNonDictionaryQueries(c, ds: Mds3, genome): void {
 				pvalueCutoff: LR.pvalueCutoff,
 				minCellsPerGroup: LR.minCellsPerGroup,
 				sampleCount: LR.sample2groups?.size || 0,
-				groups: LR.groupLst || []
+				groups: LR.groupLst || [],
+				// the feature types that ligandReceptor terms can be made of; none without a matrix
+				featureTypes: Object.keys(LR.matrixInfo || {}),
+				...(LR.get && getSampleTypesPayload(LR))
 			}
 		}
 		if (q.singleCell?.terms?.length) {

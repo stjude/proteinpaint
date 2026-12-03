@@ -47,6 +47,34 @@ tape('getDefaultBins routes pseudobulk through the nested single-cell query hand
 	test.end()
 })
 
+tape('getDefaultBins routes ligandReceptor through the nested single-cell query handler', async test => {
+	let receivedArgs
+	const get = async args => {
+		receivedArgs = args
+		return { term2sample2value: new Map([['lr-tw', { sample1: 0, sample2: 4 }]]) }
+	}
+	const q = {
+		tw: {
+			$id: 'lr-tw',
+			term: { type: 'ligandReceptor', source: 'B', target: 'M', featureType: 'aggregate', feature: 'count' },
+			q: { mode: 'discrete', type: 'regular-bin' }
+		}
+	}
+	let response
+	await trigger_getDefaultBins(q, { queries: { singleCell: { LR: { get } } } }, { send: v => (response = v) })
+	test.equal(receivedArgs.terms[0], q.tw, 'passes the term wrapper to the getter of the ligand-receptor query')
+	test.deepEqual([response.min, response.max], [0, 4], 'returns the range of the values')
+
+	// a dataset whose ligand-receptor query has no matrix has no getter
+	await trigger_getDefaultBins(q, { queries: { singleCell: { LR: {} } } }, { send: v => (response = v) })
+	test.equal(
+		response.error,
+		'term type ligandReceptor not supported by this dataset',
+		'returns an error when the query has no getter'
+	)
+	test.end()
+})
+
 tape('getDefaultBins rejects a reserved tw.$id before touching the single-cell bins cache', async test => {
 	const ds = {
 		queries: {

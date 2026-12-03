@@ -7,9 +7,15 @@ import type {
 	LRSampleGroup,
 	LRSampleRow
 } from '#types'
+import { LRFeatureTypes, LRAggregateFeatures } from '#types'
 import path from 'path'
 import serverconfig from '#src/serverconfig.js'
 import { read_file, file_is_readable } from '#src/utils.js'
+import { run_python } from '@sjcrh/proteinpaint-python'
+import { setQuerySampleTypes } from '#shared/terms.js'
+import { getH5samples } from '../utils/h5samples.ts'
+import { mayLimitSamples, normalizeSampleId } from '#src/mds3.filter.js'
+import { mayMapNonDictionaryData, id2sampleRef } from '#src/termdb.matrix.ts'
 
 /*
 ds.queries.singleCell.LR{}: ligand-receptor cell-cell communication of each sample, see the type SingleCellLR.
@@ -20,11 +26,16 @@ validateLR() runs on mds3.init(), from validate_query_singleCell(). It
    files stops the dataset from loading instead of showing wrong plots
 2. adds LR.interactions, LR.sample2groups, LR.groupLst
 3. adds LR.getSample(), which reads the result file of one sample
-
-The matrix files are only checked to be readable here; they are not used yet.
+4. with matrix files: validates their samples and items, adds LR.matrixInfo, the sample types of the query,
+   and LR.get(), which gives the values of ligandReceptor terms
 */
 
-const featureTypes: ReadonlySet<LRFeatureType> = new Set(['interaction', 'pathway', 'aggregate'])
+const featureTypes: ReadonlySet<string> = new Set(LRFeatureTypes)
+const aggregateFeatures: ReadonlySet<string> = new Set(LRAggregateFeatures)
+
+/** the values of matrix rows: item -> sample name -> value, null where the matrix has no number */
+type MatrixRows = { [item: string]: { [sample: string]: number | null } }
+type ReadMatrixRows = (file: string, items: string[]) => Promise<MatrixRows>
 
 /** separates the parts of a matrix item (source|target|feature), so it cannot be in a name */
 const ITEM_SEPARATOR = '|'
@@ -54,19 +65,37 @@ export async function validateLR(ds: any): Promise<void> {
 	LR.sample2groups = sample2groups
 	LR.groupLst = makeGroupLst(group2parent, LR.groups || {}, ds.label)
 
+	LR.matrixInfo = {}
+	const matrixSampleIds = new Set<number>()
 	for (const [featureType, file] of Object.entries(LR.matrix || {})) {
-		if (!featureTypes.has(featureType as LRFeatureType))
-			throw new Error(`singleCell.LR.matrix: unknown feature type ${featureType}`)
+		if (!featureTypes.has(featureType)) throw new Error(`singleCell.LR.matrix: unknown feature type ${featureType}`)
 		if (typeof file != 'string' || !file) throw new Error(`singleCell.LR.matrix.${featureType} must be a file path`)
+		const fullpath = path.join(serverconfig.tpmasterdir, file)
 		try {
-			await file_is_readable(path.join(serverconfig.tpmasterdir, file))
+			await file_is_readable(fullpath)
 		} catch (_) {
 			throw new Error(`singleCell.LR.matrix.${featureType}: file is not readable: ${file}`)
 		}
+		for (const sample of await getH5samples(fullpath)) {
+			if (!sample2groups.has(sample))
+				throw new Error(`singleCell.LR.matrix.${featureType}: sample ${sample} is not in the group file`)
+			matrixSampleIds.add(ds.cohort.termdb.q.sampleName2id(sample))
+		}
+		const items = await getH5samples(fullpath, 'item')
+		checkMatrixItems(featureType as LRFeatureType, items, group2parent, LR.interactions!)
+		LR.matrixInfo[featureType as LRFeatureType] = { file: fullpath, items: new Set(items) }
+	}
+	if (matrixSampleIds.size) {
+		// so that a term can state the sample types its values are on
+		setQuerySampleTypes(LR, matrixSampleIds, ds)
+		LR.get = makeLRGetter(ds)
 	}
 
 	console.log(
-		`${ds.label} singleCell.LR: ${sample2groups.size} samples, ${LR.groupLst.length} cell groups, ${LR.interactions.size} interactions`
+		`${ds.label} singleCell.LR: ${sample2groups.size} samples, ${LR.groupLst.length} cell groups, ${LR.interactions.size} interactions` +
+			Object.entries(LR.matrixInfo)
+				.map(([featureType, info]) => `, ${info.items.size} ${featureType} matrix rows`)
+				.join('')
 	)
 
 	LR.getSample = async (sample: string) => {
@@ -75,6 +104,114 @@ export async function validateLR(ds: any): Promise<void> {
 		if (!groups) return null
 		const text = await read_file(sampleFile(LR, sample))
 		return parseSampleResult(text, groups, LR.interactions!, sample)
+	}
+}
+
+/** the items (row names) of a matrix file, each source|target|feature. Throws on an item that does not
+agree with the group and interaction files, so that a term can only name a row that means what it says */
+export function checkMatrixItems(
+	featureType: LRFeatureType,
+	items: string[],
+	group2parent: Map<string, string | undefined>,
+	interactions: Map<string, LRInteraction>
+) {
+	const where = `singleCell.LR.matrix.${featureType}`
+	const hasSubtypes = new Set([...group2parent.values()].filter(Boolean))
+	const pathways = new Set([...interactions.values()].map(i => i.pathway))
+	const seen = new Set<string>()
+	for (const item of items) {
+		if (seen.has(item)) throw new Error(`${where}: duplicate item ${item}`)
+		seen.add(item)
+		const parts = item.split(ITEM_SEPARATOR)
+		if (parts.length != 3 || parts.includes('')) throw new Error(`${where}: item ${item} is not source|target|feature`)
+		const [source, target, feature] = parts
+		for (const group of [source, target]) {
+			if (!group2parent.has(group)) throw new Error(`${where}: ${group} of item ${item} is not a group`)
+		}
+		// the method was not run on a lineage that has subtypes together with a subtype
+		const subtype = [source, target].find(g => group2parent.get(g))
+		const split = [source, target].find(g => hasSubtypes.has(g))
+		if (subtype && split) throw new Error(`${where}: item ${item} pairs lineage ${split} with subtype ${subtype}`)
+		if (featureType == 'interaction' && !interactions.has(feature))
+			throw new Error(`${where}: unknown interaction in item ${item}`)
+		if (featureType == 'pathway' && !pathways.has(feature)) throw new Error(`${where}: unknown pathway in item ${item}`)
+		if (featureType == 'aggregate' && !aggregateFeatures.has(feature))
+			throw new Error(`${where}: the feature of item ${item} is not count or weight`)
+	}
+}
+
+/** the matrix item (row name) that a ligandReceptor term names. Throws when the term is not valid, or names
+a row that the matrix of its feature type does not have. A row is absent when the value is 0 or missing in
+every sample; it is not read as 0, because 0 and missing cannot be told apart without the row */
+export function termMatrixItem(term: any, LR: SingleCellLR): { file: string; item: string } {
+	if (!term || typeof term != 'object') throw new Error('ligandReceptor term is not an object')
+	for (const k of ['source', 'target', 'feature', 'featureType']) {
+		if (typeof term[k] != 'string' || !term[k]) throw new Error(`ligandReceptor term.${k} must be a non-empty string`)
+	}
+	// the feature type is from the request: only an own key of matrixInfo names a matrix
+	const info = Object.hasOwn(LR.matrixInfo || {}, term.featureType) ? LR.matrixInfo![term.featureType] : undefined
+	if (!info) throw new Error(`no ligand-receptor data of feature type ${term.featureType}`)
+	const item = [term.source, term.target, term.feature].join(ITEM_SEPARATOR)
+	if (!info.items.has(item)) throw new Error(`no ligand-receptor data for ${item}`)
+	return { file: info.file, item }
+}
+
+/** rows of a matrix file, read by readHDF5.py. It takes up to 1000 items in a call */
+async function readMatrixRows(file: string, items: string[]): Promise<MatrixRows> {
+	const result = JSON.parse(await run_python('readHDF5.py', JSON.stringify({ hdf5_file: file, query: items })))
+	const rows: MatrixRows = Object.create(null)
+	for (const item of items) {
+		const samples = result.query_output?.[item]?.samples
+		if (!samples) throw new Error(`no row for ${item} in ${file}`)
+		rows[item] = samples
+	}
+	return rows
+}
+
+/** LR.get(): the values of ligandReceptor terms by sample, under the contract of the other getters of
+numeric non-dictionary terms (e.g. pseudobulk.get()): term2sample2value is keyed by tw.$id.
+A sample has no value for a term when either cell group was not analysed in it, and 0 when both were and
+the feature was not significant.
+readRows: reads the matrix file; a test replaces it */
+export function makeLRGetter(ds: any, readRows: ReadMatrixRows = readMatrixRows) {
+	const LR: SingleCellLR = ds.queries.singleCell.LR
+	return async (param: { terms: any[]; filter?: any; filter0?: any; sampleMapping?: any; sampleTypes?: any }) => {
+		if (!Array.isArray(param.terms)) throw new Error('.terms[] not array')
+		// the items of each matrix file, so that a file is read once
+		const file2items = new Map<string, Set<string>>()
+		const twItems = param.terms.map(tw => {
+			const { file, item } = termMatrixItem(tw.term, LR)
+			if (!file2items.has(file)) file2items.set(file, new Set())
+			file2items.get(file)!.add(item)
+			return { tw, file, item }
+		})
+		const file2rows = new Map<string, MatrixRows>()
+		for (const [file, items] of file2items) file2rows.set(file, await readRows(file, [...items]))
+
+		const limitSamples = await mayLimitSamples(param, null, ds)
+		const term2sample2value = new Map()
+		const bySampleId = Object.create(null)
+		for (const { tw, file, item } of twItems) {
+			// null prototype: keyed by sample ids
+			const s2v = Object.create(null)
+			for (const [sampleName, value] of Object.entries(file2rows.get(file)![item])) {
+				if (!Number.isFinite(value)) continue // either group was not analysed in the sample
+				// validateLR() has checked that every sample of a matrix is a sample of the dataset
+				const sampleId = ds.cohort.termdb.q.sampleName2id(sampleName)
+				if (tw.term.sampleTypes?.length && !tw.term.sampleTypes.includes(ds.sampleId2Type.get(sampleId))) continue
+				s2v[sampleId] = value
+			}
+			const mappedValues = await mayMapNonDictionaryData(tw, { ...param, ds }, s2v)
+			const filteredValues = Object.create(null)
+			for (const [sid, value] of Object.entries(mappedValues)) {
+				if (limitSamples && !limitSamples.has(normalizeSampleId(sid))) continue
+				filteredValues[sid] = value
+				const ref = id2sampleRef(sid, ds)
+				if (ref) bySampleId[sid] = ref
+			}
+			if (Object.keys(filteredValues).length) term2sample2value.set(tw.$id, filteredValues)
+		}
+		return { term2sample2value, byTermId: {}, bySampleId }
 	}
 }
 

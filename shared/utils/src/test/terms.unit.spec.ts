@@ -263,6 +263,18 @@ tape('trimGvTermsForSave(): leaves other term types alone', t => {
 	t.end()
 })
 
+tape('equals(): ligandReceptor terms', t => {
+	const lr = { type: TermTypes.LIGAND_RECEPTOR, source: 'B', target: 'M', featureType: 'pathway', feature: 'MIF' }
+	t.ok(equals(lr, { ...lr, name: 'another name' }), 'the same pair of groups and feature are the same term')
+	t.notOk(equals(lr, { ...lr, source: 'M', target: 'B' }), 'the two directions of a pair are different terms')
+	t.notOk(equals(lr, { ...lr, feature: 'CD99' }), 'different features of a pair are different terms')
+	t.notOk(
+		equals(lr, { ...lr, featureType: 'interaction' }),
+		'a pathway and an interaction of the same name are different terms'
+	)
+	t.end()
+})
+
 tape('equals(): junction terms', t => {
 	const j = { type: TermTypes.JUNCTION, chr: 'chr1', start: 100, stop: 200, strand: '+' }
 	t.ok(equals(j, { ...j }), 'the read counts of a junction are the same term')

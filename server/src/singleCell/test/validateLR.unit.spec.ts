@@ -3,7 +3,17 @@ import fs from 'fs/promises'
 import os from 'os'
 import path from 'path'
 import serverconfig from '#src/serverconfig.js'
-import { validateLR, parseTsv, parseInteractions, parseGroups, makeGroupLst, parseSampleResult } from '../validateLR.ts'
+import {
+	validateLR,
+	parseTsv,
+	parseInteractions,
+	parseGroups,
+	makeGroupLst,
+	parseSampleResult,
+	checkMatrixItems,
+	termMatrixItem,
+	makeLRGetter
+} from '../validateLR.ts'
 import { SINGLECELL_LR_PLOT_NAME as LR_PLOT_NAME } from '#types'
 import { validate_query_singleCell } from '../samplesRoute.ts'
 import { init, validTermdbSingleCellLRRequest } from '../lrRoute.ts'
@@ -16,6 +26,9 @@ import { init, validTermdbSingleCellLRRequest } from '../lrRoute.ts'
  *  - parseGroups(): rejects a group file that breaks the hierarchy
  *  - makeGroupLst(): order and display settings
  *  - parseSampleResult()
+ *  - checkMatrixItems(): the row names of a matrix file
+ *  - termMatrixItem(): the row that a term names
+ *  - makeLRGetter(): the values of terms by sample
  *  - validateLR(): adds the getter and the lookups
  *  - validateLR(): rejects bad settings and files
  *  - validate_query_singleCell(): a sample with only a ligand-receptor result is a single-cell sample
@@ -275,6 +288,160 @@ tape('parseSampleResult()', test => {
 	test.end()
 })
 
+tape('checkMatrixItems(): the row names of a matrix file', test => {
+	const interactions = parseInteractions(parseTsv(interactionsTsv, 'x'))
+	const { group2parent } = parseGroups(parseTsv(groupsTsv, 'x'))
+	const check = (featureType, items: string[]) => () => checkMatrixItems(featureType, items, group2parent, interactions)
+	test.doesNotThrow(
+		check('interaction', ['B|M|MIF_CD74_CD44', 'CD4|B|CD99_CD99', 'T|B|CD99_CD99']),
+		'should accept interactions between two lineages, and between a subtype and a lineage without subtypes'
+	)
+	test.doesNotThrow(check('pathway', ['B|M|MIF', 'CD4|CD8|CD99']), 'should accept the pathways of the interactions')
+	test.doesNotThrow(check('aggregate', ['B|M|count', 'B|M|weight']), 'should accept the count and the weight of a pair')
+	const bad: [any, string, string, string][] = [
+		['pathway', 'B|MIF', 'is not source|target|feature', 'an item of two parts'],
+		['pathway', 'B|M|MIF|x', 'is not source|target|feature', 'an item of four parts'],
+		['pathway', 'B|M|', 'is not source|target|feature', 'an item with a blank part'],
+		['pathway', 'B|Nk|MIF', 'Nk of item B|Nk|MIF is not a group', 'a group that is not in the group file'],
+		['pathway', 'T|CD4|MIF', 'pairs lineage T with subtype CD4', 'a lineage that has subtypes with a subtype'],
+		['pathway', 'CD8|T|MIF', 'pairs lineage T with subtype CD8', 'a subtype with a lineage that has subtypes'],
+		['interaction', 'B|M|MIF', 'unknown interaction', 'an interaction that is not in the interaction file'],
+		['pathway', 'B|M|CD99_CD99', 'unknown pathway', 'a pathway that no interaction has'],
+		['aggregate', 'B|M|MIF', 'is not count or weight', 'an aggregate feature other than count and weight']
+	]
+	for (const [featureType, item, expected, what] of bad)
+		throwsWith(test, check(featureType, [item]), expected, `should reject ${what}`)
+	throwsWith(test, check('pathway', ['B|M|MIF', 'B|M|MIF']), 'duplicate item B|M|MIF', 'should reject a duplicate item')
+	test.end()
+})
+
+/** a ds whose ligand-receptor query has a pathway and an aggregate matrix, as validateLR() leaves it */
+function dsWithMatrix() {
+	const sample2id = new Map([
+		['S1', 1],
+		['S2', 2],
+		['S3', 3]
+	])
+	return {
+		label: 'test',
+		// samples 1 and 2 are of one type, sample 3 of another
+		sampleId2Type: new Map([
+			[1, 2],
+			[2, 2],
+			[3, 3]
+		]),
+		queries: {
+			singleCell: {
+				LR: {
+					matrixInfo: {
+						pathway: { file: '/tp/pathway.h5', items: new Set(['B|M|MIF', 'M|B|MIF']) },
+						aggregate: { file: '/tp/aggregate.h5', items: new Set(['B|M|count']) }
+					}
+				}
+			}
+		},
+		cohort: { termdb: { q: { sampleName2id: name => sample2id.get(name), id2sampleName: id => `S${id}` } } }
+	} as any
+}
+const lrTerm = (source, target, featureType, feature, more = {}) => ({
+	type: 'ligandReceptor',
+	source,
+	target,
+	featureType,
+	feature,
+	...more
+})
+
+tape('termMatrixItem(): the row that a term names', test => {
+	const LR = dsWithMatrix().queries.singleCell.LR
+	test.deepEqual(
+		termMatrixItem(lrTerm('B', 'M', 'pathway', 'MIF'), LR),
+		{ file: '/tp/pathway.h5', item: 'B|M|MIF' },
+		'should give the file of the feature type and the item of the pair and feature'
+	)
+	const bad: [any, string, string][] = [
+		[null, 'term is not an object', 'a term that is not an object'],
+		[lrTerm('B', '', 'pathway', 'MIF'), 'term.target must be', 'a blank group'],
+		[lrTerm('B', 'M', 'pathway', ['MIF']), 'term.feature must be', 'a feature that is not a string'],
+		[
+			lrTerm('B', 'M', 'interaction', 'MIF'),
+			'no ligand-receptor data of feature type interaction',
+			'a type without a matrix'
+		],
+		[lrTerm('B', 'M', 'toString', 'MIF'), 'no ligand-receptor data of feature type toString', 'an inherited key'],
+		[
+			lrTerm('B', 'M', 'pathway', 'CD99'),
+			'no ligand-receptor data for B|M|CD99',
+			'a row that the matrix does not have'
+		],
+		[lrTerm('B|M', 'MIF', 'pathway', 'x'), 'no ligand-receptor data for B|M|MIF|x', 'a separator in a group name']
+	]
+	for (const [term, expected, what] of bad)
+		throwsWith(test, () => termMatrixItem(term, LR), expected, `should reject ${what}`)
+	test.end()
+})
+
+tape('makeLRGetter(): the values of terms by sample', async test => {
+	const ds = dsWithMatrix()
+	const reads: { file: string; items: string[] }[] = []
+	const rows = {
+		'B|M|MIF': { S1: 0.25, S2: 0, S3: null },
+		'M|B|MIF': { S1: null, S2: 0.1, S3: 0.2 },
+		'B|M|count': { S1: 3, S2: 0, S3: null }
+	}
+	const get = makeLRGetter(ds, async (file, items) => {
+		reads.push({ file, items })
+		return Object.fromEntries(items.map(item => [item, rows[item]]))
+	})
+	const tw = (id, term) => ({ $id: id, term, q: { mode: 'continuous' } })
+	const data = await get({
+		terms: [
+			tw('a', lrTerm('B', 'M', 'pathway', 'MIF')),
+			tw('b', lrTerm('M', 'B', 'pathway', 'MIF')),
+			tw('c', lrTerm('B', 'M', 'aggregate', 'count')),
+			tw('d', lrTerm('M', 'B', 'pathway', 'MIF', { sampleTypes: [3] }))
+		]
+	})
+	test.deepEqual(
+		{ ...data.term2sample2value.get('a') },
+		{ 1: 0.25, 2: 0 },
+		'should key values by tw.$id and sample id, keep a value of 0, and leave out a sample without a number'
+	)
+	test.deepEqual({ ...data.term2sample2value.get('b') }, { 2: 0.1, 3: 0.2 }, 'should give the row of each term')
+	test.deepEqual({ ...data.term2sample2value.get('c') }, { 1: 3, 2: 0 }, 'should read a term of another feature type')
+	test.deepEqual({ ...data.term2sample2value.get('d') }, { 3: 0.2 }, 'should limit a term to its sample types')
+	test.deepEqual(
+		reads,
+		[
+			{ file: '/tp/pathway.h5', items: ['B|M|MIF', 'M|B|MIF'] },
+			{ file: '/tp/aggregate.h5', items: ['B|M|count'] }
+		],
+		'should read each file once, with the distinct items of its terms'
+	)
+	test.deepEqual(
+		Object.keys(data.bySampleId).sort(),
+		['1', '2', '3'],
+		'should give the refs of the samples with a value'
+	)
+
+	const limited = await get({ terms: [tw('a', lrTerm('B', 'M', 'pathway', 'MIF'))], sampleTypes: [3] })
+	test.equal(
+		limited.term2sample2value.has('a'),
+		false,
+		'should leave out a term without a value in the requested sample types'
+	)
+
+	await rejects(
+		test,
+		get({ terms: [tw('a', lrTerm('B', 'M', 'pathway', 'CD99'))] }),
+		'no ligand-receptor data for B|M|CD99',
+		'should reject a term that names no row, without reading a file'
+	)
+	test.equal(reads.length, 3, 'should not have read a file for the rejected term')
+	await rejects(test, get({ terms: 'x' } as any), '.terms[] not array', 'should reject terms that are not an array')
+	test.end()
+})
+
 tape('validateLR(): adds the getter and the lookups', async test => {
 	await withFiles(async ds => {
 		await validateLR(ds)
@@ -286,6 +453,8 @@ tape('validateLR(): adds the getter and the lookups', async test => {
 			['T', 'B', 'M', 'CD4', 'CD8'],
 			'should add the groups for the client'
 		)
+		test.deepEqual(LR.matrixInfo, {}, 'should have no matrix when the dataset sets none')
+		test.equal(LR.get, undefined, 'should not add the getter of term values without a matrix')
 		const re = await LR.getSample('S1')
 		test.equal(re.rows.length, 2, 'should read the result of a sample')
 		test.equal(re.groups.length, 4, 'should give the groups of the sample')
