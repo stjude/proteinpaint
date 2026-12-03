@@ -18,6 +18,8 @@ import {
 	dropRowsWithoutAnnotation,
 	transformContinuousValues,
 	shouldMapChildren2Parent,
+	getAnnotationSampleMapping,
+	getSqlAnnotationSampleMapping,
 	mayMapNonDictionaryData,
 	getSampleTypeName
 } from '../termdb.matrix.js'
@@ -257,6 +259,32 @@ tape('resolveSampleMapping: maps sister sample types to their common parent', t 
 		/unable to infer sample mapping/,
 		'unrelated sample types without a common parent reject automatic mapping'
 	)
+	t.end()
+})
+
+tape('resolveSampleMapping: finds parents shared across sample type sets', t => {
+	const ds = {
+		cohort: {
+			termdb: {
+				hasSampleAncestry: true,
+				sampleTypes: {
+					1: { name: 'Shared parent', parent_id: null },
+					4: { name: 'Parent A', parent_id: null },
+					5: { name: 'Parent B', parent_id: null },
+					2: { name: 'Child A', parent_id: 1 },
+					3: { name: 'Child B', parent_id: 1 },
+					6: { name: 'Child C', parent_id: 4 },
+					7: { name: 'Child D', parent_id: 5 }
+				}
+			}
+		}
+	}
+	const q = {
+		terms: [{ term: { id: 'a', sampleTypes: [2, 6] } }, { term: { id: 'b', sampleTypes: [3, 7] } }]
+	}
+	resolveSampleMapping(q, ds)
+	t.equal(q.sampleMapping, 'childrenToParent', 'shared parent enables children-to-parent mapping')
+	t.deepEqual(q.sampleTypes, [1], 'query sample types are the intersection of per-set parents')
 	t.end()
 })
 
@@ -1739,6 +1767,107 @@ tape('mayMapNonDictionaryData: accepts and returns sample2value objects', async 
 		t.deepEqual({ ...ownValues }, { 10: 7 }, 'inherited source values are ignored')
 	} finally {
 		connection.close()
+	}
+	t.end()
+})
+
+tape('mayMapNonDictionaryData: maps in-memory sample ancestry without a database', async t => {
+	const { ds, connection } = makeSampleMappingDs({})
+	const ancestry = [
+		{ sample_id: 20, ancestor_id: 10, distance: 1 },
+		{ sample_id: 30, ancestor_id: 10, distance: 1 },
+		{ sample_id: 40, ancestor_id: 10, distance: 1 }
+	]
+	ds.sampleId2Type = new Map([
+		[10, 1],
+		[20, 2],
+		[30, 3],
+		[40, 2]
+	])
+	const childTw = { term: { type: 'geneExpression', sampleTypes: [2] } }
+	const parentTw = { term: { type: 'geneExpression', sampleTypes: [1] } }
+	const cases = [
+		[childTw, { sampleMapping: 'childrenToParent', sampleTypes: [1] }, { 20: 0, 40: 13, 99: 8 }, { 10: 0 }],
+		[parentTw, { sampleMapping: 'parentToChildren', sampleTypes: [2] }, { 10: 5 }, { 20: 5, 40: 5 }],
+		[parentTw, { sampleMapping: 'parentToChildren', sampleTypes: ['2'] }, { 10: 5 }, { 20: 5, 40: 5 }],
+		[parentTw, { sampleMapping: 'parentToChildren', sampleTypes: [2, 3] }, { 10: 5 }, { 20: 5, 30: 5, 40: 5 }]
+	]
+	try {
+		for (const [tw, query, values, expected] of cases) {
+			const sqlResult = await mayMapNonDictionaryData(tw, { ...query, ds }, values)
+			ds.cohort.termdb.sampleAncestry = []
+			const sqlWithAncestry = await mayMapNonDictionaryData(tw, { ...query, ds }, values)
+			t.deepEqual({ ...sqlWithAncestry }, { ...sqlResult }, 'SQL remains authoritative when both sources exist')
+			ds.cohort.termdb.sampleAncestry = ancestry
+			const db = ds.cohort.db
+			delete ds.cohort.db
+			const actual = await mayMapNonDictionaryData(tw, { ...query, ds }, values)
+			t.deepEqual({ ...actual }, expected, 'maps only matching sources and requested target types')
+			t.deepEqual({ ...actual }, { ...sqlResult }, 'in-memory mapping matches SQL')
+			t.equal(Object.getPrototypeOf(actual), null, 'mapped values have no prototype')
+			ds.cohort.db = db
+			delete ds.cohort.termdb.sampleAncestry
+		}
+		ds.cohort.termdb.sampleAncestry = ancestry
+		delete ds.cohort.db
+		const inherited = Object.create({ 20: 5 })
+		inherited[40] = 7
+		const q = { ds, sampleMapping: 'childrenToParent', sampleTypes: [1] }
+		t.deepEqual({ ...(await mayMapNonDictionaryData(childTw, q, inherited)) }, { 10: 7 }, 'ignores inherited values')
+		t.deepEqual(Object.keys(await mayMapNonDictionaryData(childTw, q, {})), [], 'handles empty input')
+		delete ds.sampleId2Type
+		await mayMapNonDictionaryData(childTw, q, { 20: 1 }).then(
+			() => t.fail('requires target sample types'),
+			() => t.pass('requires target sample types')
+		)
+		delete ds.cohort.termdb.sampleAncestry
+		await mayMapNonDictionaryData(childTw, q, { 20: 1 }).then(
+			() => t.fail('requires ancestry without a database'),
+			error => t.match(error.message, /unable to map sample hierarchy/, 'requires ancestry without a database')
+		)
+	} finally {
+		connection.close()
+	}
+	t.end()
+})
+
+tape('getAnnotationSampleMapping: identifies in-memory source and target fields', t => {
+	const ds = makeNoDbDs({
+		sampleTypes: { 1: { parent_id: null }, 2: { parent_id: 1 } }
+	})
+	const childTw = { term: { type: 'geneExpression', sampleTypes: [2] } }
+	const parentTw = { term: { type: 'geneExpression', sampleTypes: [1] } }
+	const upward = getAnnotationSampleMapping({ ds, sampleMapping: 'childrenToParent', sampleTypes: [1] }, childTw)
+	const downward = getAnnotationSampleMapping({ ds, sampleMapping: 'parentToChildren', sampleTypes: [2] }, parentTw)
+	t.deepEqual(
+		upward,
+		{ source: 'sample_id', target: 'ancestor_id', targetTypes: [1] },
+		'maps children to parents without SQL fragments'
+	)
+	t.deepEqual(
+		downward,
+		{ source: 'ancestor_id', target: 'sample_id', targetTypes: [2] },
+		'maps parents to children without SQL fragments'
+	)
+	t.equal(getAnnotationSampleMapping({ ds, sampleTypes: [2] }, childTw), undefined, 'aligned samples need no mapping')
+	ds.cohort.db = { connection: {} }
+	for (const [tw, query, expected, source, target] of [
+		[childTw, { sampleMapping: 'childrenToParent', sampleTypes: [1] }, upward, sql`sa.sample_id`, sql`sa.ancestor_id`],
+		[
+			parentTw,
+			{ sampleMapping: 'parentToChildren', sampleTypes: [2] },
+			downward,
+			sql`sa.ancestor_id`,
+			sql`sa.sample_id`
+		]
+	]) {
+		const mapping = getAnnotationSampleMapping({ ...query, ds }, tw)
+		t.deepEqual(mapping, expected, 'mapping is independent of database presence')
+		t.deepEqual(
+			getSqlAnnotationSampleMapping(mapping),
+			{ source, target, targetTypes: sql.list(query.sampleTypes) },
+			'converts to SQL fragments'
+		)
 	}
 	t.end()
 })

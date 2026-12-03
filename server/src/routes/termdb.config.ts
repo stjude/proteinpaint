@@ -709,6 +709,11 @@ export function addNonDictionaryQueries(c, ds: Mds3, genome): void {
 				c.termType2terms[ttGroup].push(t)
 			})
 		}
+		if (q.singleCell.pseudobulk) {
+			q2.singleCell.pseudobulk = {
+				sampleTypes: q.singleCell.pseudobulk.sampleTypes
+			}
+		}
 	}
 	if (q.images) {
 		q2.images = {} //nothing to pass to the client for now, but the key must be present

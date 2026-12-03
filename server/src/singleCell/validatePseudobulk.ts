@@ -1,5 +1,5 @@
 import type { SampleMapping } from '#types'
-import { termType2label } from '#shared/terms.js'
+import { termType2label, setQuerySampleTypes } from '#shared/terms.js'
 import { PSEUDOBULK } from '#types'
 import { plotColor } from '#shared/common.js'
 import path from 'path'
@@ -25,6 +25,7 @@ export async function validatePseudobulk(ds: any) {
 	const pseudobulk = ds.queries.singleCell.pseudobulk
 	//Ensure that the pseudobulk object exists and is properly structured.
 	if (typeof pseudobulk != 'object') throw new Error('singleCell.pseudobulk is not object')
+	const allSamples = new Set<number>()
 	for (const assayKey of Object.keys(pseudobulk)) {
 		try {
 			termType2label(assayKey)
@@ -93,6 +94,7 @@ export async function validatePseudobulk(ds: any) {
 							throw `unknown sample ${sn} from HDF5 ${methodFile}`
 						}
 						co[`${method}Samples`].push(si)
+						allSamples.add(si)
 					}
 					// sample names (not ids); used by the termdb/DE route as its allSampleSet
 					co[`${method}Sampleset`] = new Set(samples)
@@ -118,6 +120,7 @@ export async function validatePseudobulk(ds: any) {
 			}
 		}
 	}
+	setQuerySampleTypes(pseudobulk, allSamples, ds)
 
 	/** Get pseudobulk data for the specified terms and genes, using the specified aggregation method.
 	 * @param param
