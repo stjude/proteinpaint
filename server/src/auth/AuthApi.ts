@@ -1,4 +1,5 @@
 import jsonwebtoken from 'jsonwebtoken'
+import { jwtVerifyOpts } from './auth.jwtOptions.ts'
 import { getApplicableSecret } from './auth.demoToken.ts'
 import { type AuthInterface, type ProtectedRouteMiddlewares } from '../auth.ts'
 import { Auth, assertStringOrUndefined, getCredSessionEntry, getStringArray, getMatchedEntry } from './Auth.ts'
@@ -374,7 +375,7 @@ export class AuthApi implements AuthInterface {
 		if (type.toLowerCase() != 'bearer') throw `unsupported authorization type='${type}', allowed: 'Bearer'`
 		const token = Buffer.from(b64token, 'base64').toString()
 		const { secret } = getApplicableSecret(req.headers, cred, token)
-		const payload = jsonwebtoken.verify(token, secret)
+		const payload = jsonwebtoken.verify(token, secret, jwtVerifyOpts)
 		return payload || {}
 	}
 

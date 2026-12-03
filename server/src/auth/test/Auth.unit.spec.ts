@@ -1,5 +1,6 @@
 import tape from 'tape'
 import jsonwebtoken from 'jsonwebtoken'
+import { jwtSignOpts } from '../auth.jwtOptions.ts'
 import {
 	Auth,
 	getMatchedEntry,
@@ -304,7 +305,7 @@ tape('getCredSessionEntry: a session applies only to the route of the cred that 
 	const burdenCred = makeCred({ type: 'basic', route: 'burden', secret: 'other-route-secret' })
 	const creds = { [dslabel]: { termdb: { [embedder]: termdbCred }, burden: { [embedder]: burdenCred } } }
 	const auth = new Auth(creds, {}, {}, { port: 3000 })
-	const token = jsonwebtoken.sign({ datasets: [dslabel], iat: time, exp: time + 3600 }, secret)
+	const token = jsonwebtoken.sign({ datasets: [dslabel], iat: time, exp: time + 3600 }, secret, jwtSignOpts)
 	const headers = { authorization: 'Bearer ' + Buffer.from(token).toString('base64') }
 	const query = { dslabel, embedder }
 
@@ -587,7 +588,8 @@ tape('getJwtPayload: returns payload for valid token with datasets', function (t
 			email: 'user@test.com',
 			ip: '127.0.0.1'
 		},
-		secret
+		secret,
+		jwtSignOpts
 	)
 	const headers = { [cred.headerKey]: token }
 
@@ -605,7 +607,7 @@ tape('getJwtPayload: throws for expired token', function (test) {
 	const auth = makeAuth()
 	const cred = auth.creds[dslabel].termdb[embedder]
 	// exp in the past
-	const expiredToken = jsonwebtoken.sign({ iat: time - 600, exp: time - 300, datasets: [dslabel] }, secret)
+	const expiredToken = jsonwebtoken.sign({ iat: time - 600, exp: time - 300, datasets: [dslabel] }, secret, jwtSignOpts)
 	const headers = { [cred.headerKey]: expiredToken }
 
 	try {
@@ -623,7 +625,7 @@ tape('getJwtPayload: throws for invalid signature', function (test) {
 
 	const auth = makeAuth()
 	const cred = auth.creds[dslabel].termdb[embedder]
-	const badToken = jsonwebtoken.sign({ iat: time, exp: time + 300, datasets: [dslabel] }, 'wrong-secret')
+	const badToken = jsonwebtoken.sign({ iat: time, exp: time + 300, datasets: [dslabel] }, 'wrong-secret', jwtSignOpts)
 	const headers = { [cred.headerKey]: badToken }
 
 	try {
@@ -634,6 +636,34 @@ tape('getJwtPayload: throws for invalid signature', function (test) {
 			e.message === 'invalid signature' || String(e).includes('invalid signature'),
 			'should throw an invalid signature error'
 		)
+	}
+	test.end()
+})
+
+tape('getJwtPayload: accepts only the HS384 and HS512 algorithms', function (test) {
+	test.timeoutAfter(500)
+
+	const auth = makeAuth()
+	const cred = auth.creds[dslabel].termdb[embedder]
+	const payload = { iat: time, exp: time + 300, datasets: [dslabel] }
+
+	for (const algorithm of ['HS384', 'HS512'] as const) {
+		const headers = { [cred.headerKey]: jsonwebtoken.sign(payload, secret, { algorithm }) }
+		const result = auth.getJwtPayload({ embedder, dslabel }, headers, cred)
+		test.deepEqual(result?.userDatasets, [dslabel], `should accept a ${algorithm} token`)
+	}
+
+	for (const algorithm of ['HS256', 'none'] as const) {
+		const headers = { [cred.headerKey]: jsonwebtoken.sign(payload, algorithm == 'none' ? '' : secret, { algorithm }) }
+		try {
+			auth.getJwtPayload({ embedder, dslabel }, headers, cred)
+			test.fail(`should have thrown for a ${algorithm} token`)
+		} catch (e: any) {
+			test.ok(
+				String(e?.message || e).includes('invalid algorithm') || String(e?.message || e).includes('jwt signature'),
+				`should reject a ${algorithm} token`
+			)
+		}
 	}
 	test.end()
 })
@@ -651,7 +681,8 @@ tape('getJwtPayload: throws for missing dataset access', function (test) {
 			datasets: ['OTHER-DS'],
 			email: 'user@test.com'
 		},
-		secret
+		secret,
+		jwtSignOpts
 	)
 	const headers = { [cred.headerKey]: token }
 
@@ -676,7 +707,7 @@ tape('getJwtPayload: requires every dsnames id in the payload datasets', functio
 	const getResult = (datasets?: any): any => {
 		const payload: any = { iat: time, exp: time + 300, email: 'user@test.com', ip: '127.0.0.1' }
 		if (datasets !== undefined) payload.datasets = datasets
-		const headers = { [cred.headerKey]: jsonwebtoken.sign(payload, secret) }
+		const headers = { [cred.headerKey]: jsonwebtoken.sign(payload, secret, jwtSignOpts) }
 		try {
 			return auth.getJwtPayload({ embedder, dslabel }, headers, cred)
 		} catch (e) {
@@ -714,7 +745,7 @@ tape('getJwtPayload: without dsnames, requires the dslabel in a non-empty payloa
 	const getResult = (datasets?: any): any => {
 		const payload: any = { iat: time, exp: time + 300, email: 'user@test.com', ip: '127.0.0.1' }
 		if (datasets !== undefined) payload.datasets = datasets
-		const headers = { [cred.headerKey]: jsonwebtoken.sign(payload, secret) }
+		const headers = { [cred.headerKey]: jsonwebtoken.sign(payload, secret, jwtSignOpts) }
 		try {
 			return auth.getJwtPayload({ embedder, dslabel }, headers, cred)
 		} catch (e) {
@@ -1029,7 +1060,7 @@ tape('mayAddSessionFromJwt: adds session from valid bearer jwt', function (test)
 		ip: '127.0.0.1',
 		time: Date.now()
 	}
-	const sessionJwt = jsonwebtoken.sign(payload, secret)
+	const sessionJwt = jsonwebtoken.sign(payload, secret, jwtSignOpts)
 	const b64token = Buffer.from(sessionJwt).toString('base64')
 	const req = {
 		headers: { authorization: `Bearer ${b64token}` },
@@ -1059,7 +1090,7 @@ tape('mayAddSessionFromJwt: a dslabel of __proto__ does not pollute Object.proto
 		ip: '127.0.0.1',
 		time: Date.now()
 	}
-	const sessionJwt = jsonwebtoken.sign(payload, secret)
+	const sessionJwt = jsonwebtoken.sign(payload, secret, jwtSignOpts)
 	const b64token = Buffer.from(sessionJwt).toString('base64')
 	const req = {
 		headers: { authorization: `Bearer ${b64token}` },
@@ -1123,7 +1154,7 @@ tape('mayAddSessionFromJwt: matches the signed route under a configured basepath
 	auth.basepath = '/api'
 	const cred = auth.creds[dslabel].termdb[embedder]
 	const payload = { dslabel, embedder, route: 'termdb', iat: time, exp: time + 300, email: 'user@test.com' }
-	const b64token = Buffer.from(jsonwebtoken.sign(payload, secret)).toString('base64')
+	const b64token = Buffer.from(jsonwebtoken.sign(payload, secret, jwtSignOpts)).toString('base64')
 	for (const path of ['/api/termdb', '/API/TERMDB/MATRIX/', '/api/authorizedActions']) {
 		const req = { headers: { authorization: `Bearer ${b64token}` }, query: { dslabel, embedder }, path }
 		test.ok(auth.mayAddSessionFromJwt(new Map(), req, cred), `should return a session id for path='${path}'`)
@@ -1141,7 +1172,7 @@ tape(
 		const auth = makeAuth()
 		const cred = auth.creds[dslabel].termdb[embedder]
 		const payload = { dslabel, embedder, route: 'termdb', iat: time, exp: time + 300, email: 'user@test.com' }
-		const b64token = Buffer.from(jsonwebtoken.sign(payload, secret)).toString('base64')
+		const b64token = Buffer.from(jsonwebtoken.sign(payload, secret, jwtSignOpts)).toString('base64')
 		for (const path of ['/TERMDB', '/termdb/MATRIX/', '/authorizedActions']) {
 			const req = { headers: { authorization: `Bearer ${b64token}` }, query: { dslabel, embedder }, path }
 			test.ok(auth.mayAddSessionFromJwt(new Map(), req, cred), `should return a session id for path='${path}'`)

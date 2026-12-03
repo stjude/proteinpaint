@@ -21,6 +21,7 @@
 
 import tape from 'tape'
 import jsonwebtoken from 'jsonwebtoken'
+import { jwtSignOpts } from '../auth/auth.jwtOptions.ts'
 import { startTestServer, type TestServer } from '../../test/testServer.ts'
 
 const secret = 'request-test-secret' // pragma: allowlist secret
@@ -257,9 +258,17 @@ function runScenario(sc: Scenario) {
 		test.timeoutAfter(10000)
 		const iat = Math.floor(Date.now() / 1000)
 		const loginTokens = {
-			'a login token with an invalid signature': jsonwebtoken.sign(loginPayload(), 'wrong-secret'),
-			'an expired login token': jsonwebtoken.sign(loginPayload({ iat: iat - 7200, exp: iat - 3600 }), secret),
-			'a login token for a different IP address': jsonwebtoken.sign(loginPayload({ ip: '10.1.2.3' }), secret)
+			'a login token with an invalid signature': jsonwebtoken.sign(loginPayload(), 'wrong-secret', jwtSignOpts),
+			'an expired login token': jsonwebtoken.sign(
+				loginPayload({ iat: iat - 7200, exp: iat - 3600 }),
+				secret,
+				jwtSignOpts
+			),
+			'a login token for a different IP address': jsonwebtoken.sign(
+				loginPayload({ ip: '10.1.2.3' }),
+				secret,
+				jwtSignOpts
+			)
 		}
 		for (const [label, token] of Object.entries(loginTokens)) {
 			const res = await post(server, '/jwt-status', { genome, dslabel, embedder }, { [headerKey]: token })
@@ -270,10 +279,11 @@ function runScenario(sc: Scenario) {
 		// session-shaped jwts, as if they were issued by /jwt-status
 		const sessionPayload = { iat, exp: iat + 3600, time: Date.now(), ip: '127.0.0.1', route: 'termdb', embedder }
 		const bearerTokens = {
-			'a forged session jwt': jsonwebtoken.sign({ ...sessionPayload, dslabel }, 'wrong-secret'),
+			'a forged session jwt': jsonwebtoken.sign({ ...sessionPayload, dslabel }, 'wrong-secret', jwtSignOpts),
 			'a session jwt for a different dataset': jsonwebtoken.sign(
 				{ ...sessionPayload, dslabel: 'ProtectedTest' },
-				secret
+				secret,
+				jwtSignOpts
 			)
 		}
 		for (const [label, token] of Object.entries(bearerTokens)) {
@@ -436,7 +446,7 @@ function loginPayload(overrides: any = {}) {
 }
 
 function loginHeaders(overrides: any = {}) {
-	return { [headerKey]: jsonwebtoken.sign(loginPayload(overrides), secret) }
+	return { [headerKey]: jsonwebtoken.sign(loginPayload(overrides), secret, jwtSignOpts) }
 }
 
 function bearer(jwt: string) {

@@ -1,5 +1,6 @@
 import tape from 'tape'
 import jsonwebtoken from 'jsonwebtoken'
+import { jwtSignOpts } from '../auth.jwtOptions.ts'
 import { addDemoTokenCred, getApplicableSecret } from '#src/auth/auth.demoToken.ts'
 
 /*************************
@@ -111,7 +112,7 @@ tape('getApplicableSecret: session jwt (with dslabel+embedder+route) always uses
 		}
 	}
 	const sessionPayload = { dslabel: 'ds0', embedder: 'localhost', route: 'termdb' }
-	const sessionToken = jsonwebtoken.sign(sessionPayload, secret)
+	const sessionToken = jsonwebtoken.sign(sessionPayload, secret, jwtSignOpts)
 	const headers = { referer: 'https://example.com/some/path' }
 
 	const result = getApplicableSecret(headers, cred, sessionToken)
@@ -133,7 +134,7 @@ tape('getApplicableSecret: embedder jwt without session fields uses demo secret 
 	}
 	// Embedder jwt does NOT have dslabel+embedder+route
 	const embedderPayload = { datasets: ['ds0'], email: 'test@test.com', exp: Math.floor(Date.now() / 1000) + 300 }
-	const embedderToken = jsonwebtoken.sign(embedderPayload, demoSecret)
+	const embedderToken = jsonwebtoken.sign(embedderPayload, demoSecret, jwtSignOpts)
 	const headers = { referer: 'https://example.com/demo-page' }
 
 	const result = getApplicableSecret(headers, cred, embedderToken)
@@ -153,7 +154,7 @@ tape('getApplicableSecret: embedder jwt without matching referer uses cred.secre
 		}
 	}
 	const embedderPayload = { datasets: ['ds0'] }
-	const embedderToken = jsonwebtoken.sign(embedderPayload, secret)
+	const embedderToken = jsonwebtoken.sign(embedderPayload, secret, jwtSignOpts)
 	const headers = { referer: 'https://other-site.com/page' }
 
 	const result = getApplicableSecret(headers, cred, embedderToken)
@@ -167,7 +168,7 @@ tape('getApplicableSecret: no demoToken always uses cred.secret', function (test
 
 	const cred: any = { secret }
 	const payload = { email: 'test@test.com' }
-	const token = jsonwebtoken.sign(payload, secret)
+	const token = jsonwebtoken.sign(payload, secret, jwtSignOpts)
 	const headers = { referer: 'https://example.com' }
 
 	const result = getApplicableSecret(headers, cred, token)
@@ -205,7 +206,7 @@ tape('getApplicableSecret: cred.processor is returned when available', function 
 		processor: mockProcessor
 	}
 	const payload = { email: 'test@test.com' }
-	const token = jsonwebtoken.sign(payload, secret)
+	const token = jsonwebtoken.sign(payload, secret, jwtSignOpts)
 	const headers = {}
 
 	const result = getApplicableSecret(headers, cred, token)

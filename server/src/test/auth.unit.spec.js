@@ -1,6 +1,7 @@
 import tape from 'tape'
 import { getAuthApi } from '../auth.js'
 import jsonwebtoken from 'jsonwebtoken'
+import { jwtSignOpts } from '../auth/auth.jwtOptions.ts'
 import serverconfig from '../serverconfig.js'
 
 /*************************
@@ -20,7 +21,8 @@ const validToken = jsonwebtoken.sign(
 		ip: '127.0.0.1',
 		email: 'user@test.abc'
 	},
-	secret
+	secret,
+	jwtSignOpts
 )
 const secrets = {
 	dataDownloadDemo: {
@@ -673,7 +675,8 @@ tape(`session flow for glob dslabel and embedder credential keys`, async test =>
 			email: 'user@test.abc',
 			clientAuthResult: { role: 'user' }
 		},
-		secret
+		secret,
+		jwtSignOpts
 	)
 
 	test.deepEqual(
@@ -985,7 +988,7 @@ tape(`invalid dataset access`, async test => {
 		const req = {
 			query: { embedder: 'localhost', dslabel: 'ds0' },
 			headers: {
-				[headerKey]: jsonwebtoken.sign({ iat: time, exp: time + 300, datasets: ['NOT-ds0'] }, secret)
+				[headerKey]: jsonwebtoken.sign({ iat: time, exp: time + 300, datasets: ['NOT-ds0'] }, secret, jwtSignOpts)
 			},
 			path: '/jwt-status'
 		}
@@ -1069,7 +1072,7 @@ tape(`invalid jwt`, async test => {
 		const req = {
 			query: { embedder: 'localhost', dslabel: 'ds0' },
 			headers: {
-				[headerKey]: jsonwebtoken.sign({ iat: time, exp: time + 300, datasets: ['ds0'] }, 'wrong-secret')
+				[headerKey]: jsonwebtoken.sign({ iat: time, exp: time + 300, datasets: ['ds0'] }, 'wrong-secret', jwtSignOpts)
 			},
 			path: '/jwt-status'
 		}
@@ -1097,7 +1100,7 @@ tape(`invalid jwt`, async test => {
 		const req = {
 			query: { embedder: 'localhost', dslabel: 'ds0' },
 			headers: {
-				[headerKey]: jsonwebtoken.sign({ iat: time, exp: time - 1, datasets: ['ds0'] }, secret)
+				[headerKey]: jsonwebtoken.sign({ iat: time, exp: time - 1, datasets: ['ds0'] }, secret, jwtSignOpts)
 			},
 			path: '/jwt-status'
 		}

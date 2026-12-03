@@ -1,4 +1,5 @@
 import jsonwebtoken from 'jsonwebtoken'
+import { jwtSignOpts, jwtVerifyOpts } from './auth.jwtOptions.ts'
 import { getApplicableSecret } from './auth.demoToken.ts'
 import pm from 'picomatch'
 
@@ -361,7 +362,7 @@ export class Auth {
 		let payload
 		try {
 			// this verification will throw if the token is invalid in any way
-			payload = jsonwebtoken.verify(token, secret) // change the secret with a suffix or to some other string to trigger and test the error below
+			payload = jsonwebtoken.verify(token, secret, jwtVerifyOpts) // change the secret with a suffix or to some other string to trigger and test the error below
 		} catch (e: any) {
 			// may include info on whether a demoToken secret was used, to help with embedder troubleshooting
 			if (typeof e == 'object' && cred.demoToken) e.usedDemoTokenSecret = secret === cred.demoToken.secret
@@ -502,7 +503,7 @@ export class Auth {
 			// mayAddSessionFromJwt() on another server process will track the same value
 			payload.userDatasets = userDatasets
 			const { secret } = getApplicableSecret(req.headers, cred, payload)
-			const jwt = jsonwebtoken.sign(payload, secret)
+			const jwt = jsonwebtoken.sign(payload, secret, jwtSignOpts)
 			const id = this.getSessionIdFromJwt(jwt)
 			//const ip = req.ip // may use req.ips?
 			getOrCreateDslabelSessions(sessions, q.dslabel).set(id, payload)
@@ -554,7 +555,7 @@ export class Auth {
 			// requireFreshVerification skips this cache lookup entirely: a cache hit only proves that
 			// id matches an existing entry, not that this request's token is the one that produced it.
 			const cachedPayload = requireFreshVerification ? undefined : getCredSessionEntry(sessions, dslabel, id, cred)
-			const payload = cachedPayload || jsonwebtoken.verify(token, secret)
+			const payload = cachedPayload || jsonwebtoken.verify(token, secret, jwtVerifyOpts)
 			// signed payload dataset must match the requested dataset
 			if (payload.dslabel) {
 				if (payload.dslabel != dslabel) return
