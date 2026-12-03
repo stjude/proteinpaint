@@ -2,7 +2,7 @@
 
 All notable changes to this project will be documented in this file.
 
-## Unreleased
+## 2.232.0
 
 General:
 - The serverconfig.jwt option and the runpp({jwt}) argument are no longer supported: the server stops at startup when serverconfig.jwt is set, and runpp() throws for a jwt argument
