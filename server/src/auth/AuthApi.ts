@@ -375,7 +375,7 @@ export class AuthApi implements AuthInterface {
 		if (type.toLowerCase() != 'bearer') throw `unsupported authorization type='${type}', allowed: 'Bearer'`
 		const token = Buffer.from(b64token, 'base64').toString()
 		const { secret } = getApplicableSecret(req.headers, cred, token)
-		const payload = jsonwebtoken.verify(token, secret, jwtVerifyOpts)
+		const payload = jsonwebtoken.verify(token, secret, cred.jwtVerifyOpts || jwtVerifyOpts)
 		return payload || {}
 	}
 

@@ -51,8 +51,21 @@ object, so that other code that imports serverconfig cannot read them.
   A key that starts with `#` is treated as a comment and ignored.
 - `routePattern`: `'termdb'` allows a public view of aggregated data, `'*'` or `'/**'` protects all routes,
   `'burden'` is for the cumulative burden app.
-- `type: 'jwt'`: `secret`, and optionally `dsnames`, `headerKey`, `processor`, `demoToken`.
+- `type: 'jwt'`: `secret`, and optionally `dsnames`, `headerKey`, `processor`, `demoToken`, `jwtAlgorithms`.
 - `type: 'basic'`: `secret`, or the legacy `password`.
+
+### JWT signing algorithms
+
+The server signs its session tokens with HS512, and accepts a token only when it is signed with HS384 or
+HS512, see `auth.jwtOptions.ts`. An embedder portal that cannot switch yet from HS256 can be given a
+temporary exception in its own `jwt` credential, which is read once at startup:
+`{ "type": "jwt", "secret": "...", "jwtAlgorithms": ["HS256", "HS384", "HS512"] }`.
+
+- Only `HS256`, `HS384`, and `HS512` may be listed, otherwise the server will not start.
+- The exception applies only to that credential: other embedders, even of the same dataset, still need
+  HS384 or HS512.
+- The server logs each credential that accepts HS256 at startup. Remove `jwtAlgorithms` once the portal
+  has switched.
 
 ### Server-wide credential
 
@@ -78,17 +91,17 @@ See `ServerConfigDsCredentials` and the examples in `auth.dsCredentials.ts`. Old
 
 ## Files
 
-| File | Purpose |
-| --- | --- |
-| `../auth.ts` | `extractValidatedCreds()` and `getAuthApi()`, which app.ts calls once at launch |
-| `auth.dsCredentials.ts` | validates and normalizes the loaded credentials |
-| `auth.demoToken.ts` | validates a credential's `demoToken` option |
-| `Auth.ts` | the private `Auth` class: sessions, credential matching, token checks |
-| `AuthApi.ts` | wraps a private `Auth` instance and exposes only the methods that other server code needs |
-| `AuthApiOpen.ts` | the `AuthApi` replacement when there are no credentials |
-| `AuthMiddleWare.ts` | the app-level auth middleware and the route-level middleware implementations |
-| `AuthRoutes.ts` | `/dslogin`, `/dslogout`, `/jwt-status`, `/authorizedActions`, `/demoToken` |
-| `protectedRoutes.ts` | the route-level middlewares to list in a data route's `RouteApi.middlewares[]` |
+| File                    | Purpose                                                                                   |
+| ----------------------- | ----------------------------------------------------------------------------------------- |
+| `../auth.ts`            | `extractValidatedCreds()` and `getAuthApi()`, which app.ts calls once at launch           |
+| `auth.dsCredentials.ts` | validates and normalizes the loaded credentials                                           |
+| `auth.demoToken.ts`     | validates a credential's `demoToken` option                                               |
+| `Auth.ts`               | the private `Auth` class: sessions, credential matching, token checks                     |
+| `AuthApi.ts`            | wraps a private `Auth` instance and exposes only the methods that other server code needs |
+| `AuthApiOpen.ts`        | the `AuthApi` replacement when there are no credentials                                   |
+| `AuthMiddleWare.ts`     | the app-level auth middleware and the route-level middleware implementations              |
+| `AuthRoutes.ts`         | `/dslogin`, `/dslogout`, `/jwt-status`, `/authorizedActions`, `/demoToken`                |
+| `protectedRoutes.ts`    | the route-level middlewares to list in a data route's `RouteApi.middlewares[]`            |
 
 ## Tests
 
