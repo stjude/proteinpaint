@@ -1,4 +1,3 @@
-import { json as d3json } from 'd3-fetch'
 import * as client from './client'
 
 /*
@@ -32,7 +31,8 @@ export default function (cohort, folder) {
 	*/
 		const toprow = holder.append('div').style('margin', '20px')
 
-		d3json(cohort.hostURL + '/textfile').post(JSON.stringify({ file: obj.vectorfile }), data => {
+		// not cached, since a data file may be large
+		client.dofetch2('textfile', { method: 'POST', body: { file: obj.vectorfile } }).then(data => {
 			if (data.error) {
 				client.sayerror(holder, 'Error getting vector file: ' + data.error)
 				return

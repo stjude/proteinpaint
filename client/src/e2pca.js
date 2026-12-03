@@ -1,4 +1,3 @@
-import { json as d3json } from 'd3-fetch'
 import * as d3axis from 'd3-axis'
 import { scaleLinear } from 'd3-scale'
 import { interpolatePlasma } from 'd3-scale-chromatic'
@@ -53,7 +52,8 @@ export function e2pca_inputui(hostURL) {
 				div.text('No db file')
 				return
 			}
-			d3json(hostURL + '/textfile').post(JSON.stringify({ file: filepca }), data => {
+			// not cached, since a data file may be large
+			client.dofetch2('textfile', { method: 'POST', body: { file: filepca } }).then(data => {
 				if (data.error) {
 					div.text('Error getting file: ' + data.error)
 					return
@@ -442,9 +442,12 @@ export function e2pca_genesearchui(arg) {
 		if (!gene) return
 		geneta.property('value', '')
 
-		d3json(arg.hostURL + '/dbdata').post(
-			JSON.stringify({ db: arg.obj.dbfile, tablename: 'data', keyname: 'gene', key: gene.toLowerCase() }),
-			data => {
+		client
+			.dofetch3('dbdata', {
+				method: 'POST',
+				body: { db: arg.obj.dbfile, tablename: 'data', keyname: 'gene', key: gene.toLowerCase() }
+			})
+			.then(data => {
 				if (data.error) {
 					genesearchsays.text('error getting data: ' + data.error)
 					return
@@ -470,7 +473,6 @@ export function e2pca_genesearchui(arg) {
 				if (arg.callback) {
 					arg.callback()
 				}
-			}
-		)
+			})
 	})
 }

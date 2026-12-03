@@ -892,16 +892,8 @@ function showgene(ep, name) {
 			keyname: ds.dbexpression.keyname,
 			key: name
 		}
-		fetch(
-			new Request(ep.hostURL + '/dbdata', {
-				method: 'POST',
-				headers: { 'content-type': 'application/json' },
-				body: JSON.stringify(par)
-			})
-		)
-			.then(data => {
-				return data.json()
-			})
+		client
+			.dofetch3('dbdata', { method: 'POST', body: par })
 			.then(data => {
 				if (data.error) throw { message: data.error }
 				if (ds.dbexpression.tidy) {
@@ -932,15 +924,10 @@ function showgene(ep, name) {
 	}
 
 	// server-configed, no db info exposed
-	fetch(
-		new Request(ep.hostURL + '/dsdata', {
+	client
+		.dofetch3('dsdata', {
 			method: 'POST',
-			headers: { 'content-type': 'application/json' },
-			body: JSON.stringify({ genome: ep.genome.name, dsname: ep.dsname, expressiononly: 1, genename: name })
-		})
-	)
-		.then(data => {
-			return data.json()
+			body: { genome: ep.genome.name, dsname: ep.dsname, expressiononly: 1, genename: name }
 		})
 		.then(data => {
 			if (data.error) throw { message: data.error }

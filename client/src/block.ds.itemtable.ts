@@ -2466,15 +2466,7 @@ export function query_vcfcohorttrack(m: any, tk: any, block: any): Promise<any> 
 			}
 
 			// info not loaded for cohort vcf
-			return fetch(
-				new Request(block.hostURL + '/vcf', {
-					method: 'POST',
-					headers: { 'content-type': 'application/json' },
-					body: JSON.stringify(par)
-				})
-			).then(data => {
-				return data.json()
-			})
+			return client.dofetch3('vcf', { method: 'POST', body: par })
 		})
 		.then(data => {
 			if (data == null) return
@@ -2510,29 +2502,19 @@ export function query_vcfcohorttrack(m: any, tk: any, block: any): Promise<any> 
 					}
 				]
 			}
-			return fetch(
-				new Request(block.hostURL + '/vcf', {
-					method: 'POST',
-					headers: { 'content-type': 'application/json' },
-					body: JSON.stringify(par)
-				})
-			)
-				.then(data => {
-					return data.json()
-				})
-				.then(data => {
-					if (data.error) throw { message: 'Error querying vcf file: ' + data.error }
-					const lines = data.linestr ? data.linestr.trim().split('\n') : []
-					for (const line of lines) {
-						const [, mlst] = vcf.vcfparseline(line, vobj)
-						for (const m2 of mlst || []) {
-							if (m2.pos == m.pos && m2.ref == m.ref && m2.alt == m.alt) {
-								return m2
-							}
+			return client.dofetch3('vcf', { method: 'POST', body: par }).then(data => {
+				if (data.error) throw { message: 'Error querying vcf file: ' + data.error }
+				const lines = data.linestr ? data.linestr.trim().split('\n') : []
+				for (const line of lines) {
+					const [, mlst] = vcf.vcfparseline(line, vobj)
+					for (const m2 of mlst || []) {
+						if (m2.pos == m.pos && m2.ref == m.ref && m2.alt == m.alt) {
+							return m2
 						}
 					}
-					return null
-				})
+				}
+				return null
+			})
 		})
 }
 

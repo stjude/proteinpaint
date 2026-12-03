@@ -587,20 +587,12 @@ export function bulkembed(arg) {
 				const tasks = []
 
 				if (mset.snvindel) {
-					const req = new Request(arg.hostURL + '/textfile', {
-						method: 'POST',
-						headers: { 'content-type': 'application/json' },
-						body: '{"file":"' + mset.snvindel + '"}'
+					// not cached, since a data file may be large
+					const task = client.dofetch2('textfile', { method: 'POST', body: { file: mset.snvindel } }).then(data => {
+						if (data.error) throw { message: 'error with snvindel file: ' + data.error }
+						const e = parse_snvindel(data.text, flag)
+						if (e) throw { message: 'error with snvindel file: ' + e }
 					})
-					const task = fetch(req)
-						.then(data => {
-							return data.json()
-						})
-						.then(data => {
-							if (data.error) throw { message: 'error with snvindel file: ' + data.error }
-							const e = parse_snvindel(data.text, flag)
-							if (e) throw { message: 'error with snvindel file: ' + e }
-						})
 					tasks.push(task)
 				}
 				if (mset.snvindel_url) {
@@ -614,20 +606,12 @@ export function bulkembed(arg) {
 				}
 
 				if (mset.cnv) {
-					const req = new Request(arg.hostURL + '/textfile', {
-						method: 'POST',
-						headers: { 'content-type': 'application/json' },
-						body: '{"file":"' + mset.cnv + '"}'
+					// not cached, since a data file may be large
+					const task = client.dofetch2('textfile', { method: 'POST', body: { file: mset.cnv } }).then(data => {
+						if (data.error) throw { message: 'error with cnv file: ' + data.error }
+						const e = parse_cnv(data.text, flag)
+						if (e) throw { message: 'error with cnv file: ' + e }
 					})
-					const task = fetch(req)
-						.then(data => {
-							return data.json()
-						})
-						.then(data => {
-							if (data.error) throw { message: 'error with cnv file: ' + data.error }
-							const e = parse_cnv(data.text, flag)
-							if (e) throw { message: 'error with cnv file: ' + e }
-						})
 					tasks.push(task)
 				}
 
@@ -642,20 +626,12 @@ export function bulkembed(arg) {
 				}
 
 				if (mset.sv) {
-					const req = new Request(arg.hostURL + '/textfile', {
-						method: 'POST',
-						headers: { 'content-type': 'application/json' },
-						body: '{"file":"' + mset.sv + '"}'
+					// not cached, since a data file may be large
+					const task = client.dofetch2('textfile', { method: 'POST', body: { file: mset.sv } }).then(data => {
+						if (data.error) throw { message: 'error with sv file: ' + data.error }
+						const e = parse_sv(data.text, flag, true)
+						if (e) throw { message: 'error with sv file: ' + e }
 					})
-					const task = fetch(req)
-						.then(data => {
-							return data.json()
-						})
-						.then(data => {
-							if (data.error) throw { message: 'error with sv file: ' + data.error }
-							const e = parse_sv(data.text, flag, true)
-							if (e) throw { message: 'error with sv file: ' + e }
-						})
 					tasks.push(task)
 				}
 
@@ -670,54 +646,30 @@ export function bulkembed(arg) {
 				}
 
 				if (mset.fusion) {
-					const req = new Request(arg.hostURL + '/textfile', {
-						method: 'POST',
-						headers: { 'content-type': 'application/json' },
-						body: '{"file":"' + mset.fusion + '"}'
+					// not cached, since a data file may be large
+					const task = client.dofetch2('textfile', { method: 'POST', body: { file: mset.fusion } }).then(data => {
+						if (data.error) throw { message: 'error with fusion file: ' + data.error }
+						const e = parse_sv(data.text, flag, false)
+						if (e) throw { message: 'error with fusion file: ' + e }
 					})
-					const task = fetch(req)
-						.then(data => {
-							return data.json()
-						})
-						.then(data => {
-							if (data.error) throw { message: 'error with fusion file: ' + data.error }
-							const e = parse_sv(data.text, flag, false)
-							if (e) throw { message: 'error with fusion file: ' + e }
-						})
 					tasks.push(task)
 				}
 				if (mset.svjson) {
-					const req = new Request(arg.hostURL + '/textfile', {
-						method: 'POST',
-						headers: { 'content-type': 'application/json' },
-						body: '{"file":"' + mset.svjson + '"}'
+					// not cached, since a data file may be large
+					const task = client.dofetch2('textfile', { method: 'POST', body: { file: mset.svjson } }).then(data => {
+						if (data.error) throw { message: 'error with svjson file: ' + data.error }
+						const e = parse_svjson(data.text, flag, false)
+						if (e) throw { message: 'error with svjson file: ' + e }
 					})
-					const task = fetch(req)
-						.then(data => {
-							return data.json()
-						})
-						.then(data => {
-							if (data.error) throw { message: 'error with svjson file: ' + data.error }
-							const e = parse_svjson(data.text, flag, false)
-							if (e) throw { message: 'error with svjson file: ' + e }
-						})
 					tasks.push(task)
 				}
 				if (mset.deletion) {
-					const req = new Request(arg.hostURL + '/textfile', {
-						method: 'POST',
-						headers: { 'content-type': 'application/json' },
-						body: '{"file":"' + mset.deletion + '"}'
+					// not cached, since a data file may be large
+					const task = client.dofetch2('textfile', { method: 'POST', body: { file: mset.deletion } }).then(data => {
+						if (data.error) throw { message: 'error with deletion file: ' + data.error }
+						const e = parse_del(data.text, flag, false)
+						if (e) throw { message: 'error with deletion file: ' + e }
 					})
-					const task = fetch(req)
-						.then(data => {
-							return data.json()
-						})
-						.then(data => {
-							if (data.error) throw { message: 'error with deletion file: ' + data.error }
-							const e = parse_del(data.text, flag, false)
-							if (e) throw { message: 'error with deletion file: ' + e }
-						})
 					tasks.push(task)
 				}
 
@@ -732,20 +684,12 @@ export function bulkembed(arg) {
 				}
 
 				if (mset.truncation) {
-					const req = new Request(arg.hostURL + '/textfile', {
-						method: 'POST',
-						headers: { 'content-type': 'application/json' },
-						body: '{"file":"' + mset.truncation + '"}'
+					// not cached, since a data file may be large
+					const task = client.dofetch2('textfile', { method: 'POST', body: { file: mset.truncation } }).then(data => {
+						if (data.error) throw { message: 'error with truncation file: ' + data.error }
+						const e = parse_trunc(data.text, flag, false)
+						if (e) throw { message: 'error with truncation file: ' + e }
 					})
-					const task = fetch(req)
-						.then(data => {
-							return data.json()
-						})
-						.then(data => {
-							if (data.error) throw { message: 'error with truncation file: ' + data.error }
-							const e = parse_trunc(data.text, flag, false)
-							if (e) throw { message: 'error with truncation file: ' + e }
-						})
 					tasks.push(task)
 				}
 
@@ -760,20 +704,12 @@ export function bulkembed(arg) {
 				}
 
 				if (mset.itd) {
-					const req = new Request(arg.hostURL + '/textfile', {
-						method: 'POST',
-						headers: { 'content-type': 'application/json' },
-						body: '{"file":"' + mset.itd + '"}'
+					// not cached, since a data file may be large
+					const task = client.dofetch2('textfile', { method: 'POST', body: { file: mset.itd } }).then(data => {
+						if (data.error) throw { message: 'error with itd file: ' + data.error }
+						const e = parse_itd(data.text, flag, false)
+						if (e) throw { message: 'error with itd file: ' + e }
 					})
-					const task = fetch(req)
-						.then(data => {
-							return data.json()
-						})
-						.then(data => {
-							if (data.error) throw { message: 'error with itd file: ' + data.error }
-							const e = parse_itd(data.text, flag, false)
-							if (e) throw { message: 'error with itd file: ' + e }
-						})
 					tasks.push(task)
 				}
 

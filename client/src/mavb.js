@@ -61,20 +61,14 @@ export function mavbparseinput(mavb, sayerror, holder) {
 		}
 		return
 	}
-	let request
+	let route, body
 	if (mavb.url) {
-		request = new Request(mavb.hostURL + '/urltextfile', {
-			method: 'POST',
-			headers: { 'content-type': 'application/json' },
-			body: JSON.stringify({ url: mavb.url })
-		})
+		route = 'urltextfile'
+		body = { url: mavb.url }
 		delete mavb.url
 	} else if (mavb.file) {
-		request = new Request(mavb.hostURL + '/textfile', {
-			method: 'POST',
-			headers: { 'content-type': 'application/json' },
-			body: JSON.stringify({ file: mavb.file })
-		})
+		route = 'textfile'
+		body = { file: mavb.file }
 		delete mavb.file
 	} else {
 		sayerror('neither .input nor .url given for MA-Volcano plot')
@@ -87,10 +81,9 @@ export function mavbparseinput(mavb, sayerror, holder) {
 		.style('font-size', '1.5em')
 		.text('Loading differential gene expression data ...')
 
-	fetch(request)
-		.then(data => {
-			return data.json()
-		})
+	// not cached, since a data file may be large
+	client
+		.dofetch2(route, { method: 'POST', body })
 		.then(data => {
 			if (data.error) throw { message: data.error }
 			if (!data.text) throw { message: 'no data loaded' }
@@ -998,16 +991,8 @@ function circleclick(d, mavb, mousex, mousey) {
 }
 
 function showTracks(mavb, gene, holder) {
-	fetch(
-		new Request(mavb.hostURL + '/genelookup', {
-			method: 'POST',
-			headers: { 'content-type': 'application/json' },
-			body: JSON.stringify({ deep: 1, input: gene, genome: mavb.genome.name })
-		})
-	)
-		.then(data => {
-			return data.json()
-		})
+	client
+		.dofetch3('genelookup', { method: 'POST', body: { deep: 1, input: gene, genome: mavb.genome.name } })
 		.then(data => {
 			if (data.error) throw { message: data.error }
 			if (!data.gmlst || data.gmlst.length == 0) throw { message: 'No genes can be found for ' + gene }

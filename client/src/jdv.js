@@ -1,5 +1,4 @@
 import * as client from './client'
-import { json as d3json } from 'd3-request'
 import vcf2dstk from '#shared/vcf.tkconvert'
 import getdefault_exonskipalt from './spliceevent.exonskip.getdefault'
 import { bplen, exoncolor } from '#shared/common.js'
@@ -143,15 +142,18 @@ function serverquery4sample(jdv, spobj) {
 	// haven't loaded junctions yet
 	if (spobj.textfile) {
 		// server-hosted text file, read first 100 lines
-		d3json(jdv.hostURL + '/textfile').post(
-			JSON.stringify({ file: spobj.textfile, from: spobj.junctions.length + 1, to: 100 }),
-			data => {
+		// not cached, since the next lines of the same file are read with each click
+		client
+			.dofetch2('textfile', {
+				method: 'POST',
+				body: { file: spobj.textfile, from: spobj.junctions.length + 1, to: 100 }
+			})
+			.then(data => {
 				if (spobj.ui) {
 					spobj.ui.loadbutton.attr('disabled', null)
 				}
 				parsesampletext(jdv, spobj, data)
-			}
-		)
+			})
 	} else if (spobj.texturl) {
 		// url-hosted text file
 		// able to do the same??

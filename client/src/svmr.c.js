@@ -479,16 +479,8 @@ for(const i of atlst) {
 
 		// FIXME query small amount of isoforms at a time
 
-		fetch(
-			new Request(this.hostURL + '/isoformlst', {
-				method: 'POST',
-				headers: { 'content-type': 'application/json' },
-				body: JSON.stringify({ genome: this.genome.name, lst: newisoform })
-			})
-		)
-			.then(data => {
-				return data.json()
-			})
+		client
+			.dofetch3('isoformlst', { method: 'POST', body: { genome: this.genome.name, lst: newisoform } })
 			.then(data => {
 				if (data.error) throw { message: 'Cannot load isoforms: ' + data.error }
 				wait.remove()

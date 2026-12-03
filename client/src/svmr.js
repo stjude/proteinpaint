@@ -40,20 +40,11 @@ export function svmrparseinput(arg, sayerror, genome, holder, hostURL) {
 
 	arg.urls.forEach(url => {
 		tasks.push(
-			fetch(
-				new Request(hostURL + '/urltextfile', {
-					method: 'POST',
-					headers: { 'content-type': 'application/json' },
-					body: JSON.stringify({ url: url })
-				})
-			)
-				.then(data => {
-					return data.json()
-				})
-				.then(data => {
-					if (data.error) throw { message: 'Error with ' + url + ': ' + data.error }
-					return { data: data.text, url: url }
-				})
+			// not cached, since a data file may be large
+			client.dofetch2('urltextfile', { method: 'POST', body: { url } }).then(data => {
+				if (data.error) throw { message: 'Error with ' + url + ': ' + data.error }
+				return { data: data.text, url: url }
+			})
 		)
 	})
 
