@@ -4,7 +4,7 @@ import { genomic2gm } from '#shared/gmcoord.js'
 import { bplen as bplength } from '#shared/common.js'
 import Svmr, { findType2, ratingGrades } from './svmr.c'
 
-export function svmrparseinput(arg, sayerror, genome, holder, hostURL, jwt) {
+export function svmrparseinput(arg, sayerror, genome, holder, hostURL) {
 	if (!arg.dataname) {
 		arg.dataname = 'Unnamed dataset'
 	}
@@ -14,100 +14,13 @@ export function svmrparseinput(arg, sayerror, genome, holder, hostURL, jwt) {
 			sayerror('Fusion Editor input error: ' + e)
 			return
 		}
-		svmrlaunch(genome, header, items, arg.dataname, holder, hostURL, jwt)
+		svmrlaunch(genome, header, items, arg.dataname, holder, hostURL)
 		return
 	}
-	if (!arg.urls) {
-		sayerror('neither .input:"" or .urls:[] is provided for Fusion Editor')
-		return
-	}
-	if (!Array.isArray(arg.urls)) {
-		sayerror('fusioneditor.urls[] should be an array of URL strings')
-		return
-	}
-	if (arg.urls.length == 0) {
-		sayerror('fusioneditor.urls[] is empty')
-		return
-	}
-	const wait = holder
-		.append('div')
-		.style('margin', '20px')
-		.style('color', '#aaa')
-		.style('font-size', '1.5em')
-		.text('Loading fusion gene data ...')
-
-	const tasks = []
-
-	arg.urls.forEach(url => {
-		tasks.push(
-			fetch(
-				new Request(hostURL + '/urltextfile', {
-					method: 'POST',
-					headers: { 'content-type': 'application/json' },
-					body: JSON.stringify({ url: url, jwt: jwt })
-				})
-			)
-				.then(data => {
-					return data.json()
-				})
-				.then(data => {
-					if (data.error) throw { message: 'Error with ' + url + ': ' + data.error }
-					return { data: data.text, url: url }
-				})
-		)
-	})
-
-	Promise.all(tasks)
-		.then(data => {
-			wait.remove()
-			if (data.length == 0) {
-				sayerror('No data retrieved from fusioneditor.urls')
-				return
-			}
-			// begin with parsing the first file and initialize holders
-			const [e, header, items] = svmrparseraw(data[0].data, genome)
-			if (e) {
-				sayerror('Error parsing fusion gene data in file ' + data[0].url)
-				return
-			}
-			// first file parsed, proceed with more
-			for (let i = 1; i < data.length; i++) {
-				const [e, header2, items2] = svmrparseraw(data[i].data, genome)
-				if (e) {
-					sayerror('Error parsing fusion gene data in file ' + data[i].url)
-					return
-				}
-				for (const j of items2) {
-					items.push(j)
-				}
-				// anything new in header2 will be added to header
-				for (const h of header2) {
-					let notfound = true
-					for (const h2 of header) {
-						if (h2.key == h.key) {
-							notfound = false
-							break
-						}
-					}
-					if (notfound) {
-						header.push(h)
-					}
-				}
-			}
-			if (items.length == 0) {
-				sayerror('No fusion genes parsed from fusioneditor')
-				return
-			}
-			svmrlaunch(genome, header, items, arg.dataname, holder, hostURL, jwt)
-		})
-		.catch(err => {
-			wait.remove()
-			sayerror(err.message)
-			if (err.stack) console.log(err.stack)
-		})
+	sayerror('.input is not provided for Fusion Editor')
 }
 
-export function svmrui(dlst, genomes, hostURL, jwt) {
+export function svmrui(dlst, genomes, hostURL) {
 	const [pane, inputdiv, gselect, filediv, saydiv, visualdiv] = dlst
 	inputdiv
 		.append('div')
@@ -149,7 +62,7 @@ export function svmrui(dlst, genomes, hostURL, jwt) {
 						fileui()
 						return
 					}
-					svmrlaunch(genomeobj, header, items, file.name, visualdiv, hostURL, jwt)
+					svmrlaunch(genomeobj, header, items, file.name, visualdiv, hostURL)
 					filediv.remove()
 					inputdiv.remove()
 				}
@@ -166,8 +79,8 @@ export function svmrui(dlst, genomes, hostURL, jwt) {
 	fileui()
 }
 
-export function svmrlaunch(genome, header, items, filename, holder, hostURL, jwt) {
-	new Svmr(genome, header, items, filename, holder, hostURL, jwt)
+export function svmrlaunch(genome, header, items, filename, holder, hostURL) {
+	new Svmr(genome, header, items, filename, holder, hostURL)
 }
 
 export function svmrparseraw(raw, genome) {

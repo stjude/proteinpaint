@@ -107,7 +107,6 @@ export class Block {
 		}
 
 		this.hostURL = sessionStorage.getItem('hostURL') // NO NEED for these after replacing fetch() with dofetch
-		this.jwt = sessionStorage.getItem('jwt')
 
 		if (!arg.style) {
 			arg.style = {}
@@ -809,6 +808,7 @@ export class Block {
 				const hidden = pre_tk.hidden
 				delete pre_tk.hidden
 
+				// DEAD-FEATURE(legacy-vcf-track): type:'vcf' tracks can no longer load data
 				if (pre_tk.type == 'vcf') {
 					// convert vcf to dstk, this is duplicated in tk.menu
 					const [err, dstk] = vcf2dstk(pre_tk)
@@ -3575,7 +3575,6 @@ seekrange(chr,start,stop) {
 	tkarg_q(tk) {
 		// bigwig track
 		const a = {
-			jwt: this.jwt,
 			genome: this.genome.name,
 			name: tk.name,
 			rglst: this.tkarg_rglst(),
@@ -4885,7 +4884,6 @@ seekrange(chr,start,stop) {
 		if (!arg.holder) return this.error('holder missing')
 		arg.genome = this.genome
 		arg.hostURL = this.hostURL
-		arg.jwt = this.jwt
 		arg.nobox = true
 		return new Block(arg)
 	}

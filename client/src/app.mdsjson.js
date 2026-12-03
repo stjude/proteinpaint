@@ -8,45 +8,25 @@ get_json_tk
 get_scatterplot_data
 */
 
-export async function init_mdsjson(file_str, url_str) {
-	let json_files = [],
-		json_urls = []
-
-	if (file_str && file_str.includes(',')) json_files = file_str.split(',')
-	else if (file_str) json_files.push(file_str)
-	else if (url_str && url_str.includes(',')) json_urls = url_str.split(',')
-	else if (url_str) json_urls.push(url_str)
-
+export async function init_mdsjson(file_str) {
+	const json_files = file_str ? file_str.split(',') : []
 	const tklst = []
-	if (json_files.length) {
-		const json_url = undefined
-		for (const json_file of json_files) {
-			tklst.push(await tklst_pipeline(json_file, json_url))
-		}
-	} else if (json_urls.length) {
-		const json_file = undefined
-		for (const json_url of json_urls) {
-			tklst.push(await tklst_pipeline(json_file, json_url))
-		}
+	for (const json_file of json_files) {
+		tklst.push(await tklst_pipeline(json_file))
 	}
-
 	return tklst
 }
 
-async function tklst_pipeline(json_file, json_url) {
-	const obj = await mdsjson_parse(json_file, json_url)
+async function tklst_pipeline(json_file) {
+	const obj = await mdsjson_parse(json_file)
 	validate_mdsjson(obj)
 	const tk = get_json_tk(obj)
 	return tk
 }
 
-async function mdsjson_parse(json_file, json_url) {
-	if (json_file !== undefined && json_file == '') throw '.jsonfile missing'
-	if (json_url !== undefined && json_url == '') throw '.jsonurl missing'
-
-	let tmp
-	if (json_file !== undefined) tmp = await client.dofetch('textfile', { file: json_file })
-	else if (json_url !== undefined) tmp = await client.dofetch('urltextfile', { url: json_url })
+async function mdsjson_parse(json_file) {
+	if (!json_file) throw '.jsonfile missing'
+	const tmp = await client.dofetch('textfile', { file: json_file })
 	if (tmp.error) {
 		throw tmp.error
 	}
@@ -182,9 +162,9 @@ export function get_json_tk(tkobj) {
 	return track
 }
 
-export async function get_scatterplot_data(json_file, json_url) {
+export async function get_scatterplot_data(json_file) {
 	let data = {}
-	const obj = await mdsjson_parse(json_file, json_url)
+	const obj = await mdsjson_parse(json_file)
 	data.mdssamplescatterplot = obj
 	return data
 }

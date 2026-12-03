@@ -49,7 +49,6 @@ export class HorizontalView {
 		const arg = {
 			holder: this.plotDiv.plot,
 			hostURL: this.hic.hostURL,
-			jwt: this.hic.jwt,
 			genome: this.hic.genome,
 			nobox: 1,
 			tklst: tracks

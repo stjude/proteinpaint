@@ -1454,13 +1454,18 @@ async function fetchBoundaries(
 	 whole sample (see updateMode) */
 	bbox?: string
 ): Promise<CellPoly[]> {
-	const res = await fetch(
-		`${host}/wsitiles/boundaries?${sq}&file=${encodeURIComponent(file)}&kind=${kind}&v=${version || 0}${
+	// not cached by dofetch, since the CSV may have hundreds of thousands of rows;
+	// the browser still caches the GET response by URL
+	const text = await dofetch2(
+		`wsitiles/boundaries?${sq}&file=${encodeURIComponent(file)}&kind=${kind}&v=${version || 0}${
 			bbox ? `&bbox=${bbox}` : ''
 		}`
-	) // raw csv text
-	if (!res.ok) throw new Error(`${res.status} ${res.statusText}`) // http failure = overlay error banner
-	return parseBoundaries(await res.text(), mppX, mppY) // csv -> polygons
+	) // raw csv text, or a json error payload
+	// dofetch2 does not reject a non-2xx response, so also require the CSV header that the server writes
+	// (see h5ad_csv in python/src/wsi_tile.py), since a proxy error page is text but not the expected CSV
+	if (typeof text != 'string') throw new Error(text?.error || 'invalid boundaries response') // = overlay error banner
+	if (!text.startsWith('"cell_id",')) throw new Error('invalid boundaries response: ' + text.slice(0, 100))
+	return parseBoundaries(text, mppX, mppY) // csv -> polygons
 }
 
 /** Parse a boundary CSV into one closed ring per cell (exported for tests). */

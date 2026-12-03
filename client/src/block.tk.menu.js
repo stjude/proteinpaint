@@ -778,6 +778,7 @@ function newtk_vcf(block, div) {
 			} else {
 				file = text
 			}
+			// DEAD-FEATURE(legacy-vcf-track): this form creates a tk.isvcf track that can no longer load data
 			const vcfid = Math.random().toString()
 			const ds = {
 				label: nta.property('value').trim() || 'VCF',

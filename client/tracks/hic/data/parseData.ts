@@ -80,7 +80,7 @@ export async function hicParseFile(hic: any, debugmode: boolean, errList: string
 		if (hic.sv && hic.sv.file) {
 			const re = await dofetch(hic.hostURL + '/textfile', {
 				method: 'POST',
-				body: JSON.stringify({ file: hic.sv.file, jwt: hic.jwt })
+				body: JSON.stringify({ file: hic.sv.file })
 			})
 			const data = re.json()
 			const [err, header, items] = parseSV(data.text)

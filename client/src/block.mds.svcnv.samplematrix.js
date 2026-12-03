@@ -243,7 +243,6 @@ export async function createnewmatrix_withafeature(_p) {
 		hostURL: block.hostURL,
 		limitsamplebyeitherannotation,
 		limitbysamplesetgroup,
-		jwt: block.jwt,
 		holder: pane.body.append('div').style('margin', '20px')
 	}
 
