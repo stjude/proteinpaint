@@ -21,7 +21,8 @@ export function loadvcftk(block, tk) {
 	block.tkcloakoff(tk, { error: 'This legacy VCF track type is no longer supported, please use an mds3 track instead' })
 }
 
-// DEAD-FEATURE(legacy-vcf-track): only parses vcf lines that loadvcftk() used to request
+// also parses the vcf lines that /dsdata returns for a legacy official dataset (see handle_dsdata_vcf
+// in server/src/routes/dsdata.ts), so keep this when removing the legacy-vcf-track code above
 export function data2tk(data, tk, block) {
 	const vcfconfig = tk.ds.id2vcf[data.vcfid]
 	if (!vcfconfig) {

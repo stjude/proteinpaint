@@ -364,7 +364,7 @@ export function load2tk(datalst, block, tk) {
 			eploaders.push(dsqueryresult_geneexpression(dat, tk, block))
 			continue
 		}
-		// DEAD-FEATURE(legacy-vcf-track): data with a vcfid came from the removed vcf route
+		// from the /dsdata vcf query of a legacy official dataset
 		if (dat.vcfid) {
 			// single vcf
 			vcftk.data2tk(dat, tk, block)
