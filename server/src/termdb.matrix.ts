@@ -65,22 +65,45 @@ export function id2sampleRef(id, ds) {
 	return undefined
 }
 
+// get all ancestors of a sample type
+export function getSampleTypeAncestors(
+	type: number,
+	sampleTypes: Record<number, { parent_id: number | null }>
+): number[] {
+	const ancestors: number[] = []
+	const visited = new Set([Number(type)])
+	let current = Number(type)
+	while (true) {
+		const config = sampleTypes[current]
+		if (!config) throw new Error(`invalid sample type='${current}' in sample hierarchy`)
+		const parent = config.parent_id
+		if (parent === null || parent === undefined) return ancestors
+		if (!Number.isInteger(parent)) throw new Error(`invalid parent sample type='${parent}'`)
+		if (visited.has(parent)) throw new Error(`cycle in sample type hierarchy at '${parent}'`)
+		ancestors.push(parent)
+		visited.add(parent)
+		current = parent
+	}
+}
+
 export function shouldMapParent2Children(tw, ds, sampleMapping: SampleMapping | undefined, qSampleTypes) {
 	if (sampleMapping !== 'parentToChildren' || !qSampleTypes?.length) return false
 	const st = getTwSampleTypes(tw, ds)
 	const twSampleTypes = st.sampleTypes || []
-	return qSampleTypes.some(qSampleType =>
-		twSampleTypes.some(twSampleType => ds.cohort.termdb.sampleTypes[qSampleType].parent_id == twSampleType)
-	)
+	return qSampleTypes.some(qSampleType => {
+		const ancestors = getSampleTypeAncestors(qSampleType, ds.cohort.termdb.sampleTypes)
+		return twSampleTypes.some(twSampleType => ancestors.includes(Number(twSampleType)))
+	})
 }
 
 export function shouldMapChildren2Parent(tw, ds, sampleMapping: SampleMapping | undefined, qSampleTypes) {
 	if (sampleMapping !== 'childrenToParent' || !qSampleTypes?.length) return false
 	const st = getTwSampleTypes(tw, ds)
 	const twSampleTypes = st.sampleTypes || []
-	return twSampleTypes.some(twSampleType =>
-		qSampleTypes.some(qSampleType => ds.cohort.termdb.sampleTypes[twSampleType].parent_id == qSampleType)
-	)
+	return twSampleTypes.some(twSampleType => {
+		const ancestors = getSampleTypeAncestors(twSampleType, ds.cohort.termdb.sampleTypes)
+		return qSampleTypes.some(qSampleType => ancestors.includes(Number(qSampleType)))
+	})
 }
 
 /* validated integer sample type ids as a sql.list() fragment, for use in an IN (...) clause */
@@ -885,11 +908,15 @@ export function resolveSampleMapping(q, ds) {
 			// map to common parent sample type
 			const sampleTypes = ds.cohort.termdb.sampleTypes
 			const types = sampleTypesLst.flatMap(st => st.sampleTypes || [])
-			const parents = new Set(types.map(type => sampleTypes[type].parent_id).filter(Number.isInteger))
-			if (parents.size > 1) throw new Error('multiple parent sample types found')
-			if (parents.size) {
+			const ancestorSets = types
+				.map(type => getSampleTypeAncestors(type, sampleTypes))
+				.filter(ancestors => ancestors.length)
+			const parents = getClosestCommonAncestors(ancestorSets, sampleTypes)
+			if (ancestorSets.length && !parents.length) throw new Error('multiple parent sample types found')
+			if (parents.length > 1) throw new Error('multiple parent sample types found')
+			if (parents.length) {
 				// common parent sample type
-				q.sampleTypes = [...parents]
+				q.sampleTypes = parents
 			} else {
 				// no parent sample type (i.e. root terms)
 				// use sample type of the queried terms
@@ -918,7 +945,7 @@ function inferSampleMapping(q, sampleTypesLst: TwSampleTypes[], ds): void {
 	}
 	// determine if sample types are in parent-child relationship
 	const sampleTypes = ds.cohort.termdb.sampleTypes
-	const parentTypes = new Set(types.map(type => sampleTypes[type].parent_id).filter(Number.isInteger))
+	const parentTypes = new Set(types.flatMap(type => getSampleTypeAncestors(type, sampleTypes)))
 	if (types.some(type => parentTypes.has(type))) {
 		// sample types are in parent-child relationship
 		// map parent samples to child samples
@@ -938,29 +965,28 @@ function inferSampleMapping(q, sampleTypesLst: TwSampleTypes[], ds): void {
 		return
 	}
 	// determine if sample types share common parent
-	let commonParentTypes: Set<number> | undefined
-	for (const st of sampleTypesLst) {
-		const parentTypes = new Set<number>()
-		for (const type of st.sampleTypes || []) {
-			const parentType = sampleTypes[type].parent_id
-			parentTypes.add(parentType)
-		}
-		if (!commonParentTypes) {
-			commonParentTypes = parentTypes
-		} else {
-			for (const type of commonParentTypes) {
-				if (!parentTypes.has(type)) commonParentTypes.delete(type)
-			}
-		}
-	}
-	if (commonParentTypes?.size) {
+	const ancestorSets = sampleTypesLst.map(st =>
+		(st.sampleTypes || []).flatMap(type => getSampleTypeAncestors(type, sampleTypes))
+	)
+	const commonParentTypes = getClosestCommonAncestors(ancestorSets, sampleTypes)
+	if (commonParentTypes.length) {
 		// sample type sets share a common parent
 		// map child samples to parent samples
 		q.sampleMapping = 'childrenToParent'
-		q.sampleTypes = [...commonParentTypes]
+		q.sampleTypes = commonParentTypes
 		return
 	}
 	throw new Error('unable to infer sample mapping')
+}
+
+function getClosestCommonAncestors(
+	ancestorSets: number[][],
+	sampleTypes: Record<number, { parent_id: number | null }>
+): number[] {
+	if (!ancestorSets.length) return []
+	const common = [...new Set(ancestorSets[0])].filter(type => ancestorSets.every(set => set.includes(type)))
+	const higherAncestors = new Set(common.flatMap(type => getSampleTypeAncestors(type, sampleTypes)))
+	return common.filter(type => !higherAncestors.has(type))
 }
 
 // sample type sets are aligned when they match and they contain
@@ -987,8 +1013,9 @@ function sampleTypesAreAligned(sampleTypesLst: TwSampleTypes[], ds): boolean {
 	// sample type sets match, but contain mixed sample types
 	// e.g. [1,2] [1,2] [1,2]
 	const sampleTypes = ds.cohort.termdb.sampleTypes
-	const parentIds = new Set(firstTypes.map(type => sampleTypes[type].parent_id))
-	if (parentIds.size === 1) {
+	const ancestorSets = firstTypes.map(type => getSampleTypeAncestors(type, sampleTypes))
+	const hasNestedTypes = firstTypes.some(type => ancestorSets.some(ancestors => ancestors.includes(Number(type))))
+	if (!hasNestedTypes && getClosestCommonAncestors(ancestorSets, sampleTypes).length) {
 		// mixed sample types share same parent, so
 		// they are aligned
 		return true

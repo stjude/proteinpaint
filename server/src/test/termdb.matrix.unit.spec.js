@@ -14,6 +14,7 @@ import {
 	isNegatedSampleLstOnlyRequest,
 	hasFilterTermsUnsupportedByFilterSamples,
 	resolveSampleMapping,
+	getSampleTypeAncestors,
 	shouldMapParent2Children,
 	dropRowsWithoutAnnotation,
 	transformContinuousValues,
@@ -321,8 +322,86 @@ tape('resolveSampleMapping: childrenToParent targets the common parent of the sa
 	t.deepEqual(resolve([[4], [1]]).sampleTypes, [2], 'the target is the parent of the deepest term, not the root')
 	t.deepEqual(resolve([[1], [1]]).sampleTypes, [1], 'nothing is mapped when no sample type has a parent')
 	t.throws(() => resolve([[1], [5]]), /unexpected q.sampleTypes.length/, 'several unmapped sample types are rejected')
-	t.throws(() => resolve([[2], [4]]), /multiple parent sample types found/, 'different parents are rejected')
+	t.deepEqual(resolve([[2], [4]]).sampleTypes, [1], 'different levels map to their closest shared ancestor')
 	t.equal(resolve([[2], [3]]).sampleMapping, 'childrenToParent', 'the explicit mapping is preserved')
+	t.end()
+})
+
+tape('sample mapping traverses multilevel sample hierarchies', t => {
+	const sampleTypes = {
+		0: { parent_id: null },
+		1: { parent_id: 0 },
+		2: { parent_id: 1 },
+		3: { parent_id: 1 },
+		4: { parent_id: 2 },
+		5: { parent_id: 2 },
+		6: { parent_id: 3 },
+		7: { parent_id: null },
+		8: { parent_id: 7 },
+		9: { parent_id: 7 }
+	}
+	const ds = {
+		cohort: { termdb: { hasSampleAncestry: true, sampleTypes } },
+		getFilter0SampleTypesLst: filter0 => filter0 || []
+	}
+	const tw = (...types) => ({ term: { sampleTypes: types } })
+	const resolve = (terms, sampleMapping) => {
+		const q = { terms, sampleMapping }
+		resolveSampleMapping(q, ds)
+		return q
+	}
+	t.deepEqual(getSampleTypeAncestors(4, sampleTypes), [2, 1, 0], 'ancestors are nearest first, including root 0')
+	t.deepEqual(getSampleTypeAncestors(0, sampleTypes), [], 'a root has no ancestors')
+	t.throws(
+		() => getSampleTypeAncestors(1, { 1: { parent_id: 2 }, 2: { parent_id: 1 } }),
+		/cycle/,
+		'cycles are rejected'
+	)
+	t.throws(
+		() => getSampleTypeAncestors(1, { 1: { parent_id: 2 } }),
+		/invalid sample type/,
+		'missing parents are rejected'
+	)
+
+	const downward = resolve([tw(0), tw(4)])
+	t.equal(downward.sampleMapping, 'parentToChildren', 'a distant ancestor maps down')
+	t.deepEqual(downward.sampleTypes, [4], 'the deepest queried type is targeted')
+	t.ok(
+		shouldMapParent2Children(tw(0), ds, 'parentToChildren', ['4']),
+		'annotation mapping recognizes a distant ancestor'
+	)
+	t.ok(
+		shouldMapChildren2Parent(tw(4), ds, 'childrenToParent', [0]),
+		'annotation mapping recognizes a distant descendant'
+	)
+	t.notOk(shouldMapChildren2Parent(tw(4), ds, 'childrenToParent', [3]), 'a different branch is not an ancestor')
+
+	for (const [terms, mapping, target] of [
+		[[tw(4), tw(5)], undefined, [2]],
+		[[tw(4), tw(6)], undefined, [1]],
+		[[tw(4), tw(6)], 'childrenToParent', [1]],
+		[[tw(4)], 'childrenToParent', [2]]
+	]) {
+		const q = resolve(terms, mapping)
+		t.equal(q.sampleMapping, 'childrenToParent', 'divergent or explicit child types map upward')
+		t.deepEqual(q.sampleTypes, target, 'only the nearest shared ancestor is targeted')
+	}
+	const aligned = resolve([tw(4, 6), tw(6, 4)])
+	t.notOk(aligned.sampleMapping, 'matching sets in different branches remain aligned')
+	t.deepEqual(aligned.sampleTypes, [4, 6], 'matching sets retain their types')
+	const filtered = { terms: [tw(4)], filter0: [{ sampleTypes: [6] }] }
+	resolveSampleMapping(filtered, ds)
+	t.equal(filtered.sampleMapping, 'childrenToParent', 'filter types participate in ancestor inference')
+	t.deepEqual(filtered.sampleTypes, [1], 'term and filter target their nearest shared ancestor')
+	const multipleTrees = resolve([tw(4, 8), tw(5, 9)])
+	t.equal(multipleTrees.sampleMapping, 'childrenToParent', 'multiple shared branches map upward')
+	t.deepEqual(multipleTrees.sampleTypes, [2, 7], 'the closest shared ancestor in each tree is retained')
+	t.throws(() => resolve([tw(4), tw(8)]), /unable to infer sample mapping/, 'unrelated trees do not map')
+	t.throws(
+		() => resolve([tw(4), tw(8)], 'childrenToParent'),
+		/multiple parent sample types found/,
+		'explicit upward mapping rejects unrelated trees'
+	)
 	t.end()
 })
 
@@ -637,8 +716,8 @@ tape('getAnnotationRows: resolved direction maps actual annotations and omission
 		CREATE TABLE sampleidmap (id INTEGER, sample_type INTEGER);
 		CREATE TABLE sample_ancestry (sample_id INTEGER, ancestor_id INTEGER);
 		CREATE TABLE anno_categorical (sample INTEGER, term_id TEXT, value TEXT);
-		INSERT INTO sampleidmap VALUES (10, 1), (20, 2), (30, 3);
-		INSERT INTO sample_ancestry VALUES (20, 10), (30, 10);
+		INSERT INTO sampleidmap VALUES (10, 1), (20, 2), (30, 3), (40, 4);
+		INSERT INTO sample_ancestry VALUES (20, 10), (30, 10), (40, 20), (40, 10);
 		INSERT INTO anno_categorical VALUES (10, 'p', 'P');
 	`)
 	const ds = {
@@ -646,7 +725,7 @@ tape('getAnnotationRows: resolved direction maps actual annotations and omission
 			db: { connection },
 			termdb: {
 				hasSampleAncestry: true,
-				sampleTypes: { 1: { parent_id: null }, 2: { parent_id: 1 }, 3: { parent_id: 1 } }
+				sampleTypes: { 1: { parent_id: null }, 2: { parent_id: 1 }, 3: { parent_id: 1 }, 4: { parent_id: 2 } }
 			}
 		}
 	}
@@ -667,6 +746,24 @@ tape('getAnnotationRows: resolved direction maps actual annotations and omission
 				rows.map(row => row.sample),
 				expected,
 				`${sampleMapping} returns the expected annotation ids`
+			)
+		}
+		const grandchildTw = { $id: 'g', term: { sampleTypes: [4] } }
+		const grandchildCTEs = [CTEs[0], { tablename: 'g', sql: sql`g AS (SELECT 40 AS sample, 'G' AS key, 'G' AS value)` }]
+		for (const [sampleMapping, sampleTypes, expected] of [
+			['parentToChildren', [4], [40, 40]],
+			['childrenToParent', [1], [10, 10]]
+		]) {
+			const rows = await getAnnotationRows(
+				{ ds, sampleMapping, sampleTypes },
+				[parentTw, grandchildTw],
+				undefined,
+				grandchildCTEs
+			)
+			t.deepEqual(
+				rows.map(row => row.sample),
+				expected,
+				`${sampleMapping} maps across multiple levels`
 			)
 		}
 		const filter = {
@@ -694,6 +791,13 @@ tape('getAnnotationRows: resolved direction maps actual annotations and omission
 				`${sampleMapping} also controls filter sample ids`
 			)
 		}
+		const cte = await getFilterCTEs(filter, ds, 'parentToChildren', [4])
+		const rows = connection.prepare(sql`WITH ${cte.filters} SELECT sample FROM ${sql.id(cte.CTEname)}`).all()
+		t.deepEqual(
+			rows.map(row => row.sample),
+			[40],
+			'filters map across multiple levels'
+		)
 	} finally {
 		connection.close()
 	}

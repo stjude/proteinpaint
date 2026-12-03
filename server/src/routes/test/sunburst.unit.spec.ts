@@ -1,5 +1,6 @@
 import tape from 'tape'
-import { nestSamples, getRing, validateTwLst, getUnitSampleType, sampleTypeAncestors } from '../termdb.sunburst.ts'
+import { nestSamples, getRing, validateTwLst, getUnitSampleType } from '../termdb.sunburst.ts'
+import { getSampleTypeAncestors } from '../../termdb.matrix.ts'
 
 /**
  * Tests
@@ -202,7 +203,7 @@ const sampleTypes = {
 }
 
 tape('getUnitSampleType()', test => {
-	test.deepEqual(sampleTypeAncestors(5, sampleTypes), [2, 1], 'Should list ancestors nearest first')
+	test.deepEqual(getSampleTypeAncestors(5, sampleTypes), [2, 1], 'Should list ancestors nearest first')
 	test.equal(
 		getUnitSampleType([undefined, undefined], sampleTypes),
 		undefined,

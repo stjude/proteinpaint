@@ -7,7 +7,7 @@ import type {
 	SunburstCategory,
 	Filter
 } from '#types'
-import { getData } from '#src/termdb.matrix.js'
+import { getData, getSampleTypeAncestors } from '#src/termdb.matrix.js'
 import { get_active_groupset } from '#src/termdb.sql.js'
 import { isNumericTerm, getTwSampleTypes } from '#shared/terms.js'
 import { validGenomeDs } from './common.ts'
@@ -123,7 +123,7 @@ async function getSunburst(q: SunburstRequest, ds: any): Promise<SunburstRespons
 		// rings of a sample type, not only of patients: count only samples of that type or below it
 		samples = samples.filter(s => {
 			const t = ds.sampleId2Type?.get(Number(s.sample))
-			return t === undefined || t == unitType || sampleTypeAncestors(t, sampleTypes).includes(unitType)
+			return t === undefined || t == unitType || getSampleTypeAncestors(t, sampleTypes).includes(unitType)
 		})
 		unit = sampleTypes[unitType]
 	}
@@ -133,23 +133,15 @@ async function getSunburst(q: SunburstRequest, ds: any): Promise<SunburstRespons
 	}
 }
 
-/** ids of the ancestor sample types of a sample type, nearest first */
-export function sampleTypeAncestors(type: number, sampleTypes: any): number[] {
-	const lst: number[] = []
-	for (let p = sampleTypes[type]?.parent_id; Number.isInteger(p) && !lst.includes(p); p = sampleTypes[p]?.parent_id)
-		lst.push(p)
-	return lst
-}
-
 /** the deepest of the rings' sample types, which the chart counts; throws when two rings' types are not
  *  on one line of descent (e.g. primary and PDX samples, both children of patient), as no value maps
  *  between them. Undefined when no ring has a known sample type */
 export function getUnitSampleType(types: (number | undefined)[], sampleTypes: any): number | undefined {
 	const lst = [...new Set(types.filter((t): t is number => Number.isInteger(t)))]
 	if (!lst.length) return
-	const depth = (t: number) => sampleTypeAncestors(t, sampleTypes).length
+	const depth = (t: number) => getSampleTypeAncestors(t, sampleTypes).length
 	const deepest = lst.reduce((a, b) => (depth(b) > depth(a) ? b : a))
-	const line = new Set([deepest, ...sampleTypeAncestors(deepest, sampleTypes)])
+	const line = new Set([deepest, ...getSampleTypeAncestors(deepest, sampleTypes)])
 	const other = lst.find(t => !line.has(t))
 	if (other !== undefined) {
 		const name = (t: number) => sampleTypes[t]?.plural_name || `sample type ${t}`
