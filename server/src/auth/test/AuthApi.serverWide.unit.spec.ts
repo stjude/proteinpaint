@@ -1,5 +1,6 @@
 import tape from 'tape'
 import jsonwebtoken from 'jsonwebtoken'
+import { jwtSignOpts } from '../auth.jwtOptions.ts'
 import { AuthApi } from '#src/auth/AuthApi.ts'
 import { AuthApiOpen } from '#src/auth/AuthApiOpen.ts'
 import { hasServerWideCred, getAuthApi } from '#src/auth.ts'
@@ -23,7 +24,7 @@ function now() {
 
 function sign(payload: any = {}, key = secret) {
 	const iat = now()
-	return jsonwebtoken.sign({ iat, exp: iat + 300, ...payload }, key)
+	return jsonwebtoken.sign({ iat, exp: iat + 300, ...payload }, key, jwtSignOpts)
 }
 
 function makeMockApp() {
@@ -200,7 +201,7 @@ tape('server-wide middleware: requires a valid embedder token', async function (
 	test.equal(wrongSecret.res.statusCode, 401, 'should respond with 401 for a token with a different secret')
 
 	const iat = now() - 600
-	const expiredToken = jsonwebtoken.sign({ iat, exp: iat + 300 }, secret)
+	const expiredToken = jsonwebtoken.sign({ iat, exp: iat + 300 }, secret, jwtSignOpts)
 	const expired = check(middleware, { headers: { [headerKey]: expiredToken } })
 	test.notOk(expired.nextCalled, 'should not call next() for an expired token')
 	test.equal(expired.res.statusCode, 401, 'should respond with 401 for an expired token')

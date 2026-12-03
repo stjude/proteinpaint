@@ -1,5 +1,6 @@
 import tape from 'tape'
 import jsonwebtoken from 'jsonwebtoken'
+import { jwtSignOpts } from '../auth.jwtOptions.ts'
 import { AuthApi } from '#src/auth/AuthApi.ts'
 import { validateDsCredentials } from '#src/auth/auth.dsCredentials.ts'
 
@@ -165,7 +166,8 @@ tape(
 
 		const loginToken = jsonwebtoken.sign(
 			{ iat: time, exp: time + 300, email: 'user@test.com', ip: '127.0.0.1' },
-			secret
+			secret,
+			jwtSignOpts
 		)
 		const login = await send('/api/jwt-status', { [headerKey]: loginToken }, { route: 'termdb' })
 		test.ok(login.nextCalled, 'should let /api/jwt-status through the middleware')
@@ -236,7 +238,8 @@ tape(
 		// Token without a 'datasets' field so the dsnames check is skipped
 		const loginToken = jsonwebtoken.sign(
 			{ iat: time, exp: time + 300, ip: '127.0.0.1', email: 'user@test.com' },
-			secret
+			secret,
+			jwtSignOpts
 		)
 		const { authApi, app } = await makeAuthApiWithRoutes({}, genomes)
 
@@ -308,7 +311,11 @@ tape('AuthApi.canDisplaySampleIds: allows a logged-in request on the exact /term
 
 	const genomes = { hg38: { datasets: { [dslabel]: {} } } }
 	// Token without a 'datasets' field so the dsnames check is skipped
-	const loginToken = jsonwebtoken.sign({ iat: time, exp: time + 300, ip: '127.0.0.1', email: 'user@test.com' }, secret)
+	const loginToken = jsonwebtoken.sign(
+		{ iat: time, exp: time + 300, ip: '127.0.0.1', email: 'user@test.com' },
+		secret,
+		jwtSignOpts
+	)
 	const { authApi, app } = await makeAuthApiWithRoutes({}, genomes)
 
 	// Establish a session via /jwt-status and capture the session cookie (same pattern as the getDsAuth test)
@@ -551,7 +558,11 @@ tape('AuthApi.getDsAuth: shows insession=true after session is established', asy
 
 	const genomes = { hg38: { datasets: { [dslabel]: {} } } }
 	// Token without 'datasets' field so the dsnames check is skipped
-	const loginToken = jsonwebtoken.sign({ iat: time, exp: time + 300, ip: '127.0.0.1', email: 'user@test.com' }, secret)
+	const loginToken = jsonwebtoken.sign(
+		{ iat: time, exp: time + 300, ip: '127.0.0.1', email: 'user@test.com' },
+		secret,
+		jwtSignOpts
+	)
 	const { authApi, app } = await makeAuthApiWithRoutes({}, genomes)
 
 	// Establish a session via /jwt-status and capture the session cookie
@@ -677,7 +688,8 @@ tape('AuthApi.getNonsensitiveInfo: returns clientAuthResult from active session'
 			email: 'user@test.com',
 			clientAuthResult
 		},
-		secret
+		secret,
+		jwtSignOpts
 	)
 	const { authApi, app } = await makeAuthApiWithRoutes()
 
@@ -759,7 +771,8 @@ tape('AuthApi.getNonsensitiveInfo: returns clientAuthResult for glob dslabel and
 	const clientAuthResult = { role: 'user', access: 'full' }
 	const loginToken = jsonwebtoken.sign(
 		{ iat: time, exp: time + 300, ip: '127.0.0.1', email: 'user@test.com', clientAuthResult },
-		secret
+		secret,
+		jwtSignOpts
 	)
 	const creds: any = {
 		'realD*': {
@@ -1020,7 +1033,8 @@ tape('AuthApi.getUserDatasets: returns the login jwt datasets of an active sessi
 	]
 	const loginToken = jsonwebtoken.sign(
 		{ iat: time, exp: time + 300, ip: '127.0.0.1', email: 'user@test.com', datasets: ['dsA', 'dsB', 'dsC', 1] },
-		secret
+		secret,
+		jwtSignOpts
 	)
 	const { authApi, app } = await makeAuthApiWithRoutes({ dsnames }, genomes)
 	const ds = { label: dslabel }
@@ -1117,7 +1131,8 @@ tape('AuthApi: an inherited-name session id resolves to no session at every read
 	const clientAuthResult = { role: 'user' }
 	const loginToken = jsonwebtoken.sign(
 		{ iat: time, exp: time + 300, ip: '127.0.0.1', email: 'user@test.com', clientAuthResult },
-		secret
+		secret,
+		jwtSignOpts
 	)
 	const { authApi, app } = await makeAuthApiWithRoutes({}, genomes)
 
@@ -1201,7 +1216,7 @@ tape('AuthApi.getPayloadFromHeaderAuth: returns {} when no cred found for route'
 	test.plan(1)
 
 	const { authApi } = makeAuthApi()
-	const validToken = jsonwebtoken.sign({ iat: time, exp: time + 300 }, secret)
+	const validToken = jsonwebtoken.sign({ iat: time, exp: time + 300 }, secret, jwtSignOpts)
 	const req = {
 		query: { embedder, dslabel: 'unknown-ds' },
 		headers: { authorization: `Bearer ${Buffer.from(validToken).toString('base64')}` }
@@ -1239,7 +1254,7 @@ tape('AuthApi.getPayloadFromHeaderAuth: returns jwt payload for valid bearer tok
 
 	const { authApi } = makeAuthApi()
 	const email = 'test@example.com'
-	const validToken = jsonwebtoken.sign({ iat: time, exp: time + 300, email, datasets: [dslabel] }, secret)
+	const validToken = jsonwebtoken.sign({ iat: time, exp: time + 300, email, datasets: [dslabel] }, secret, jwtSignOpts)
 	const req = {
 		query: { embedder, dslabel },
 		headers: { authorization: `Bearer ${Buffer.from(validToken).toString('base64')}` }

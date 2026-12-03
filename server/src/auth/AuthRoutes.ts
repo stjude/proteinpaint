@@ -1,4 +1,5 @@
 import jsonwebtoken from 'jsonwebtoken'
+import { jwtSignOpts } from './auth.jwtOptions.ts'
 import { promises as fs } from 'fs'
 import path from 'path'
 import launchServerconfig from '#src/serverconfig.js'
@@ -247,7 +248,7 @@ export function setAuthRoutes(app, auth, basepath = '', serverconfig) {
 			const credCopy = { ...cred, secret: cred.demoToken.secret }
 			const jwt = cred.processor // also test any applicable cred.processor in demo mode
 				? cred.processor.generatePayload(fullPayload, credCopy)
-				: jsonwebtoken.sign(fullPayload, cred.demoToken.secret)
+				: jsonwebtoken.sign(fullPayload, cred.demoToken.secret, jwtSignOpts)
 			console.log(`~~ Faketoken computed for ds=${q.dslabel}, role=${q.role}`)
 			cred.demoToken.computedByRole[q.role] = { jwt, exp: fullPayload.exp * 1000 } // track expiration in milliseconds
 			res.send({ status: 'ok', fakeTokensByRole: { [q.role]: jwt } })

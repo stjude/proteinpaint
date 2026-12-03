@@ -16,6 +16,7 @@
 
 import tape from 'tape'
 import jsonwebtoken from 'jsonwebtoken'
+import { jwtSignOpts } from '../auth/auth.jwtOptions.ts'
 import { startTestServer, type TestServer } from '../../test/testServer.ts'
 
 const secret = 'server-wide-request-test-secret' // pragma: allowlist secret
@@ -174,7 +175,7 @@ function now() {
 
 // the ip is checked against the request address, see Auth.checkIPaddress()
 function sign(payload: any = {}, key = secret) {
-	return jsonwebtoken.sign({ iat: now(), exp: now() + 3600, ip: '127.0.0.1', ...payload }, key)
+	return jsonwebtoken.sign({ iat: now(), exp: now() + 3600, ip: '127.0.0.1', ...payload }, key, jwtSignOpts)
 }
 
 function bearer(jwt: string) {

@@ -1,5 +1,6 @@
 import tape from 'tape'
 import jsonwebtoken from 'jsonwebtoken'
+import { jwtSignOpts } from '../auth.jwtOptions.ts'
 import { promises as fs } from 'fs'
 import path from 'path'
 import { setAuthRoutes } from '#src/auth/AuthRoutes.ts'
@@ -941,7 +942,7 @@ tape('/jwt-status: returns 401 when jwt signature is invalid', async function (t
 
 	const auth = makeAuthWithJwt()
 	const app = makeApp(auth)
-	const badToken = jsonwebtoken.sign({ iat: time, exp: time + 300 }, 'wrong-secret')
+	const badToken = jsonwebtoken.sign({ iat: time, exp: time + 300 }, 'wrong-secret', jwtSignOpts)
 	const req = {
 		query: { dslabel, embedder, route: 'termdb' },
 		path: '/jwt-status',
@@ -962,7 +963,11 @@ tape('/jwt-status: returns ok with new session jwt on valid login token', async 
 	const auth = makeAuthWithJwt()
 	const app = makeApp(auth)
 	// Login token: no dslabel in payload (triggers getSignedJwt), include ip for IP check
-	const loginToken = jsonwebtoken.sign({ iat: time, exp: time + 300, email: 'user@test.com', ip: '127.0.0.1' }, secret)
+	const loginToken = jsonwebtoken.sign(
+		{ iat: time, exp: time + 300, email: 'user@test.com', ip: '127.0.0.1' },
+		secret,
+		jwtSignOpts
+	)
 	const req = {
 		query: { dslabel, embedder, route: 'termdb' },
 		path: '/jwt-status',
@@ -992,7 +997,8 @@ tape(
 		// so getSignedJwt is always called and a new session jwt is generated
 		const sessionToken = jsonwebtoken.sign(
 			{ iat: time, exp: time + 300, dslabel, email: 'user@test.com', ip: '127.0.0.1' },
-			secret
+			secret,
+			jwtSignOpts
 		)
 		const req = {
 			query: { dslabel, embedder, route: 'termdb' },
@@ -1020,7 +1026,8 @@ tape('/jwt-status: clears cookie and returns error when jwt is expired', async f
 	const app = makeApp(auth)
 	const expiredToken = jsonwebtoken.sign(
 		{ iat: time - 7200, exp: time - 3600, email: 'user@test.com', ip: '127.0.0.1' },
-		secret
+		secret,
+		jwtSignOpts
 	)
 	const req = {
 		query: { dslabel, embedder, route: 'termdb' },
@@ -1052,7 +1059,7 @@ tape('/jwt-status: returns 401 when embedder query is missing but cred requires 
 	}
 	const auth = new Auth(creds, {}, {}, { port: 3000 })
 	const app = makeApp(auth)
-	const loginToken = jsonwebtoken.sign({ iat: time, exp: time + 300, email: 'user@test.com' }, secret)
+	const loginToken = jsonwebtoken.sign({ iat: time, exp: time + 300, email: 'user@test.com' }, secret, jwtSignOpts)
 	const req = {
 		// No embedder in query - will reach getJwtPayload which throws 'missing q.embedder'
 		query: { dslabel, route: 'termdb' },
@@ -1536,7 +1543,8 @@ tape('action-log route: validation case M', async function (test) {
 			email: 'user@test.com',
 			exp: time + 3600
 		},
-		secret
+		secret,
+		jwtSignOpts
 	)
 	const b64token = Buffer.from(sessionToken).toString('base64')
 
@@ -1958,7 +1966,8 @@ tape(
 			const send = makeFlow(auth)
 			const loginToken = jsonwebtoken.sign(
 				{ iat: time, exp: time + 300, email: 'user@test.com', ip: '127.0.0.1' },
-				secret
+				secret,
+				jwtSignOpts
 			)
 
 			const login = await send({
