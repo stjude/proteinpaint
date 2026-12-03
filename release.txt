@@ -1,2 +1,1 @@
-DevOps:
-- Run the Merge Change Log workflow on a push that changes release.txt
+

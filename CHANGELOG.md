@@ -16,6 +16,9 @@ Fixes:
 - Differential expression: the Wilcoxon method now applies the CPM cutoff, as edgeR and limma do, so it no longer reports genes or transcripts below it
 - Groups tab: on a dataset with patients and samples, a group whose filter joins a patient-level variable and a sample-level one, such as a translocation and gene expression, showed 0 samples and was left out of a new variable; its samples are now counted
 
+DevOps:
+- Run the Merge Change Log workflow on a push that changes release.txt
+
 
 ## 2.232.0
 
