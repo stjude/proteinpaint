@@ -362,7 +362,7 @@ export class Auth {
 		let payload
 		try {
 			// this verification will throw if the token is invalid in any way
-			payload = jsonwebtoken.verify(token, secret, jwtVerifyOpts) // change the secret with a suffix or to some other string to trigger and test the error below
+			payload = jsonwebtoken.verify(token, secret, cred.jwtVerifyOpts || jwtVerifyOpts) // change the secret with a suffix or to some other string to trigger and test the error below
 		} catch (e: any) {
 			// may include info on whether a demoToken secret was used, to help with embedder troubleshooting
 			if (typeof e == 'object' && cred.demoToken) e.usedDemoTokenSecret = secret === cred.demoToken.secret
@@ -555,7 +555,7 @@ export class Auth {
 			// requireFreshVerification skips this cache lookup entirely: a cache hit only proves that
 			// id matches an existing entry, not that this request's token is the one that produced it.
 			const cachedPayload = requireFreshVerification ? undefined : getCredSessionEntry(sessions, dslabel, id, cred)
-			const payload = cachedPayload || jsonwebtoken.verify(token, secret, jwtVerifyOpts)
+			const payload = cachedPayload || jsonwebtoken.verify(token, secret, cred.jwtVerifyOpts || jwtVerifyOpts)
 			// signed payload dataset must match the requested dataset
 			if (payload.dslabel) {
 				if (payload.dslabel != dslabel) return

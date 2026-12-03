@@ -1,6 +1,6 @@
 import tape from 'tape'
 import jsonwebtoken from 'jsonwebtoken'
-import { jwtSignOpts } from '../auth.jwtOptions.ts'
+import { jwtSignOpts, getCredJwtVerifyOpts } from '../auth.jwtOptions.ts'
 import {
 	Auth,
 	getMatchedEntry,
@@ -664,6 +664,41 @@ tape('getJwtPayload: accepts only the HS384 and HS512 algorithms', function (tes
 				`should reject a ${algorithm} token`
 			)
 		}
+	}
+	test.end()
+})
+
+tape('getJwtPayload: accepts HS256 only from a cred with jwtAlgorithms that lists it', function (test) {
+	test.timeoutAfter(500)
+
+	const payload = { iat: time, exp: time + 300, datasets: [dslabel] }
+	const hs256Token = jsonwebtoken.sign(payload, secret, { algorithm: 'HS256' })
+	{
+		const jwtVerifyOpts = getCredJwtVerifyOpts(['HS256', 'HS384', 'HS512'], 'test cred')
+		const auth = makeAuth({ jwtVerifyOpts })
+		const cred = auth.creds[dslabel].termdb[embedder]
+		const result = auth.getJwtPayload({ embedder, dslabel }, { [cred.headerKey]: hs256Token }, cred)
+		test.deepEqual(result?.userDatasets, [dslabel], 'should accept a HS256 token from a cred that lists HS256')
+	}
+	{
+		const auth = makeAuth()
+		const cred = auth.creds[dslabel].termdb[embedder]
+		test.throws(
+			() => auth.getJwtPayload({ embedder, dslabel }, { [cred.headerKey]: hs256Token }, cred),
+			/invalid algorithm/,
+			'should reject a HS256 token from a cred without jwtAlgorithms'
+		)
+	}
+	{
+		const jwtVerifyOpts = getCredJwtVerifyOpts(['HS512'], 'test cred')
+		const auth = makeAuth({ jwtVerifyOpts })
+		const cred = auth.creds[dslabel].termdb[embedder]
+		const hs384Token = jsonwebtoken.sign(payload, secret, { algorithm: 'HS384' })
+		test.throws(
+			() => auth.getJwtPayload({ embedder, dslabel }, { [cred.headerKey]: hs384Token }, cred),
+			/invalid algorithm/,
+			'should reject a HS384 token from a cred that lists only HS512'
+		)
 	}
 	test.end()
 })

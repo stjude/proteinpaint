@@ -158,6 +158,56 @@ tape('validateDsCredentials: jwt type gets expected defaults', async function (t
 	test.end()
 })
 
+tape('validateDsCredentials: a jwt entry with jwtAlgorithms gets its own verify options', async function (test) {
+	test.timeoutAfter(500)
+
+	const creds: any = {
+		jwtDs: {
+			termdb: {
+				'old.example.com': { type: 'jwt', secret, jwtAlgorithms: ['HS256', 'HS384', 'HS512', 'HS256'] },
+				'new.example.com': { type: 'jwt', secret }
+			}
+		}
+	}
+	await validateDsCredentials(creds, { hg38: { datasets: { jwtDs: {} } } })
+	const oldCred = creds.jwtDs.termdb['old.example.com']
+	test.deepEqual(
+		oldCred.jwtVerifyOpts,
+		{ algorithms: ['HS256', 'HS384', 'HS512'] },
+		'should set the unique jwtAlgorithms as verify options'
+	)
+	test.ok(Object.isFrozen(oldCred.jwtVerifyOpts), 'should freeze the verify options')
+	test.equal(
+		creds.jwtDs.termdb['new.example.com'].jwtVerifyOpts,
+		undefined,
+		'should not set verify options for an entry without jwtAlgorithms'
+	)
+	test.end()
+})
+
+tape('validateDsCredentials: rejects an invalid jwtAlgorithms or a jwtVerifyOpts', async function (test) {
+	test.timeoutAfter(500)
+
+	const cases: [string, any, RegExp][] = [
+		['an empty array', { type: 'jwt', secret, jwtAlgorithms: [] }, /must be a non-empty array/],
+		['a string', { type: 'jwt', secret, jwtAlgorithms: 'HS256' }, /must be a non-empty array/],
+		['none', { type: 'jwt', secret, jwtAlgorithms: ['none'] }, /unsupported 'none'/],
+		['RS256', { type: 'jwt', secret, jwtAlgorithms: ['RS256', 'HS512'] }, /unsupported 'RS256'/],
+		['a basic entry', { type: 'basic', secret, jwtAlgorithms: ['HS256'] }, /only supported for type: 'jwt'/],
+		['a jwtVerifyOpts', { type: 'jwt', secret, jwtVerifyOpts: { algorithms: ['none'] } }, /use jwtAlgorithms/]
+	]
+	for (const [label, cred, expected] of cases) {
+		const creds: any = { jwtDs: { termdb: { 'jwt.example.com': cred } } }
+		try {
+			await validateDsCredentials(creds, { hg38: { datasets: { jwtDs: {} } } })
+			test.fail(`should throw for ${label}`)
+		} catch (e) {
+			test.ok(expected.test(String(e)), `should throw for ${label}`)
+		}
+	}
+	test.end()
+})
+
 tape('validateDsCredentials: unlisted embedders are forbidden by default', async function (test) {
 	test.timeoutAfter(500)
 
