@@ -1,19 +1,24 @@
 name: "Merge Change Log"
 
 on:
-  pull_request_target:
-    types:
-      - closed
+  # a merged PR pushes to these branches
+  push:
     branches:
       - master
       - release-*
+    paths:
+      - release.txt
 
 permissions:
   contents: read
 
+# one run at a time per branch, so that two merges do not push competing change log commits
+concurrency:
+  group: merge-change-log-${{ github.ref }}
+  cancel-in-progress: false
+
 jobs:
   merge:
-    if: github.event.pull_request.merged
     runs-on: ubuntu-22.04
 
     steps:
@@ -30,6 +35,11 @@ jobs:
 
       - name: Detect changes
         run: |
+          # a blank release.txt, such as after this workflow's own commit or a release's version commit, has no notes to merge
+          if ! grep -q '[^[:space:]]' release.txt; then
+            echo "no release notes to merge"
+            exit 0
+          fi
           NOTES=$(node ./build/changeLogGenerator.cjs)
           if [[ "$NOTES" != "" ]]; then
             echo "$NOTES" > CHANGELOG.md
