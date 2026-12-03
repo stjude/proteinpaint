@@ -193,6 +193,7 @@ tape('validateDsCredentials: rejects an invalid jwtAlgorithms or a jwtVerifyOpts
 		['a string', { type: 'jwt', secret, jwtAlgorithms: 'HS256' }, /must be a non-empty array/],
 		['none', { type: 'jwt', secret, jwtAlgorithms: ['none'] }, /unsupported 'none'/],
 		['RS256', { type: 'jwt', secret, jwtAlgorithms: ['RS256', 'HS512'] }, /unsupported 'RS256'/],
+		['a list without HS512', { type: 'jwt', secret, jwtAlgorithms: ['HS256', 'HS384'] }, /must include 'HS512'/],
 		['a basic entry', { type: 'basic', secret, jwtAlgorithms: ['HS256'] }, /only supported for type: 'jwt'/],
 		['a jwtVerifyOpts', { type: 'jwt', secret, jwtVerifyOpts: { algorithms: ['none'] } }, /use jwtAlgorithms/]
 	]

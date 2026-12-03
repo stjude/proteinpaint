@@ -61,7 +61,8 @@ HS512, see `auth.jwtOptions.ts`. An embedder portal that cannot switch yet from 
 temporary exception in its own `jwt` credential, which is read once at startup:
 `{ "type": "jwt", "secret": "...", "jwtAlgorithms": ["HS256", "HS384", "HS512"] }`.
 
-- Only `HS256`, `HS384`, and `HS512` may be listed, otherwise the server will not start.
+- Only `HS256`, `HS384`, and `HS512` may be listed, and `HS512` must be included, since the server signs
+  its own session and demo tokens with it. Otherwise the server will not start.
 - The exception applies only to that credential: other embedders, even of the same dataset, still need
   HS384 or HS512.
 - The server logs each credential that accepts HS256 at startup. Remove `jwtAlgorithms` once the portal

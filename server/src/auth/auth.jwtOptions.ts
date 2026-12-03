@@ -24,6 +24,9 @@ export function getCredJwtVerifyOpts(algorithms: unknown, keyPath: string) {
 		if (!credJwtAlgorithms.has(alg))
 			throw `${keyPath}.jwtAlgorithms has an unsupported '${alg}', allowed: ${[...credJwtAlgorithms].join(', ')}`
 	}
+	// the server signs its own session and demo tokens with jwtSignOpts.algorithm, which must then be accepted
+	if (!algorithms.includes(jwtSignOpts.algorithm))
+		throw `${keyPath}.jwtAlgorithms must include '${jwtSignOpts.algorithm}', which the server signs its own tokens with`
 	const unique = [...new Set(algorithms as string[])]
 	if (unique.includes('HS256')) console.log(`!!! ${keyPath} accepts jwt signed with HS256 !!!`)
 	return Object.freeze({ algorithms: Object.freeze(unique) as any })
