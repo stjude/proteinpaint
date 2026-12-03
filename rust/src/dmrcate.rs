@@ -752,9 +752,10 @@ struct Cpg {
     log_fc: f64,
     /// residual variance of the two-group fit; the moderated t once moderate() has run
     s2: f64,
-    /// group mean beta over the covered cells, for display: what delta-beta is made of. In a run
-    /// with covariates the case level is the control mean plus the adjusted difference (see Design),
-    /// held to 0..1 like any beta, so delta_beta() is the difference of the two levels shown
+    /// group mean beta over the covered cells: what delta-beta is made of. In a run with covariates
+    /// the case level is the control mean plus the adjusted difference (see Design), which can pass 0
+    /// or 1; it is kept as fitted, so delta_beta() is the model's coefficient (upstream's diff) and
+    /// does not depend on which group is the case. Displays hold it to 0..1 (shown_case)
     beta_ctrl: f32,
     beta_case: f32,
 }
@@ -770,6 +771,10 @@ impl Cpg {
     }
     fn delta_beta(&self) -> f64 {
         self.beta_case as f64 - self.beta_ctrl as f64
+    }
+    /// the case level as a beta, for display; NaN stays NaN
+    fn shown_case(&self) -> f64 {
+        (self.beta_case as f64).clamp(0.0, 1.0)
     }
 }
 
@@ -912,13 +917,14 @@ impl Design {
         (a / self.norm, y.iter().map(|v| v * v).sum::<f64>() / self.df())
     }
     /// The group coefficient of the model fitted to the betas of a row's covered samples (the
-    /// others are NaN), or NaN where those samples cannot separate the group from the covariates.
+    /// others are NaN), or NaN where those samples cannot separate the group from the covariates. As
+    /// many covered samples as columns is enough: the fit is exact, with no residual df.
     fn delta_beta(&self, beta: &mut [f64]) -> f64 {
         if beta.iter().all(|b| b.is_finite()) {
             return project(&self.basis, beta) / self.norm;
         }
         let k = self.cols.len();
-        if beta.iter().filter(|b| b.is_finite()).count() <= k {
+        if beta.iter().filter(|b| b.is_finite()).count() < k {
             return f64::NAN;
         }
         // X'X and X'y over the covered samples
@@ -1168,8 +1174,8 @@ fn read_rows(
                 beta_ctrl,
                 // with covariates, the level the cases would have at the controls' covariate values
                 beta_case: match design {
-                    // the adjusted difference can carry it past 0 or 1; NaN stays NaN
-                    Some(dz) => (beta_ctrl + dz.delta_beta(&mut bv) as f32).clamp(0.0, 1.0),
+                    // the adjusted difference can carry it past 0 or 1; displays clamp it (shown_case)
+                    Some(dz) => beta_ctrl + dz.delta_beta(&mut bv) as f32,
                     None => mean(bc, nbc),
                 },
             });
@@ -1678,7 +1684,7 @@ fn bin_methylation(g: &Genome, bin_bp: i64) -> Vec<(String, i64, u64, f64, f64)>
             }
             n += 1;
             cs += c.beta_ctrl as f64;
-            ks += c.beta_case as f64;
+            ks += c.shown_case();
         }
         flush(cur, n, cs, ks);
     }
@@ -2285,7 +2291,7 @@ fn region_mode(
     let inr = &cpgs[a..b];
     let rpos: Vec<i64> = inr.iter().map(|c| c.pos as i64).collect();
     let mg1: Vec<f64> = inr.iter().map(|c| c.beta_ctrl as f64).collect();
-    let mg2: Vec<f64> = inr.iter().map(|c| c.beta_case as f64).collect();
+    let mg2: Vec<f64> = inr.iter().map(|c| c.shown_case()).collect();
     let sig: Vec<bool> = ind_p[a..b]
         .iter()
         .map(|&v| cons.ind_p_cut.map_or(false, |cut| v <= cut))
@@ -3014,8 +3020,9 @@ mod tests {
     }
 
     /* The adjusted case level is the control mean plus an effect extrapolated along the covariate,
-    which can pass 1: here 0.4 + 1.0167 (lm(beta ~ cov + group)). It shows as 1, and delta-beta as
-    the difference of the two levels shown. */
+    which can pass 1: here 0.4 + 1.0167 (lm(beta ~ cov + group)). It shows as 1, while delta-beta keeps
+    the fitted 1.0167, so the region statistics and the delta-beta floor do not depend on which group
+    is the case. */
     #[test]
     fn an_adjusted_case_level_stays_within_0_and_1() {
         let depth = [[10u16; 6]];
@@ -3046,8 +3053,8 @@ mod tests {
         .unwrap();
         std::fs::remove_file(&path).unwrap();
         let c = &out[0];
-        assert_eq!(c.beta_case, 1.0);
-        assert!(close(c.beta_ctrl as f64, 0.4, 1e-6) && close(c.delta_beta(), 0.6, 1e-6));
+        assert_eq!(c.shown_case(), 1.0);
+        assert!(close(c.beta_ctrl as f64, 0.4, 1e-6) && close(c.delta_beta(), 1.0166666666666666, 1e-6));
     }
 
     /* The display delta-beta of a row lacking some samples is solved from X'X less the uncovered
@@ -3063,7 +3070,7 @@ mod tests {
         let design = Design::new(&[age, sex], 5, 7).unwrap();
         let beta: Vec<f64> = (0..12).map(|i| ((i * 7 + 3) % 11) as f64 / 10.0).collect();
         let by_basis = |rows: &[usize]| {
-            if rows.len() <= design.cols.len() {
+            if rows.len() < design.cols.len() {
                 return f64::NAN;
             }
             orthonormal(&design.cols, rows).map_or(f64::NAN, |(basis, norm)| {
@@ -3081,8 +3088,10 @@ mod tests {
             (vec![0, 2, 3, 5, 9], false),
             // no covered control
             (vec![5, 6, 7, 8, 9, 10, 11], false),
-            // as many covered samples as columns
-            (vec![0, 1, 2, 3, 6, 7, 8, 9], false),
+            // as many covered samples as columns: an exact fit
+            (vec![0, 1, 2, 3, 6, 7, 8, 9], true),
+            // fewer
+            (vec![0, 1, 2, 3, 5, 6, 7, 8, 9], false),
         ] {
             let rows: Vec<usize> = (0..12).filter(|i| !uncovered.contains(i)).collect();
             let mut b: Vec<f64> = (0..12)

@@ -343,6 +343,8 @@ export class VolcanoInteractions {
 		cached run. */
 		const termfilter = this.app.getState().termfilter
 		const groups = withOthersGroup(config.samplelst.groups, termfilter)
+		// the filters the scan request sent, so the region resolves the same cohort and finds the scan's cached run
+		const sent = this.daRequest ?? termfilter
 		// the parameters the scan's run used, defaults filled in server-side, so the region windows that run
 		const k = scan.dmrcate
 		const dmrConfig: any = {
@@ -368,14 +370,14 @@ export class VolcanoInteractions {
 				? { tw: config.confounderTws?.[0], tw2: config.confounderTws?.[1] }
 				: {}),
 			// the filter the scan request sent, which leaves out the samples with no value of a factor in it
-			filter: termfilter.filter,
+			filter: sent.filter,
 			// the scan drops DMRs with fewer CpGs; the region view drops them too
 			minCpgs: scan.minCpgs,
 			// and the DMRs without its y-axis statistic
 			yAxis: scan.yAxis,
 			/* the cohort filter the scan request sent, which resolves a filter-defined group that carries none
 			of its own; a different cohort would be a different run */
-			filter0: termfilter.filter0,
+			filter0: sent.filter0,
 			...(scan.globalMethylation?.controlMeanDepth != null && scan.globalMethylation?.caseMeanDepth != null
 				? {
 						readDepth: {
