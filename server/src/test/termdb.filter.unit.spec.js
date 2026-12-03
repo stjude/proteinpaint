@@ -45,7 +45,8 @@ tape('non-dictionary numeric filters consume getter-mapped target values', async
 			'ssGSEA',
 			'dnaMethylation',
 			'junction',
-			'pseudobulk'
+			'pseudobulk',
+			'ligandReceptor'
 		]) {
 			let args
 			const getter = {
@@ -56,6 +57,7 @@ tape('non-dictionary numeric filters consume getter-mapped target values', async
 			}
 			if (type === 'proteomeAbundance') ds.queries.proteome = getter
 			else if (type === 'pseudobulk') ds.queries.singleCell = { pseudobulk: getter }
+			else if (type === 'ligandReceptor') ds.queries.singleCell = { LR: getter }
 			else ds.queries[type] = getter
 			const filter = {
 				type: 'tvslst',

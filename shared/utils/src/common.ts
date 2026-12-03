@@ -24,6 +24,7 @@ export class TermTypeGroups {
 	static GENE_DEPENDENCY = 'Gene Dependency'
 	static GENE_EXPRESSION = 'Gene Expression'
 	static ISOFORM_EXPRESSION = 'Isoform Expression'
+	static LIGAND_RECEPTOR = 'Cell-Cell Communication'
 	static GSEA = 'GSEA'
 	static METABOLITE_INTENSITY = 'Metabolite Intensity'
 	static PROTEOME_ABUNDANCE = 'Proteome Abundance'

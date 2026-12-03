@@ -69,6 +69,43 @@ tape('addNonDictionaryQueries() - mutation sample types', test => {
 	test.end()
 })
 
+tape('addNonDictionaryQueries() - ligand-receptor query', test => {
+	const LR = { method: 'CellChat', sample2groups: new Map([['S1', []]]), groupLst: [{ name: 'B' }], folder: 'a/b' }
+	// samples{} and data{} are required of a single-cell query
+	function dsWith(LR: any): any {
+		return { queries: { singleCell: { samples: {}, data: { plots: [] }, LR } } }
+	}
+	{
+		// no matrix: plots of a sample only
+		const c: any = {}
+		addNonDictionaryQueries(c, dsWith(LR), { defaultcoord: {} })
+		const p = c.queries.singleCell.LR
+		test.deepEqual(p.featureTypes, [], 'has no feature types for terms without a matrix')
+		test.notOk('sampleTypes' in p, 'has no sample types without a matrix')
+		test.notOk('folder' in p, 'does not expose a file path')
+	}
+	{
+		const withMatrix = {
+			...LR,
+			matrixInfo: {
+				pathway: { file: '/tp/p.h5', items: new Set(['B|B|MIF']) },
+				aggregate: { file: '/tp/a.h5', items: new Set() }
+			},
+			get: async () => ({}),
+			sampleTypes: [7],
+			sampleTypesByTerms: { visit: { Baseline: [7] } }
+		}
+		const c: any = {}
+		addNonDictionaryQueries(c, dsWith(withMatrix), { defaultcoord: {} })
+		const p = c.queries.singleCell.LR
+		test.deepEqual(p.featureTypes, ['pathway', 'aggregate'], 'exposes the feature types that have a matrix')
+		test.deepEqual(p.sampleTypes, [7], 'exposes the sample types of the matrix samples')
+		test.deepEqual(p.sampleTypesByTerms, { visit: { Baseline: [7] } }, 'exposes the sample type groups')
+		test.notOk('matrixInfo' in p, 'does not expose the matrix files')
+	}
+	test.end()
+})
+
 tape('addNonDictionaryQueries() - geneVariant query methods', test => {
 	{
 		const c: any = {}

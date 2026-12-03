@@ -2,6 +2,7 @@ import type { Mclass } from './Mclass.ts'
 import type { DriverKbOverlay } from './driverKb.ts'
 import type { BaseTerm } from './terms/term.ts'
 import type { CategoryKey } from './terms/termCollection.ts'
+import type { LRFeatureType } from './terms/ligandReceptor.ts'
 import type { TermdbSingleCellSamplesRequest, CountsFilePreview } from './index.ts'
 import type { AggregateMethodOption } from './routes/termdb.aggregateMatrix.ts'
 import type { TermdbMds3EventImageRequest, EventImage } from './routes/termdb.mds3.eventImage.ts'
@@ -1489,8 +1490,8 @@ export type SingleCellLR = {
 	fileSuffix: string
 	/** display overrides by group name; a group without one is shown by its name and a default color */
 	groups?: { [group: string]: { label?: string; color?: string } }
-	/** sample-by-feature HDF5 matrices over the cohort, in the item/samples/matrix layout, for terms
-	and for comparing two groups of samples; not used yet.
+	/** sample-by-feature HDF5 matrices over the cohort, in the item/samples/matrix layout. with them
+	the dataset has ligandReceptor terms, see the type LigandReceptorTerm.
 	an item is 'source|target|feature', where feature is an interaction id, a pathway name, or for
 	aggregate 'count' or 'weight'. a value is NaN when either group was not analysed in the sample,
 	and 0 when both were and the feature was not significant */
@@ -1505,9 +1506,16 @@ export type SingleCellLR = {
 	groupLst?: LRGroup[]
 	/** added on init() from interactionFile; key is interaction id */
 	interactions?: Map<string, LRInteraction>
+	/** added on init() from matrix{}: per feature type, the full path of the file and its items (row names) */
+	matrixInfo?: { [featureType in LRFeatureType]?: { file: string; items: Set<string> } }
+	/** added on init() when there is a matrix: the values of ligandReceptor terms by sample, as the getters
+	of the other numeric non-dictionary term types; term2sample2value is keyed by tw.$id */
+	get?: (param: any) => Promise<any>
+	/** added on init() when there is a matrix: sample types of the samples in the matrix files */
+	sampleTypes?: number[]
+	/** termdb sampleTypesByTerms{} filtered for those entries with sample types present in .sampleTypes[] */
+	sampleTypesByTerms?: SampleTypesByTerms
 }
-
-export type LRFeatureType = 'interaction' | 'pathway' | 'aggregate'
 
 /** a cell group of the dataset */
 export type LRGroup = {

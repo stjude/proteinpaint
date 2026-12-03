@@ -24,6 +24,7 @@ import {
 	SSGSEA,
 	PROTEOME_ABUNDANCE,
 	PSEUDOBULK,
+	LIGAND_RECEPTOR,
 	JUNCTION,
 	MULTIVALUE,
 	CONDITION
@@ -388,6 +389,7 @@ async function getSampleData(q, ds) {
 			tw.term.type == DNA_METHYLATION ||
 			tw.term.type == JUNCTION ||
 			tw.term.type == PSEUDOBULK ||
+			tw.term.type == LIGAND_RECEPTOR ||
 			tw.term.type == PROTEOME_ABUNDANCE
 		) {
 			let queryHandler
@@ -395,12 +397,14 @@ async function getSampleData(q, ds) {
 				queryHandler = q.ds.queries?.proteome
 			} else if (tw.term.type == PSEUDOBULK) {
 				queryHandler = q.ds.queries?.singleCell?.pseudobulk
+			} else if (tw.term.type == LIGAND_RECEPTOR) {
+				queryHandler = q.ds.queries?.singleCell?.LR
 			} else if (tw.term.type == JUNCTION) {
 				queryHandler = q.ds.queries?.junction
 			} else {
 				queryHandler = q.ds.queries?.[tw.term.type]
 			}
-			if (!queryHandler) throw 'not supported by dataset: ' + tw.term.type
+			if (!queryHandler?.get) throw 'not supported by dataset: ' + tw.term.type
 			let lstOfBins // of this tw. only set when q.mode is discrete
 			if (tw.q?.mode == 'discrete' || tw.q?.mode == 'binary') {
 				lstOfBins = await findListOfBins(q, tw, ds)

@@ -90,6 +90,8 @@ export async function getFilterCTEs(filter, ds, sampleMapping, sampleTypes, CTEn
 			f = await get_junction(item.tvs, CTEname_i, ds, sampleMapping, sampleTypes)
 		} else if (item.tvs.term.type == TermTypes.PSEUDOBULK) {
 			f = await get_pseudobulk(item.tvs, CTEname_i, ds, sampleMapping, sampleTypes)
+		} else if (item.tvs.term.type == TermTypes.LIGAND_RECEPTOR) {
+			f = await get_ligandReceptor(item.tvs, CTEname_i, ds, sampleMapping, sampleTypes)
 		} else if (dtTermTypes.has(item.tvs.term.type)) {
 			f = await get_dtTerm(item.tvs, CTEname_i, ds, sampleMapping, sampleTypes)
 		} else if (item.tvs.term.type == 'categorical') {
@@ -521,9 +523,15 @@ async function get_pseudobulk(tvs, CTEname, ds, sampleMapping, sampleTypes) {
 	)
 	return numericSampleData2tvs(tvs, CTEname, data.term2sample2value.get($id))
 }
+async function get_ligandReceptor(tvs, CTEname, ds, sampleMapping, sampleTypes) {
+	const q = ds.queries?.singleCell?.LR
+	if (!q?.get) throw 'ligandReceptor not supported'
+	const data = await q.get({ terms: [{ $id, term: tvs.term }], sampleMapping, sampleTypes })
+	return numericSampleData2tvs(tvs, CTEname, data.term2sample2value.get($id))
+}
 
 /* Shared by every non-dictionary numeric term type (geneExpression, isoformExpression,
-metaboliteIntensity, proteomeAbundance, ssGSEA, dnaMethylation, junction, pseudobulk).
+metaboliteIntensity, proteomeAbundance, ssGSEA, dnaMethylation, junction, pseudobulk, ligandReceptor).
 
 tvs.isnot inverts the membership test, exactly as isInRange() does for the paths above. Without
 it a negated filter matched the SAME samples as the un-negated one, so an auto-generated

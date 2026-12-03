@@ -13,6 +13,7 @@ import type {
 	SingleCellGeneExpressionTerm,
 	PseudobulkTerm,
 	JunctionTerm,
+	LigandReceptorTerm,
 	SingleCellNumericValueTerm
 } from '../index.ts'
 
@@ -76,6 +77,7 @@ export type NumericTerm =
 	| SingleCellNumericValueTerm
 	| PseudobulkTerm
 	| JunctionTerm
+	| LigandReceptorTerm
 
 export type StartUnboundedBin = {
 	// where possible, assign a concrete value (true) when it is known in advance,
