@@ -917,16 +917,15 @@ impl Design {
         (a / self.norm, y.iter().map(|v| v * v).sum::<f64>() / self.df())
     }
     /// The group coefficient of the model fitted to the betas of a row's covered samples (the
-    /// others are NaN), or NaN where those samples cannot separate the group from the covariates. As
-    /// many covered samples as columns is enough: the fit is exact, with no residual df.
+    /// others are NaN), or NaN where those samples cannot separate the group from the covariates. A
+    /// covariate that the covered samples leave determined by the columns before it (constant, say)
+    /// is dropped and the group effect fitted without it, as lm.fit, which lmFit runs on a row with
+    /// NAs, drops an aliased column.
     fn delta_beta(&self, beta: &mut [f64]) -> f64 {
         if beta.iter().all(|b| b.is_finite()) {
             return project(&self.basis, beta) / self.norm;
         }
         let k = self.cols.len();
-        if beta.iter().filter(|b| b.is_finite()).count() < k {
-            return f64::NAN;
-        }
         // X'X and X'y over the covered samples
         let (mut a, mut z) = (self.xtx.clone(), vec![0.0; k]);
         for (y, xi) in beta.iter().zip(self.x.chunks_exact(k)) {
@@ -944,19 +943,24 @@ impl Design {
         the columns before it are taken out of it, as in orthonormal(): a column is taken as
         determined by the ones before it when that is at most 1e-10 of its squared length (1e-5 of
         the length), well above the rounding that forming X'X leaves (a few 1e-16 per sample) and well
-        below what a covariate that the covered samples do separate leaves. The group coefficient is
-        then the last z over the last pivot. */
+        below what a covariate that the covered samples do separate leaves. Such a covariate's column
+        of L is zeroed, which is the Cholesky of X'X without it; the group column is last, so it is
+        NaN only when the group itself is determined. The group coefficient is then the last z over
+        the last pivot. */
         for j in 0..k {
-            for i in j..k {
-                let s = a[i * k + j] - (0..j).map(|l| a[i * k + l] * a[j * k + l]).sum::<f64>();
-                if i == j {
-                    if !(s > 1e-10 * a[j * k + j]) {
-                        return f64::NAN;
-                    }
-                    a[j * k + j] = s.sqrt();
-                } else {
-                    a[i * k + j] = s / a[j * k + j];
+            let s = a[j * k + j] - (0..j).map(|l| a[j * k + l] * a[j * k + l]).sum::<f64>();
+            if !(s > 1e-10 * a[j * k + j]) {
+                if j == k - 1 {
+                    return f64::NAN;
                 }
+                (j..k).for_each(|i| a[i * k + j] = 0.0);
+                z[j] = 0.0;
+                continue;
+            }
+            a[j * k + j] = s.sqrt();
+            for i in j + 1..k {
+                let s = a[i * k + j] - (0..j).map(|l| a[i * k + l] * a[j * k + l]).sum::<f64>();
+                a[i * k + j] = s / a[j * k + j];
             }
             z[j] = (z[j] - (0..j).map(|l| a[j * k + l] * z[l]).sum::<f64>()) / a[j * k + j];
         }
@@ -3063,17 +3067,31 @@ mod tests {
     beta), and NaN exactly where the covered samples cannot separate the group from the covariates.
     5 cases and 7 controls, 5 of 12 of one sex, so the centred columns are not exact in binary and a
     collinear pivot is rounding rather than 0. */
+    /* A covariate that the covered samples hold constant is dropped rather than losing the row: the
+    covered cases 0.8, 0.6 and controls 0.2, 0.4 all have the covariate at 0, so the effect is 0.4. */
+    #[test]
+    fn a_covariate_constant_among_the_covered_samples_is_dropped() {
+        let design = Design::new(&[vec![0.0, 0.0, 1.0, 0.0, 0.0, 1.0]], 3, 3).unwrap();
+        let mut b = [0.8, 0.6, f64::NAN, 0.2, 0.4, f64::NAN];
+        assert!(close(design.delta_beta(&mut b), 0.4, 1e-10));
+    }
+
     #[test]
     fn a_row_lacking_samples_takes_the_group_effect_of_its_covered_samples() {
         let age = vec![61.0, 47.5, 70.2, 55.0, 82.1, 39.9, 66.3, 58.8, 44.0, 73.4, 50.6, 69.0];
         let sex = vec![1.0, 0.0, 1.0, 1.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0];
         let design = Design::new(&[age, sex], 5, 7).unwrap();
         let beta: Vec<f64> = (0..12).map(|i| ((i * 7 + 3) % 11) as f64 / 10.0).collect();
+        // a basis over the covered samples, leaving out each covariate the columns before it determine
         let by_basis = |rows: &[usize]| {
-            if rows.len() < design.cols.len() {
-                return f64::NAN;
+            let mut kept: Vec<Vec<f64>> = Vec::new();
+            for (j, c) in design.cols.iter().enumerate() {
+                kept.push(c.clone());
+                if orthonormal(&kept, rows).is_none() && j < design.cols.len() - 1 {
+                    kept.pop();
+                }
             }
-            orthonormal(&design.cols, rows).map_or(f64::NAN, |(basis, norm)| {
+            orthonormal(&kept, rows).map_or(f64::NAN, |(basis, norm)| {
                 project(&basis, &mut rows.iter().map(|&i| beta[i]).collect::<Vec<_>>()) / norm
             })
         };
@@ -3084,14 +3102,16 @@ mod tests {
             (vec![5, 6, 11], true),
             // the covered cases are all sex 1 and the covered controls all sex 0
             (vec![1, 4, 5, 9], false),
-            // every covered sample of one sex
-            (vec![0, 2, 3, 5, 9], false),
+            // every covered sample of one sex: sex is dropped
+            (vec![0, 2, 3, 5, 9], true),
             // no covered control
             (vec![5, 6, 7, 8, 9, 10, 11], false),
             // as many covered samples as columns: an exact fit
             (vec![0, 1, 2, 3, 6, 7, 8, 9], true),
-            // fewer
-            (vec![0, 1, 2, 3, 5, 6, 7, 8, 9], false),
+            // fewer, all of one sex: sex is dropped and the fit is exact again
+            (vec![0, 1, 2, 3, 5, 6, 7, 8, 9], true),
+            // one covered sample
+            (vec![0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10], false),
         ] {
             let rows: Vec<usize> = (0..12).filter(|i| !uncovered.contains(i)).collect();
             let mut b: Vec<f64> = (0..12)
