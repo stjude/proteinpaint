@@ -486,6 +486,12 @@ function getChartTypeList(self, state) {
 			clickTo: self.prepPlot
 		},
 		{
+			label: 'Methylation-Expression Links',
+			chartType: 'methylationLinks',
+			clickTo: self.plotCreate,
+			config: { chartType: 'methylationLinks' }
+		},
+		{
 			label: self.getBtnLabel_summarizeMutationTerm(state, 'Disease Type'),
 			chartType: 'summarizeMutationDiagnosis', // type names of other similar charts should all begin with `summarize` to indcate they are based on summary plot
 			usecase: { target: 'summarizeMutationDiagnosis' },

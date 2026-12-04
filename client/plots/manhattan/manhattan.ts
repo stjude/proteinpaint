@@ -71,6 +71,9 @@ export type ManhattanCustom<T = any> = {
 	getActions?: (d: T) => ActionMenuItem[]
 	renderSingleHitInfo?: (d: T, container: any) => void
 	getRowKey?: (d: T) => string
+	/** Names to write beside some of the points, the first ones first: a name that would cover one already written
+	 * is left out, see placeLabels(). */
+	labels?: { point: { pixel_x: number; pixel_y: number }; text: string }[]
 	/** see DataPointInteractionsOpts.onHover */
 	onHover?: (dots: T[]) => void
 }
@@ -78,7 +81,48 @@ export type ManhattanCustom<T = any> = {
 /** Returned by plotManhattan: the live points, and a way to ring some of them from outside -- for a
  * hover on another plot showing the same items. Separate from the plot's own hover layer, so the two
  * never erase each other. */
-export type ManhattanHandle = { points: any[]; highlight: (dots: any[]) => void }
+export type ManhattanHandle = {
+	points: any[]
+	highlight: (dots: any[]) => void
+	/** Removes the plot's hover and click menus, which are in <body> and so outlive the plot's holder. To call
+	 * before the plot is drawn again or its holder is removed. */
+	destroy: () => void
+}
+
+/** Where the names of some points go, in the plot's pixels: each to the right of its point, or to its left where
+ * that is free and the right is not. The names are taken in order, and one is left out when on either side it would
+ * leave the plot, or cover a name already placed or another of the points to name. A name's width is taken as 0.6 of
+ * the font size a letter, which is about that of the plot's font. */
+export function placeLabels(
+	labels: { point: { pixel_x: number; pixel_y: number }; text: string }[],
+	layout: { plotWidth: number; gap: number; fontSize: number }
+) {
+	type Box = [number, number, number, number]
+	const overlap = (a: Box, b: Box) => a[0] < b[2] && b[0] < a[2] && a[1] < b[3] && b[1] < a[3]
+	const half = layout.fontSize / 2
+	// the points themselves, each the size of the gap that a name keeps from its own
+	const dots = labels.map(
+		({ point: p }): Box => [
+			p.pixel_x - layout.gap,
+			p.pixel_y - layout.gap,
+			p.pixel_x + layout.gap,
+			p.pixel_y + layout.gap
+		]
+	)
+	const placed: { text: string; x: number; y: number; anchor: 'start' | 'end'; box: Box }[] = []
+	for (const [i, { point, text }] of labels.entries()) {
+		const width = text.length * layout.fontSize * 0.6
+		for (const anchor of ['start', 'end'] as const) {
+			const left = anchor == 'start' ? point.pixel_x + layout.gap : point.pixel_x - layout.gap - width
+			const box: Box = [left, point.pixel_y - half, left + width, point.pixel_y + half]
+			if (box[0] < 0 || box[2] > layout.plotWidth) continue
+			if (placed.some(p => overlap(box, p.box)) || dots.some((d, j) => j != i && overlap(box, d))) continue
+			placed.push({ text, x: anchor == 'start' ? left : left + width, y: point.pixel_y, anchor, box })
+			break
+		}
+	}
+	return placed
+}
 
 /** Layout settings shared by every caller. GRIN2 keeps its own copy in its settings (they are
  * part of its persisted state); a caller without such state spreads these. */
@@ -116,7 +160,7 @@ export function plotManhattan(
 	app?: any,
 	custom: ManhattanCustom = {}
 ): ManhattanHandle {
-	const handle: ManhattanHandle = { points: [], highlight: () => {} }
+	const handle: ManhattanHandle = { points: [], highlight: () => {}, destroy: () => geneTip.destroy() }
 	// Get our settings
 	settings = {
 		...settings
@@ -130,7 +174,7 @@ export function plotManhattan(
 			.sort((a: any, b: any) => Math.abs(b.y) - Math.abs(a.y))
 			.slice(0, settings.interactiveDotsCap)
 	}
-	// A signed plot has y_min below zero; its axis is symmetric and its zero line sits mid-plot.
+	// A signed plot has y_min below zero, and a zero line: mid-plot, or where the server's range puts it.
 	const signed = data.plotData.y_min < 0
 
 	// Set the  positioning up for download button to work properly
@@ -212,6 +256,35 @@ export function plotManhattan(
 		.attr('width', settings.plotWidth + 2 * settings.pngDotRadius)
 		.attr('height', settings.plotHeight + 2 * settings.pngDotRadius)
 		.attr('href', `data:image/png;base64,${data.pngImg || data.png}`)
+
+	// Names beside some points, under the hover layer
+	if (custom.labels?.length) {
+		const fontSize = settings.fontSize
+		const names = svg
+			.append('g')
+			.attr('transform', `translate(${settings.yAxisX + settings.yAxisSpace},${settings.yAxisY})`)
+			.attr('font-size', `${fontSize}px`)
+			.style('pointer-events', 'none')
+		const placed = placeLabels(custom.labels, {
+			plotWidth: settings.plotWidth + 2 * settings.pngDotRadius,
+			gap: settings.pngDotRadius + 3,
+			fontSize
+		})
+		for (const l of placed) {
+			names
+				.append('text')
+				.attr('x', l.x)
+				.attr('y', l.y)
+				.attr('dy', '0.35em')
+				.attr('text-anchor', l.anchor)
+				// a white edge, so that a name over other points stays readable
+				.attr('paint-order', 'stroke')
+				.attr('stroke', 'white')
+				.attr('stroke-width', 3)
+				.attr('fill', 'black')
+				.text(l.text)
+		}
+	}
 
 	// Create scales for positioning elements
 	const xScale = scaleLinear()
@@ -340,6 +413,10 @@ export function plotManhattan(
 		})
 
 		interactions.attach()
+		handle.destroy = () => {
+			interactions.destroy()
+			geneTip.destroy()
+		}
 	}
 
 	// One chromosome: a position axis in Mb, since a lone chromosome label says nothing about where

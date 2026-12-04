@@ -1,5 +1,5 @@
 import { table2col } from '#dom'
-import { plotManhattan } from '#plots/manhattan/manhattan.ts'
+import { plotManhattan, type ManhattanHandle } from '#plots/manhattan/manhattan.ts'
 import type { GRIN2ViewData } from '../GRIN2Types'
 import { GRIN2TopGenesTable } from './GRIN2TopGenesTable'
 
@@ -14,6 +14,7 @@ export class GRIN2ResultsView {
 	private holder: any
 	private app: any
 	private topGenesTable?: GRIN2TopGenesTable
+	private manhattan?: ManhattanHandle
 	/** Fetches the TSV text of the table of every gene for the displayed analysis; set by the controller */
 	onDownloadAll?: () => Promise<string>
 
@@ -26,6 +27,9 @@ export class GRIN2ResultsView {
 		// the table's popups live in <body>, so removing the holder's children would leave them behind
 		this.topGenesTable?.remove()
 		this.topGenesTable = undefined
+		// as the plot's hover and click menus
+		this.manhattan?.destroy()
+		this.manhattan = undefined
 		this.holder.selectAll('*').remove()
 	}
 
@@ -53,7 +57,7 @@ export class GRIN2ResultsView {
 
 	render(viewData: GRIN2ViewData) {
 		if (viewData.manhattan) {
-			plotManhattan(this.holder, viewData.manhattan.plotData, viewData.manhattan.settings, this.app)
+			this.manhattan = plotManhattan(this.holder, viewData.manhattan.plotData, viewData.manhattan.settings, this.app)
 		}
 
 		if (viewData.topGenes) {

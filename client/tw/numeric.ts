@@ -419,8 +419,9 @@ export class NumSpline extends NumericBase {
 	}
 }
 
-export async function fillQWithMedianBin(tw, vocabApi) {
-	const result = await vocabApi.getPercentile(tw.term, [50], vocabApi.state.termfilter)
+/* termfilter: the filter that the median is of, when not the app's, as that of a plot with a filter of its own */
+export async function fillQWithMedianBin(tw, vocabApi, termfilter = vocabApi.state.termfilter) {
+	const result = await vocabApi.getPercentile(tw.term, [50], termfilter)
 	if (!result.values) throw '.values[] missing from vocab.getPercentile()'
 	const median = roundValueAuto(result.values[0])
 

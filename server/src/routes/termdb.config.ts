@@ -506,6 +506,22 @@ export function addNonDictionaryQueries(c, ds: Mds3, genome): void {
 		element matrix that serves terms when there is no CpG file, and the client needs it to
 		label a region term with the unit it will actually receive. */
 		if (q.dnaMethylation.unit) q2.dnaMethylation.unit = q.dnaMethylation.unit
+		// what the Methylation-Expression Links chart can scan for in a cohort: layer key -> name
+		if (q.dnaMethylation.expressionLinks?.scan) {
+			q2.dnaMethylation.linkScanLayers = q.dnaMethylation.expressionLinks.scan.layers
+		}
+		// the chart can also show the links that a few samples carry
+		if (q.dnaMethylation.expressionLinks?.subsetLinks) q2.dnaMethylation.linkSubsets = true
+		// what the chart says of its links: how the dataset found them, and what their correlations are adjusted for
+		if (q.dnaMethylation.expressionLinks) {
+			q2.dnaMethylation.linkAbout = {
+				method: q.dnaMethylation.expressionLinks.method,
+				// the links are of both directions, and have where their region lies for the gene
+				directions: q.dnaMethylation.expressionLinks.links?.some(l => l.rho > 0) || undefined,
+				geneParts: q.dnaMethylation.expressionLinks.links?.some(l => l.genePart) || undefined,
+				covariates: q.dnaMethylation.expressionLinks.values?.covariates.map(c => c.name)
+			}
+		}
 		/* Which matrix the region (DMR) view will run on, absent when the dataset has neither
 		backing. The client sizes its default window from this: element rows sit ~10kb apart where
 		CpGs sit ~100bp apart, so the ±2kb window that frames a CpG region holds one element. */

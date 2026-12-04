@@ -41,6 +41,7 @@ import { mayInitiateMatrixplots, mayInitiateNumericDictionaryTermplots } from '.
 import { getBcfInfoFilter } from './termdb.snp.js'
 import { readBcfRecords } from './bcf.ts'
 import { validate_correlationVolcano } from './routes/correlationVolcano.ts'
+import { loadExpressionLinks, loadExpressionLinkValues } from './routes/termdb.methylationLinks.ts'
 import { validate_query_singleCell } from './singleCell/samplesRoute.ts'
 import { initAggregateMethods } from './aggregateMatrix/aggregateMethods.ts'
 import { validate_query_proteome } from './routes/termdb.proteome.ts'
@@ -2008,6 +2009,23 @@ export async function validate_query_dnaMethylation(ds, genome) {
 		   415 samples is ~27GB, which is not worth materializing just to light up the
 		   term type. Callers that need the CpG matrix must check q.file themselves. */
 		if (!q.file && !q.promoter && !q.elements) throw 'one of .file, .promoter, or .elements must be set'
+		if (q.expressionLinks) {
+			q.expressionLinks.links = await loadExpressionLinks(q.expressionLinks.file)
+			if (q.expressionLinks.valuesFile) {
+				q.expressionLinks.values = await loadExpressionLinkValues(q.expressionLinks.valuesFile, q.expressionLinks.links)
+			}
+			if (q.expressionLinks.subsetFile) {
+				q.expressionLinks.subsetLinks = await loadExpressionLinks(q.expressionLinks.subsetFile)
+				if (q.expressionLinks.subsetLinks.some(l => !l.subsetSamples)) {
+					throw 'expressionLinks.subsetFile needs the columns subset_samples, meth_diff and feature_diff'
+				}
+			}
+			if (q.expressionLinks.scan) {
+				if (!Object.keys(q.expressionLinks.scan.layers || {}).length) throw 'expressionLinks.scan.layers is required'
+				await utils.file_is_readable(path.join(serverconfig.tpmasterdir, q.expressionLinks.scan.file))
+			}
+			console.log(`${ds.label}: dnaMethylation expressionLinks file validated. Links:`, q.expressionLinks.links.length)
+		}
 		if (q.file) {
 			q.file = path.join(serverconfig.tpmasterdir, q.file)
 			q.samples = [] // array of sample ids

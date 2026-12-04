@@ -208,8 +208,7 @@ async function showGeneExpression(ctx: Ctx, anchor: HTMLElement) {
 	const holder = tip.d.append('div')
 	/* another submenu, which clears tip2, may open while the picker loads; the picker is then of no submenu, and
 	must not replace the picker of the one that is open */
-	const replaced = () =>
-		!holder.node().isConnected || !anchor.isConnected || tip.d.style('display') == 'none'
+	const replaced = () => !holder.node().isConnected || !anchor.isConnected || tip.d.style('display') == 'none'
 	try {
 		const { geneExpInputInit } = await import('#plots/GeneExpInput.ts')
 		if (replaced()) return
@@ -275,6 +274,23 @@ function addCompareOptions(div: any, ctx: Ctx) {
 	mayAddSamplescatterOption(div, host, samplelstTW)
 	mayAddGenomebrowserOption(div, host, samplelstTW)
 	mayAddBrainImagingOption(div, host, samplelstTW)
+	mayAddMethylationLinksOption(div, ctx)
+}
+
+/** A scan of the samples of two groups for regions whose methylation follows a nearby gene, where the dataset can
+ *  scan. Each link then says whether it carries the difference between the groups. */
+function mayAddMethylationLinksOption(div: any, ctx: Ctx) {
+	if (ctx.mode != 'compare') return
+	if (!ctx.queries.dnaMethylation?.linkScanLayers || !ctx.chartTypes.includes('methylationLinks')) return
+	const groups = getAvailabilityGroups(ctx.samplelstTW, ctx.host.state.termfilter)
+	// the server finds the samples of a group by the group's filter
+	if (groups.length != 2 || groups.some(g => !g.filter)) return
+	div
+		.append('div')
+		.attr('class', 'sja_menuoption sja_sharp_border')
+		.attr('data-testid', 'sjpp-methylation-links-option')
+		.text('Compare methylation-expression links')
+		.on('click', () => launch(ctx, { chartType: 'methylationLinks', groups }))
 }
 
 /** a plot of the groups compares two or more of them; with the data in one group only, there is nothing to compare

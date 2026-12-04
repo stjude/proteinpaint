@@ -92,6 +92,7 @@ export const routeFiles = [
 	import('./routes/termdb.isoformAvailability.ts'),
 	import('./routes/termdb.geneRanking.ts'),
 	import('./routes/termdb.matrix.ts'),
+	import('./routes/termdb.methylationLinks.ts'),
 	import('./routes/termdb.methylationLocus.ts'),
 	import('./routes/termdb.methylationStarburst.ts'),
 	import('./routes/termdb.mds3.ts'),
