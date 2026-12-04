@@ -11,6 +11,7 @@ established 5-type run still produces points
 empty geneHits: no points, no crash
 renderManhattanPoints: signed y draws both sides of a zero line; top-N interactive rule
 renderManhattanPoints: capping off draws the full range of a bounded y; rank picks the live dots
+renderManhattanPoints: signed and not symmetric, each side reaches its own farthest dot
 */
 
 /** Unit tests for renderManhattan. The lesion types plotted are discovered from the geneHits
@@ -145,6 +146,50 @@ tape('renderManhattanPoints: signed y is symmetric about zero and the top N by |
 		['hyper8'],
 		'unsigned, the top N is one list'
 	)
+	test.end()
+})
+
+tape('renderManhattanPoints: signed and not symmetric, each side reaches its own farthest dot', async test => {
+	test.timeoutAfter(5000)
+	/* A score that is mostly above zero: a symmetric axis would leave the lower half of the plot nearly empty. */
+	const base = {
+		chrSizes,
+		plotWidth: 1004,
+		plotHeight: 404,
+		devicePixelRatio: 1,
+		pngDotRadius: 2,
+		maxCappedPoints: 0,
+		hardCap: 1,
+		binSize: 1,
+		capping: false,
+		signed: true,
+		symmetric: false
+	}
+	const points = [
+		{ chrom: 'chr1', pos: 1e6, y: 0.4, color: '#2166ac', id: 'up' },
+		{ chrom: 'chr1', pos: 2e6, y: -0.1, color: '#2166ac', id: 'down' },
+		{ chrom: 'chr13', pos: 3e6, y: 0.1, color: '#2166ac', id: 'up2' }
+	]
+	const r = await renderManhattanPoints({ ...base, points })
+	const d = r.plot_data
+	// a twentieth of the farther reach, 0.02, keeps a dot off the plot's edge
+	test.ok(Math.abs(d.y_max - d.y_pad - 0.42) < 1e-9, 'the axis reaches just over the highest dot above zero')
+	test.ok(Math.abs(d.y_min + d.y_pad + 0.12) < 1e-9, 'and just under the lowest dot below zero, not as far as above')
+	const p = Object.fromEntries(d.points.map(p => [p.id, p]))
+	test.equal(p.down.y, -0.1, 'a y below zero comes back unchanged')
+	const zero = (CANVAS_H * d.y_max) / (d.y_max - d.y_min)
+	test.ok(p.down.pixel_y > zero && p.up.pixel_y < zero, 'a dot below zero is drawn under the zero line')
+	test.ok(
+		Math.abs(p.down.pixel_y - zero - (zero - p.up2.pixel_y)) < 1e-6,
+		'equal values on the two sides sit equally far from the line'
+	)
+	const above = await renderManhattanPoints({ ...base, points: points.filter(p => p.y > 0) })
+	test.ok(
+		Math.abs(above.plot_data.y_min + above.plot_data.y_pad) < 1e-12,
+		'with no dot below zero, the axis starts at zero'
+	)
+	const symmetric = await renderManhattanPoints({ ...base, symmetric: undefined, points })
+	test.equal(symmetric.plot_data.y_min, -symmetric.plot_data.y_max, 'by default a signed axis stays symmetric')
 	test.end()
 })
 

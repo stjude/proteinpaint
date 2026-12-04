@@ -104,3 +104,7 @@ path="src/corr.rs"
 [[bin]]
 name="grin2"
 path="src/grin2.rs"
+
+[[bin]]
+name="linkScan"
+path="src/linkScan.rs"

@@ -5,6 +5,7 @@ import type { CategoryKey } from './terms/termCollection.ts'
 import type { LRFeatureType } from './terms/ligandReceptor.ts'
 import type { TermdbSingleCellSamplesRequest, CountsFilePreview } from './index.ts'
 import type { AggregateMethodOption } from './routes/termdb.aggregateMatrix.ts'
+import type { MethylationLink, MethylationLinkValues } from './routes/termdb.methylationLinks.ts'
 import type { TermdbMds3EventImageRequest, EventImage } from './routes/termdb.mds3.eventImage.ts'
 import type {
 	ChemicalSensitivitySample,
@@ -1905,6 +1906,39 @@ type Mds3Queries = {
 		 * (DMR_SCAN_ELEMENT_TYPE) to open on the genome-wide DMR scan, where the region analysis
 		 * can run. */
 		defaultElementType?: string
+		/** Links between the methylation of a region and the expression of a nearby gene, computed outside the
+		 * portal: the Methylation-Expression Links chart draws them along the genome, and from a link opens the
+		 * region's methylation by the gene's expression. Read at startup, when a bad file stops the dataset from
+		 * loading. */
+		expressionLinks?: {
+			/** tab-separated file with a header line, one row per link; columns as MethylationLink documents. The links
+			 * can be of both directions (rho below and above 0): the chart then offers either one. */
+			file: string
+			/** the file's rows, set at startup */
+			links?: MethylationLink[]
+			/** How the links of `file` were found, in a few sentences: the samples, what was tested and the rule that
+			 * calls a link. The chart shows it where it explains its links. */
+			method?: string
+			/** json file of the per-sample values behind the links, as MethylationLinkValues documents. With it, the
+			 * chart follows the cohort filter: each link is tested again in the cohort's samples */
+			valuesFile?: string
+			/** the values file's content, set at startup */
+			values?: MethylationLinkValues
+			/** a second file of links, in the same format with the columns of a subset: those that a few of the samples
+			 * carry, which a correlation across all samples is weak for. The chart offers them as a view of their own. */
+			subsetFile?: string
+			/** the subset file's rows, set at startup */
+			subsetLinks?: MethylationLink[]
+			/** What it takes to scan the genome for links again, in any set of samples (rust/src/linkScan.rs, which
+			 * documents the file). With it, the chart can show the links found in a cohort, and compare two groups. */
+			scan?: {
+				/** HDF5 file */
+				file: string
+				/** the file's layers, each a kind of feature that a region's methylation is linked to, by its key in the
+				 * file, with the name to show for it. The first one is the default. */
+				layers: Record<string, string>
+			}
+		}
 		/** Offer only the genome-wide DMR scan in the differential-methylation class picker: the
 		 * element matrices stay configured (they serve terms and the region view's fallback) but
 		 * are not offered as classes to test, and the analysis opens on the scan. Requires a matrix

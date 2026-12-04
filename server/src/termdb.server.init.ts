@@ -901,6 +901,7 @@ const defaultCommonCharts: isSupportedChartCallbacks = {
 	- assess availability of snvindel/cnv/svfusion etc
 	*/
 	grin2: ({ ds }) => ds.queries?.singleSampleMutation,
+	methylationLinks: ({ ds }) => ds.queries?.dnaMethylation?.expressionLinks,
 	aggregateMatrix: ({ ds }) => ds.queries?.singleCell?.pseudobulk,
 	aggMatrixInput: ({ ds }) => ds.queries?.singleCell?.pseudobulk
 }
