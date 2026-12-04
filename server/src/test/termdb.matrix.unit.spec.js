@@ -405,6 +405,42 @@ tape('sample mapping traverses multilevel sample hierarchies', t => {
 	t.end()
 })
 
+tape('resolveSampleMapping: a term without sample types reads the leaf types of a multilevel hierarchy', async t => {
+	// case 1 > visit 2 > tissue 3 > samples 4 and 5
+	const sampleTypes = {
+		1: { parent_id: null },
+		2: { parent_id: 1 },
+		3: { parent_id: 2 },
+		4: { parent_id: 3 },
+		5: { parent_id: 3 }
+	}
+	const ds = {
+		sampleId2Type: new Map([
+			[30, 3],
+			[40, 4]
+		]),
+		cohort: {
+			termdb: {
+				hasSampleAncestry: true,
+				sampleTypes,
+				term2SampleType: new Map(),
+				sampleAncestry: [{ sample_id: 40, ancestor_id: 30, distance: 1 }]
+			}
+		}
+	}
+	const tw = { $id: 'x', term: { type: 'geneExpression', gene: 'TP53' } }
+	const q = { ds, terms: [tw] }
+	resolveSampleMapping(q, ds)
+	t.equal(q.sampleMapping, undefined, 'should not map the term between sample levels')
+	t.deepEqual(q.sampleTypes, [4, 5], 'should read the leaf sample types, without the intermediate levels')
+	t.deepEqual(
+		{ ...(await mayMapNonDictionaryData(tw, q, { 40: 7 })) },
+		{ 40: 7 },
+		'should keep the values of the leaf samples'
+	)
+	t.end()
+})
+
 tape('resolveSampleMapping: resolves automatic and explicit mapping with validated target types', t => {
 	const ds = {
 		cohort: {

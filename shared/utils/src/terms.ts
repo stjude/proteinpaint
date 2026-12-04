@@ -810,12 +810,16 @@ export function getTwSampleTypes(tw: any, ds: any): TwSampleTypes {
 	return { sampleTypes: getDefaultSampleTypes(ds) }
 }
 
-// default sample types will be all non-root sample types
+/* default sample types are the leaf sample types: those with a parent that are not the parent of
+another sample type. An intermediate type (e.g. a visit above its samples) is left out, since a set
+holding both a type and its ancestor reads as parent-level data to be mapped onto child samples
+(see inferSampleMapping() in server/src/termdb.matrix.ts) */
 export function getDefaultSampleTypes(ds: any) {
-	const sampleTypes = Object.keys(ds.cohort.termdb.sampleTypes)
-		.filter(key => Number.isInteger(ds.cohort.termdb.sampleTypes[key].parent_id))
+	const sampleTypes = ds.cohort.termdb.sampleTypes
+	const parents = new Set(Object.values<any>(sampleTypes).map(config => config.parent_id))
+	return Object.keys(sampleTypes)
 		.map(Number)
-	return sampleTypes
+		.filter(type => Number.isInteger(sampleTypes[type].parent_id) && !parents.has(type))
 }
 
 /* set q.sampleTypes[] of a query (e.g. queries.geneExpression) from

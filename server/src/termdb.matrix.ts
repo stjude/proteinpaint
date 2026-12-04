@@ -881,7 +881,7 @@ Resolve sample hierarchy mapping and target sample types
 across terms and filters
 	- caller defines q.sampleMapping = 'parentToChildren':
 		q.sampleTypes will be child sample types (if defined) or
-		default sample types (all non-root sample types)
+		default sample types (all leaf sample types)
 	- caller defines q.sampleMapping = 'childrenToParent':
 		q.sampleTypes will be common parent sample type
 	- caller does not define q.sampleMapping:
