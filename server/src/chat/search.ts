@@ -24,7 +24,8 @@ export function getGeneDataTypes(ds: any): GeneDataTypeAvailability {
 		cnv,
 		svfusion,
 		// genome browser is offered whenever any genomic-alteration data type is available
-		genomeBrowser: snvindel || cnv || svfusion
+		genomeBrowser: snvindel || cnv || svfusion,
+		junction: Boolean(ds.queries?.junction)
 	}
 }
 
@@ -61,7 +62,8 @@ export async function runOmnisearch(q: any, req: any, ds: any, genome: any): Pro
 		datasetDataTypes.dnaMethylation ||
 		datasetDataTypes.snvindel ||
 		datasetDataTypes.cnv ||
-		datasetDataTypes.svfusion
+		datasetDataTypes.svfusion ||
+		datasetDataTypes.junction
 	const allGeneNames = include.has('genes') && prompt && hasGeneData ? searchGeneNames(genome, prompt) : []
 	const genesTotal = allGeneNames.length
 	const geneNames = allGeneNames.slice(0, MAX_GENE_MATCHES) // cap displayed genes; genesTotal reports the full count
@@ -75,7 +77,9 @@ export async function runOmnisearch(q: any, req: any, ds: any, genome: any): Pro
 		// methylation region picker and the genome browser's genomic view both need chr/start/stop
 		// gbRestrictMode='protein' restricts the genome browser to the protein view (no genomic view), so the genomic
 		// view needs no coordinate. The methylation region picker has its own genome browser and always needs one.
-		const needsCoord = dataTypes.dnaMethylation || (dataTypes.genomeBrowser && ds.queries?.gbRestrictMode !== 'protein')
+		const needsCoord =
+			dataTypes.dnaMethylation ||
+			((dataTypes.genomeBrowser || dataTypes.junction) && ds.queries?.gbRestrictMode !== 'protein')
 		const coord = needsCoord ? getGeneCoord(genome, gene) : null
 		return { gene, dataTypes, coord }
 	})
@@ -85,7 +89,9 @@ export async function runOmnisearch(q: any, req: any, ds: any, genome: any): Pro
 	// client sent candidate spellings (q.coordCandidates, i.e. its coordinate regex passed), AND the dataset has
 	// a genome browser genomic view (snvindel/cnv/svfusion and gbRestrictMode !== 'protein').
 	const coord =
-		include.has('coord') && datasetDataTypes.genomeBrowser && ds.queries?.gbRestrictMode !== 'protein'
+		include.has('coord') &&
+		(datasetDataTypes.genomeBrowser || datasetDataTypes.junction) &&
+		ds.queries?.gbRestrictMode !== 'protein'
 			? resolveCoordFromCandidates(q.coordCandidates, genome)
 			: null
 

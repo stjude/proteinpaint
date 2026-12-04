@@ -30,6 +30,8 @@ export type DatasetFlags = {
 	hasSurvival: boolean
 	/** the dataset has gene variant terms, which the variant Summary plot needs */
 	hasGeneVariant: boolean
+	/** the dataset has splice junction data (queries.junction) */
+	hasJunction: boolean
 	/** the one genome browser view the dataset allows; undefined when it allows both */
 	gbRestrictMode?: GBRestrictMode
 }
@@ -148,6 +150,28 @@ const TERM_TYPES: GeneTermTypeDef[] = [
 		]
 	},
 	{
+		id: 'spliceJunction',
+		testidKey: 'junction',
+		label: () => 'Splice junction',
+		available: row => Boolean(row.dataTypes?.junction),
+		// no plot of a junction term from here: only the genome browser's junction track
+		enabled: () => false,
+		withTerm: async () => {
+			throw new Error('splice junctions have no gene term')
+		},
+		extraActions: [
+			{
+				id: 'spliceJunction-genomic',
+				label: 'Splice junctions',
+				testid: gene => `sjpp-mass-search-gene-junction-${gene}`,
+				// a region view: it needs the gene's locus, and is not offered by a protein-only browser
+				enabled: flags => flags.hasJunction && flags.gbRestrictMode != 'protein',
+				available: row => Boolean(row.dataTypes?.junction) && Boolean(row.coord),
+				run: (_h, d, row) => d.launcher.launchJunctionView(row.coord)
+			}
+		]
+	},
+	{
 		id: 'dnaMethylation',
 		testidKey: 'methylation',
 		label: () => 'DNA methylation',
@@ -163,7 +187,7 @@ export class SearchResultHandler implements OmnisearchHandler<GeneRow> {
 	readonly heading = 'Genes'
 	readonly noun = 'gene'
 	readonly label = 'Genes'
-	flags: DatasetFlags = { hasSurvival: false, hasGeneVariant: false }
+	flags: DatasetFlags = { hasSurvival: false, hasGeneVariant: false, hasJunction: false }
 	/** one entry per term type: the plot buttons and extra buttons this dataset allows. Term types left with
 	 * none are dropped. */
 	categories: GeneCategoryDef[] = []
@@ -375,7 +399,7 @@ export function includeResult(termdbConfig: any): boolean {
 	return (
 		allowed.includes(TermTypes.GENE_EXPRESSION) ||
 		allowed.includes(TermTypes.DNA_METHYLATION) ||
-		Boolean(q.snvindel || q.cnv || q.svfusion)
+		Boolean(q.snvindel || q.cnv || q.svfusion || q.junction)
 	)
 }
 
@@ -393,6 +417,7 @@ export function getDatasetFlags(termdbConfig: any): DatasetFlags {
 	return {
 		hasSurvival: allowed.includes(TermTypes.SURVIVAL),
 		hasGeneVariant: allowed.includes(TermTypes.GENE_VARIANT),
+		hasJunction: Boolean(termdbConfig?.queries?.junction),
 		gbRestrictMode
 	}
 }
@@ -401,7 +426,9 @@ export function getDatasetFlags(termdbConfig: any): DatasetFlags {
  * be offered for it. */
 export function hasAnyGeneAction(dt: Partial<GeneDataTypeAvailability> | undefined | null): boolean {
 	if (!dt) return false
-	return Boolean(dt.geneExpression || dt.snvindel || dt.cnv || dt.svfusion || dt.genomeBrowser || dt.dnaMethylation)
+	return Boolean(
+		dt.geneExpression || dt.snvindel || dt.cnv || dt.svfusion || dt.genomeBrowser || dt.dnaMethylation || dt.junction
+	)
 }
 
 /** Row label for the variant category, e.g. "SNV/indel/CNV/SV/fusion" or just "CNV" when that is all this

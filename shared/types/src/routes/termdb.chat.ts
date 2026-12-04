@@ -48,6 +48,9 @@ export interface GeneDataTypeAvailability {
 	/** True when any genomic-alteration data type (snvindel/cnv/svfusion) is available, meaning a
 	 * genome browser can be seeded for the gene. Derived from the three flags above. */
 	genomeBrowser: boolean
+	/** True when the dataset has splice junction data (ds.queries.junction), meaning the genome browser's splice
+	 * junction track can be opened over the gene. Independent of `genomeBrowser`. */
+	junction?: boolean
 }
 
 /** One matched gene together with the data types available for that specific gene. */
@@ -100,7 +103,7 @@ export interface OmnisearchResult {
 	 * "Displaying N out of M" note when a type's matches were truncated (total > the returned array length). */
 	totals?: { dictionaryTerms: number; genes: number; samples: number }
 	/** Parsed genomic coordinate when the prompt is a valid "chr:start-stop" range AND the dataset
-	 * supports the genome browser genomic view (has snvindel/cnv/svfusion and gbRestrictMode !== 'protein').
+	 * supports the genome browser genomic view (has snvindel/cnv/svfusion/junction and gbRestrictMode !== 'protein').
 	 * Null/absent otherwise. Resolved server-side (via string2pos) so the client needs no genome object. */
 	coord?: { chr: string; start: number; stop: number } | null
 	error?: any
