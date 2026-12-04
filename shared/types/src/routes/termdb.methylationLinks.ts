@@ -60,6 +60,14 @@ export type MethylationLink = {
 	genePart?: string
 	/** what the region is linked to, when that is not the expression of the gene: such as one start site of the gene */
 	feature?: string
+	/** what the linked feature is, in the dataset's words, such as what a start site encodes; the scan names the
+	 * column (scan.featureClass) */
+	featureClass?: string
+	/** From a scan without two groups: the group of samples, among those that a covariate of the scan marks (such as
+	 * a subtype), in which the linked feature differs from the other samples (q under 0.05), the one with the
+	 * largest difference when several do; and that difference, the mean in the group minus that of the others */
+	differsIn?: string
+	differsInBy?: number
 	/** the other genes that the region is linked to, among the links given with this one */
 	otherGenes?: string[]
 	/** For a link that a few samples carry: how many. In these samples the region's methylation is apart from that
@@ -116,6 +124,8 @@ export type MethylationLinksResponse =
 				pairs: number
 				/** the share of the links expected by chance, estimated from pairs that cannot be links */
 				fdr: number
+				/** set when the links say what their feature is (featureClass): the column that shows it */
+				featureClass?: { label: string; tooltip: string }
 				/** with two groups: each with its samples among those scanned */
 				groups?: { name: string; samples: number }[]
 			}

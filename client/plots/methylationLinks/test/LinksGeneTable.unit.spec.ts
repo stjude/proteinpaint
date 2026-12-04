@@ -8,6 +8,7 @@ Tests:
 	LinksGeneTable adds the columns of a link to a feature, of two groups and of a shared region
 	LinksGeneTable shows the samples of a subset, and says what its score is
 	LinksGeneTable shows where the strongest region lies for the gene
+	LinksGeneTable shows what a link's feature is, and the group of samples it differs in
 	signed() gives a value its sign and two decimals
 	fileTimeStamp() gives the local date and time to the second
 */
@@ -244,6 +245,80 @@ tape('LinksGeneTable shows where the strongest region lies for the gene', test =
 		[...holder.node()!.querySelectorAll('tbody tr')].map(tr => tr.querySelectorAll('td')[2].textContent),
 		['+0.70', '−0.60', '−0.50'],
 		'should show the direction of a link as the sign of its correlation'
+	)
+	if ((test as any)._ok) holder.remove()
+	test.end()
+})
+
+tape("LinksGeneTable shows what a link's feature is, and the group of samples it differs in", test => {
+	const holder = select(document.body).append('div')
+	const link = { chr: 'chr1', start: 99, stop: 2000, nCpg: 4, rho: -0.6, deltaBeta: 0.4, score: 0.24 }
+	const genes = [
+		{ gene: 'A', links: [{ ...link, gene: 'A', feature: 'A start 1', featureClass: 'Same protein' }] },
+		{
+			gene: 'B',
+			links: [
+				{
+					...link,
+					gene: 'B',
+					feature: 'B start 2',
+					featureClass: 'Other protein start',
+					differsIn: 'Subtype 2',
+					differsInBy: 0.1
+				}
+			]
+		},
+		{ gene: 'C', links: [{ ...link, gene: 'C', feature: 'C start 1', differsIn: 'Subtype 1', differsInBy: -0.25 }] }
+	]
+	const table = new LinksGeneTable({
+		holder,
+		genes,
+		linkedTo: 'start-site usage',
+		featureClass: { label: 'Protein from the start site', tooltip: 'Against the main start site' },
+		maxHeight: '300px',
+		onGene: () => undefined
+	})
+	const labels = () => [...holder.node()!.querySelectorAll('thead .sjpp-table-header-label')] as HTMLElement[]
+	const column = (label: string) => {
+		const col = labels().findIndex(e => e.textContent == label)
+		return [...holder.node()!.querySelectorAll('tbody tr')].map(tr => tr.querySelectorAll('td')[col]?.textContent)
+	}
+	test.deepEqual(
+		column('Protein from the start site'),
+		['Same protein', 'Other protein start', ''],
+		'should show the class under the name that the scan gives the column, and nothing for a link without one'
+	)
+	test.equal(
+		labels().find(e => e.textContent == 'Protein from the start site')?.title,
+		'Against the main start site',
+		'should explain the column as the scan does'
+	)
+	test.deepEqual(column('Differs most in'), ['', 'Subtype 2', 'Subtype 1'], 'should name the group of each link')
+	test.deepEqual(column('Difference there'), ['', '+0.10', '−0.25'], 'should show the difference, signed')
+
+	table.sortByColumn(
+		labels().findIndex(e => e.textContent == 'Difference there'),
+		true
+	)
+	test.equal(
+		column('Difference there')
+			.filter(v => v)
+			.join(' '),
+		'−0.25 +0.10',
+		'should sort the difference by number'
+	)
+
+	holder.selectAll('*').remove()
+	new LinksGeneTable({
+		holder,
+		genes: [{ gene: 'A', links: [{ ...link, gene: 'A' }] }],
+		linkedTo: 'gene expression',
+		maxHeight: '300px',
+		onGene: () => undefined
+	})
+	test.notOk(
+		labels().some(e => ['Differs most in', 'Difference there'].includes(e.textContent || '')),
+		'should leave the columns out when no link has a group'
 	)
 	if ((test as any)._ok) holder.remove()
 	test.end()

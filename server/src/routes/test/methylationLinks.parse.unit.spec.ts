@@ -6,6 +6,7 @@ import {
 	inDirection,
 	partCounts,
 	higherIn,
+	mostDifferentGroup,
 	otherGenes,
 	checkExpressionLinkValues
 } from '../termdb.methylationLinks.ts'
@@ -26,6 +27,7 @@ Tests:
 	inDirection() gives the links of one direction
 	partCounts() counts the links at each place of a region for its gene, by direction
 	retestLinks() tests a positive link on its own side
+	mostDifferentGroup() names the group in which a link's feature differs by the most
 */
 
 const header = 'chr\tstart\tstop\tgene\trho\tdelta_beta\tscore\tn_cpg\tccre\tdistance'
@@ -430,5 +432,21 @@ tape('retestLinks() tests a positive link on its own side', test => {
 		[],
 		'should not give a positive link whose correlation is negative in the samples'
 	)
+	test.end()
+})
+
+tape("mostDifferentGroup() names the group in which a link's feature differs by the most", test => {
+	const diffs = [
+		{ group: 'A', diff: 0.1, q: 0.001 },
+		{ group: 'B', diff: -0.3, q: 0.01 },
+		{ group: 'C', diff: 0.5, q: 0.2 }
+	]
+	test.deepEqual(
+		mostDifferentGroup(diffs),
+		{ differsIn: 'B', differsInBy: -0.3 },
+		'should give the largest difference, of either sign, among the groups that differ'
+	)
+	test.equal(mostDifferentGroup([diffs[2]]), undefined, 'should give nothing when no group differs')
+	test.equal(mostDifferentGroup(undefined), undefined, 'should give nothing for a link without groups')
 	test.end()
 })
