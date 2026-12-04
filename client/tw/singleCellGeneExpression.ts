@@ -51,7 +51,7 @@ export async function getSampleAssayInfo(
 	try {
 		const { dofetch3 } = await import('#common/dofetch') // avoid a static server-bundle dependency
 		const v = vocabApi.vocab // genome + dslabel
-		const r: any = await dofetch3('termdb/singlecellData', {
+		const r: any = await dofetch3('termdb/singleCell/data', {
 			body: {
 				genome: v.genome,
 				dslabel: v.dslabel,

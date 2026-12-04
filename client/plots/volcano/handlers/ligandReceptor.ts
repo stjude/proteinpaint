@@ -20,7 +20,7 @@ const detectedPercent = (fraction: number) => roundValueAuto(fraction * 100)
  * compared between two groups of samples */
 export const ligandReceptorHandler: VolcanoHandler = {
 	termType: tt.LIGAND_RECEPTOR,
-	route: 'termdb/diffLR',
+	route: 'termdb/singleCell/diffLR',
 	comparesGroups: true,
 
 	getRequestBody(ctx) {

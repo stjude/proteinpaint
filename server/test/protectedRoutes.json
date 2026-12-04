@@ -39,13 +39,13 @@
 		"samples",
 		"minSampleSize"
 	],
+	"termdb/singleCell/LR": [
+		"samples"
+	],
 	"termdb/singleSampleData": [
 		"samples"
 	],
 	"termdb/singleSampleMutation": [
-		"samples"
-	],
-	"termdb/singlecellLR": [
 		"samples"
 	],
 	"termdb/survival": [

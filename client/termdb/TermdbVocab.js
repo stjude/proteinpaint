@@ -1083,7 +1083,7 @@ export class TermdbVocab extends Vocab {
 		if (body.colorTW) body.colorTW = this.getTwMinCopy(opts.colorTW)
 		if (body.filter) body.filter = getNormalRoot(opts.filter)
 
-		return await this.dofetch3('termdb/singleCellPlots', { headers, body, signal })
+		return await this.dofetch3('termdb/singleCell/plots', { headers, body, signal })
 	}
 
 	async getDefaultBins(opts) {

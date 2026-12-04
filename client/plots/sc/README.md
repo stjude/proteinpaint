@@ -6,13 +6,13 @@ The SC 'super' app is designed to showcase single cell data in multiple modaliti
 ## Server Requests
 The SC app makes two server requests via SCModel, each corresponding to a different phase of the UI.
 
-### Sample Data (`termdb/singlecellSamples`)
+### Sample Data (`termdb/singleCell/samples`)
 Called during `init()` to populate the sample selection table. The request sends the genome, dslabel, and an optional filter. The response returns an array of `SingleCellSample` objects along with `fields` and `columnNames` used to build the table columns. SCViewModel.getTableData() transforms the samples and column metadata into the table structure rendered by the view. This data drives the rest of the app: the user must select a sample from the table before any plots can be created.
 
-### Plot Data (`termdb/singlecellData`)
+### Plot Data (`termdb/singleCell/data`)
 Called during `main()` once a sample is selected (`config.settings.sc.item`). The request sends the sample identifier, the list of plot names to fetch (e.g. `['umap', 'tsne']`), and `checkPlotAvailability` (default true). When `checkPlotAvailability` is true, the response returns which plots are available for the sample but not the actual cell data. The available plot names drive the plot buttons rendered by `SCViewRenderer`. Individual subplot components fetch their own cell data independently.
 
-### Cell-cell communication (`termdb/singlecellLR`)
+### Cell-cell communication (`termdb/singleCell/LR`)
 For a dataset with `queries.singleCell.LR`, the server lists the plot `ligandReceptor` among the available plots of a sample that has a ligand-receptor result. `PlotButtons` then shows the "Cell-cell communication" button, which creates an `lrChord` subplot (`client/plots/lrChord/`) of the sample. The plot requests the result of the sample itself. The same plot is the expanded "Cell-cell communication" tile of sample view.
 
 ## Subplots

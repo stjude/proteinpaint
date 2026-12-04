@@ -29,7 +29,7 @@ import {
 import { ITEM_SEPARATOR } from './validateLR.ts'
 
 /*
- termdb/diffLR — differential cell-cell communication between two groups of samples: each ligand-receptor
+ termdb/singleCell/diffLR — differential cell-cell communication between two groups of samples: each ligand-receptor
  feature of a matrix of ds.queries.singleCell.LR (see validateLR.ts) is tested for a difference of its
  per-sample value between the groups, for a volcano plot.
 
@@ -58,7 +58,7 @@ export const payload: RoutePayload = {
 }
 
 export const api: RouteApi = {
-	endpoint: 'termdb/diffLR',
+	endpoint: 'termdb/singleCell/diffLR',
 	methods: {
 		get: payload,
 		post: payload

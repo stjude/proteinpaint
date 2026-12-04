@@ -37,7 +37,7 @@ hardcoded behaviors when this.samples[].experiments[] is present:
 
 this
 	samples[]
-		datastructure returned by /termdb/singlecellSamples
+		datastructure returned by /termdb/singleCell/samples
 		
 		element structure:
 
@@ -290,7 +290,7 @@ class singleCellPlot {
 				dslabel: this.state.dslabel,
 				filter0: this.state.termfilter.filter0 || null
 			}
-			const result = await dofetch3('termdb/singlecellSamples', { body })
+			const result = await dofetch3('termdb/singleCell/samples', { body })
 			if (result.error) throw result.error
 			this.samples = result.samples
 			if (this.samples.length == 0) {
@@ -347,7 +347,7 @@ class singleCellPlot {
 			body.gene = this.state.config.gene
 		else body.colorBy = this.state.config.colorBy
 		//if error it will be catched on main
-		const result = await dofetch3('termdb/singlecellData', { body })
+		const result = await dofetch3('termdb/singleCell/data', { body })
 		if (result.error) throw result.error
 		this.refName = result.refName
 		this.data = result
@@ -717,7 +717,7 @@ class singleCellPlot {
 		let result
 		try {
 			const args = { genome: this.state.genome, dslabel: this.state.dslabel, categoryName, sample, columnName }
-			result = await dofetch3('termdb/singlecellDEgenes', { body: args })
+			result = await dofetch3('termdb/singleCell/DEgenes', { body: args })
 			if (result.error) {
 				tableDiv.text(result.error)
 				return

@@ -153,7 +153,7 @@ class LRChord extends PlotBase implements RxComponent {
 		this.dom.errdiv.style('display', 'none')
 
 		if (this.dataSample !== sample) {
-			const data = await dofetch3('termdb/singlecellLR', {
+			const data = await dofetch3('termdb/singleCell/LR', {
 				body: { genome: vocab.genome, dslabel: vocab.dslabel, sample },
 				signal: this.api?.getAbortSignal()
 			})

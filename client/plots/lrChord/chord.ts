@@ -5,7 +5,7 @@ import type { LRGroup, LRSampleGroup, LRSampleRow, SingleCellLRSampleData } from
 
 /*********************************************************************
  * Chord of the ligand-receptor cell-cell communication of one sample
- * (termdbConfig.queries.singleCell.LR, route termdb/singlecellLR).
+ * (termdbConfig.queries.singleCell.LR, route termdb/singleCell/LR).
  *
  * The model functions turn the result of a sample into the groups and the
  * sender -> receiver pairs to draw; drawChord() draws them. Both are used

@@ -55,8 +55,8 @@ tape('single cell routes are not set up when no ds has ds.queries.singleCell', t
 tape('single cell routes are set up when a ds has ds.queries.singleCell', test => {
 	const mounted = getMounted({ hg19: {}, hg38: { datasets: { A: {}, B: { queries: { singleCell: {} } } } } })
 	const expected: string[] = []
-	for (const e of ['singlecellData', 'singlecellDEgenes', 'singleCellPlots', 'singlecellSamples']) {
-		expected.push('get /termdb/' + e, 'post /termdb/' + e)
+	for (const e of ['data', 'DEgenes', 'plots', 'samples']) {
+		expected.push('get /termdb/singleCell/' + e, 'post /termdb/singleCell/' + e)
 	}
 	test.deepEqual(
 		mounted,
@@ -74,7 +74,7 @@ tape('the ligand-receptor route is set up only when a ds has ds.queries.singleCe
 	)
 	test.deepEqual(
 		getMounted({ hg38: { datasets: { A: {}, B: { queries: { singleCell: { LR: {} } } } } } }, [lrRoute]),
-		['get /termdb/singlecellLR', 'post /termdb/singlecellLR'],
+		['get /termdb/singleCell/LR', 'post /termdb/singleCell/LR'],
 		'should set up the GET and POST routes when a ds has ds.queries.singleCell.LR'
 	)
 	test.end()
@@ -92,8 +92,8 @@ tape(
 		test.deepEqual(
 			getMounted(withLR({ matrixInfo: { pathway: {} } }), [diffLRRoute, lrFeaturesRoute]),
 			[
-				'get /termdb/diffLR',
-				'post /termdb/diffLR',
+				'get /termdb/singleCell/diffLR',
+				'post /termdb/singleCell/diffLR',
 				'get /termdb/singleCell/LRfeatures',
 				'post /termdb/singleCell/LRfeatures'
 			],

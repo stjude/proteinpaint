@@ -37,7 +37,7 @@ In short: route handlers are thin wrappers around runtime-injected dataset gette
 
 ## Route index
 
-### 1) `termdb/singlecellSamples`
+### 1) `termdb/singleCell/samples`
 
 - File: `samplesRoute.ts`
 - Request checker: `validTermdbSingleCellSamplesRequest()`
@@ -115,14 +115,14 @@ workflows.
 
 ## Routes
 
-### `termdb/singlecellSamples`
+### `termdb/singleCell/samples`
 
 Implemented in `samplesRoute.ts`. Calls `singleCell.samples.get(q)` and returns samples with
 single-cell data, optional metadata, and optional cohort-level filtering. Native validation derives
 the inventory from plot files. Meta-analysis plots are represented as pseudo-samples; their cell
 to cohort-sample mappings are cached for filtering and matrix annotation.
 
-### `termdb/singlecellData`
+### `termdb/singleCell/data`
 
 Implemented in `dataRoute.ts`. Calls `singleCell.data.get(q)` for plot data, or
 `geneExpression.listGenes(sample)` when `listGenes` is requested. A native data getter:
@@ -136,7 +136,7 @@ Implemented in `dataRoute.ts`. Calls `singleCell.data.get(q)` for plot data, or
 The route accepts `sample`, `plots`, `gene`, `listGenes`, `colorBy`, and color-map options. API
 backends may supply a different `data.get()` implementation.
 
-### `termdb/singleCellPlots`
+### `termdb/singleCell/plots`
 
 Implemented in `plotsRoute.ts`. This route builds a scatter response from `data.get()` and returns
 either raw cell points or a server-rendered canvas image, selected by `canvasSettings.cutoff`.
@@ -154,14 +154,14 @@ support `auto`, `fixed`, and `percentile` modes. Legend/category formatting is p
 route because it does not reuse the full termdb matrix formatting path.
 
 
-### `termdb/singlecellDEgenes`
+### `termdb/singleCell/DEgenes`
 
 Implemented in `DEgenesRoute.ts`. Calls the dataset-supplied `DEgenes.get(q)` for a selected
 sample and cluster/category. The result may be a plain gene list or volcano-plot data. Empty
 results are returned as a 404-shaped response. Datasets without `DEgenes.get()` fail validation
 and do not support this route.
 
-### `termdb/singlecellLR`
+### `termdb/singleCell/LR`
 
 Implemented in `lrRoute.ts`, and set up only when a dataset has `singleCell.LR`. Takes `sample`
 (a sample name) and returns `LR.getSample(sample)`: the cell groups analysed in the sample with
@@ -185,7 +185,7 @@ The term search uses it to offer the features that a `ligandReceptor` term can b
 (`client/termdb/handlers/ligandReceptor.ts`, the "Cell-Cell Communication" tab). The term type is
 among the allowed term types of a dataset (`getDsAllowedTermTypes()`) when it has a matrix.
 
-### `termdb/diffLR`
+### `termdb/singleCell/diffLR`
 
 Implemented in `diffLRRoute.ts`, and set up only when a dataset has a ligand-receptor matrix
 (`singleCell.LR.matrix`). It compares two groups of samples: each row of the matrix of the
@@ -250,7 +250,7 @@ lineage that has subtypes has no entry with a subtype of any lineage.
 
 Validation adds `LR.interactions`, `LR.sample2groups` (by sample name) and `LR.groupLst` (every
 group in display order, sent to the client by `termdb.config.ts`). The samples of the group file
-are added to the sample list of `termdb/singlecellSamples`, and `termdb/singlecellData` with
+are added to the sample list of `termdb/singleCell/samples`, and `termdb/singleCell/data` with
 `checkPlotAvailability` lists the plot `ligandReceptor` (`SINGLECELL_LR_PLOT_NAME`) for a sample
 that has a result, so a sample may have a ligand-receptor result and no plot file.
 
@@ -304,9 +304,9 @@ Focused tests for this directory are under `test/`:
 - `colorDomain.unit.spec.ts` covers automatic, fixed, and percentile numeric domains.
 - `validateLR.unit.spec.ts` covers the parsing and cross-checks of the ligand-receptor files,
   the sample list and plot availability with `LR`, the values of terms, the features between two
-  cell groups, and the request checkers and handlers of `termdb/singlecellLR` and
+  cell groups, and the request checkers and handlers of `termdb/singleCell/LR` and
   `termdb/singleCell/LRfeatures`.
-- `diffLRRoute.unit.spec.ts` covers the request checker of `termdb/diffLR`, the rows it tests, the
+- `diffLRRoute.unit.spec.ts` covers the request checker of `termdb/singleCell/diffLR`, the rows it tests, the
   samples of its groups, the input of the program and the rows of the result. The program has its
   own tests in `rust/src/diffLR.rs`, run by `cargo test`.
 - `routes.mount.unit.spec.ts` covers which routes are set up for which datasets.

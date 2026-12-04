@@ -425,7 +425,7 @@ tape('cell-cell communication request body', async test => {
 
 tape('the cell-cell communication handler', test => {
 	const h = getVolcanoHandler(tt.LIGAND_RECEPTOR)
-	test.equal(h.route, 'termdb/diffLR', 'should run on its route')
+	test.equal(h.route, 'termdb/singleCell/diffLR', 'should run on its route')
 	test.equal(h.getRowNoun({}), 'features', 'should count features')
 	test.deepEqual(h.directions, { up: 'higher', down: 'lower' }, 'should name the directions of change')
 	test.notOk(h.gsea, 'should not offer gene set enrichment')

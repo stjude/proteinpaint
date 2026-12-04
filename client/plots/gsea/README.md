@@ -53,7 +53,7 @@ The model resolves missing values automatically when possible.
 
 ## Server/API dependencies
 
-- `termdb/singlecellDEgenes` for single-cell DE gene retrieval
+- `termdb/singleCell/DEgenes` for single-cell DE gene retrieval
 - `genesetEnrichment` for enrichment execution and detail output
 - Differential-analysis cache path may call volcano-model data retrieval first
 

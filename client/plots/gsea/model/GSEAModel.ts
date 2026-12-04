@@ -76,7 +76,7 @@ export class GSEAModel {
 			termId: config.termId,
 			categoryName: config.categoryName
 		}
-		return await dofetch3('termdb/singlecellDEgenes', { body })
+		return await dofetch3('termdb/singleCell/DEgenes', { body })
 	}
 
 	async getOtherTermTypesParams(params: any, config): Promise<void> {
