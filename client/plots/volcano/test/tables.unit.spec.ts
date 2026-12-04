@@ -412,7 +412,7 @@ tape('DMR scan tables', test => {
 })
 
 tape('splicing tables', test => {
-	const t = getTables('junction', [spliceDot], { method: 'leafcutter', deltaPsiCutoff: 0.05 }, {}, 'clu_1')
+	const t = getTables('junction', [spliceDot], { deltaPsiCutoff: 0.05 }, {}, 'clu_1')
 	test.deepEqual(
 		t.columns,
 		[
@@ -478,7 +478,7 @@ tape('splicing tables: sorted by |ΔPSI| across clusters, and a result without i
 		adjusted_p_value: 0.001,
 		introns: [[100, 200, 'PR', 'GENED', 'IR', 0.6, 0.3]]
 	}
-	const t = getTables('junction', [spliceDot, other], { method: 'leafcutter', deltaPsiCutoff: 0.05 })
+	const t = getTables('junction', [spliceDot, other], { deltaPsiCutoff: 0.05 })
 	test.deepEqual(
 		t.rows.map(row => [row[0], row[3]]),
 		[

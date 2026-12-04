@@ -95,13 +95,13 @@ tape('getDefaultVolcanoSettings() by data type', test => {
 			getDefaultVolcanoSettings({}, { termType: tt.JUNCTION }),
 			{
 				...base,
-				method: 'edgeR',
+				method: 'leafcutter',
 				minSamplesPerIntron: 5,
-				minSamplesPerGroup: 3,
+				minSamplesPerGroup: 4,
 				minCountsPerCluster: 20,
 				deltaPsiCutoff: 0.05
 			},
-			'splicing adds the cluster filters and edgeR'
+			'splicing adds the cluster filters and leafcutter'
 		)
 		for (const termType of [tt.SINGLECELL_CELLTYPE, tt.PROTEOME_DAP, tt.SINGLECELL_GENE_EXPRESSION, 'unknown']) {
 			test.deepEqual(getDefaultVolcanoSettings({}, { termType }), base, `${termType} has the shared settings only`)
@@ -309,8 +309,8 @@ tape('control inputs by data type', test => {
 	)
 	test.deepEqual(
 		inputOf(tt.JUNCTION, 'method').options.map(o => o.value),
-		['edgeR', 'leafcutter'],
-		'splicing methods'
+		['leafcutter'],
+		'splicing method'
 	)
 	withFeatures({}, () => {
 		test.deepEqual(

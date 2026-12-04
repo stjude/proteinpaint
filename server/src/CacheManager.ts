@@ -57,7 +57,7 @@ function cacheFileExtension(name: string): string {
 export const cacheRegistry = {
 	de: { type: 'compute', maxPending: 5 },
 	dm: { type: 'compute', maxPending: 5 },
-	// differential splicing; each job is an edgeR or leafcutter run over every cluster in the h5
+	// differential splicing; each job is a leafcutter run over every cluster in the h5
 	ds: { type: 'compute', maxPending: 2 },
 	/* DMR scans. Lower than the analyses above because each pending job is one single-threaded rust
 	process over the whole genome, a core and ~1-2 GB each (DMRCATE_MEMORY), with the Node work around

@@ -695,7 +695,7 @@ function addDiffAnalysisPlotMenuItem(div, self, samplelstTW) {
 			})
 	}
 
-	// differential splicing; no method radio yet, only edgeR is wired (leafcutter to be added)
+	// differential splicing, with leafcutter
 	if (self.app.vocabApi.termdbConfig.queries?.junction?.cluster) {
 		const itemDiv = div
 			.append('div')

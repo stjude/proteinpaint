@@ -421,7 +421,7 @@ function getViewModel(termType: string, extra: any = {}) {
 			centered: false
 		},
 		images: [],
-		method: termType == tt.JUNCTION ? 'leafcutter' : 'edgeR',
+		...(termType == tt.JUNCTION ? {} : { method: 'edgeR' }),
 		sample_size1: 3,
 		sample_size2: 4
 	}
@@ -473,7 +473,7 @@ tape('group labels, sample size rows and provenance by data type', test => {
 	test.equal(
 		ds.viewData.provenance,
 		`${groupsLine}; method: leafcutter; min samples per intron: 5; min samples per group: 3; min counts per cluster: 20; significance: adjusted p < 0.05, |delta-PSI| > 0.05`,
-		'splicing provenance names the engine that ran'
+		'splicing provenance names leafcutter'
 	)
 
 	const dap = getViewModel(tt.PROTEOME_DAP)

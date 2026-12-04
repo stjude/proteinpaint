@@ -1,15 +1,11 @@
 import type { DataEntry, VolcanoData, VolcanoRenderRequest } from './termdb.DE.js'
 
-export type DiffSpliceMethod = 'edgeR' | 'leafcutter'
-
 export type DiffSpliceRequest = {
 	kind: 'DS'
 	genome: string
 	dslabel: string
 	samplelst: any
-	/** which engine. absent = server default (edgeR) */
-	method?: DiffSpliceMethod
-	/** leafcutter's own filters, applied by both engines so they test the same cluster set.
+	/** leafcutter's cluster filters.
 	 * All are absolute integer counts. minSamplesPerIntron and minSamplesPerGroup are sample
 	 * counts, derived by the client from fractions of N with a floor (see validateDSSettings);
 	 * minCountsPerCluster is a read count and does not scale with N. */
@@ -24,9 +20,7 @@ export type DiffSpliceRequest = {
 	__protected__?: any
 }
 
-/** One intron cluster. Deliberately engine-independent: edgeR::diffSpliceDGE and the
- * leafcutter DM model have different native granularities, but both are normalized to
- * the cluster here so nothing downstream branches on which engine ran. */
+/** One intron cluster, as tested by leafcutter */
 export type DiffSpliceEntry = DataEntry & {
 	cluster_id: string
 	/** the gene of top_intron; may be empty */
@@ -69,8 +63,6 @@ export type DiffSpliceFullResponse = {
 	data: VolcanoData<DiffSpliceEntry>
 	sample_size1: number
 	sample_size2: number
-	/** what actually ran — may differ from what was requested */
-	method: DiffSpliceMethod
 	/** clusters that entered the test, and why the rest were dropped */
 	skipped?: { [reason: string]: number }
 }

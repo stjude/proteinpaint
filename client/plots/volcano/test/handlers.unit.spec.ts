@@ -308,7 +308,6 @@ tape('dna methylation request body', async test => {
 
 tape('splicing request body', async test => {
 	const settings = getRenderSettings({
-		method: 'leafcutter',
 		minSamplesPerIntron: 5,
 		minSamplesPerGroup: 3,
 		minCountsPerCluster: 30,
@@ -324,7 +323,6 @@ tape('splicing request body', async test => {
 			samplelst: getSamplelst(),
 			filter: termfilter.filter,
 			filter0: termfilter.filter0,
-			method: 'leafcutter',
 			minSamplesPerIntron: 5,
 			minSamplesPerGroup: 3,
 			minCountsPerCluster: 30,

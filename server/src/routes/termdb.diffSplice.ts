@@ -1,11 +1,4 @@
-import type {
-	DiffSpliceEntry,
-	DiffSpliceFullResponse,
-	DiffSpliceMethod,
-	DiffSpliceRequest,
-	RoutePayload,
-	RouteApi
-} from '#types'
+import type { DiffSpliceEntry, DiffSpliceFullResponse, DiffSpliceRequest, RoutePayload, RouteApi } from '#types'
 import { mayLog } from '#src/helpers.ts'
 import { run_python } from '@sjcrh/proteinpaint-python'
 import { formatElapsedTime, sampleLimitAlert } from '#shared'
@@ -53,10 +46,8 @@ export function hasJunctionClusterDs(genomes) {
  * Within this file the function order mirrors that flow:
  *   init → dsKeyInputs → getDsCacheResult → resolveDs → runDsFresh → helpers
  *
- * Two engines: edgeR's diffSpliceDGE (the fast genome-wide screen) and the leafcutter
- * Dirichlet-multinomial test (exact, slower). `pickDsEngine` chooses between them. Both return
- * CLUSTER rows of the same shape (see DsCacheResult).
- * The one difference is that leafcutter has no per-junction p.
+ * The engine is the leafcutter Dirichlet-multinomial test, diffSpliceLeafcutter.py. It tests a
+ * cluster as a whole, so a junction has no p of its own.
  */
 
 /** Max samples ONE GROUP may contribute to a run, counted AFTER filtering to samples that
@@ -68,6 +59,9 @@ export function hasJunctionClusterDs(genomes) {
  * discriminating — at ~1000/group most "significant" clusters move under a percentage point of
  * PSI. A 250v250 run and a 400v100 run have very different costs and the same total. */
 export const MAX_SAMPLES_PER_GROUP = 250
+
+/** the leafcutter differential splicing engine, in the python package */
+const DS_SCRIPT = 'diffSpliceLeafcutter.py'
 
 export function init({ genomes }) {
 	return async (req: any, res: any): Promise<void> => {
@@ -134,8 +128,7 @@ export function init({ genomes }) {
 			const output: DiffSpliceFullResponse = {
 				data: rendered,
 				sample_size1: result.sample_size1,
-				sample_size2: result.sample_size2,
-				method: result.method
+				sample_size2: result.sample_size2
 			}
 			if (result.skipped) output.skipped = result.skipped
 			res.send(output)
@@ -147,17 +140,12 @@ export function init({ genomes }) {
 }
 
 /** The subset of a DiffSpliceRequest that determines the cache identity.
- * Passed to cacheOrRecompute as the computeArgument.
- *
- * `method` MUST be here. The two engines test the same clusters and return the same row
- * shape, so their results are indistinguishable structurally — without the method in the key,
- * switching engines would silently serve the other one's cached table. */
+ * Passed to cacheOrRecompute as the computeArgument. */
 function dsKeyInputs(req: DiffSpliceRequest) {
 	return {
 		genome: req.genome,
 		dslabel: req.dslabel,
 		samplelst: canonicalizeSamplelst(req.samplelst),
-		method: req.method ?? null,
 		minSamplesPerIntron: req.minSamplesPerIntron,
 		minSamplesPerGroup: req.minSamplesPerGroup,
 		minCountsPerCluster: req.minCountsPerCluster,
@@ -170,7 +158,7 @@ function dsKeyInputs(req: DiffSpliceRequest) {
 
 /** Single read-or-recompute entry point for the DS cache. Exported for the
  * same reason getDeCacheResult is: a future drill-down route (run --gene on
- * one cluster) needs the screen's rows without re-running the screen, and
+ * one cluster) needs the analysis rows without re-running the analysis, and
  * the cacheOrRecompute pending map dedupes concurrent identical calls so
  * asking twice is free on hits and produces one shared compute on misses. */
 export async function getDsCacheResult(
@@ -203,10 +191,7 @@ function resolveDs(ds: any): { countsFile: string; allSampleSet: Set<string> } {
 	return { countsFile: q.file, allSampleSet: q.allSampleSet }
 }
 
-/** Run the screen fresh and return the cache result; `cacheOrRecompute` persists it.
- *
- * The engine is resolved BEFORE the python input is built, because that object is serialized
- * at the run_python call — a method assigned afterwards would never reach the script. */
+/** Run leafcutter fresh and return the cache result; `cacheOrRecompute` persists it. */
 async function runDsFresh(
 	req: DiffSpliceRequest,
 	countsFile: string,
@@ -233,11 +218,7 @@ async function runDsFresh(
 	/* TODO: benchmark the memory of a run, and admit it with admitRun() and a cost with its own maxMB, as DE and DM do;
 	until then it is bounded only by the sample limits above. */
 
-	// the label is what the response reports; each script runs one engine and takes no method
-	const { label, script } = pickDsEngine(req.method)
-
-	/* Key names are the scripts', not this route's: both take the same request, and the contract
-	is their docstrings. group1 is the CONTROL group, group2 the CASE group; sample names go as
+	/* Key names are the script's, not this route's, and the contract is its docstring. group1 is the CONTROL group, group2 the CASE group; sample names go as
 	arrays. */
 	const pyInput: any = {
 		h5: countsFile,
@@ -270,24 +251,24 @@ async function runDsFresh(
 	}
 
 	const t0 = Date.now()
-	const result = JSON.parse(await run_python(script, JSON.stringify(pyInput)))
+	const result = JSON.parse(await run_python(DS_SCRIPT, JSON.stringify(pyInput)))
 	/* The script always exits 0 and reports failure in the body, because run_python discards the
 	response on a non-zero exit. Without this check a failed run reads as a successful one that
 	tested nothing, and the user is told "no clusters passed filtering" instead of the real error. */
 	if (result.ok === false) {
 		const detail = result.stderr ? `\n${result.stderr}` : ''
-		throw new Error(`${script} failed: ${result.error || 'unknown error'}${detail}`)
+		throw new Error(`${DS_SCRIPT} failed: ${result.error || 'unknown error'}${detail}`)
 	}
 	/* Nothing surviving the filters is an outcome of the user's groups and thresholds, not a
 	failure, so the script reports it as status "no_clusters" on a successful body with no rows.
 	It needs no branch here: the empty clusterRows reach init(), which answers totalRows === 0
 	with its filtering guidance. The status is logged below so the two empty cases stay apart. */
-	mayLog(`Time taken to run ${label} diffSplice:`, formatElapsedTime(Date.now() - t0))
+	mayLog(`Time taken to run leafcutter diffSplice:`, formatElapsedTime(Date.now() - t0))
 	/* Logged unconditionally (not mayLog) because the point is diagnosing slow runs on deployed
 	servers, where debugmode is off. One line per run, and runs are rare. Absent from the log
 	means the result came from the ds/ cache and the script never ran. */
 	console.log(
-		`[DS] ${groups.group1names.length}v${groups.group2names.length} samples, engine: ${label},`,
+		`[DS] ${groups.group1names.length}v${groups.group2names.length} samples,`,
 		`clusters tested: ${result.cluster_data?.length ?? 0},`,
 		...(result.status ? [`status: ${result.status},`] : []),
 		'skipped:',
@@ -302,14 +283,13 @@ async function runDsFresh(
 		filters drop samples, and the volcano reports these as the run's n. */
 		sample_size1: result.num_controls ?? groups.group1names.length,
 		sample_size2: result.num_cases ?? groups.group2names.length,
-		method: label,
 		...(result.skipped ? { skipped: result.skipped } : {})
 	}
 }
 
 // ─── helpers ─── //
 
-/** The three leafcutter filters are absolute counts, and both scripts cast them with
+/** The three leafcutter filters are absolute counts, and the script casts them with
  * int(): a fraction such as 0.02 would become 0, which disables the filter without any error.
  * Rejected here instead, before the value can reach the cache key or the script. An absent value
  * is allowed and leaves the script's own default in force. */
@@ -331,13 +311,6 @@ export function validateDsFilters(req: Partial<DiffSpliceRequest>) {
 function resolveMaxPerGroup(ds: any): number {
 	const v = ds.queries?.junction?.cluster?.maxSamplesPerGroup
 	return Number.isInteger(v) && v > 0 ? v : MAX_SAMPLES_PER_GROUP
-}
-
-// Decide which engine runs, and the label the response reports.
-export function pickDsEngine(method?: DiffSpliceMethod): { script: string; label: DiffSpliceMethod } {
-	if (method === 'leafcutter') return { script: 'diffSpliceLeafcutter.py', label: 'leafcutter' }
-	if (method && method !== 'edgeR') throw new Error(`unknown differential splicing method '${method}'`)
-	return { script: 'diffSpliceEdgeR.py', label: 'edgeR' }
 }
 
 /** Resolve the two sample groups + any confounder value arrays for differential splicing.

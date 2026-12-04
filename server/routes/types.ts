@@ -2,7 +2,7 @@
 // the client does not know about them, so do not put this in shared/types
 
 import type { DEImage, DiffMethEntry, DmrScanSummary, GeneDEEntry, GenesetEnrichmentResponse } from '#types'
-import type { DiffSpliceEntry, DiffSpliceMethod } from '#types'
+import type { DiffSpliceEntry } from '#types'
 
 // these req.query key-values are not submitted from the client
 export type ReqQueryAddons = {
@@ -53,7 +53,6 @@ export type DsCacheResult = {
 	clusterRows: DiffSpliceEntry[]
 	sample_size1: number
 	sample_size2: number
-	method: DiffSpliceMethod
 	// clusters dropped before testing, keyed by reason, as the engine reported them
 	skipped?: { [reason: string]: number }
 }

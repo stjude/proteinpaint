@@ -1,12 +1,11 @@
 import tape from 'tape'
-import { pickDsEngine, resolveDsSampleGroups } from '../termdb.diffSplice.ts'
+import { resolveDsSampleGroups } from '../termdb.diffSplice.ts'
 import { getAuthApi, authApi } from '#src/auth.js'
 
 /*
 test sections:
 
 resolveDsSampleGroups lists the samples of a group that is defined by a filter
-pickDsEngine runs the script of the requested method
 */
 
 const names: Record<number, string> = { 1: 's1', 2: 's2', 3: 's3', 4: 's4' }
@@ -133,22 +132,6 @@ tape('resolveDsSampleGroups lists the samples of a group that is defined by a fi
 		out.alerts,
 		['Common samples found between both groups: 2 samples'],
 		'and in the plural for more than one shared sample'
-	)
-	t.end()
-})
-
-tape('pickDsEngine runs the script of the requested method', t => {
-	t.deepEqual(pickDsEngine(), { script: 'diffSpliceEdgeR.py', label: 'edgeR' }, 'should default to edgeR')
-	t.deepEqual(pickDsEngine('edgeR'), { script: 'diffSpliceEdgeR.py', label: 'edgeR' }, 'should run the edgeR screen')
-	t.deepEqual(
-		pickDsEngine('leafcutter'),
-		{ script: 'diffSpliceLeafcutter.py', label: 'leafcutter' },
-		'should run leafcutter'
-	)
-	t.throws(
-		() => pickDsEngine('limma' as any),
-		/unknown differential splicing method 'limma'/,
-		'should throw for an unknown method'
 	)
 	t.end()
 })

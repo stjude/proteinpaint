@@ -5,22 +5,20 @@ import type { PValueTableRows, TooltipRow, VolcanoHandler } from './types'
 import type { DSVolcanoSettings } from '../settings/Settings'
 import { countGroupSamples } from './shared'
 
-/** The engines of differential splicing, for the launch menu and the volcano's control.
- * A new array each time, as the launch menu marks its options as disabled. */
+/** The method of differential splicing, for the launch menu and the volcano's control: only leafcutter,
+ * listed so that the user sees which test runs. A new array each time, as the launch menu marks its
+ * options as disabled. */
 export function getSpliceMethodOptions(): { label: string; value: DSVolcanoSettings['method'] }[] {
-	return [
-		{ label: 'edgeR (diffSplice)', value: 'edgeR' },
-		{ label: 'leafcutter', value: 'leafcutter' }
-	]
+	return [{ label: 'leafcutter', value: 'leafcutter' }]
 }
 
-/** Default sample thresholds for n samples: max(5, 2% of n) per intron and max(3, 1% of n)
+/** Default sample thresholds for n samples: max(5, 2% of n) per intron and max(4, 1% of n)
  * per group. n should be the number of samples with splicing data; a larger raw count can
  * push the thresholds above the group sizes and drop every cluster. */
 export function scaleDsFilters(n: number): { minSamplesPerIntron: number; minSamplesPerGroup: number } {
 	return {
 		minSamplesPerIntron: Math.max(5, Math.round(n * 0.02)),
-		minSamplesPerGroup: Math.max(3, Math.round(n * 0.01))
+		minSamplesPerGroup: Math.max(4, Math.round(n * 0.01))
 	}
 }
 
@@ -114,9 +112,7 @@ export const junctionHandler: VolcanoHandler = {
 			samplelst: config.samplelst,
 			filter: state.termfilter.filter,
 			filter0: state.termfilter.filter0,
-			method: settings.method,
-			/* leafcutter's own cluster filters, applied by the edgeR screen too so both engines
-			rank the same cluster set. Sent already scaled to cohort size by validateDSSettings --
+			/* leafcutter's cluster filters. Sent already scaled to cohort size by validateDSSettings --
 			as absolute counts they silently loosen as N grows. */
 			minSamplesPerIntron: settings.minSamplesPerIntron,
 			minSamplesPerGroup: settings.minSamplesPerGroup,
@@ -165,9 +161,9 @@ export const junctionHandler: VolcanoHandler = {
 	},
 
 	addDefaultSettings(defaults) {
-		defaults.method = 'edgeR'
+		defaults.method = 'leafcutter'
 		defaults.minSamplesPerIntron = 5
-		defaults.minSamplesPerGroup = 3
+		defaults.minSamplesPerGroup = 4
 		defaults.minCountsPerCluster = 20
 		/* 0.05 = a 5-point PSI shift. */
 		defaults.deltaPsiCutoff = 0.05
@@ -197,8 +193,7 @@ export const junctionHandler: VolcanoHandler = {
 			type: 'radio',
 			chartType: 'volcano',
 			settingsKey: 'method',
-			title:
-				'edgeR is a fast screen that also tests each junction. leafcutter is the exact test of a cluster: it takes longer, and has no p-value per junction.',
+			title: 'leafcutter is a Dirichlet-multinomial test of each intron cluster.',
 			options: getSpliceMethodOptions()
 		},
 		{
@@ -257,13 +252,10 @@ export const junctionHandler: VolcanoHandler = {
 		{ label: 'Genome browser', onClick: async () => ctx.interactions.launchSpliceGenomeBrowser(d) }
 	],
 
-	getProvenance(s, response) {
+	getProvenance(s) {
 		const parts: string[] = []
-		/* The engine the server actually ran, not the requested one: pickDsEngine may override
-		the request, and the two engines compute different quantities (a Simes-adjusted
-		exon-level p vs a Dirichlet-multinomial LRT), so a file that does not name the engine
-		cannot be compared with another. */
-		parts.push(`method: ${response.method || s.method}`)
+		// an exported file names the test, so that it is not taken for the result of another method
+		parts.push('method: leafcutter')
 		// the cluster filters decide what was TESTED, so two exports are not comparable without them
 		parts.push(`min samples per intron: ${s.minSamplesPerIntron}; min samples per group: ${s.minSamplesPerGroup}`)
 		parts.push(`min counts per cluster: ${s.minCountsPerCluster}`)

@@ -1,9 +1,9 @@
 """
-diffSpliceCommon.py -- the code that diffSpliceEdgeR.py and diffSpliceLeafcutter.py share: the h5
-reader, the sample and covariate input, the response rows, the stage timings and the JSON boundary.
+diffSpliceCommon.py -- the helpers of diffSpliceLeafcutter.py: the h5 reader, the sample and
+covariate input, the response rows, the stage timings and the JSON boundary.
 
-Not a script of its own. Both scripts import it inside their import guard, after they cap the
-BLAS/OpenMP threads, so numpy is already loaded with that cap when this module imports it.
+Not a script of its own. diffSpliceLeafcutter.py imports it inside its import guard, after it caps
+the BLAS/OpenMP threads, so numpy is already loaded with that cap when this module imports it.
 """
 
 import json

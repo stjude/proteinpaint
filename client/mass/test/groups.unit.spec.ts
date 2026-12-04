@@ -614,24 +614,24 @@ tape('groups renderPreAnalysisData()', test => {
 			self: {},
 			termType: TermTypes.JUNCTION
 		})
-		return holder.selectAll('input[type=radio]').nodes() as HTMLInputElement[]
+		return {
+			inputs: holder.selectAll('input[type=radio]').nodes() as HTMLInputElement[],
+			run: holder.select('[data-testid=sjpp-da-run-btn]').node()
+		}
 	}
-	let splicing = renderSplicing()
+	const splicing = renderSplicing()
 	test.deepEqual(
-		splicing.map(i => i.value),
-		['edgeR', 'leafcutter'],
-		'should list the 2 splicing methods'
+		splicing.inputs.map(i => [i.value, i.checked]),
+		[['leafcutter', true]],
+		'should list leafcutter as the only splicing method, checked'
 	)
-	test.ok(splicing[0].checked, 'should preselect edgeR for splicing')
+	test.ok(splicing.run, 'should show the splicing run button')
+	const splicingAlert = renderSplicing(alert)
 	test.ok(
-		renderSplicing(alert).every(i => i.disabled),
-		'should gray out the splicing methods with an alert'
+		splicingAlert.inputs.every(i => i.disabled),
+		'should gray out the splicing method with an alert'
 	)
-	splicing = renderSplicing()
-	test.ok(
-		splicing.every(i => !i.disabled),
-		'should offer the splicing methods again in the next menu without an alert'
-	)
+	test.equal(splicingAlert.run, null, 'should not show the splicing run button with an alert')
 
 	if (test['_ok']) holder.remove()
 	test.end()
@@ -766,7 +766,7 @@ tape('groups renderPreAnalysisData() by data type', test => {
 	const ds = render(TermTypes.JUNCTION, { g1: 600, g2: 400 })
 	test.deepEqual(
 		ds.config?.settings,
-		{ volcano: { method: 'edgeR', minSamplesPerIntron: 20, minSamplesPerGroup: 10 } },
+		{ volcano: { method: 'leafcutter', minSamplesPerIntron: 20, minSamplesPerGroup: 10 } },
 		'splicing launches with its filters scaled to the samples with data'
 	)
 	if (test['_ok']) holder.remove()

@@ -4,9 +4,7 @@ diffSpliceLeafcutter.py -- genome-wide leafcutter differential splicing for the 
     run_python('diffSpliceLeafcutter.py', JSON.stringify(req))
 
 The Dirichlet-multinomial likelihood-ratio test over every testable cluster. 
-The h5 reader, the request input and the row format are shared with diffSpliceEdgeR.py in
-diffSpliceCommon.py. The cluster filter is written in each script and has to match, so that both
-test the same clusters: a change to its thresholds or order has to be made in both.
+The h5 reader, the request input and the row format are in diffSpliceCommon.py.
 
 
 REQUEST
@@ -17,7 +15,7 @@ REQUEST
       "covariates": {"s1": {"batch": "A"}, ...} default null (a path also works)
       "min_coverage":           20,
       "min_samples_per_intron":  5,
-      "min_samples_per_group":   3,
+      "min_samples_per_group":   4,
       "max_cluster_size":     null,             null = no cap
       "threads":                 8,             clamped to available CPUs, and to 1 for fewer
                                                 than 2000 clusters: a worker costs seconds to start
@@ -1141,11 +1139,10 @@ def differential_splicing_batched(buf, intron_ids, cluster_ids, cluster_starts, 
 # --------------------------------------------------------------------------------------
 
 def portal_tables(cluster_table, junc_table, intron_ids, intron_genes, intron_events):
-    """The engine's tables -> the (clusters, junctions) tables the screen also produces.
+    """The engine's tables -> the (clusters, junctions) tables of the response.
 
-    A cluster's effect is the signed model-based deltaPSI of its largest |deltaPSI| junction,
-    the same rule the screen applies to its descriptive PSI. Its gene and events are those of
-    that junction too.
+    A cluster's effect is the signed model-based deltaPSI of its largest |deltaPSI| junction.
+    Its gene and events are those of that junction too.
     """
     meta = get_intron_meta(junc_table["intron"].to_numpy())
     j = pd.DataFrame({
@@ -1257,7 +1254,7 @@ def handle(req):
         covariates=field("covariates"),
         min_coverage=field("min_coverage", 20, cast=int),
         min_samples_per_intron=field("min_samples_per_intron", 5, cast=int),
-        min_samples_per_group=field("min_samples_per_group", 3, cast=int),
+        min_samples_per_group=field("min_samples_per_group", 4, cast=int),
         max_cluster_size=float("inf") if max_cluster is None else int(max_cluster),
         num_threads=field("threads", 8, cast=int),
         top=field("top", cast=int),
