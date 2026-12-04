@@ -11,7 +11,7 @@ import { showSamplePicker } from './samplePicker.ts'
  * sampleView
  *
  * All available data of a sample, as a grid of tiles: the dictionary
- * plus one tile per tool (disco, driver alterations, mutation signatures, methylation array, brain
+ * plus one tile per tool (disco, driver alterations, term collections, methylation array, brain
  * imaging, swimmer, genome browser, single cell, whole slide images, ssGSEA, gene expression
  * , prebuilt scatter plots). The shown samples are a patient's related
  * samples (or the samples passed in config.samples); a switcher picks

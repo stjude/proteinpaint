@@ -17,7 +17,7 @@ import {
 } from './sampleView.faces.ts'
 import { SINGLECELL_LR_PLOT_NAME, type SingleCellLRSampleData } from '#types'
 import { renderDriverFace, renderDriverTable } from './sampleView.drivers.ts'
-import { getSignatureCollection, getSignatureTool } from './sampleView.signatures.ts'
+import { getTermCollectionTool } from './sampleView.termCollection.ts'
 
 /*********************************************************************
  * sampleView tool tiles
@@ -134,8 +134,7 @@ export function getSampleTools(termdbConfig: any): SampleTool[] {
 			renderExpanded: (holder, data) => renderDriverTable(holder, data)
 		})
 	}
-	const signatures = getSignatureCollection(termdbConfig)
-	if (signatures) tools.push(getSignatureTool(signatures))
+	for (const collection of termdbConfig?.termCollections || []) tools.push(getTermCollectionTool(collection))
 	for (const k in q.singleSampleGenomeQuantification || {}) {
 		tools.push({
 			key: 'ssgq:' + k,
