@@ -3,6 +3,8 @@ import * as d3s from 'd3-selection'
 import {
 	getSelectedSampleTypesByTerms,
 	getChosenSampleTypes,
+	getSelectedSampleTypes,
+	getTermSampleTypes,
 	getSampleTypeLabel,
 	getSampleTypeSelectValues,
 	mayGetSampleTypeLabel,
@@ -168,6 +170,43 @@ tape('mayRenderSampleTypeRow(): renders only when there is a choice', test => {
 	test.equal(holder.selectAll('input[type=checkbox]').size(), 0, 'clears the previous select')
 
 	holder.remove()
+	test.end()
+})
+
+tape('mayRenderSampleTypeRow(): skips selectors when disabled', test => {
+	const holder: any = d3s.select('body').append('div')
+	const config = {
+		sampleTypes: { 2: { name: 'Tumor' }, 3: { name: 'Normal' } },
+		sampleTypeTerms: { visit: { name: 'Visit' } }
+	}
+	const query = { sampleTypes: [2, 3] }
+	const visible = mayRenderSampleTypeRow(holder, query, config)
+	test.notEqual(holder.select('div').style('display'), 'none', 'row is visible by default')
+	test.deepEqual(getSelectedSampleTypes({ sampleTypeSelect: visible }), [2, 3], 'selects all by default')
+
+	const hiddenConfig = { ...config, hideSampleTypeSelect: true }
+	const hidden = mayRenderSampleTypeRow(holder, query, hiddenConfig, [3])
+	test.equal(hidden, undefined, 'returns no selector')
+	test.equal(holder.selectAll('*').size(), 0, 'removes the previous row and does not create checkboxes')
+	test.deepEqual(
+		getTermSampleTypes(hidden, query, hiddenConfig),
+		{ sampleTypes: [2, 3], sampleTypeLabel: '' },
+		'uses all query sample types without a selector'
+	)
+
+	const byTermsQuery = { ...query, sampleTypesByTerms: { visit: { Diagnosis: [2], Relapse: [3] } } }
+	const termSelects = mayRenderSampleTypeRow(holder, byTermsQuery, hiddenConfig, [3])
+	test.equal(termSelects, undefined, 'returns no selector for a grouped query')
+	test.equal(holder.selectAll('*').size(), 0, 'does not create dropdowns')
+	test.deepEqual(
+		getTermSampleTypes(termSelects, byTermsQuery, hiddenConfig),
+		{ sampleTypes: [2, 3], sampleTypeLabel: '' },
+		'uses all query sample types without grouped dropdowns'
+	)
+
+	test.ok(mayRenderSampleTypeRow(holder, byTermsQuery, config, [3]), 'renders again when enabled')
+	test.equal(holder.select('select').property('value'), 'Relapse', 'restores an explicit selection when enabled')
+	if (test['_ok']) holder.remove()
 	test.end()
 })
 

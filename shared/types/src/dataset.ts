@@ -2546,6 +2546,8 @@ keep this setting here for reason of:
 	 */
 	hasSampleAncestry?: boolean
 	sampleTypes?: SampleTypes
+	/** Do not create sample type selectors. */
+	hideSampleTypeSelect?: boolean
 	/** Terms used to define sample types */
 	sampleTypeTerms?: SampleTypeTerms
 	/** Maps each term and value to its available sample types. */

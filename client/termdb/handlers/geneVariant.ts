@@ -172,7 +172,7 @@ export class SearchHandler {
 			}
 			{
 				this.dom.originSelectRow = table.addRow()
-				this.dom.sampleTypeSelectRow = table.addRow()
+				if (!this.opts.app.vocabApi.termdbConfig?.hideSampleTypeSelect) this.dom.sampleTypeSelectRow = table.addRow()
 				this.updateOriginSelect()
 			}
 		}
@@ -229,14 +229,14 @@ export class SearchHandler {
 	}
 
 	updateSampleTypeSelect() {
-		const [td1, td2] = this.dom.sampleTypeSelectRow
 		this.querySampleTypes = this.getQuerySampleTypes()
+		if (!this.dom.sampleTypeSelectRow) return
+		const [td1, td2] = this.dom.sampleTypeSelectRow
 		this.querySampleTypesByTerms = getQuerySampleTypesByTerms(
 			this.opts.app.vocabApi.termdbConfig?.sampleTypesByTerms,
 			this.querySampleTypes
 		)
 		if (this.querySampleTypesByTerms) {
-			// query sample types by terms defined
 			this.sampleTypeSelect = renderSampleTypesByTermsSelect(
 				td2,
 				this.querySampleTypesByTerms,

@@ -6,10 +6,11 @@ import { getQuerySampleTypesByTerms } from '#shared/terms.js'
 /** renders a "Sample Type" row holding the sample type checkboxes or the
  * sample-types-by-terms dropdowns, for a query (e.g. queries.geneExpression or
  * queries.dnaMethylation) that offers a choice of sample types. Returns the
- * sample type select, undefined when there is nothing to choose.
+ * sample type select, undefined when disabled or there is nothing to choose.
  * chosen: sample type ids to draw as selected, from getChosenSampleTypes(); every one when absent */
 export function mayRenderSampleTypeRow(holder: any, query: any, termdbConfig: any, chosen?: number[]) {
 	holder.selectAll('*').remove()
+	if (termdbConfig?.hideSampleTypeSelect) return
 	const { sampleTypes, sampleTypesByTerms } = query || {}
 	// sampleTypesByTerms is built from sampleTypes, so fewer than two leaves nothing to choose
 	if (!Array.isArray(sampleTypes) || sampleTypes.length < 2) return
@@ -52,7 +53,7 @@ export function getTermSampleTypes(sampleTypeSelect: any, query: any, termdbConf
 	const opts = {
 		sampleTypeSelect,
 		querySampleTypes: query?.sampleTypes,
-		// no select means a single sample type and no dropdowns, so that type is assigned as is
+		// without a select, the query's available sample types are assigned as is
 		querySampleTypesByTerms: sampleTypeSelect ? query?.sampleTypesByTerms : undefined
 	}
 	const sampleTypes = getSelectedSampleTypes(opts)
@@ -112,8 +113,8 @@ export function renderSampleTypeSelect(holder: any, querySampleTypes?: any, term
 
 /** returns the sample types to assign on the termwrapper: those selected via the
  * checkboxes/dropdowns rendered by renderSampleTypeSelect()/renderSampleTypesByTermsSelect(),
- * or the one available sample type implicitly assigned when it is alone and so renders no
- * selector. undefined when there are no sample types to assign at all. */
+ * or the available sample types implicitly assigned when no selector is rendered.
+ * undefined when there are no sample types to assign at all. */
 export function getSelectedSampleTypes(opts: {
 	sampleTypeSelect?: any
 	querySampleTypes?: number[]
@@ -126,8 +127,7 @@ export function getSelectedSampleTypes(opts: {
 		if (!selectedSampleTypes.length) window.alert('Please select at least one sample type.')
 		return selectedSampleTypes
 	}
-	// no selector was rendered: either there is nothing to select, or a single available sample
-	// type is implicitly assigned (see renderSampleTypeSelect())
+	// no selector was rendered: assign all available sample types
 	return querySampleTypes?.length ? querySampleTypes : undefined
 }
 
@@ -198,7 +198,7 @@ export function getSampleTypesOfTermValues(sampleTypesByTerms, values: { [term: 
 }
 
 // builds a sample type label based on sample type selections;
-// unrestricted/all selections and a single implicit selection produce an empty label.
+// unrestricted/all selections and implicit selections produce an empty label.
 export function mayGetSampleTypeLabel(opts: {
 	sampleTypeSelect?: any
 	querySampleTypes?: number[]

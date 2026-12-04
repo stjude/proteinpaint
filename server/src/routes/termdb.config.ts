@@ -174,6 +174,7 @@ async function make(q, req, res, ds: Mds3WithCohort, genome) {
 	if (tdb.hiddenSummaryCharts) c.hiddenSummaryCharts = tdb.hiddenSummaryCharts
 	if (tdb.plotFilter) c.plotFilter = tdb.plotFilter
 	if (tdb.sunburst) c.sunburst = tdb.sunburst
+	if (tdb.hideSampleTypeSelect) c.hideSampleTypeSelect = tdb.hideSampleTypeSelect
 	if (tdb.sampleTypeTerms) c.sampleTypeTerms = tdb.sampleTypeTerms
 	if (tdb.sampleTypesByTerms) c.sampleTypesByTerms = tdb.sampleTypesByTerms
 	if (tdb.allowCaseDetails) c.allowCaseDetails = { sample_id_key: tdb.allowCaseDetails.sample_id_key }
