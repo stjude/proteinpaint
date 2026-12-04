@@ -825,7 +825,6 @@ tape('setQuerySampleTypes()', t => {
 	const q2: any = {}
 	setQuerySampleTypes(q2, [1, 2], {})
 	t.deepEqual(q2.sampleTypes, [], 'Should offer no sample types for a dataset without sample types')
-	t.equal(q2.sampleTypesByTerms, undefined, 'Should have no sample types by terms without a termdb')
 	t.end()
 })
 

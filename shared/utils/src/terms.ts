@@ -1,4 +1,4 @@
-import type { Term, SampleTypesByTerms } from '#types'
+import type { Term } from '#types'
 import {
 	dtgeneexpression,
 	dtssgsea,
@@ -818,7 +818,7 @@ export function getDefaultSampleTypes(ds: any) {
 	return sampleTypes
 }
 
-/* set q.sampleTypes[] and q.sampleTypesByTerms{} of a query (e.g. queries.geneExpression) from
+/* set q.sampleTypes[] of a query (e.g. queries.geneExpression) from
 the termdb sample ids its data holds, for the client's sample type selector. A sample with no
 sample type is skipped, since the selector has nothing to offer for it. */
 export function setQuerySampleTypes(q: any, sampleIds: Iterable<number>, ds: any) {
@@ -831,23 +831,6 @@ export function setQuerySampleTypes(q: any, sampleIds: Iterable<number>, ds: any
 		}
 	}
 	q.sampleTypes = [...sampleTypes]
-	q.sampleTypesByTerms = getQuerySampleTypesByTerms(ds.cohort?.termdb?.sampleTypesByTerms, q.sampleTypes)
-}
-
-// filter sampleTypesByTerms for those entries with query sample types
-export function getQuerySampleTypesByTerms(sampleTypesByTerms: SampleTypesByTerms, querySampleTypes: number[]) {
-	if (!sampleTypesByTerms) return
-	const querySampleTypesByTerms: any = {}
-	for (const [term, values] of Object.entries(sampleTypesByTerms)) {
-		const queryValues: any = {}
-		for (const [value, sampleTypes] of Object.entries(values)) {
-			const filteredSampleTypes = sampleTypes.filter(sampleType => querySampleTypes.includes(sampleType))
-			if (filteredSampleTypes.length) queryValues[value] = filteredSampleTypes
-		}
-		if (Object.keys(queryValues).length) querySampleTypesByTerms[term] = queryValues
-	}
-	if (!Object.keys(querySampleTypesByTerms).length) return
-	return querySampleTypesByTerms
 }
 
 //Returns human readable label for each term type; label is just for printing and not computing

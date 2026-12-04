@@ -93,19 +93,12 @@ tape('validate_query_dnaMethylation() - sample types of the term samples are off
 	}
 	// sample 1 is a type 3, sample 2 has no type, every other sample is a type 2
 	ds.sampleId2Type = { get: id => (id == 1 ? 3 : id == 2 ? undefined : 2) }
-	ds.cohort.termdb.sampleTypesByTerms = { 'samples.event': { Baseline: [2], Relapse: [3], Remission: [5] } }
 	await validate_query_dnaMethylation(ds, {})
 	const q = ds.queries.dnaMethylation
 	t.deepEqual([...q.sampleTypes].sort(), [2, 3], 'one entry per sample type, the untyped sample skipped')
-	t.deepEqual(
-		q.sampleTypesByTerms,
-		{ 'samples.event': { Baseline: [2], Relapse: [3] } },
-		'by-terms values limited to the offered sample types'
-	)
 	const c: any = {}
 	addNonDictionaryQueries(c, ds, {})
 	t.deepEqual(c.queries.dnaMethylation.sampleTypes, q.sampleTypes, 'termdb config exposes the sample types')
-	t.deepEqual(c.queries.dnaMethylation.sampleTypesByTerms, q.sampleTypesByTerms, 'and the by-terms values')
 	t.end()
 })
 

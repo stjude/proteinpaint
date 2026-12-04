@@ -48,9 +48,9 @@ tape('\n', function (test) {
 tape('addNonDictionaryQueries() - mutation sample types', test => {
 	const ds: any = {
 		queries: {
-			snvindel: { sampleTypes: [2], sampleTypesByTerms: { visit: { Diagnosis: [2] } }, allowSNPs: true },
+			snvindel: { sampleTypes: [2], allowSNPs: true },
 			cnv: { sampleTypes: [2, 3], type: 'copyNumber' },
-			svfusion: { sampleTypes: [3], sampleTypesByTerms: { visit: { Relapse: [3] } }, dtLst: [2, 5] },
+			svfusion: { sampleTypes: [3], dtLst: [2, 5] },
 			itd: { sampleTypes: [] }
 		}
 	}
@@ -58,11 +58,6 @@ tape('addNonDictionaryQueries() - mutation sample types', test => {
 	addNonDictionaryQueries(c, ds, { defaultcoord: {} })
 	for (const type of ['snvindel', 'cnv', 'svfusion', 'itd']) {
 		test.deepEqual(c.queries[type].sampleTypes, ds.queries[type].sampleTypes, `${type} exposes its sample types`)
-		test.deepEqual(
-			c.queries[type].sampleTypesByTerms,
-			ds.queries[type].sampleTypesByTerms,
-			`${type} exposes its sample type groups when present`
-		)
 	}
 	test.equal(c.queries.snvindel.allowSNPs, true, 'preserves SNV/indel settings')
 	test.equal(c.queries.cnv.type, 'copyNumber', 'preserves CNV settings')
@@ -93,15 +88,13 @@ tape('addNonDictionaryQueries() - ligand-receptor query', test => {
 				aggregate: { file: '/tp/a.h5', items: new Set() }
 			},
 			get: async () => ({}),
-			sampleTypes: [7],
-			sampleTypesByTerms: { visit: { Baseline: [7] } }
+			sampleTypes: [7]
 		}
 		const c: any = {}
 		addNonDictionaryQueries(c, dsWith(withMatrix), { defaultcoord: {} })
 		const p = c.queries.singleCell.LR
 		test.deepEqual(p.featureTypes, ['pathway', 'aggregate'], 'exposes the feature types that have a matrix')
 		test.deepEqual(p.sampleTypes, [7], 'exposes the sample types of the matrix samples')
-		test.deepEqual(p.sampleTypesByTerms, { visit: { Baseline: [7] } }, 'exposes the sample type groups')
 		test.notOk('matrixInfo' in p, 'does not expose the matrix files')
 	}
 	test.end()

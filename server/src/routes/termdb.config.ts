@@ -175,8 +175,6 @@ async function make(q, req, res, ds: Mds3WithCohort, genome) {
 	if (tdb.plotFilter) c.plotFilter = tdb.plotFilter
 	if (tdb.sunburst) c.sunburst = tdb.sunburst
 	if (tdb.hideSampleTypeSelect) c.hideSampleTypeSelect = tdb.hideSampleTypeSelect
-	if (tdb.sampleTypeTerms) c.sampleTypeTerms = tdb.sampleTypeTerms
-	if (tdb.sampleTypesByTerms) c.sampleTypesByTerms = tdb.sampleTypesByTerms
 	if (tdb.allowCaseDetails) c.allowCaseDetails = { sample_id_key: tdb.allowCaseDetails.sample_id_key }
 	addMds3TrackSettings(c, ds)
 	addRestrictAncestries(c, tdb)
@@ -291,10 +289,9 @@ function addMatrixplots(c, ds) {
  * @param genome Genome obj.
  */
 /** What term pickers and the genome browser read from a query for sample type selection:
- * the sample types of its data, set at init by setQuerySampleTypes() in #shared/terms.js,
- * and the sample types by terms when the dataset groups them that way */
-function getSampleTypesPayload(q: { sampleTypes?: number[]; sampleTypesByTerms?: any }) {
-	return { sampleTypes: q.sampleTypes, ...(q.sampleTypesByTerms && { sampleTypesByTerms: q.sampleTypesByTerms }) }
+ * the sample types of its data, set at init by setQuerySampleTypes() in #shared/terms.js */
+function getSampleTypesPayload(q: { sampleTypes?: number[] }) {
+	return { sampleTypes: q.sampleTypes }
 }
 
 export function addNonDictionaryQueries(c, ds: Mds3, genome): void {

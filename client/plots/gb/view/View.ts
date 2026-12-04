@@ -1,14 +1,6 @@
 import { first_genetrack_tolist } from '#common/1stGenetk'
 import { filterJoin } from '#filter'
-import {
-	getChosenSampleTypes,
-	getSampleTypeLabel,
-	mayRenderSampleTypeRow,
-	getTermSampleTypes,
-	getSampleTypeSelectValues,
-	getSampleTypesOfTermValues
-} from '#dom'
-import { getQuerySampleTypesByTerms } from '#shared/terms.js'
+import { getChosenSampleTypes, getSampleTypeLabel, mayRenderSampleTypeRow, getTermSampleTypes } from '#dom'
 import { TabsRenderer } from './TabsRenderer.ts'
 import { GeneSearchRenderer } from './GeneSearchRenderer.ts'
 import { renderSampleTracksButton } from './facetTrackMenu.ts'
@@ -35,7 +27,7 @@ export class View {
 		this.trackSampleTypes = state.sampleTypes
 			? {
 					sampleTypes: state.sampleTypes,
-					sampleTypeLabel: getSampleTypeLabel(getGbSampleTypeQuery(termdbConfig), state.sampleTypes, termdbConfig)
+					sampleTypeLabel: getSampleTypeLabel(state.sampleTypes, termdbConfig)
 			  }
 			: {}
 	}
@@ -499,24 +491,12 @@ export function getGbSampleTypeQuery(termdbConfig: any) {
 			)
 		)
 	]
-	return {
-		sampleTypes,
-		sampleTypesByTerms: getQuerySampleTypesByTerms(termdbConfig?.sampleTypesByTerms, sampleTypes)
-	}
+	return { sampleTypes }
 }
 
-/** the sample types chosen for the genome browser, undefined for none or every one. With sample-types-by-terms
- * dropdowns, those the dropdowns show, as they can show only some sets of sample types: one set by a launcher
- * (e.g. the junction term picker, whose dropdowns hold only the junction file's types) or a saved session is read
- * as the row draws it, so that the row and the tracks agree */
+/** the sample types chosen for the genome browser, undefined for none or every one */
 export function getGbSampleTypes(config: any, termdbConfig: any): number[] | undefined {
-	const query = getGbSampleTypeQuery(termdbConfig)
-	const chosen = getChosenSampleTypes(query, config.sampleTypes)
-	if (!chosen || !query.sampleTypesByTerms) return chosen
-	// by term, the dropdown values, as the query has sampleTypesByTerms
-	const values = getSampleTypeSelectValues(query, chosen) as { [term: string]: string }
-	const shown = getSampleTypesOfTermValues(query.sampleTypesByTerms, values)
-	return getChosenSampleTypes(query, shown)
+	return getChosenSampleTypes(getGbSampleTypeQuery(termdbConfig), config.sampleTypes)
 }
 
 /* the coordinates of a gene search result, which a launcher such as the volcano or the methylation track sets; undefined

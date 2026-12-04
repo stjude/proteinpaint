@@ -1621,8 +1621,7 @@ function makeNoDbDs({
 	expValues = { c1: 5, c2: 6, c3: 7 },
 	dictCalls,
 	scExpValues,
-	sampleTypes,
-	sampleTypesByTerms
+	sampleTypes
 } = {}) {
 	const ds = {
 		label: 'MockNoDb',
@@ -1637,8 +1636,7 @@ function makeNoDbDs({
 				},
 				filterSamples: async () => scope,
 				q: { id2sampleName: id => 'submitter-' + id },
-				sampleTypes,
-				sampleTypesByTerms
+				sampleTypes
 			}
 		},
 		queries: {
@@ -2332,11 +2330,6 @@ tape('getData: uses generic sample labels for non-root sample types', async t =>
 				plural_name: 'Baseline Peripheral Blood CD138pos samples',
 				parent_id: 1
 			}
-		},
-		sampleTypesByTerms: {
-			'samples.collection_event': { Baseline: [2, 3] },
-			'samples.specimen_type': { 'Bone Marrow': [2], 'Peripheral Blood': [3] },
-			'samples.sample_type': { CD138pos: [2, 3] }
 		}
 	})
 	const tw = geneTw()

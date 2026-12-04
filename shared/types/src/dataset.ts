@@ -394,8 +394,6 @@ type SnvindelComputeGroup_info = {
 type QuerySampleTypes = {
 	/** Unique sample types present in the query's data, set at init. */
 	sampleTypes?: number[]
-	/** Dataset sampleTypesByTerms filtered to the query's sample types. */
-	sampleTypesByTerms?: SampleTypesByTerms
 }
 
 /** a data type under ds.queries{} */
@@ -928,8 +926,6 @@ type JunctionQuery = {
 	readcountCutoff?: number
 	/** unique list of sample types of the junction file's samples, set at init */
 	sampleTypes?: number[]
-	/** termdb sampleTypesByTerms{} filtered for those entries with sample types present in .sampleTypes[] */
-	sampleTypesByTerms?: SampleTypesByTerms
 	/** intron clusters of these junctions, for differential splicing analysis */
 	cluster?: JunctionClusterQuery
 }
@@ -1247,8 +1243,6 @@ export type GeneExpressionQuery = {
 	samples?: number[]
 	/** unique list of sample types present in .samples[] */
 	sampleTypes?: any[]
-	/** termdb sampleTypesByTerms{} filtered for those entries with sample types present in .sampleTypes[] */
-	sampleTypesByTerms?: SampleTypesByTerms
 	/** dynamically added flag during launch */
 	nochr?: boolean
 	/** This dictionary is used to store/cache the default bins calculated for a geneExpression term
@@ -1517,8 +1511,6 @@ export type SingleCellLR = {
 	listFeatures?: (featureType: LRFeatureType, source: string, target: string) => Promise<LRFeature[]>
 	/** added on init() when there is a matrix: sample types of the samples in the matrix files */
 	sampleTypes?: number[]
-	/** termdb sampleTypesByTerms{} filtered for those entries with sample types present in .sampleTypes[] */
-	sampleTypesByTerms?: SampleTypesByTerms
 }
 
 /** a cell group of the dataset */
@@ -1813,8 +1805,6 @@ type Mds3Queries = {
 		cpgChroms?: Set<string>
 		/** unique list of sample types present in the methylation matrices, set at init */
 		sampleTypes?: any[]
-		/** termdb sampleTypesByTerms{} filtered for those entries with sample types present in .sampleTypes[] */
-		sampleTypesByTerms?: SampleTypesByTerms
 		/** dna methylation unit (e.g. 'Average Beta Value'); required with .file.
 		 * Also set at init from the element matrix that serves terms when there is no .file,
 		 * so the client can label a region term with the unit it will actually receive. */
@@ -2548,10 +2538,6 @@ keep this setting here for reason of:
 	sampleTypes?: SampleTypes
 	/** Do not create sample type selectors. */
 	hideSampleTypeSelect?: boolean
-	/** Terms used to define sample types */
-	sampleTypeTerms?: SampleTypeTerms
-	/** Maps each term and value to its available sample types. */
-	sampleTypesByTerms?: SampleTypesByTerms
 	/** ui labels used for plot controls and tooltips */
 	uiLabels?: UiLabels
 
@@ -2697,19 +2683,6 @@ export type SampleTypes = {
 		name: string
 		plural_name: string
 		parent_id: number | null
-	}
-}
-
-type SampleTypeTerms = {
-	[term: string]: {
-		id: string
-		name: string
-	}
-}
-
-export type SampleTypesByTerms = {
-	[term: string]: {
-		[value: string]: number[]
 	}
 }
 
