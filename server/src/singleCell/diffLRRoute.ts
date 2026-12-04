@@ -10,7 +10,7 @@ import type {
 	SingleCellLR
 } from '#types'
 import { DiffLRLevels, LRFeatureTypes } from '#types'
-import { run_python } from '@sjcrh/proteinpaint-python'
+import { run_rust } from '@sjcrh/proteinpaint-rust'
 import { formatElapsedTime, sampleLimitAlert } from '#shared'
 import { validBoolean, validGenomeDs, validString } from '#routes/common.ts'
 import type { DiffLRCacheResult } from '#routes/types.ts'
@@ -34,7 +34,7 @@ import { ITEM_SEPARATOR } from './validateLR.ts'
  per-sample value between the groups, for a volcano plot.
 
  Flow, as the other two-group analyses (routes/termdb.diffSplice.ts):
-   init → preAnalysis, or getDiffLRCacheResult → cacheOrRecompute → runDiffLRFresh → python/src/diffLR.py
+   init → preAnalysis, or getDiffLRCacheResult → cacheOrRecompute → runDiffLRFresh → rust/src/diffLR.rs
 
  - The features tested are the rows of the matrix of the feature type, between the cell groups of the level,
    and of the chosen sender and receiver: getScopeItems()
@@ -227,11 +227,12 @@ export function getScopeItems(req: DiffLRRequest, LR: SingleCellLR): string[] {
 	return items
 }
 
-/** runs python/src/diffLR.py on its input and gives its output */
+/** runs rust/src/diffLR.rs on its input and gives its output. Rejects with what the program reports
+ * when it cannot run the input */
 type RunScript = (input: object) => Promise<any>
-const runScript: RunScript = async input => JSON.parse(await run_python('diffLR.py', JSON.stringify(input)))
+const runScript: RunScript = async input => JSON.parse(await run_rust('diffLR', JSON.stringify(input)))
 
-/** run: injectable so that unit tests do not need python and a matrix file */
+/** run: injectable so that unit tests do not need the program and a matrix file */
 export async function runDiffLRFresh(
 	req: DiffLRRequest,
 	ds: any,
@@ -252,8 +253,6 @@ export async function runDiffLRFresh(
 		min_detected: req.minDetected,
 		min_group_values: MIN_GROUP_SAMPLES
 	})
-	// the script reports a failure in its output
-	if (out.status == 'error') throw new Error(`diffLR.py: ${out.message}`)
 	mayLog(
 		`diffLR ${req.featureType}: ${groups.group1names.length} vs ${groups.group2names.length} samples,`,
 		`${out.items.length} of ${items.length} features tested,`,

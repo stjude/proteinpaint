@@ -18,7 +18,7 @@ import {
  *  - getScopeItems(): the rows of a level, and of a chosen sender and receiver
  *  - onePerPatient()
  *  - resolveDiffLRSampleGroups(): tested samples, repeated samples and alerts
- *  - runDiffLRFresh(): the script input and the rows of the result
+ *  - runDiffLRFresh(): the program input and the rows of the result
  *  - the route handler: pre-analysis, and errors
  */
 
@@ -303,7 +303,7 @@ tape('resolveDiffLRSampleGroups(): tested samples, repeated samples and alerts',
 	test.end()
 })
 
-tape('runDiffLRFresh(): the script input and the rows of the result', async test => {
+tape('runDiffLRFresh(): the program input and the rows of the result', async test => {
 	const ds = getDs()
 	const LR = ds.queries.singleCell.LR
 	const inputs: any[] = []
@@ -345,7 +345,7 @@ tape('runDiffLRFresh(): the script input and the rows of the result', async test
 				min_group_values: MIN_GROUP_SAMPLES
 			}
 		],
-		'should give the script the matrix file, the tested samples of each group, the rows and the cutoffs'
+		'should give the program the matrix file, the tested samples of each group, the rows and the cutoffs'
 	)
 	test.deepEqual(
 		result,
@@ -373,7 +373,7 @@ tape('runDiffLRFresh(): the script input and the rows of the result', async test
 			skipped: { 'detected in too few samples': 1 },
 			pseudocount: 0.001
 		},
-		'should give a row per tested feature, the sample sizes, and what the script reports of the run'
+		'should give a row per tested feature, the sample sizes, and what the program reports of the run'
 	)
 
 	result = await runDiffLRFresh(
@@ -393,12 +393,12 @@ tape('runDiffLRFresh(): the script input and the rows of the result', async test
 	await rejectsWith(
 		test,
 		() =>
-			runDiffLRFresh(request(twoGroups), ds, LR.matrixInfo.pathway, ['B|M|MIF'], async () => ({
-				status: 'error',
-				message: 'boom'
-			})),
-		'diffLR.py: boom',
-		'should throw the error that the script reports'
+			runDiffLRFresh(request(twoGroups), ds, LR.matrixInfo.pathway, ['B|M|MIF'], async () => {
+				// as run_rust() rejects: with a string
+				throw 'boom'
+			}),
+		'boom',
+		'should throw the error that the program reports'
 	)
 	let ran = false
 	await rejectsWith(
@@ -417,7 +417,7 @@ tape('runDiffLRFresh(): the script input and the rows of the result', async test
 		'Group "small" has 1 samples',
 		'should refuse groups that cannot be compared'
 	)
-	test.notOk(ran, 'should not run the script for such groups')
+	test.notOk(ran, 'should not run the program for such groups')
 	test.end()
 })
 

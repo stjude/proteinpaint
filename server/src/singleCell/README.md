@@ -176,7 +176,7 @@ the sample.
 Implemented in `diffLRRoute.ts`, and set up only when a dataset has a ligand-receptor matrix
 (`singleCell.LR.matrix`). It compares two groups of samples: each row of the matrix of the
 request's `featureType` (`interaction`, `pathway` or `aggregate`) is tested for a difference of
-its per-sample value between the groups, by `python/src/diffLR.py`, and the result is returned
+its per-sample value between the groups, by `rust/src/diffLR.rs`, and the result is returned
 for a volcano plot, as the other two-group analyses return theirs.
 
 - The rows tested are those between the cell groups of the request's `level`: the lineage-level
@@ -191,11 +191,15 @@ for a volcano plot, as the other two-group analyses return theirs.
   the value is above 0 in at least `minDetected` samples (default 10) of the two groups together,
   and the values are not all equal. The response counts the rows not tested, by reason
   (`skipped`).
-- The test is the Wilcoxon rank-sum test, with Benjamini-Hochberg adjustment over the tested
-  rows. There are no covariates. A row reports the mean and the fraction of samples above 0 of
-  each group, the difference of the means (`delta_mean`), and `fold_change`, the log2 ratio of the
-  means after adding the smallest value above 0 of the matrix to both (`pseudocount`), so that a
-  feature absent from one group has a fold change.
+- The test is the two-sided Wilcoxon rank-sum test, as `wilcox.test()` of R: the exact p-value
+  when both groups have fewer than 50 values and no value is tied, or else the normal
+  approximation with tie and continuity correction. The p-values are adjusted by
+  Benjamini-Hochberg over the tested rows. There are no covariates. The matrix is read a block of
+  rows at a time, so the memory of a run does not grow with the number of rows.
+- A row reports the mean and the fraction of samples above 0 of each group, the difference of the
+  means (`delta_mean`), and `fold_change`, the log2 ratio of the means after adding the smallest
+  value above 0 of the matrix to both (`pseudocount`), so that a feature absent from one group has
+  a fold change.
 - `preAnalysis` gives only the number of samples of each group that would be tested, with an
   `alert` when a run would be refused.
 - Results are kept in the `diffLR` cache, by the settings, the samples of the groups, and the
@@ -287,6 +291,6 @@ Focused tests for this directory are under `test/`:
   the sample list and plot availability with `LR`, and the request checker and handler of
   `termdb/singlecellLR`.
 - `diffLRRoute.unit.spec.ts` covers the request checker of `termdb/diffLR`, the rows it tests, the
-  samples of its groups, the input of the script and the rows of the result. The script has its
-  own test, `python/test/diffLR.unit.spec.js`.
+  samples of its groups, the input of the program and the rows of the result. The program has its
+  own tests in `rust/src/diffLR.rs`, run by `cargo test`.
 - `routes.mount.unit.spec.ts` covers which routes are set up for which datasets.
