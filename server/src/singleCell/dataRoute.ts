@@ -25,7 +25,7 @@ export function hasSingleCellDs(genomes) {
 }
 
 export const api: RouteApi = {
-	endpoint: 'termdb/singlecellData',
+	endpoint: 'termdb/singleCell/data',
 	methods: {
 		get: payload,
 		post: payload

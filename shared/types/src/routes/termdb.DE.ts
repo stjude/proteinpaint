@@ -46,7 +46,7 @@ export type DERequest = {
 }
 
 /** Thresholds used to classify a data point as "significant" on the volcano plot.
- * Shared across DE, diffMeth, and singlecellDEgenes routes. */
+ * Shared across DE, diffMeth, and singleCell/DEgenes routes. */
 export type SignificanceThresholds = {
 	/** Cutoff on the -log10 scale; rows with -log10(p) > pValueCutoff pass. */
 	pValueCutoff: number

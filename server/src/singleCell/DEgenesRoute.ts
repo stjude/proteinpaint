@@ -19,7 +19,7 @@ export const payload: RoutePayload = {
 route returns DE genes of the cluster against rest of the cells */
 
 export const api: RouteApi = {
-	endpoint: 'termdb/singlecellDEgenes',
+	endpoint: 'termdb/singleCell/DEgenes',
 	methods: {
 		get: payload,
 		post: payload

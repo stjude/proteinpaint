@@ -1,7 +1,7 @@
 import type { ErrorResponse } from './errorResponse.ts'
 import type { SingleCellLRSampleData } from '../dataset.ts'
 
-/** name of the plot in the response of termdb/singlecellData with checkPlotAvailability, for a sample that has
+/** name of the plot in the response of termdb/singleCell/data with checkPlotAvailability, for a sample that has
 a ligand-receptor result. The sc app shows its "Cell-cell communication" button for this name */
 export const SINGLECELL_LR_PLOT_NAME = 'ligandReceptor'
 

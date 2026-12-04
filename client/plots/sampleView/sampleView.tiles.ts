@@ -355,7 +355,7 @@ function getSingleCellTool(): SampleTool<{ item: { sID: string; eID?: string } }
 /** whether the ligand-receptor result is the only single-cell data of a sample: the single-cell app would then
  * only offer the plot of the "Cell-cell communication" tile. Asked as the app asks which plots a sample has */
 async function hasOnlyLRPlot(item: { sID: string; eID?: string }, ctx: ToolContext): Promise<boolean> {
-	const data = await dofetch3('termdb/singlecellData', {
+	const data = await dofetch3('termdb/singleCell/data', {
 		body: {
 			genome: ctx.vocab.genome,
 			dslabel: ctx.vocab.dslabel,
@@ -368,7 +368,7 @@ async function hasOnlyLRPlot(item: { sID: string; eID?: string }, ctx: ToolConte
 	return isOnlyLRPlot(data.plots || [])
 }
 
-/** whether the plots that a sample has (termdb/singlecellData with checkPlotAvailability) are the
+/** whether the plots that a sample has (termdb/singleCell/data with checkPlotAvailability) are the
  * ligand-receptor plot alone */
 export function isOnlyLRPlot(plots: { name: string }[]): boolean {
 	return plots.length > 0 && plots.every(p => p.name == SINGLECELL_LR_PLOT_NAME)
@@ -384,7 +384,7 @@ function getLRTool(): SampleTool<SingleCellLRSampleData> {
 		scope: 'sample',
 		load: async ([sample], ctx) => {
 			const body = { genome: ctx.vocab.genome, dslabel: ctx.vocab.dslabel, sample: sample.sampleName }
-			const data = await dofetch3('termdb/singlecellLR', { body })
+			const data = await dofetch3('termdb/singleCell/LR', { body })
 			if (data.error) throw data.error
 			return data.nodata ? null : data
 		},
@@ -412,7 +412,7 @@ function getSingleCellItems(ctx: ToolContext): Promise<Map<string, { sID: string
 		items = (async () => {
 			// no user filter: the samples are already chosen
 			const body = { genome: ctx.vocab.genome, dslabel: ctx.vocab.dslabel }
-			const data = await dofetch3('termdb/singlecellSamples', { body })
+			const data = await dofetch3('termdb/singleCell/samples', { body })
 			if (data.error) throw data.error
 			return getSingleCellItemMap(data.samples || [])
 		})()
@@ -423,7 +423,7 @@ function getSingleCellItems(ctx: ToolContext): Promise<Map<string, { sID: string
 	return items
 }
 
-/** the single-cell app selection by sample name from the termdb/singlecellSamples response, see
+/** the single-cell app selection by sample name from the termdb/singleCell/samples response, see
  * getSingleCellItems() */
 export function getSingleCellItemMap(samples: any[]): Map<string, { sID: string; eID?: string }> {
 	const map = new Map<string, { sID: string; eID?: string }>()

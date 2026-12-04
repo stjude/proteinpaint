@@ -51,7 +51,7 @@ this is due to the fact that sometimes not all samples in a dataset has sc data
 */
 
 export const api: RouteApi = {
-	endpoint: 'termdb/singlecellSamples',
+	endpoint: 'termdb/singleCell/samples',
 	methods: {
 		get: payload,
 		post: payload

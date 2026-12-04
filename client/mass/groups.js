@@ -706,7 +706,7 @@ function showSplicingPreAnalysis(self, samplelstTW, anchor) {
 
 function showLigandReceptorPreAnalysis(self, samplelstTW, anchor) {
 	return showRoutePreAnalysis(self, samplelstTW, anchor, {
-		route: 'termdb/diffLR',
+		route: 'termdb/singleCell/diffLR',
 		termType: TermTypes.LIGAND_RECEPTOR,
 		// the samples of the matrix that the analysis opens on
 		params: { featureType: getDefaultLRFeatureType(self.app.vocabApi.termdbConfig) },

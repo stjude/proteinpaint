@@ -64,7 +64,7 @@ export function init({ genomes }) {
 			res.send({ features } satisfies TermdbSingleCellLRFeaturesResponse)
 		} catch (e: any) {
 			if (e instanceof Error && e.stack) console.log(e)
-			// as termdb/singlecellLR: the status is in the response, which is sent with the default HTTP status
+			// as termdb/singleCell/LR: the status is in the response, which is sent with the default HTTP status
 			res.send({ status: 400, error: e.message || e } satisfies TermdbSingleCellLRFeaturesResponse)
 		}
 	}

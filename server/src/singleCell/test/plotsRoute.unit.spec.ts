@@ -42,7 +42,7 @@ tape('\n', function (test) {
 	test.end()
 })
 
-tape('singleCellPlots: categoryCounts from colorData generates color legend entries', async test => {
+tape('termdb/singleCell/plots: categoryCounts from colorData generates color legend entries', async test => {
 	await ensureOpenAuth()
 	const ds = {
 		cohort: { termdb: {} },
@@ -115,7 +115,7 @@ tape('singleCellPlots: categoryCounts from colorData generates color legend entr
 	test.end()
 })
 
-tape('singleCellPlots: no colorTW or coordTWs emits Ref samples and legend', async test => {
+tape('termdb/singleCell/plots: no colorTW or coordTWs emits Ref samples and legend', async test => {
 	await ensureOpenAuth()
 	let receivedArg: any
 	const ds = {
@@ -185,7 +185,7 @@ tape('singleCellPlots: no colorTW or coordTWs emits Ref samples and legend', asy
 	test.end()
 })
 
-tape('singleCellPlots: no-term reference rendering uses canvas cutoff path', async test => {
+tape('termdb/singleCell/plots: no-term reference rendering uses canvas cutoff path', async test => {
 	await ensureOpenAuth()
 	const ds = {
 		cohort: { termdb: {} },
@@ -242,7 +242,7 @@ tape('singleCellPlots: no-term reference rendering uses canvas cutoff path', asy
 	test.end()
 })
 
-tape('singleCellPlots: coordTWs + colorTW returns explicit not-implemented error', async test => {
+tape('termdb/singleCell/plots: coordTWs + colorTW returns explicit not-implemented error', async test => {
 	const ds = {
 		cohort: { termdb: {} },
 		queries: {
@@ -293,7 +293,7 @@ tape('singleCellPlots: coordTWs + colorTW returns explicit not-implemented error
 	test.end()
 })
 
-tape('singleCellPlots: gene-expression colorTW populates gene range', async test => {
+tape('termdb/singleCell/plots: gene-expression colorTW populates gene range', async test => {
 	await ensureOpenAuth()
 	const ds = {
 		cohort: { termdb: {} },
@@ -350,7 +350,7 @@ tape('singleCellPlots: gene-expression colorTW populates gene range', async test
 	test.end()
 })
 
-tape('singleCellPlots: numeric colors reuse validated matrix values and bins', test => {
+tape('termdb/singleCell/plots: numeric colors reuse validated matrix values and bins', test => {
 	const cells = ['missing', 'zero', 'negative', 'positive'].map((cellId, i) => ({
 		cellId,
 		x: i,
@@ -398,7 +398,7 @@ tape('singleCellPlots: numeric colors reuse validated matrix values and bins', t
 	test.end()
 })
 
-tape('singleCellPlots: gene expression values follow the "Scale values" option of the colorTW', test => {
+tape('termdb/singleCell/plots: gene expression values follow the "Scale values" option of the colorTW', test => {
 	const expCells = [
 		{ cellId: 'c1', x: 0, y: 0, geneExp: 9 },
 		{ cellId: 'c2', x: 1, y: 1, geneExp: 999 },

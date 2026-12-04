@@ -5,7 +5,7 @@ import { protectedRoutes } from '#src/auth/protectedRoutes.ts'
 import { canGetSampleMutations } from '#routes/termdb.singleSampleMutation.ts'
 
 /*
- termdb/singlecellLR — the ligand-receptor cell-cell communication result of one sample
+ termdb/singleCell/LR — the ligand-receptor cell-cell communication result of one sample
  (ds.queries.singleCell.LR, see validateLR.ts): its cell groups and its significant entries, for the chord plot.
 
  A request is served only when the dataset can display sample data to the request, for the sample, as for the
@@ -32,7 +32,7 @@ export function hasLRDs(genomes) {
 }
 
 export const api: RouteApi = {
-	endpoint: 'termdb/singlecellLR',
+	endpoint: 'termdb/singleCell/LR',
 	// the handler calls canGetSampleMutations(), which requires a login unless the dataset supplies canGetSingleSampleData()
 	middlewares: [protectedRoutes.samples],
 	methods: {

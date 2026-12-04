@@ -44,7 +44,7 @@ const payload: RoutePayload = {
 }
 
 export const api: RouteApi = {
-	endpoint: 'termdb/singleCellPlots',
+	endpoint: 'termdb/singleCell/plots',
 	methods: {
 		get: payload,
 		post: payload
@@ -118,7 +118,7 @@ export function init({ genomes }) {
 		try {
 			const q = req.query as TermdbSingleCellPlotsRequest
 			if (!q.genome || !q.dslabel) {
-				throw new Error('Genome and dataset label are required for termdb/singleCellPlots request.')
+				throw new Error('Genome and dataset label are required for termdb/singleCell/plots request.')
 			}
 			const g = genomes[q.genome]
 			if (!g) throw new Error('Invalid genome name')

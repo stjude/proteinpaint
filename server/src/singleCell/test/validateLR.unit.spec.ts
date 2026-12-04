@@ -35,7 +35,7 @@ import { init as initFeatures, validTermdbSingleCellLRFeaturesRequest } from '..
  *  - validateLR(): adds the getter and the lookups
  *  - validateLR(): rejects bad settings and files
  *  - validate_query_singleCell(): a sample with only a ligand-receptor result is a single-cell sample
- *  - termdb/singlecellLR request checker and handler
+ *  - termdb/singleCell/LR request checker and handler
  *  - termdb/singleCell/LRfeatures request checker and handler
  */
 
@@ -645,7 +645,7 @@ tape('validate_query_singleCell(): a sample with only a ligand-receptor result i
 	test.end()
 })
 
-tape('termdb/singlecellLR request checker and handler', async test => {
+tape('termdb/singleCell/LR request checker and handler', async test => {
 	test.deepEqual(
 		validTermdbSingleCellLRRequest({ genome: 'hg38', dslabel: 'A', sample: 'S1', other: 1 }),
 		{ genome: 'hg38', dslabel: 'A', sample: 'S1' },
