@@ -133,6 +133,7 @@ export const routeFiles = [
 	import('./singleCell/dataRoute.ts'),
 	import('./singleCell/DEgenesRoute.ts'),
 	import('./singleCell/diffLRRoute.ts'),
+	import('./singleCell/lrFeaturesRoute.ts'),
 	import('./singleCell/lrRoute.ts'),
 	import('./singleCell/plotsRoute.ts'),
 	import('./singleCell/samplesRoute.ts')

@@ -23,7 +23,6 @@ export type { ControlContext, RowActionContext, MethodOption, PreAnalysisHandler
 export { getPlottedEffect, countGroupSamples } from './shared'
 export { DMRCATE_DEFAULTS, SCAN_Y_AXIS_OPTIONS, onDeltaBetaAxis, isScanPlot } from './dnaMethylation'
 export { getSpliceMethodOptions, scaleDsFilters } from './junction'
-export { getDefaultLRFeatureType } from './ligandReceptor'
 
 /* One handler per data type of a differential analysis, keyed by config.termType. A Map, not a
 plain object, so a termType such as '__proto__' or 'toString' finds no handler.

@@ -12,11 +12,13 @@ import {
 	parseSampleResult,
 	checkMatrixItems,
 	termMatrixItem,
-	makeLRGetter
+	makeLRGetter,
+	makeLRFeatureLister
 } from '../validateLR.ts'
 import { SINGLECELL_LR_PLOT_NAME as LR_PLOT_NAME } from '#types'
 import { validate_query_singleCell } from '../samplesRoute.ts'
 import { init, validTermdbSingleCellLRRequest } from '../lrRoute.ts'
+import { init as initFeatures, validTermdbSingleCellLRFeaturesRequest } from '../lrFeaturesRoute.ts'
 
 /**
  * Tests
@@ -29,10 +31,12 @@ import { init, validTermdbSingleCellLRRequest } from '../lrRoute.ts'
  *  - checkMatrixItems(): the row names of a matrix file
  *  - termMatrixItem(): the row that a term names
  *  - makeLRGetter(): the values of terms by sample
+ *  - makeLRFeatureLister(): the features between two cell groups
  *  - validateLR(): adds the getter and the lookups
  *  - validateLR(): rejects bad settings and files
  *  - validate_query_singleCell(): a sample with only a ligand-receptor result is a single-cell sample
  *  - termdb/singlecellLR request checker and handler
+ *  - termdb/singleCell/LRfeatures request checker and handler
  */
 
 const interactionsTsv = [
@@ -442,6 +446,88 @@ tape('makeLRGetter(): the values of terms by sample', async test => {
 	test.end()
 })
 
+tape('makeLRFeatureLister(): the features between two cell groups', async test => {
+	const LR: any = {
+		interactions: new Map([
+			['MIF_CD74_CD44', { name: 'MIF - (CD74+CD44)', pathway: 'MIF' }],
+			['CD99_CD99', { name: 'CD99 - CD99', pathway: 'CD99' }]
+		]),
+		matrixInfo: {
+			// BM and MB are groups whose names start with, or end with, the name of another
+			pathway: {
+				file: '/tp/pathway.h5',
+				items: new Set(['B|M|MIF', 'B|M|CD99', 'B|M|BAFF', 'M|B|MIF', 'BM|M|APP', 'B|MB|APP'])
+			},
+			interaction: { file: '/tp/interaction.h5', items: new Set(['B|M|MIF_CD74_CD44', 'B|M|CD99_CD99']) }
+		}
+	}
+	const rows = {
+		'B|M|MIF': { S1: 0.25, S2: 0, S3: null },
+		'B|M|CD99': { S1: 0.1, S2: 0.2, S3: 0.3 },
+		'B|M|BAFF': { S1: 0, S2: 0.4 },
+		'B|M|MIF_CD74_CD44': { S1: 0.25, S2: 0, S3: null },
+		'B|M|CD99_CD99': { S1: 0, S2: 0, S3: null }
+	}
+	const reads: { file: string; items: string[] }[] = []
+	const list = makeLRFeatureLister(LR, async (file, items) => {
+		reads.push({ file, items })
+		return Object.fromEntries(items.map(item => [item, rows[item] || { S1: 1 }]))
+	})
+
+	test.deepEqual(
+		await list('pathway', 'B', 'M'),
+		[
+			{ feature: 'CD99', samples: 3, detected: 3 },
+			{ feature: 'BAFF', samples: 2, detected: 1 },
+			{ feature: 'MIF', samples: 2, detected: 1 }
+		],
+		'should count the samples with a value and those above 0, the most detected first and then by name'
+	)
+	test.deepEqual(
+		reads,
+		[{ file: '/tp/pathway.h5', items: ['B|M|MIF', 'B|M|CD99', 'B|M|BAFF'] }],
+		'should read only the rows of the two groups, not those of a group whose name includes one of them'
+	)
+	test.deepEqual(
+		await list('interaction', 'B', 'M'),
+		[
+			{ feature: 'MIF_CD74_CD44', name: 'MIF - (CD74+CD44)', pathway: 'MIF', samples: 2, detected: 1 },
+			{ feature: 'CD99_CD99', name: 'CD99 - CD99', pathway: 'CD99', samples: 2, detected: 0 }
+		],
+		'should add the name and pathway of an interaction, and keep one that is detected in no sample'
+	)
+	test.deepEqual(
+		(await list('pathway', 'M', 'B')).map(f => f.feature),
+		['MIF'],
+		'should list the features of the direction asked for'
+	)
+
+	reads.length = 0
+	test.deepEqual(await list('pathway', 'M', 'M'), [], 'should list nothing for a pair without a row')
+	test.equal(reads.length, 0, 'should not read the file then')
+	for (const featureType of ['aggregate', 'toString', '__proto__'])
+		await rejects(
+			test,
+			list(featureType as any, 'B', 'M'),
+			`no ligand-receptor data of feature type ${featureType}`,
+			`should reject the feature type ${featureType}, which has no matrix`
+		)
+
+	// more rows than the reader takes in a call
+	LR.matrixInfo.aggregate = {
+		file: '/tp/many.h5',
+		items: new Set(Array.from({ length: 1001 }, (_, i) => `B|M|f${i}`))
+	}
+	const many = await list('aggregate', 'B', 'M')
+	test.equal(many.length, 1001, 'should list every feature of a pair with many')
+	test.deepEqual(
+		reads.map(r => r.items.length),
+		[1000, 1],
+		'should read them in calls of up to 1000 rows'
+	)
+	test.end()
+})
+
 tape('validateLR(): adds the getter and the lookups', async test => {
 	await withFiles(async ds => {
 		await validateLR(ds)
@@ -455,6 +541,7 @@ tape('validateLR(): adds the getter and the lookups', async test => {
 		)
 		test.deepEqual(LR.matrixInfo, {}, 'should have no matrix when the dataset sets none')
 		test.equal(LR.get, undefined, 'should not add the getter of term values without a matrix')
+		test.equal(LR.listFeatures, undefined, 'should not add the lister of features without a matrix')
 		const re = await LR.getSample('S1')
 		test.equal(re.rows.length, 2, 'should read the result of a sample')
 		test.equal(re.groups.length, 4, 'should give the groups of the sample')
@@ -614,5 +701,92 @@ tape('termdb/singlecellLR request checker and handler', async test => {
 			'should send an error for an unknown dataset'
 		)
 	})
+	test.end()
+})
+
+tape('termdb/singleCell/LRfeatures request checker and handler', async test => {
+	const q = { genome: 'hg38', dslabel: 'A', featureType: 'pathway', source: 'B', target: 'M' }
+	test.deepEqual(
+		validTermdbSingleCellLRFeaturesRequest({ ...q, other: 1 }),
+		q,
+		'should keep the genome, dataset, feature type and the two groups'
+	)
+	for (const featureType of [undefined, '', 'gene', ['pathway']])
+		throwsWith(
+			test,
+			() => validTermdbSingleCellLRFeaturesRequest({ ...q, featureType }),
+			'featureType must be one of interaction, pathway, aggregate',
+			`should reject featureType=${JSON.stringify(featureType)}`
+		)
+	for (const k of ['source', 'target'])
+		for (const group of [undefined, '', 5, ['B']])
+			throwsWith(
+				test,
+				() => validTermdbSingleCellLRFeaturesRequest({ ...q, [k]: group }),
+				`${k} must be a non-empty string`,
+				`should reject ${k}=${JSON.stringify(group)}`
+			)
+
+	const features = [{ feature: 'MIF', samples: 2, detected: 1 }]
+	const calls: any[][] = []
+	const genomes = {
+		hg38: {
+			datasets: {
+				A: {
+					queries: {
+						singleCell: {
+							LR: {
+								groupLst: [{ name: 'B' }, { name: 'M' }],
+								listFeatures: async (...args) => {
+									calls.push(args)
+									if (args[0] == 'interaction') throw new Error('cannot read the matrix')
+									return features
+								}
+							}
+						}
+					}
+				},
+				// ligand-receptor data without a matrix
+				B: { queries: { singleCell: { LR: { groupLst: [{ name: 'B' }, { name: 'M' }] } } } }
+			}
+		}
+	}
+	const request = async (query: any) => {
+		let sent: any
+		const consoleLog = console.log
+		// the handler logs the error that it sends
+		console.log = () => {}
+		try {
+			await initFeatures({ genomes })({ query }, { send: r => (sent = r) })
+		} finally {
+			console.log = consoleLog
+		}
+		return sent
+	}
+	test.deepEqual(await request(q), { features }, 'should send the features of the pair')
+	test.deepEqual(calls, [['pathway', 'B', 'M']], 'should list the features of the feature type and the two groups')
+	for (const k of ['source', 'target']) {
+		test.equal(
+			(await request({ ...q, [k]: 'T' })).error,
+			'unknown cell group T',
+			`should send an error for a ${k} that is not a cell group of the dataset`
+		)
+	}
+	test.equal(calls.length, 1, 'should not list features for an unknown cell group')
+	test.equal(
+		(await request({ ...q, featureType: 'interaction' })).error,
+		'cannot read the matrix',
+		'should send the error of a list that fails'
+	)
+	test.equal(
+		(await request({ ...q, dslabel: 'B' })).error,
+		'no ligand-receptor matrix on this dataset',
+		'should send an error for a dataset without a ligand-receptor matrix'
+	)
+	test.equal(
+		(await request({ ...q, dslabel: 'C' })).error,
+		'invalid genome or dataset name',
+		'should send an error for an unknown dataset'
+	)
 	test.end()
 })

@@ -1,5 +1,12 @@
 import tape from 'tape'
-import { LigandReceptorBase, getLigandReceptorTermName } from '../ligandReceptor.ts'
+import {
+	LigandReceptorBase,
+	getDefaultLRFeatureType,
+	getLRConfig,
+	getLRFeatureLabel,
+	getLRGroupLabel,
+	getLigandReceptorTermName
+} from '../ligandReceptor.ts'
 import { routedTermTypes, TwRouter } from '../TwRouter.ts'
 import { LIGAND_RECEPTOR } from '#types'
 
@@ -8,6 +15,7 @@ Tests:
 	validate() should throw on invalid terms
 	fill() should fill in a missing id and name
 	getLigandReceptorTermName() should name the pair of groups and the value
+	getLRConfig(), getDefaultLRFeatureType(), getLRGroupLabel() and getLRFeatureLabel() should read the dataset config
 	constructor should set the term fields
 	TwRouter should formulate a ligandReceptor term as a numeric tw
 */
@@ -126,6 +134,20 @@ tape('getLigandReceptorTermName() should name the pair of groups and the value',
 		'Should name an interaction by its id.'
 	)
 	test.equal(
+		getLigandReceptorTermName(
+			getValidRawTerm({ featureType: 'interaction', feature: 'MIF_CD74_CD44' }),
+			LR,
+			'MIF - (CD74+CD44)'
+		),
+		'CD4 T cells → Monocytes, MIF - (CD74+CD44)',
+		'Should name an interaction by its label where it is given.'
+	)
+	test.equal(
+		getLigandReceptorTermName(getValidRawTerm(), LR, 'MIF - (CD74+CD44)'),
+		'CD4 T cells → Monocytes, MIF pathway',
+		'Should not use the label of an interaction for another feature type.'
+	)
+	test.equal(
 		name({ featureType: 'aggregate', feature: 'count' }),
 		'CD4 T cells → Monocytes, number of interactions',
 		'Should name the count.'
@@ -142,6 +164,54 @@ tape('getLigandReceptorTermName() should name the pair of groups and the value',
 	)
 	test.end()
 })
+
+tape(
+	'getLRConfig(), getDefaultLRFeatureType(), getLRGroupLabel() and getLRFeatureLabel() should read the dataset config',
+	test => {
+		const LR = vocabApi.termdbConfig.queries.singleCell.LR
+		test.equal(getLRConfig(vocabApi.termdbConfig), LR, 'Should give the ligand-receptor config of the dataset.')
+		test.deepEqual(getLRConfig({ queries: {} }), {}, 'Should give an empty config for a dataset without the data.')
+		test.deepEqual(getLRConfig(undefined), {}, 'Should give an empty config without a dataset config.')
+
+		const config = (featureTypes?: string[]) => ({ queries: { singleCell: { LR: { featureTypes } } } })
+		test.equal(
+			getDefaultLRFeatureType(config(['interaction', 'pathway', 'aggregate'])),
+			'pathway',
+			'Should start on pathways where the dataset has them.'
+		)
+		test.equal(
+			getDefaultLRFeatureType(config(['aggregate', 'interaction'])),
+			'interaction',
+			'Should start on interactions without pathways.'
+		)
+		test.equal(getDefaultLRFeatureType(config(['aggregate'])), 'aggregate', 'Should start on the only feature type.')
+		test.equal(getDefaultLRFeatureType(config([])), undefined, 'Should give no feature type without a matrix.')
+		test.equal(getDefaultLRFeatureType({}), undefined, 'Should give no feature type without the data.')
+
+		const label = getLRGroupLabel(LR)
+		test.deepEqual(
+			[label('CD4'), label('B'), label('Nk')],
+			['CD4 T cells', 'B', 'Nk'],
+			'Should label a group by its label, or its name when it has none or is not in the config.'
+		)
+		test.equal(getLRGroupLabel()('CD4'), 'CD4', 'Should label a group by its name without a config.')
+
+		test.equal(getLRFeatureLabel({ feature: 'count' }, LR), 'Number of interactions', 'Should label the count.')
+		test.equal(
+			getLRFeatureLabel({ feature: 'weight' }, LR),
+			'Summed communication probability',
+			'Should label the weight with the label of the value.'
+		)
+		test.equal(getLRFeatureLabel({ feature: 'weight' }), 'Summed value', 'Should label the weight without a config.')
+		test.equal(
+			getLRFeatureLabel({ feature: 'MIF_CD74_CD44', name: 'MIF - (CD74+CD44)' }, LR),
+			'MIF - (CD74+CD44)',
+			'Should label an interaction by its name.'
+		)
+		test.equal(getLRFeatureLabel({ feature: 'MIF' }, LR), 'MIF', 'Should label a feature without a name by its id.')
+		test.end()
+	}
+)
 
 tape('constructor should set the term fields', test => {
 	const x = new LigandReceptorBase(getValidRawTerm() as any)

@@ -1,50 +1,17 @@
-import type { DiffLRRequest, LRFeatureType } from '#types'
+import type { DiffLRRequest } from '#types'
 import type { ControlInputEntry } from '#mass/types/mass'
 import { roundValueAuto } from '#shared/roundValue.js'
 import { DATermTypes as tt } from '../../diffAnalysis/enabledTermTypes'
 import type { TooltipRow, VolcanoColumn, VolcanoHandler } from './types'
 import type { LRVolcanoSettings } from '../settings/Settings'
 import { sampleLevelGroups } from './isoformExpression'
-
-/** what the dataset tells the client of its ligand-receptor data: termdbConfig.queries.singleCell.LR */
-type LRConfig = {
-	valueLabel?: string
-	/** the cell groups, in display order; a subtype names its lineage as parent */
-	groups?: { name: string; label?: string; parent?: string }[]
-	/** the feature types with a matrix, which are those that can be tested */
-	featureTypes?: LRFeatureType[]
-}
-
-/** the feature types, as the control lists them, and what a row of each is called in a column header */
-const FEATURE_TYPES: { value: LRFeatureType; label: string; column: string }[] = [
-	{ value: 'pathway', label: 'Pathways', column: 'Pathway' },
-	{ value: 'interaction', label: 'Interactions', column: 'Interaction' },
-	{ value: 'aggregate', label: 'Totals', column: 'Total' }
-]
-
-function getLRConfig(termdbConfig: any): LRConfig {
-	return termdbConfig?.queries?.singleCell?.LR || {}
-}
-
-/** The feature type that an analysis starts on: pathways, which are fewer and easier to read than the
- * interactions, where the dataset has their matrix. undefined for a dataset without a matrix */
-export function getDefaultLRFeatureType(termdbConfig: any): LRFeatureType | undefined {
-	const types = getLRConfig(termdbConfig).featureTypes || []
-	return FEATURE_TYPES.find(f => types.includes(f.value))?.value
-}
-
-/** the label of a cell group, which is its name when the dataset gives no label */
-function getGroupLabel(termdbConfig: any): (group: string) => string {
-	const labels = new Map((getLRConfig(termdbConfig).groups || []).map(g => [g.name, g.label || g.name]))
-	return group => labels.get(group) || group
-}
-
-/** what a row is of, besides its sender and receiver: the name of an interaction, a pathway, or which total */
-function getFeatureLabel(d: any, termdbConfig: any): string {
-	if (d.feature == 'count') return 'Number of interactions'
-	if (d.feature == 'weight') return `Summed ${(getLRConfig(termdbConfig).valueLabel || 'value').toLowerCase()}`
-	return d.name || d.feature
-}
+import {
+	LR_FEATURE_TYPES,
+	getDefaultLRFeatureType,
+	getLRConfig,
+	getLRFeatureLabel,
+	getLRGroupLabel
+} from '#tw/ligandReceptor'
 
 /** the samples of a group in which the feature is significant, as a percentage of those with a value */
 const detectedPercent = (fraction: number) => roundValueAuto(fraction * 100)
@@ -85,13 +52,13 @@ export const ligandReceptorHandler: VolcanoHandler = {
 
 	getRowKey: d => [d.source, d.target, d.feature].join('|'),
 	getIdColumns(settings, termdbConfig) {
-		const label = getGroupLabel(termdbConfig)
+		const label = getLRGroupLabel(getLRConfig(termdbConfig))
 		const columns: VolcanoColumn[] = [
 			{ label: 'Sender', value: d => label(d.source) },
 			{ label: 'Receiver', value: d => label(d.target) },
 			{
-				label: FEATURE_TYPES.find(f => f.value == settings.featureType)?.column || 'Feature',
-				value: d => getFeatureLabel(d, termdbConfig)
+				label: LR_FEATURE_TYPES.find(f => f.value == settings.featureType)?.column || 'Feature',
+				value: d => getLRFeatureLabel(d, getLRConfig(termdbConfig))
 			}
 		]
 		if (settings.featureType == 'interaction') columns.push({ label: 'Pathway', value: d => d.pathway || '' })
@@ -104,13 +71,13 @@ export const ligandReceptorHandler: VolcanoHandler = {
 		{ label: 'Detected % (group 2)', value: d => detectedPercent(d.detected2) }
 	],
 	getTooltipRows(d, run, shared) {
-		const label = getGroupLabel(run.termdbConfig)
+		const label = getLRGroupLabel(getLRConfig(run.termdbConfig))
 		const rows: TooltipRow[] = [
 			['Sender', label(d.source)],
 			['Receiver', label(d.target)],
 			[
-				FEATURE_TYPES.find(f => f.value == run.settings.featureType)?.column || 'Feature',
-				getFeatureLabel(d, run.termdbConfig)
+				LR_FEATURE_TYPES.find(f => f.value == run.settings.featureType)?.column || 'Feature',
+				getLRFeatureLabel(d, getLRConfig(run.termdbConfig))
 			]
 		]
 		if (d.pathway) rows.push(['Pathway', d.pathway])
@@ -137,7 +104,7 @@ export const ligandReceptorHandler: VolcanoHandler = {
 	getControlInputs({ termdbConfig }) {
 		const LR = getLRConfig(termdbConfig)
 		const groups = LR.groups || []
-		const featureTypes = FEATURE_TYPES.filter(f => LR.featureTypes?.includes(f.value))
+		const featureTypes = LR_FEATURE_TYPES.filter(f => LR.featureTypes?.includes(f.value))
 		/* a lineage is listed for both levels: at the subtype level it stands for its subtypes, while a
 		subtype has no feature at the lineage level */
 		const lineages = groups.filter(g => !g.parent).map(g => ({ value: g.name, label: g.label || g.name }))

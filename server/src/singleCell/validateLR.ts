@@ -1,6 +1,7 @@
 import type {
 	SingleCellLR,
 	SingleCellLRSampleData,
+	LRFeature,
 	LRFeatureType,
 	LRGroup,
 	LRInteraction,
@@ -27,8 +28,9 @@ validateLR() runs on mds3.init(), from validate_query_singleCell(). It
 2. adds LR.interactions, LR.sample2groups, LR.groupLst
 3. adds LR.getSample(), which reads the result file of one sample
 4. with matrix files: validates their samples and items, adds LR.matrixInfo, the sample types of the query,
-   and LR.get(), which gives the values of ligandReceptor terms. diffLRRoute.ts tests the rows of a matrix
-   between two groups of samples
+   LR.get(), which gives the values of ligandReceptor terms, and LR.listFeatures(), which lists the features
+   between two cell groups that a term can be made of. diffLRRoute.ts tests the rows of a matrix between two
+   groups of samples
 */
 
 const featureTypes: ReadonlySet<string> = new Set(LRFeatureTypes)
@@ -40,6 +42,8 @@ type ReadMatrixRows = (file: string, items: string[]) => Promise<MatrixRows>
 
 /** separates the parts of a matrix item (source|target|feature), so it cannot be in a name */
 export const ITEM_SEPARATOR = '|'
+/** the most rows that readHDF5.py reads in a call */
+const MAX_ROWS_PER_READ = 1000
 
 export async function validateLR(ds: any): Promise<void> {
 	const LR: SingleCellLR = ds.queries.singleCell.LR
@@ -95,6 +99,7 @@ export async function validateLR(ds: any): Promise<void> {
 		// so that a term can state the sample types its values are on
 		setQuerySampleTypes(LR, matrixSampleIds, ds)
 		LR.get = makeLRGetter(ds)
+		LR.listFeatures = makeLRFeatureLister(LR)
 	}
 
 	console.log(
@@ -162,7 +167,7 @@ export function termMatrixItem(term: any, LR: SingleCellLR): { file: string; ite
 	return { file: info.file, item }
 }
 
-/** rows of a matrix file, read by readHDF5.py. It takes up to 1000 items in a call */
+/** rows of a matrix file, read by readHDF5.py. It takes up to MAX_ROWS_PER_READ items in a call */
 async function readMatrixRows(file: string, items: string[]): Promise<MatrixRows> {
 	const result = JSON.parse(await run_python('readHDF5.py', JSON.stringify({ hdf5_file: file, query: items })))
 	const rows: MatrixRows = Object.create(null)
@@ -172,6 +177,41 @@ async function readMatrixRows(file: string, items: string[]): Promise<MatrixRows
 		rows[item] = samples
 	}
 	return rows
+}
+
+/** LR.listFeatures(): the features of a feature type that the matrix has between two cell groups, each with
+the number of samples in which both groups were analysed and the number in which it is significant, those
+significant in the most samples first. Empty when the matrix has no row for the pair. The samples are all
+those of the matrix.
+readRows: reads the matrix file; a test replaces it */
+export function makeLRFeatureLister(LR: SingleCellLR, readRows: ReadMatrixRows = readMatrixRows) {
+	return async (featureType: LRFeatureType, source: string, target: string): Promise<LRFeature[]> => {
+		// the feature type is from the request: only an own key of matrixInfo names a matrix
+		const info = Object.hasOwn(LR.matrixInfo || {}, featureType) ? LR.matrixInfo![featureType] : undefined
+		if (!info) throw new Error(`no ligand-receptor data of feature type ${featureType}`)
+		const items = [...info.items].filter(item => {
+			const [s, t] = item.split(ITEM_SEPARATOR)
+			return s == source && t == target
+		})
+		const features: LRFeature[] = []
+		for (let i = 0; i < items.length; i += MAX_ROWS_PER_READ) {
+			const chunk = items.slice(i, i + MAX_ROWS_PER_READ)
+			const rows = await readRows(info.file, chunk)
+			for (const item of chunk) {
+				const feature = item.split(ITEM_SEPARATOR)[2]
+				// a value is absent or not a number where either group was not analysed in the sample
+				const values = Object.values(rows[item]).filter(v => Number.isFinite(v)) as number[]
+				const interaction = featureType == 'interaction' ? LR.interactions!.get(feature) : undefined
+				features.push({
+					feature,
+					...(interaction ? { name: interaction.name, pathway: interaction.pathway } : {}),
+					samples: values.length,
+					detected: values.filter(v => v > 0).length
+				})
+			}
+		}
+		return features.sort((a, b) => b.detected - a.detected || a.feature.localeCompare(b.feature))
+	}
 }
 
 /** LR.get(): the values of ligandReceptor terms by sample, under the contract of the other getters of

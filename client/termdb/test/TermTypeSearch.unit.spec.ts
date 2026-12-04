@@ -13,6 +13,7 @@ Tests:
 	getAllowedTabs() - regression should only allow non-dictionary term types as independent variables
 	getAllowedTabs() - usecase filtering for dataDownload
 	getAllowedTabs() - usecase filtering for sampleScatter with numeric detail
+	getAllowedTabs() - a ligandReceptor term is offered where a numeric value of a sample can be used
 	getAllowedTabs() - term type group deduplication
 	getAllowedTabs() - GENE_VARIANT custom label generation
 	getAllowedTabs() - should throw for invalid term type without group
@@ -297,6 +298,55 @@ tape('getAllowedTabs() - usecase filtering for sampleScatter with numeric detail
 		'Should include METABOLITE_INTENSITY for numeric detail'
 	)
 
+	test.end()
+})
+
+tape('getAllowedTabs() - a ligandReceptor term is offered where a numeric value of a sample can be used', test => {
+	const hasTab = (usecase: { target: string; detail?: string }) => {
+		const { self, state } = mockSelfAndState(
+			{ allowedTermTypes: [TermTypes.CATEGORICAL, TermTypes.LIGAND_RECEPTOR] },
+			{ tree: { usecase } }
+		)
+		return getAllowedTabs(state, self).some(tab => tab.termTypeGroup == TermTypeGroups.LIGAND_RECEPTOR)
+	}
+	const offered = [
+		{ target: 'dictionary' },
+		{ target: 'summary' },
+		{ target: 'barchart' },
+		{ target: 'violin' },
+		{ target: 'filter' },
+		{ target: 'matrix' },
+		{ target: 'facet' },
+		{ target: 'dataDownload' },
+		{ target: 'sampleScatter', detail: 'numeric' },
+		{ target: 'survival', detail: 'term2' },
+		{ target: 'regression', detail: 'independent' },
+		{ target: 'default' }
+	]
+	for (const usecase of offered)
+		test.ok(hasTab(usecase), `Should offer the term for ${usecase.target}${usecase.detail ? ' ' + usecase.detail : ''}`)
+	const notOffered = [
+		// the plot takes terms of one other data type, or needs code for this one
+		{ target: 'geneExpression' },
+		{ target: 'isoformExpression' },
+		{ target: 'metaboliteIntensity' },
+		{ target: 'proteomeAbundance' },
+		{ target: 'proteinView' },
+		{ target: 'correlationVolcano' },
+		{ target: 'numericDictTermCluster' },
+		{ target: 'termCollections' },
+		{ target: 'runChart2' },
+		{ target: 'aggregateMatrix' },
+		// a dictionary term only
+		{ target: 'survival', detail: 'term' },
+		{ target: 'regression', detail: 'outcome' },
+		{ target: 'sunburst' }
+	]
+	for (const usecase of notOffered)
+		test.notOk(
+			hasTab(usecase),
+			`Should not offer the term for ${usecase.target}${usecase.detail ? ' ' + usecase.detail : ''}`
+		)
 	test.end()
 })
 

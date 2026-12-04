@@ -22,6 +22,7 @@ import {
 	SINGLECELL_CELLTYPE,
 	SINGLECELL_GENE_EXPRESSION,
 	JUNCTION,
+	LIGAND_RECEPTOR,
 	SINGLECELL_NUMERIC_VALUE
 } from '#types'
 
@@ -336,6 +337,22 @@ tape('getDsAllowedTermTypes() - singleCell without geneExpression', function (te
 	test.notOk(
 		result.includes(SINGLECELL_GENE_EXPRESSION),
 		'Should not include SINGLECELL_GENE_EXPRESSION without geneExpression'
+	)
+	test.end()
+})
+
+tape('getDsAllowedTermTypes() - singleCell with ligand-receptor data', function (test) {
+	const withLR = (LR: any): any => ({
+		cohort: { termdb: { termtypeByCohort: {} } },
+		queries: { singleCell: { samples: {}, data: {}, LR } }
+	})
+	test.ok(
+		getDsAllowedTermTypes(withLR({ matrixInfo: { pathway: {} }, get: async () => ({}) })).includes(LIGAND_RECEPTOR),
+		'Should include LIGAND_RECEPTOR when the ligand-receptor query can give the values of a term'
+	)
+	test.notOk(
+		getDsAllowedTermTypes(withLR({ matrixInfo: {} })).includes(LIGAND_RECEPTOR),
+		'Should not include LIGAND_RECEPTOR for ligand-receptor data without a matrix'
 	)
 	test.end()
 })

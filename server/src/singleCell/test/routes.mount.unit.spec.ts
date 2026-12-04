@@ -4,6 +4,7 @@ import { genomes } from '#src/initGenomesDs.js'
 import * as dataRoute from '../dataRoute.ts'
 import * as DEgenesRoute from '../DEgenesRoute.ts'
 import * as diffLRRoute from '../diffLRRoute.ts'
+import * as lrFeaturesRoute from '../lrFeaturesRoute.ts'
 import * as lrRoute from '../lrRoute.ts'
 import * as plotsRoute from '../plotsRoute.ts'
 import * as samplesRoute from '../samplesRoute.ts'
@@ -13,7 +14,7 @@ Tests:
 	single cell routes are not set up when no ds has ds.queries.singleCell
 	single cell routes are set up when a ds has ds.queries.singleCell
 	the ligand-receptor route is set up only when a ds has ds.queries.singleCell.LR
-	the differential ligand-receptor route is set up only when a ds has a ligand-receptor matrix
+	the differential ligand-receptor route and the feature list route are set up only when a ds has a ligand-receptor matrix
 
 the single cell routes check the loaded genomes when augen sets up the routes, so each case
 sets the genomes before calling setRoutes()
@@ -79,17 +80,25 @@ tape('the ligand-receptor route is set up only when a ds has ds.queries.singleCe
 	test.end()
 })
 
-tape('the differential ligand-receptor route is set up only when a ds has a ligand-receptor matrix', test => {
-	const withLR = (LR: any) => ({ hg38: { datasets: { A: {}, B: { queries: { singleCell: { LR } } } } } })
-	test.deepEqual(
-		getMounted(withLR({ matrixInfo: {} }), [diffLRRoute]),
-		[],
-		'should not set up the route when the ligand-receptor query of a ds has no matrix'
-	)
-	test.deepEqual(
-		getMounted(withLR({ matrixInfo: { pathway: {} } }), [diffLRRoute]),
-		['get /termdb/diffLR', 'post /termdb/diffLR'],
-		'should set up the GET and POST routes when a ds has a ligand-receptor matrix'
-	)
-	test.end()
-})
+tape(
+	'the differential ligand-receptor route and the feature list route are set up only when a ds has a ligand-receptor matrix',
+	test => {
+		const withLR = (LR: any) => ({ hg38: { datasets: { A: {}, B: { queries: { singleCell: { LR } } } } } })
+		test.deepEqual(
+			getMounted(withLR({ matrixInfo: {} }), [diffLRRoute, lrFeaturesRoute]),
+			[],
+			'should not set up the routes when the ligand-receptor query of a ds has no matrix'
+		)
+		test.deepEqual(
+			getMounted(withLR({ matrixInfo: { pathway: {} } }), [diffLRRoute, lrFeaturesRoute]),
+			[
+				'get /termdb/diffLR',
+				'post /termdb/diffLR',
+				'get /termdb/singleCell/LRfeatures',
+				'post /termdb/singleCell/LRfeatures'
+			],
+			'should set up the GET and POST routes when a ds has a ligand-receptor matrix'
+		)
+		test.end()
+	}
+)

@@ -171,6 +171,20 @@ p-value, and the interactions that these entries name. A sample without a result
 `server/test/protectedRoutes.json`) and answers 401 when the dataset does not let the user see
 the sample.
 
+### `termdb/singleCell/LRfeatures`
+
+Implemented in `lrFeaturesRoute.ts`, and set up only when a dataset has a ligand-receptor matrix
+(`singleCell.LR.matrix`). Takes `featureType`, `source` and `target`, and returns
+`LR.listFeatures()`: the rows of the matrix of the feature type between the two cell groups, each
+with the number of samples in which both groups were analysed (`samples`) and the number in which
+the value is above 0 (`detected`), the most detected first. An interaction also has its `name`
+and `pathway`. A pair without a row gives an empty list, and a name that is not a cell group an
+error. The numbers are of all the samples of the matrix; no value of a sample is returned.
+
+The term search uses it to offer the features that a `ligandReceptor` term can be made of
+(`client/termdb/handlers/ligandReceptor.ts`, the "Cell-Cell Communication" tab). The term type is
+among the allowed term types of a dataset (`getDsAllowedTermTypes()`) when it has a matrix.
+
 ### `termdb/diffLR`
 
 Implemented in `diffLRRoute.ts`, and set up only when a dataset has a ligand-receptor matrix
@@ -226,8 +240,9 @@ for a volcano plot, as the other two-group analyses return theirs.
   (`interaction`, `pathway`, `aggregate`). With them the dataset has `ligandReceptor` terms: a
   term names a sender, a receiver, a feature type and a feature, which is one row of a matrix, and
   `LR.get()` gives its values by sample as the getters of the other numeric non-dictionary terms
-  do. A term that names a row the matrix does not have is rejected. At startup the samples and
-  the row names of each file are checked against the group and interaction files.
+  do. A term that names a row the matrix does not have is rejected. `LR.listFeatures()` lists the
+  rows between two cell groups, for the term search. At startup the samples and the row names of
+  each file are checked against the group and interaction files.
 
 The groups have two levels. A sample has a subtype only together with its lineage, and a lineage
 is analysed on all of its cells pooled: its values are not a sum of the values of its subtypes. A
@@ -288,8 +303,9 @@ Focused tests for this directory are under `test/`:
   and meta-result mappings.
 - `colorDomain.unit.spec.ts` covers automatic, fixed, and percentile numeric domains.
 - `validateLR.unit.spec.ts` covers the parsing and cross-checks of the ligand-receptor files,
-  the sample list and plot availability with `LR`, and the request checker and handler of
-  `termdb/singlecellLR`.
+  the sample list and plot availability with `LR`, the values of terms, the features between two
+  cell groups, and the request checkers and handlers of `termdb/singlecellLR` and
+  `termdb/singleCell/LRfeatures`.
 - `diffLRRoute.unit.spec.ts` covers the request checker of `termdb/diffLR`, the rows it tests, the
   samples of its groups, the input of the program and the rows of the result. The program has its
   own tests in `rust/src/diffLR.rs`, run by `cargo test`.
