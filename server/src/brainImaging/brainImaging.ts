@@ -220,13 +220,11 @@ async function getBrainImage(query: BrainImagingRequest, genomes: any, plane: st
 }
 
 /* the category key(s) and label(s) of a sample's value for a divide-by or overlay term.
-only a multivalue term gives a sample several categories, as {values:[{key,value},..]}.
-any other value has its category in .key: the bin label of a numeric term, or the group of
+non-geneVariant terms may give several categories as {values:[{key,value},..]}.
+a scalar value has its category in .key: the bin label of a numeric term, or the group of
 a geneVariant term, whose .values[] lists the mutations of the sample rather than categories */
 export function getCategories(tw: QualTW, value: any): { key: string; label: string }[] {
-	// QualTW does not list multivalue, but the divide-by term may be one
-	const termType: string = tw.term.type
-	const keys: string[] = termType == 'multivalue' && value.values ? value.values.map(v => v.key) : [value.key]
+	const keys: string[] = tw.term.type != 'geneVariant' && value.values ? value.values.map(v => v.key) : [value.key]
 	return keys.map(key => ({ key, label: String(tw.term.values?.[key]?.label || key) }))
 }
 
