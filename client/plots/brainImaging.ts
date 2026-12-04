@@ -12,7 +12,8 @@ import svgLegend from '#dom/svg.legend'
 import { scaleLinear } from 'd3-scale'
 import { rgb } from 'd3-color'
 
-type ImgData = { data: any; td: any; dataUrls: any }
+// the images of one plane, keyed by divide-by category; {default: ..} when not divided
+type ImgData = { dataUrls: { [category: string]: { catNum: number; url: string } } }
 
 class BrainImaging extends PlotBase implements RxComponent {
 	static type = 'brainImaging'
@@ -20,7 +21,8 @@ class BrainImaging extends PlotBase implements RxComponent {
 	type: string
 	components: { controls: any }
 	legendLabelMouseup!: any
-	imagesData!: { [index: string]: ImgData }
+	// the images now shown, by plane; unset when none are shown (sample table, or an error message)
+	imagesData?: { [index: string]: ImgData }
 	legendRenderer!: any
 	legendItems!: any
 	legendValues!: { [index: string]: { color: string; maxLength: number; crossedOut: boolean } }
@@ -78,10 +80,8 @@ class BrainImaging extends PlotBase implements RxComponent {
 		const contentHolder = rightDiv.append('div').style('vertical-align', 'top')
 		const table = contentHolder.append('table').style('border-collapse', 'collapse')
 		const headerTr = table.append('tr')
-		const contentTr = table.append('tr').style('background-color', 'black')
-		const tdL = contentTr.append('td')
-		const tdF = contentTr.append('td')
-		const tdT = contentTr.append('td')
+		// filled by renderImages(): per divide-by category, a label row and a row of the three plane images
+		const imagesBody = table.append('tbody').style('background-color', 'black')
 		const legendHolder = contentHolder.append('svg').style('width', '100%').on('mouseup', this.legendLabelMouseup)
 		const legendMenu = new Menu({ padding: '0px' })
 
@@ -89,9 +89,7 @@ class BrainImaging extends PlotBase implements RxComponent {
 			headerHolder,
 			contentHolder,
 			headerTr,
-			tdL,
-			tdF,
-			tdT,
+			imagesBody,
 			legendHolder,
 			legendMenu
 		}
@@ -108,13 +106,7 @@ class BrainImaging extends PlotBase implements RxComponent {
 			})
 		}
 		this.components.controls.on('downloadClick.brainImaging', () => {
-			const urls: unknown[] = []
-			for (const key in this.imagesData)
-				for (const category in this.imagesData[key].dataUrls) {
-					const dataUrl = this.imagesData[key].dataUrls[category].url
-					urls.push(dataUrl)
-				}
-			this.downloadImage(urls)
+			this.downloadImage().catch(e => sayerror(this.dom.contentHolder, 'Cannot download: ' + (e?.message || e)))
 		})
 		this.legendRenderer = svgLegend({ holder: this.dom.legendHolder })
 	}
@@ -206,24 +198,50 @@ class BrainImaging extends PlotBase implements RxComponent {
 		this.app.dispatch({ type: 'plot_edit', id: this.id, config: { settings: { brainImaging: settings } } })
 	}
 
-	downloadImage(dataUrls) {
-		for (const dataUrl of dataUrls) {
-			const downloadImgName = 'brainImaging'
-			const a = document.createElement('a')
-			document.body.appendChild(a)
+	/* downloads one png with the images of all planes and divide-by categories, laid out as in the
+	plot: a row of sagittal, coronal and axial images per category, labeled when divided. the images
+	are drawn at their full png size */
+	async downloadImage() {
+		if (!this.imagesData) return
+		const planes = Object.values(this.imagesData)
+		const categories = Object.keys(planes[0].dataUrls)
+		// rows[category index][plane index]
+		const rows = await Promise.all(
+			categories.map(category => Promise.all(planes.map(plane => loadImage(plane.dataUrls[category].url))))
+		)
+		const labelHeight = this.state.config.divideByTW ? 40 : 0
+		const colWidths = planes.map((_, i) => Math.max(...rows.map(row => row[i].naturalWidth)))
+		const rowHeights = rows.map(row => Math.max(...row.map(img => img.naturalHeight)))
 
-			a.addEventListener(
-				'click',
-				() => {
-					// Download the image
-					a.download = downloadImgName + '.png'
-					a.href = dataUrl
-					document.body.removeChild(a)
-				},
-				false
-			)
-			a.click()
+		const canvas = document.createElement('canvas')
+		canvas.width = colWidths.reduce((a, b) => a + b, 0)
+		canvas.height = rowHeights.reduce((a, b) => a + b + labelHeight, 0)
+		const ctx = canvas.getContext('2d') as CanvasRenderingContext2D
+		ctx.fillStyle = 'black'
+		ctx.fillRect(0, 0, canvas.width, canvas.height)
+		ctx.fillStyle = 'white'
+		ctx.font = '600 24px Arial'
+		ctx.textBaseline = 'middle'
+
+		let y = 0
+		for (const [r, row] of rows.entries()) {
+			if (labelHeight) {
+				const category = categories[r]
+				ctx.fillText(`${category} (n=${planes[0].dataUrls[category].catNum})`, 10, y + labelHeight / 2)
+				y += labelHeight
+			}
+			let x = 0
+			for (const [c, img] of row.entries()) {
+				ctx.drawImage(img, x, y)
+				x += colWidths[c]
+			}
+			y += rowHeights[r]
 		}
+
+		const a = document.createElement('a')
+		a.download = 'brainImaging.png'
+		a.href = canvas.toDataURL('image/png')
+		a.click()
 	}
 
 	getConfigInputsOptions(state) {
@@ -273,6 +291,8 @@ class BrainImaging extends PlotBase implements RxComponent {
 	}
 
 	async main() {
+		// set again below once images are rendered, so that a download never saves images no longer shown
+		this.imagesData = undefined
 		if (this.isSampleTableMode(this.state.config)) {
 			await this.renderSampleTable()
 			return
@@ -310,20 +330,24 @@ class BrainImaging extends PlotBase implements RxComponent {
 		}
 
 		this.imagesData = {
-			brainImageL: { dataUrls: {}, td: this.dom.tdL, data: data[0] },
-			brainImageF: { dataUrls: {}, td: this.dom.tdF, data: data[1] },
-			brainImageT: { dataUrls: {}, td: this.dom.tdT, data: data[2] }
+			brainImageL: { dataUrls: data[0].brainImage },
+			brainImageF: { dataUrls: data[1].brainImage },
+			brainImageT: { dataUrls: data[2].brainImage }
 		}
+		// the legend is the same for the three planes
+		this.legendValues = data[0].legend
 
-		for (const img of Object.values(this.imagesData)) this.renderImages(img)
-
+		this.renderImages(Object.values(this.imagesData))
 		this.renderLegend()
 	}
 
 	// shown when image data could not be generated, e.g. the sample has no imaging file
 	showNoImage(message: any) {
-		for (const td of [this.dom.tdL, this.dom.tdF, this.dom.tdT]) td.selectAll('*').remove()
-		this.dom.tdL
+		this.dom.imagesBody.selectAll('*').remove()
+		this.dom.imagesBody
+			.append('tr')
+			.append('td')
+			.attr('colspan', 3)
 			.append('div')
 			.style('color', 'white')
 			.style('padding', '20px')
@@ -347,28 +371,29 @@ class BrainImaging extends PlotBase implements RxComponent {
 		return await dofetch3('termdb/brainImaging', { body })
 	}
 
-	renderImages({ data, td, dataUrls }: ImgData) {
-		this.legendValues = data.legend
-		if (data.error) throw data.error
-		for (const [termV, result] of Object.entries(data.brainImage)) {
-			dataUrls[termV] = result
-		}
-
-		td.selectAll('*').remove()
-		for (const [termV, result] of Object.entries(dataUrls)) {
-			const imgResult = result as { catNum: number; url: string }
+	/* one row of sagittal, coronal and axial images per divide-by category, in the columns of the
+	sliders. the three planes have the same categories, so a category is labeled once, above its row */
+	renderImages(planes: ImgData[]) {
+		const body = this.dom.imagesBody
+		body.selectAll('*').remove()
+		for (const category of Object.keys(planes[0].dataUrls)) {
 			if (this.state.config.divideByTW)
-				td.append('div')
+				body
+					.append('tr')
+					.append('td')
+					.attr('colspan', planes.length)
 					.attr('class', 'pp-chart-title')
-					.style('text-align', 'center')
-					.text(`${termV} (n=${imgResult.catNum})`)
+					.style('padding', '10px 10px 0px 10px')
 					.style('font-weight', '600')
 					.style('color', 'white')
-					.style('font-size', '24px')
-					.style('margin-bottom', '5px')
-					.style('margin-top', '5px')
-					.style('display', 'block')
-			td.append('div').append('img').attr('src', imgResult.url)
+					.style('font-size', '22px')
+					.text(`${category} (n=${planes[0].dataUrls[category].catNum})`)
+			const tr = body.append('tr')
+			for (const plane of planes) {
+				// shown at 0.9 of the png size, which keeps the full-size png for quality and downloads;
+				// zoom applies before the image loads, so it is not first shown at full size
+				tr.append('td').append('img').style('zoom', 0.9).attr('src', plane.dataUrls[category]?.url)
+			}
 		}
 	}
 
@@ -641,6 +666,15 @@ async function getTableColumns(self, refKey): Promise<TableColumn[]> {
 	return columns
 }
 
+function loadImage(url: string): Promise<HTMLImageElement> {
+	return new Promise((resolve, reject) => {
+		const img = new Image()
+		img.onload = () => resolve(img)
+		img.onerror = () => reject(new Error('cannot load brain image'))
+		img.src = url
+	})
+}
+
 function setInteractivity(self) {
 	self.legendLabelMouseup = event => {
 		const targetData = event.target.__data__
@@ -722,13 +756,9 @@ function setInteractivity(self) {
 	self.changeColor = async function (key, color) {
 		const tw = self.config.overlayTW
 
-		if (!(tw.term.type == 'geneVariant' && tw.q.type == 'values') && tw.term.values[key])
-			tw.term.values[key].color = color
-		else {
-			if (!tw.term.values) tw.term.values = {}
-			if (!tw.term.values[key]) tw.term.values[key] = {}
-			tw.term.values[key].color = color
-		}
+		if (!tw.term.values) tw.term.values = {}
+		if (!tw.term.values[key]) tw.term.values[key] = {}
+		tw.term.values[key].color = color
 
 		await self.app.dispatch({
 			type: 'plot_edit',
