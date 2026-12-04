@@ -7,6 +7,7 @@ import { junctionHandler } from './junction'
 import { singleCellCellTypeHandler } from './singleCellCellType'
 import { proteomeDAPHandler } from './proteomeDAP'
 import { isoformExpressionHandler } from './isoformExpression'
+import { ligandReceptorHandler } from './ligandReceptor'
 
 export type {
 	VolcanoHandler,
@@ -22,6 +23,7 @@ export type { ControlContext, RowActionContext, MethodOption, PreAnalysisHandler
 export { getPlottedEffect, countGroupSamples } from './shared'
 export { DMRCATE_DEFAULTS, SCAN_Y_AXIS_OPTIONS, onDeltaBetaAxis, isScanPlot } from './dnaMethylation'
 export { getSpliceMethodOptions, scaleDsFilters } from './junction'
+export { getDefaultLRFeatureType } from './ligandReceptor'
 
 /* One handler per data type of a differential analysis, keyed by config.termType. A Map, not a
 plain object, so a termType such as '__proto__' or 'toString' finds no handler.
@@ -34,7 +36,8 @@ const handlers = new Map<string, VolcanoHandler>(
 		dnaMethylationHandler,
 		junctionHandler,
 		singleCellCellTypeHandler,
-		proteomeDAPHandler
+		proteomeDAPHandler,
+		ligandReceptorHandler
 	].map(h => [h.termType, h])
 )
 

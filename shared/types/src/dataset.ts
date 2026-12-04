@@ -1506,8 +1506,9 @@ export type SingleCellLR = {
 	groupLst?: LRGroup[]
 	/** added on init() from interactionFile; key is interaction id */
 	interactions?: Map<string, LRInteraction>
-	/** added on init() from matrix{}: per feature type, the full path of the file and its items (row names) */
-	matrixInfo?: { [featureType in LRFeatureType]?: { file: string; items: Set<string> } }
+	/** added on init() from matrix{}: per feature type, the full path of the file, its items (row names) and
+	its samples by name */
+	matrixInfo?: { [featureType in LRFeatureType]?: { file: string; items: Set<string>; samples: Set<string> } }
 	/** added on init() when there is a matrix: the values of ligandReceptor terms by sample, as the getters
 	of the other numeric non-dictionary term types; term2sample2value is keyed by tw.$id */
 	get?: (param: any) => Promise<any>

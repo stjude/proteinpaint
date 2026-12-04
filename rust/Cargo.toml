@@ -73,6 +73,10 @@ name="DEanalysis"
 path="src/DEanalysis.rs"
 
 [[bin]]
+name="diffLR"
+path="src/diffLR.rs"
+
+[[bin]]
 name="genesetORA"
 path="src/genesetORA.rs"
 

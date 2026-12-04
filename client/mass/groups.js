@@ -18,7 +18,7 @@ import { uiLabel } from '#shared'
 import { TermTypes, DMR_SCAN_ELEMENT_TYPE } from '#types'
 import { dofetch3 } from '#common/dofetch'
 import { getBrainImagingSampleSet } from '#plots/getBrainImagingSampleSet.ts'
-import { findVolcanoHandler } from '../plots/volcano/handlers/index.ts'
+import { findVolcanoHandler, getDefaultLRFeatureType } from '../plots/volcano/handlers/index.ts'
 import { getGEunit } from '#tw/geneExpression'
 import { renderGroupMenu } from './groupMenu.ts'
 
@@ -596,6 +596,14 @@ export function getDiffAnalyses(self) {
 			label: `Differential ${termType2label(TermTypes.JUNCTION)} Analysis`,
 			show: showSplicingPreAnalysis
 		})
+	// differential cell-cell communication, of a dataset with a ligand-receptor matrix
+	if (getDefaultLRFeatureType(self.app.vocabApi.termdbConfig))
+		lst.push({
+			dataType: 'ligandReceptor',
+			testid: 'sjpp-da-ligandReceptor-option',
+			label: `Differential ${termType2label(TermTypes.LIGAND_RECEPTOR)} Analysis`,
+			show: showLigandReceptorPreAnalysis
+		})
 	return lst
 }
 
@@ -689,7 +697,33 @@ async function showMethylationPreAnalysis(self, samplelstTW, anchor) {
 	await showPanel(dmQuery.elementTypes?.some(e => e.key == startClass) ? startClass : undefined)
 }
 
-async function showSplicingPreAnalysis(self, samplelstTW, anchor) {
+function showSplicingPreAnalysis(self, samplelstTW, anchor) {
+	/* The per-group cap is enforced server-side and arrives as the alert of the response, which hides
+	the Run button. */
+	return showRoutePreAnalysis(self, samplelstTW, anchor, { route: 'termdb/diffSplice', termType: TermTypes.JUNCTION })
+}
+
+function showLigandReceptorPreAnalysis(self, samplelstTW, anchor) {
+	return showRoutePreAnalysis(self, samplelstTW, anchor, {
+		route: 'termdb/diffLR',
+		termType: TermTypes.LIGAND_RECEPTOR,
+		// the samples of the matrix that the analysis opens on
+		params: { featureType: getDefaultLRFeatureType(self.app.vocabApi.termdbConfig) },
+		// the counts are of one sample per patient, so they may be under those of the samples with data
+		getNote: res => {
+			const repeated = Object.values(res.repeatedSamples || {}).reduce((sum, n) => sum + n, 0)
+			if (repeated) return `One sample per patient is tested: ${repeated} repeated samples are left out.`
+		}
+	})
+}
+
+/* The pre-analysis panel of a differential analysis whose route counts the samples with data of the two groups:
+the counts, and the button that runs the analysis.
+opts.route: the route of the analysis, asked with preAnalysis: true
+opts.termType: the data type of the analysis, for the labels and the methods of the panel
+opts.params: what the route needs besides the groups
+opts.getNote(response): a line under the counts, or nothing */
+async function showRoutePreAnalysis(self, samplelstTW, anchor, opts) {
 	const groups = []
 	for (const group of samplelstTW.q.groups) {
 		if (groupHasSamples(group)) {
@@ -702,18 +736,19 @@ async function showSplicingPreAnalysis(self, samplelstTW, anchor) {
 	const tip = self.tip2
 	const owns = openPanel(tip, anchor)
 	const loading = tip.d.append('div').text('Loading ...')
-	// get actual numbers of samples with splicing data
+	// get actual numbers of samples with data
 	const body = {
 		genome: self.app.vocabApi.vocab.genome,
 		dslabel: self.app.vocabApi.vocab.dslabel,
 		samplelst: { groups },
 		filter: self.state.termfilter.filter,
 		filter0: self.state.termfilter.filter0,
+		...opts.params,
 		preAnalysis: true
 	}
 	let preAnalysisData
 	try {
-		preAnalysisData = await dofetch3('termdb/diffSplice', { body })
+		preAnalysisData = await dofetch3(opts.route, { body })
 	} catch (e) {
 		if (!owns()) return
 		loading.remove()
@@ -723,20 +758,19 @@ async function showSplicingPreAnalysis(self, samplelstTW, anchor) {
 	if (!owns()) return
 	loading.remove()
 	if (!preAnalysisData?.data) {
-		sayerror(tip.d.append('div'), 'Error retrieving pre-analysis data')
+		sayerror(tip.d.append('div'), preAnalysisData?.error || 'Error retrieving pre-analysis data')
 		return
 	}
 
-	/* Shared with differential expression and methylation; termType selects the label
-	and the method radios. The per-group cap is enforced server-side and arrives
-	as preAnalysisData.alert, which hides the Run button. */
+	// shared with differential expression and methylation; termType selects the label and the method radios
 	renderPreAnalysisData({
 		preAnalysisData,
 		samplelstTW,
 		groups,
 		tip,
-		termType: TermTypes.JUNCTION,
-		self
+		termType: opts.termType,
+		self,
+		note: opts.getNote?.(preAnalysisData)
 	})
 }
 
@@ -909,6 +943,16 @@ export function renderPreAnalysisData(arg) {
 	addGroupCountRow(table, 'CASE', samplelstTW, 1, numCase, sampleLabel)
 
 	renderCountsFileInfo(menuDiv, preAnalysisData.countsFiles, sampleLabel)
+	// what the caller says of the counts
+	if (arg.note)
+		menuDiv
+			.append('div')
+			.attr('data-testid', 'sjpp-da-note-counts')
+			.style('margin', '2px 0 0 5px')
+			.style('padding', '0 10px')
+			.style('font-size', '.85em')
+			.style('opacity', 0.65)
+			.text(arg.note)
 
 	// display errors
 	const alertDiv = menuDiv.append('div')

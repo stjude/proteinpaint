@@ -53,6 +53,13 @@ tape('defaults', function (test) {
 							absPath: `${m.cachedir}/dm`,
 							skipUntil: 0
 						},
+						diffLR: {
+							maxAge: 5184000000,
+							maxSize: 5000000000,
+							skipMs: 43200000,
+							absPath: `${m.cachedir}/diffLR`,
+							skipUntil: 0
+						},
 						ds: {
 							maxAge: 5184000000,
 							maxSize: 5000000000,
@@ -211,6 +218,7 @@ tape('defaults', function (test) {
 							grin2: { deletedCount: 0, totalCount: 0 },
 							de: { deletedCount: 0, totalCount: 0 },
 							dm: { deletedCount: 0, totalCount: 0 },
+							diffLR: { deletedCount: 0, totalCount: 0 },
 							dmr: { deletedCount: 0, totalCount: 0 },
 							geneBodyMeth: { deletedCount: 0, totalCount: 0 },
 							topve: { deletedCount: 0, totalCount: 0 },

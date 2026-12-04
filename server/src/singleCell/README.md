@@ -171,6 +171,44 @@ p-value, and the interactions that these entries name. A sample without a result
 `server/test/protectedRoutes.json`) and answers 401 when the dataset does not let the user see
 the sample.
 
+### `termdb/diffLR`
+
+Implemented in `diffLRRoute.ts`, and set up only when a dataset has a ligand-receptor matrix
+(`singleCell.LR.matrix`). It compares two groups of samples: each row of the matrix of the
+request's `featureType` (`interaction`, `pathway` or `aggregate`) is tested for a difference of
+its per-sample value between the groups, by `rust/src/diffLR.rs`, and the result is returned
+for a volcano plot, as the other two-group analyses return theirs.
+
+- The rows tested are those between the cell groups of the request's `level`: the lineage-level
+  groups (default), or at the `subtype` level the subtypes and the lineages that have none.
+  `source` and `target` limit them to a sender and a receiver; at the subtype level a lineage
+  stands for its subtypes.
+- The samples of a group are those in the matrix that the request may read. A group of patients
+  stands for their samples. A patient with several samples in a group has one of them tested, the
+  first by name, unless the request sets `allSamples`; the response counts the samples left out
+  (`repeatedSamples`).
+- A row is tested when each group has at least 3 samples in which both cell groups were analysed,
+  the value is above 0 in at least `minDetected` samples (default 10) of the two groups together,
+  and the values are not all equal. The response counts the rows not tested, by reason
+  (`skipped`).
+- The test is the two-sided Wilcoxon rank-sum test, as `wilcox.test()` of R: the exact p-value
+  when both groups have fewer than 50 values and no value is tied, or else the normal
+  approximation with tie and continuity correction. The p-values are adjusted by
+  Benjamini-Hochberg over the tested rows. There are no covariates. The matrix is read a block of
+  rows at a time, so the memory of a run does not grow with the number of rows.
+- A row reports the mean and the fraction of samples above 0 of each group, the difference of the
+  means (`delta_mean`), and `fold_change`, the log2 ratio of the means after adding the smallest
+  value above 0 of the matrix to both (`pseudocount`), so that a feature absent from one group has
+  a fold change.
+- `preAnalysis` gives only the number of samples of each group that would be tested, with an
+  `alert` when a run would be refused.
+- Results are kept in the `diffLR` cache, by the settings, the samples of the groups, and the
+  size and time of the matrix file.
+- On the client, the analysis is the `ligandReceptor` data type of the differential analysis plot
+  (`client/plots/volcano/handlers/ligandReceptor.ts`), launched from two groups of the groups
+  tab. Such a dataset has the `DA` chart type (`termdb.server.init.ts`), and
+  `termdb/dataAvailability` counts the samples of a group that are in a matrix.
+
 ## Ligand-receptor data
 
 `ds.queries.singleCell.LR` (type `SingleCellLR` in `shared/types/src/dataset.ts`) names:
@@ -252,4 +290,7 @@ Focused tests for this directory are under `test/`:
 - `validateLR.unit.spec.ts` covers the parsing and cross-checks of the ligand-receptor files,
   the sample list and plot availability with `LR`, and the request checker and handler of
   `termdb/singlecellLR`.
+- `diffLRRoute.unit.spec.ts` covers the request checker of `termdb/diffLR`, the rows it tests, the
+  samples of its groups, the input of the program and the rows of the result. The program has its
+  own tests in `rust/src/diffLR.rs`, run by `cargo test`.
 - `routes.mount.unit.spec.ts` covers which routes are set up for which datasets.
