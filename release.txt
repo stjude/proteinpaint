@@ -1,0 +1,2 @@
+Features:
+- Sample view shows a tile for each term collection of a dataset, numeric or categorical, in place of the mutation signature tile
