@@ -2,6 +2,12 @@
 
 All notable changes to this project will be documented in this file.
 
+## Unreleased
+
+Features:
+- Differential cell-cell communication: two sample groups of the groups tab can be compared by a rank-sum test of each ligand-receptor feature (an interaction, a pathway, or the totals) between the cell groups of a sample, on a dataset with ligand-receptor matrices (ds.queries.singleCell.LR). The volcano has controls for the feature type, the level of the cell groups, the sender and the receiver, and a dot opens the violin or box plot of its feature by the two groups
+
+
 ## 2.233.0
 
 General:
