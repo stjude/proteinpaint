@@ -233,7 +233,7 @@ groupset (e.g. the groups of a geneVariant term). a color picked in the legend i
 term.values under the category label, which is the legend key, so the label is also looked up.
 undefined lets the caller assign a palette color */
 export function getCategoryColor(tw: QualTW, category: { key: string; label: string }, data: any): string | undefined {
-	const color = tw.term.values?.[category.key]?.color || tw.term.values?.[category.label]?.color
+	const color = tw.term.values?.[category.label]?.color || tw.term.values?.[category.key]?.color
 	if (color) return color
 	if (isNumericTerm(tw.term)) {
 		return data.refs.byTermId[tw.$id!]?.bins?.find(b => b.label == category.label)?.color
