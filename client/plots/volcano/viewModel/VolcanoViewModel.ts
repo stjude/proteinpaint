@@ -620,7 +620,7 @@ export class VolcanoViewModel {
 						value: d => (d.adjusted_p_value != undefined ? roundValueAuto(d.adjusted_p_value) : '')
 					}
 			  ]
-		const idColumns = this.handler.getIdColumns(this.settings)
+		const idColumns = this.handler.getIdColumns(this.settings, this.termdbConfig)
 		return {
 			columns: [...idColumns, effect, ...(this.handler.getExtraColumns?.(run) || []), ...pValues],
 			effectIndex: idColumns.length

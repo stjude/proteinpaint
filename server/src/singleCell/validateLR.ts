@@ -27,7 +27,8 @@ validateLR() runs on mds3.init(), from validate_query_singleCell(). It
 2. adds LR.interactions, LR.sample2groups, LR.groupLst
 3. adds LR.getSample(), which reads the result file of one sample
 4. with matrix files: validates their samples and items, adds LR.matrixInfo, the sample types of the query,
-   and LR.get(), which gives the values of ligandReceptor terms
+   and LR.get(), which gives the values of ligandReceptor terms. diffLRRoute.ts tests the rows of a matrix
+   between two groups of samples
 */
 
 const featureTypes: ReadonlySet<string> = new Set(LRFeatureTypes)
@@ -38,7 +39,7 @@ type MatrixRows = { [item: string]: { [sample: string]: number | null } }
 type ReadMatrixRows = (file: string, items: string[]) => Promise<MatrixRows>
 
 /** separates the parts of a matrix item (source|target|feature), so it cannot be in a name */
-const ITEM_SEPARATOR = '|'
+export const ITEM_SEPARATOR = '|'
 
 export async function validateLR(ds: any): Promise<void> {
 	const LR: SingleCellLR = ds.queries.singleCell.LR
@@ -76,14 +77,19 @@ export async function validateLR(ds: any): Promise<void> {
 		} catch (_) {
 			throw new Error(`singleCell.LR.matrix.${featureType}: file is not readable: ${file}`)
 		}
-		for (const sample of await getH5samples(fullpath)) {
+		const samples = await getH5samples(fullpath)
+		for (const sample of samples) {
 			if (!sample2groups.has(sample))
 				throw new Error(`singleCell.LR.matrix.${featureType}: sample ${sample} is not in the group file`)
 			matrixSampleIds.add(ds.cohort.termdb.q.sampleName2id(sample))
 		}
 		const items = await getH5samples(fullpath, 'item')
 		checkMatrixItems(featureType as LRFeatureType, items, group2parent, LR.interactions!)
-		LR.matrixInfo[featureType as LRFeatureType] = { file: fullpath, items: new Set(items) }
+		LR.matrixInfo[featureType as LRFeatureType] = {
+			file: fullpath,
+			items: new Set(items),
+			samples: new Set(samples)
+		}
 	}
 	if (matrixSampleIds.size) {
 		// so that a term can state the sample types its values are on

@@ -29,16 +29,20 @@ export class VolcanoControlInputs {
 	elementTypes: { key: string; label: string }[]
 	/** Major chromosomes of the genome, for the DMR scan's region picker. */
 	chromosomes: string[]
+	/** for the choices that the dataset gives a data type, such as its cell groups */
+	termdbConfig?: any
 	constructor(
 		config: VolcanoPlotConfig,
 		termType: string,
 		elementTypes?: { key: string; label: string }[],
-		chromosomes?: string[]
+		chromosomes?: string[],
+		termdbConfig?: any
 	) {
 		this.config = config
 		this.termType = termType
 		this.elementTypes = elementTypes || []
 		this.chromosomes = chromosomes || []
+		this.termdbConfig = termdbConfig
 		/* Found, not required: the controls are built before the volcano requests its data, which is
 		where an unsupported data type fails. */
 		const handler = findVolcanoHandler(this.termType)
@@ -150,7 +154,11 @@ export class VolcanoControlInputs {
 		this.inputs.splice(
 			0,
 			0,
-			...(handler?.getControlInputs?.({ elementTypes: this.elementTypes, chromosomes: this.chromosomes }) || [])
+			...(handler?.getControlInputs?.({
+				elementTypes: this.elementTypes,
+				chromosomes: this.chromosomes,
+				termdbConfig: this.termdbConfig
+			}) || [])
 		)
 	}
 }

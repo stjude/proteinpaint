@@ -8,7 +8,8 @@ import * as testData from './testData'
 
 /* Tests:
 	- the p-value table, the hover table of several dots, and the tooltip of one dot, by data type:
-	  gene expression, single-cell cell type, proteome, methylation on either axis, DMR scan, splicing
+	  gene expression, single-cell cell type, proteome, methylation on either axis, DMR scan, splicing,
+	  cell-cell communication
 */
 
 const baseSettings = {
@@ -136,16 +137,26 @@ const spliceDot = {
 	adjusted_p_value: 0.03
 }
 
-/** the three tables of one data type, rendered from these dots */
-function getTables(termType: string, dots: any[], settings: any = {}, responseExtra: any = {}, highlight?: string) {
+/** the three tables of one data type, rendered from these dots. termdbConfig: what the dataset tells the tables,
+ * such as the labels of its cell groups */
+function getTables(
+	termType: string,
+	dots: any[],
+	settings: any = {},
+	responseExtra: any = {},
+	highlight?: string,
+	termdbConfig?: any
+) {
 	const s = { ...baseSettings, ...settings }
 	const vm = new VolcanoViewModel(
 		{ ...config, termType, highlightedData: highlight ? [highlight] : [] } as any,
 		getResponse(dots, responseExtra),
-		s as any
+		s as any,
+		termdbConfig
 	)
 	const holder = select(document.body).append('div')
-	const view: any = new VolcanoPlotView({ holder, actionsTip: { d: holder } } as any, {} as any, termType)
+	const interactions = { app: { vocabApi: { termdbConfig } } }
+	const view: any = new VolcanoPlotView({ holder, actionsTip: { d: holder } } as any, interactions as any, termType)
 	view.settings = s
 	view.viewData = vm.viewData
 	const hit = view.buildMultiHitTable(vm.viewData.pointData)
@@ -449,6 +460,87 @@ tape('splicing tables', test => {
 				['PSI (group 2)', r(0.334)],
 				['Junctions', 3],
 				['Top intron', 'chr2:20-40'],
+				['Original p-value', r(0.003)],
+				['Adjusted p-value', r(0.03)]
+			]
+		],
+		'tooltip'
+	)
+	test.end()
+})
+
+tape('cell-cell communication tables', test => {
+	const dot = {
+		source: 'T',
+		target: 'B',
+		feature: 'LIGA_RECA',
+		name: 'LIGA - RECA',
+		pathway: 'PATHA',
+		n1: 20,
+		n2: 30,
+		mean1: 0.011,
+		mean2: 0.044,
+		detected1: 0.25,
+		detected2: 0.5,
+		delta_mean: 0.033,
+		fold_change: 2,
+		original_p_value: 0.003,
+		adjusted_p_value: 0.03
+	}
+	const termdbConfig = {
+		queries: { singleCell: { LR: { groups: [{ name: 'T', label: 'T cells' }, { name: 'B' }] } } }
+	}
+	const t = getTables('ligandReceptor', [dot], { featureType: 'interaction' }, {}, 'T|B|LIGA_RECA', termdbConfig)
+	test.deepEqual(
+		t.columns,
+		[
+			['Sender', true, false],
+			['Receiver', true, false],
+			['Interaction', true, false],
+			['Pathway', true, false],
+			['log₂(fold-change)', true, true],
+			['Mean (group 1)', true, false],
+			['Mean (group 2)', true, false],
+			['Detected % (group 1)', true, false],
+			['Detected % (group 2)', true, false],
+			['Original p-value', true, false],
+			['Adjusted p-value', true, false]
+		],
+		'p-value table columns'
+	)
+	test.deepEqual(
+		t.rows,
+		[['T cells', 'B', 'LIGA - RECA', 'PATHA', r(2), r(0.011), r(0.044), 25, 50, r(0.003), r(0.03)]],
+		'p-value table rows, with the labels of the cell groups'
+	)
+	test.deepEqual(t.rowKeys, ['T|B|LIGA_RECA'], 'rows keyed by sender, receiver and feature')
+	test.equal(t.highlighted, 1, 'a highlighted feature is found by its key')
+	test.deepEqual(
+		t.hitColumns,
+		[
+			['Sender', false],
+			['Receiver', false],
+			['Interaction', false],
+			['Pathway', false],
+			['log₂(FC)', true],
+			['Adjusted p-value', true]
+		],
+		'hover table columns'
+	)
+	test.deepEqual(t.hitRows, [['T cells', 'B', 'LIGA - RECA', 'PATHA', r(2), r(0.03)]], 'hover table rows')
+	test.deepEqual(
+		t.tooltips,
+		[
+			[
+				['Sender', 'T cells'],
+				['Receiver', 'B'],
+				['Interaction', 'LIGA - RECA'],
+				['Pathway', 'PATHA'],
+				['log<sub>2</sub>(fold-change)', r(2)],
+				['Mean (group 1)', r(0.011)],
+				['Detected (group 1)', '25% of 20 samples'],
+				['Mean (group 2)', r(0.044)],
+				['Detected (group 2)', '50% of 30 samples'],
 				['Original p-value', r(0.003)],
 				['Adjusted p-value', r(0.03)]
 			]

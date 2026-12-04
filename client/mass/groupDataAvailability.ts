@@ -19,6 +19,7 @@ const optionsByDataType: { [dataType in DataAvailabilityType]?: { testid: string
 	differential methylation offers */
 	dnaMethylation: [{ testid: 'sjpp-da-dnaMeth-option', need: 'every' }],
 	junction: [{ testid: 'sjpp-da-splicing-option', need: 'every' }],
+	ligandReceptor: [{ testid: 'sjpp-da-ligandReceptor-option', need: 'every' }],
 	NIdata: [{ testid: 'sjpp-brain-imaging-option', need: 'some' }]
 }
 
@@ -246,7 +247,13 @@ export async function renderDataAvailability(arg: DataAvailabilityArg): Promise<
 /** the note of which group is the case of a differential analysis, removed once no such analysis is offered in
  *  the menu: where the groups lack the data, or where a row of the counts opens the analysis */
 function removeUnusedDiffAnalysisNote(menuDiv: any) {
-	const analyses = ['sjpp-da-option', 'sjpp-da-isoform-option', 'sjpp-da-dnaMeth-option', 'sjpp-da-splicing-option']
+	const analyses = [
+		'sjpp-da-option',
+		'sjpp-da-isoform-option',
+		'sjpp-da-dnaMeth-option',
+		'sjpp-da-splicing-option',
+		'sjpp-da-ligandReceptor-option'
+	]
 	if (menuDiv.select(analyses.map(id => `[data-testid="${id}"]`).join(',')).empty())
 		menuDiv.select('[data-testid="sjpp-da-note"]').remove()
 }

@@ -102,7 +102,7 @@ export type VolcanoHandler = {
 	 * formatted. */
 	getRowKey(d: any): string
 	/** the columns that name a row, first in the p-value table and in the hover table */
-	getIdColumns(settings: any): VolcanoColumn[]
+	getIdColumns(settings: any, termdbConfig?: any): VolcanoColumn[]
 	/** The p-value table's effect-size column, the one drawn as a bar and sorted by.
 	 * log₂(fold-change) when left out or undefined */
 	getTableEffectColumn?(run: VolcanoRunContext): VolcanoColumn | undefined
@@ -160,6 +160,8 @@ export type ControlContext = {
 	elementTypes: { key: string; label: string }[]
 	/** the major chromosomes of the genome */
 	chromosomes: string[]
+	/** for the choices that the dataset gives a data type */
+	termdbConfig?: any
 }
 
 /** What the click actions of a dot read and launch */

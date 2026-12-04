@@ -5,7 +5,8 @@ import {
 	PROTEOME_DAP,
 	SINGLECELL_CELLTYPE,
 	SINGLECELL_GENE_EXPRESSION,
-	JUNCTION
+	JUNCTION,
+	LIGAND_RECEPTOR
 } from '#types'
 
 /** Use the exports in this file as the single source truth for
@@ -17,7 +18,8 @@ export const DATermTypes = {
 	DNA_METHYLATION,
 	PROTEOME_DAP,
 	SINGLECELL_GENE_EXPRESSION,
-	JUNCTION
+	JUNCTION,
+	LIGAND_RECEPTOR
 } as const
 
 export const diffAnalysisTermTypeValues = Object.values(DATermTypes)

@@ -13,6 +13,7 @@ import {
 	getOthersGroup,
 	getAvailabilityGroups,
 	renderPreAnalysisData,
+	getDiffAnalyses,
 	isGroupsDisabled
 } from '../groups'
 import { TermTypes } from '#types'
@@ -26,6 +27,7 @@ import { TermTypes } from '#types'
  *  - groups getAvailabilityGroups()
  *  - groups renderPreAnalysisData()
  *  - groups renderPreAnalysisData() by data type
+ *  - groups getDiffAnalyses()
  *  - groups isGroupsDisabled()
  */
 
@@ -677,9 +679,11 @@ tape('groups renderPreAnalysisData() by data type', test => {
 		])
 		const run = holder.select('[data-testid=sjpp-da-run-btn]')
 		if (!run.empty()) (run.node() as HTMLElement).click()
+		const note = holder.select('[data-testid=sjpp-da-note-counts]')
 		return {
 			radios,
 			selects,
+			note: note.empty() ? null : note.text(),
 			checkbox: !holder.select('[data-testid=sjpp-da-background-checkbox]').empty(),
 			runText: run.empty() ? null : run.text(),
 			config: dispatched[0]?.config
@@ -769,7 +773,52 @@ tape('groups renderPreAnalysisData() by data type', test => {
 		{ volcano: { method: 'edgeR', minSamplesPerIntron: 20, minSamplesPerGroup: 10 } },
 		'splicing launches with its filters scaled to the samples with data'
 	)
+	test.equal(ds.note, null, 'no line under the counts without a note')
+
+	const note = 'One sample per patient is tested: 5 repeated samples are left out.'
+	const lr = render(TermTypes.LIGAND_RECEPTOR, { g1: 20, g2: 20 }, { note })
+	test.deepEqual(lr.radios, [], 'cell-cell communication offers no method')
+	test.equal(lr.note, note, 'and shows the note of its counts')
+	test.equal(lr.runText, 'Run Differential Cell-Cell Communication Analysis', 'cell-cell communication run button')
+	test.deepEqual(
+		[lr.config?.chartType, lr.config?.termType, lr.config?.settings],
+		['differentialAnalysis', TermTypes.LIGAND_RECEPTOR, undefined],
+		'and launches on the defaults of its volcano'
+	)
 	if (test['_ok']) holder.remove()
+	test.end()
+})
+
+tape('groups getDiffAnalyses()', test => {
+	const analyses = (queries?: any) =>
+		getDiffAnalyses({ app: { vocabApi: { termdbConfig: { queries } } } }).map((a: any) => [a.dataType, a.testid])
+	test.deepEqual(analyses(), [], 'no analysis for a dataset without queries')
+	test.deepEqual(
+		analyses({
+			rnaseqGeneCount: {},
+			isoformExpressionCount: {},
+			dnaMethylation: { promoter: {} },
+			junction: { cluster: {} },
+			singleCell: { LR: { featureTypes: ['pathway'] } }
+		}),
+		[
+			['rnaseqGeneCount', 'sjpp-da-option'],
+			['isoformExpressionCount', 'sjpp-da-isoform-option'],
+			['dnaMethylation', 'sjpp-da-dnaMeth-option'],
+			['junction', 'sjpp-da-splicing-option'],
+			['ligandReceptor', 'sjpp-da-ligandReceptor-option']
+		],
+		'the analyses of the data that the dataset has, each with the data type of its counts'
+	)
+	test.deepEqual(
+		analyses({ singleCell: { LR: { featureTypes: [] } } }),
+		[],
+		'no cell-cell communication analysis for ligand-receptor data without a matrix'
+	)
+	const [lr] = getDiffAnalyses({
+		app: { vocabApi: { termdbConfig: { queries: { singleCell: { LR: { featureTypes: ['interaction'] } } } } } }
+	})
+	test.equal(lr.label, 'Differential Cell-Cell Communication Analysis', 'the label of cell-cell communication')
 	test.end()
 })
 

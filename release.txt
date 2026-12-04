@@ -1,5 +1,6 @@
 Features:
 - New ligandReceptor term type: a cell-cell communication value of each sample for a pair of cell groups (an interaction, a pathway, or the number or sum over all interactions), read from the matrix files of ds.queries.singleCell.LR. It works in summary, scatter and survival plots and in filters when set in the plot state; it is not in the term search yet
+- Differential cell-cell communication: two sample groups of the groups tab can be compared by a rank-sum test of each ligand-receptor feature (an interaction, a pathway, or the totals) between the cell groups of a sample, on a dataset with ligand-receptor matrices (ds.queries.singleCell.LR). The volcano has controls for the feature type, the level of the cell groups, the sender and the receiver, and a dot opens the violin or box plot of its feature by the two groups
 - DMR scan: the confounding factors of the differential methylation volcano now apply to the scan, for a dataset with a CpG matrix of read counts; the model, the Δβ and the region view are adjusted for them, and a sample with no value of a factor is left out
 - Methylation and expression by isoform: the isoform differential expression now runs the Wilcoxon test, which is faster than edgeR on large groups; a dataset's preferred method for transcripts still applies
 

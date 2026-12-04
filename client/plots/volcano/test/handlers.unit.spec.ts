@@ -12,6 +12,9 @@ import { select } from 'd3-selection'
 	- the request body of each data type
 	- sendsConfounders(): which scans send confounders, for the scan and its follow-ups
 	- the isoform expression handler
+	- cell-cell communication request body
+	- the cell-cell communication handler
+	- cell-cell communication controls by what the dataset has
 	- an unsupported data type is rejected
 	- getVolcanoHandler()
 	- p-value controls by data type
@@ -359,6 +362,277 @@ tape('splicing request body', async test => {
 	test.end()
 })
 
+/** what a dataset tells the client of its ligand-receptor data */
+const lrTermdbConfig = {
+	hasSampleAncestry: true,
+	queries: {
+		singleCell: {
+			LR: {
+				valueLabel: 'Communication probability',
+				groups: [{ name: 'T', label: 'T cells' }, { name: 'B' }, { name: 'Treg', parent: 'T' }],
+				featureTypes: ['interaction', 'pathway', 'aggregate']
+			}
+		}
+	}
+}
+
+tape('cell-cell communication request body', async test => {
+	const lrSettings = {
+		featureType: 'pathway',
+		cellGroupLevel: 'lineage',
+		senderGroup: '',
+		receiverGroup: '',
+		minDetected: 10,
+		onePerPatient: true
+	}
+	const config = { samplelst: getSamplelst() }
+	test.deepEqual(
+		await getRequestBody(getModel(tt.LIGAND_RECEPTOR, config, getRenderSettings(lrSettings))),
+		{
+			genome: 'hg38-test',
+			dslabel: 'TermdbTest',
+			samplelst: getSamplelst(),
+			filter0: termfilter.filter0,
+			featureType: 'pathway',
+			level: 'lineage',
+			minDetected: 10,
+			allSamples: false,
+			volcanoRender: getExpectedRender()
+		},
+		'should send the settings of the analysis, and no cell group when none is chosen'
+	)
+	const chosen: any = await getRequestBody(
+		getModel(
+			tt.LIGAND_RECEPTOR,
+			config,
+			getRenderSettings({
+				...lrSettings,
+				featureType: 'interaction',
+				cellGroupLevel: 'subtype',
+				senderGroup: 'T',
+				receiverGroup: 'B',
+				onePerPatient: false
+			})
+		)
+	)
+	test.deepEqual(
+		[chosen.featureType, chosen.level, chosen.source, chosen.target, chosen.allSamples],
+		['interaction', 'subtype', 'T', 'B', true],
+		'should send the chosen sender and receiver, and ask for all samples without one per patient'
+	)
+	test.end()
+})
+
+tape('the cell-cell communication handler', test => {
+	const h = getVolcanoHandler(tt.LIGAND_RECEPTOR)
+	test.equal(h.route, 'termdb/diffLR', 'should run on its route')
+	test.equal(h.getRowNoun({}), 'features', 'should count features')
+	test.deepEqual(h.directions, { up: 'higher', down: 'lower' }, 'should name the directions of change')
+	test.notOk(h.gsea, 'should not offer gene set enrichment')
+	test.notOk(h.actions.includes('highlight'), 'should not offer the gene set highlight')
+	test.notOk(h.actions.includes('confounders'), 'should not offer confounding factors')
+
+	const interaction = {
+		source: 'T',
+		target: 'B',
+		feature: 'LIGA_RECA',
+		name: 'LIGA - RECA',
+		pathway: 'PATHA',
+		n1: 20,
+		n2: 30,
+		mean1: 0.01,
+		mean2: 0.04,
+		detected1: 0.25,
+		detected2: 0.5
+	}
+	test.equal(h.getRowKey(interaction), 'T|B|LIGA_RECA', 'should key a row by its sender, receiver and feature')
+	test.deepEqual(
+		h.getIdColumns({ featureType: 'interaction' }, lrTermdbConfig).map(c => [c.label, c.value(interaction)]),
+		[
+			['Sender', 'T cells'],
+			['Receiver', 'B'],
+			['Interaction', 'LIGA - RECA'],
+			['Pathway', 'PATHA']
+		],
+		'should name an interaction by the labels of its cell groups, its name and its pathway'
+	)
+	test.deepEqual(
+		h
+			.getIdColumns({ featureType: 'pathway' })
+			.map(c => [c.label, c.value({ source: 'T', target: 'B', feature: 'PATHA' })]),
+		[
+			['Sender', 'T'],
+			['Receiver', 'B'],
+			['Pathway', 'PATHA']
+		],
+		'should name a pathway by the names of its cell groups without the labels of a dataset'
+	)
+	const totals = h.getIdColumns({ featureType: 'aggregate' }, lrTermdbConfig)
+	test.deepEqual(
+		['count', 'weight'].map(feature => totals[2].value({ source: 'T', target: 'B', feature })),
+		['Number of interactions', 'Summed communication probability'],
+		'should name the totals by what they are'
+	)
+	test.deepEqual(
+		h.getExtraColumns!({ settings: {}, config: {} }).map(c => [c.label, c.value(interaction)]),
+		[
+			['Mean (group 1)', 0.01],
+			['Mean (group 2)', 0.04],
+			['Detected % (group 1)', 25],
+			['Detected % (group 2)', 50]
+		],
+		'should list the mean and the detection of each group in the table'
+	)
+	const shared: any = { effect: ['effect', 2], pValues: [['p', 0.01]] }
+	test.deepEqual(
+		h.getTooltipRows(interaction, { settings: { featureType: 'interaction' }, termdbConfig: lrTermdbConfig }, shared),
+		[
+			['Sender', 'T cells'],
+			['Receiver', 'B'],
+			['Interaction', 'LIGA - RECA'],
+			['Pathway', 'PATHA'],
+			['effect', 2],
+			['Mean (group 1)', 0.01],
+			['Detected (group 1)', '25% of 20 samples'],
+			['Mean (group 2)', 0.04],
+			['Detected (group 2)', '50% of 30 samples'],
+			['p', 0.01]
+		],
+		'should list the feature, and the mean and detection of each group, in the tooltip'
+	)
+
+	const defaults: any = {}
+	h.addDefaultSettings!(defaults, { app: { vocabApi: { termdbConfig: lrTermdbConfig } } })
+	test.deepEqual(
+		defaults,
+		{
+			featureType: 'pathway',
+			cellGroupLevel: 'lineage',
+			senderGroup: '',
+			receiverGroup: '',
+			minDetected: 10,
+			onePerPatient: true
+		},
+		'should start on the pathways between lineages, one sample per patient'
+	)
+	const interactionOnly: any = {}
+	h.addDefaultSettings!(interactionOnly, {
+		app: { vocabApi: { termdbConfig: { queries: { singleCell: { LR: { featureTypes: ['interaction'] } } } } } }
+	})
+	test.equal(interactionOnly.featureType, 'interaction', 'should start on a feature type that the dataset has')
+
+	// the plots of a row: the value of its feature by the groups, which ask for the samples of their patients
+	const launched: any[] = []
+	const filterGroups = [
+		{ name: 'g1', in: true, filter: { type: 'tvslst' } },
+		{ name: 'g2', in: true, values: [{ sampleId: 1 }] }
+	]
+	const actions = h.getRowActions!(interaction, {
+		interactions: { launchPlot: (c: any) => launched.push(c) },
+		config: {
+			settings: { volcano: { featureType: 'interaction' } },
+			tw: { term: { type: 'samplelst', name: 'groups' }, q: { groups: filterGroups } }
+		},
+		termdbConfig: lrTermdbConfig,
+		queries: lrTermdbConfig.queries
+	})
+	test.deepEqual(
+		actions.map(a => a.label),
+		['Violin plot', 'Box plot'],
+		'should offer the violin and the box plot of a row'
+	)
+	for (const a of actions) (a as any).onClick()
+	test.deepEqual(
+		launched.map(c => [c.chartType, c.childType]),
+		[
+			['summary', 'violin'],
+			['summary', 'boxplot']
+		],
+		'should launch summary plots'
+	)
+	test.deepEqual(
+		launched[0].term.term,
+		{ type: 'ligandReceptor', source: 'T', target: 'B', featureType: 'interaction', feature: 'LIGA_RECA' },
+		'should plot the term of the row, of the feature type of the run'
+	)
+	test.deepEqual(
+		launched[0].term2.q.groups.map((g: any) => g.sampleMapping),
+		['parentToChildren', undefined],
+		'should ask a group defined by a filter for the samples of its patients'
+	)
+
+	const s = { ...defaults, senderGroup: 'T' }
+	test.deepEqual(
+		h.getProvenance!(s, { pseudocount: 0.001, repeatedSamples: { g1: 2, g2: 3 } }),
+		[
+			'method: Wilcoxon rank-sum test',
+			'feature type: pathway',
+			'cell groups: lineage',
+			'sender: T; receiver: any',
+			'min samples detected: 10',
+			'one sample per patient (5 repeated samples left out)',
+			'fold-change pseudocount: 0.001'
+		],
+		'should record the settings of a run and the samples left out'
+	)
+	test.ok(
+		h.getProvenance!({ ...s, onePerPatient: false }, { pseudocount: 0.001 }).includes('all samples of a patient'),
+		'should record a run on all samples'
+	)
+	test.end()
+})
+
+tape('cell-cell communication controls by what the dataset has', test => {
+	const config: any = { samplelst: getSamplelst(), settings: { volcano: {} }, termType: tt.LIGAND_RECEPTOR }
+	const getInputs = (termdbConfig?: any) =>
+		new VolcanoControlInputs(config, tt.LIGAND_RECEPTOR, undefined, undefined, termdbConfig).inputs
+	const keys = (inputs: any[]) => inputs.map(i => i.settingsKey)
+	const own = ['featureType', 'cellGroupLevel', 'senderGroup', 'receiverGroup', 'minDetected', 'onePerPatient']
+
+	const all = getInputs(lrTermdbConfig)
+	test.deepEqual(keys(all).slice(0, own.length), own, 'should list its controls first')
+	test.ok(keys(all).includes('foldChangeCutoff'), 'should keep the fold change cutoff')
+	test.deepEqual(
+		all.find(i => i.settingsKey == 'featureType')!.options!.map(o => o.value),
+		['pathway', 'interaction', 'aggregate'],
+		'should offer the feature types of the dataset, pathways first'
+	)
+	test.deepEqual(
+		all.find(i => i.settingsKey == 'senderGroup')!.options,
+		[
+			{ value: '', label: 'Any' },
+			{ value: 'T', label: 'T cells' },
+			{ value: 'B', label: 'B' }
+		],
+		'should offer any sender or a lineage, by its label, and no subtype'
+	)
+	test.deepEqual(
+		all.find(i => i.settingsKey == 'receiverGroup')!.options,
+		all.find(i => i.settingsKey == 'senderGroup')!.options,
+		'should offer the same cell groups as receiver'
+	)
+
+	const LR = lrTermdbConfig.queries.singleCell.LR
+	const plain = getInputs({
+		queries: { singleCell: { LR: { groups: LR.groups.filter(g => !g.parent), featureTypes: ['pathway'] } } }
+	})
+	test.deepEqual(
+		keys(plain).slice(0, 3),
+		['senderGroup', 'receiverGroup', 'minDetected'],
+		'should leave out the feature type without a choice, and the level without subtypes'
+	)
+	test.notOk(
+		keys(plain).includes('onePerPatient'),
+		'should leave out one sample per patient without a sample hierarchy'
+	)
+	test.deepEqual(
+		keys(getInputs()).slice(0, 3),
+		['senderGroup', 'receiverGroup', 'minDetected'],
+		'should build its controls without a dataset config'
+	)
+	test.end()
+})
+
 tape('single-cell cell type request body', async test => {
 	const config = { sample: 's1', termId: 'cluster', categoryName: '3' }
 	test.deepEqual(
@@ -415,7 +689,8 @@ tape('getVolcanoHandler()', test => {
 		tt.DNA_METHYLATION,
 		tt.JUNCTION,
 		tt.SINGLECELL_CELLTYPE,
-		tt.PROTEOME_DAP
+		tt.PROTEOME_DAP,
+		tt.LIGAND_RECEPTOR
 	]) {
 		test.equal(getVolcanoHandler(termType).termType, termType, `should find the handler of ${termType}`)
 	}
@@ -433,7 +708,8 @@ tape('p-value controls by data type', test => {
 		tt.DNA_METHYLATION,
 		tt.JUNCTION,
 		tt.SINGLECELL_CELLTYPE,
-		tt.PROTEOME_DAP
+		tt.PROTEOME_DAP,
+		tt.LIGAND_RECEPTOR
 	]) {
 		const inputs = new VolcanoControlInputs({ ...config, termType }, termType).inputs
 		const pValue = inputs.find(i => i.settingsKey == 'pValue')!
@@ -477,7 +753,8 @@ tape('GSEA tab by data type', test => {
 		[tt.SINGLECELL_CELLTYPE, true],
 		[tt.JUNCTION, false],
 		[tt.PROTEOME_DAP, false],
-		[tt.ISOFORM_EXPRESSION, false]
+		[tt.ISOFORM_EXPRESSION, false],
+		[tt.LIGAND_RECEPTOR, false]
 	] as [string, boolean][]) {
 		const view = new DiffAnalysisView(
 			{} as any,
@@ -527,7 +804,9 @@ tape('getRowKey() by data type', test => {
 		[tt.DNA_METHYLATION, { promoter_id: 'NKAP.p4_chrX:100-200', gene_name: 'NKAP' }, 'NKAP.p4_chrX:100-200'],
 		/* a cluster names no gene_name: the p-value table row hover and the hover and click tables
 		looked it up by gene_name, and so matched no dot */
-		[tt.JUNCTION, { cluster_id: 'clu_1', genes: 'GENEA' }, 'clu_1']
+		[tt.JUNCTION, { cluster_id: 'clu_1', genes: 'GENEA' }, 'clu_1'],
+		// a pathway or an interaction has a row for each sender and receiver
+		[tt.LIGAND_RECEPTOR, { source: 'T', target: 'B', feature: 'PATHA' }, 'T|B|PATHA']
 	]
 	for (const [termType, d, key] of cases) {
 		test.equal(getVolcanoHandler(termType).getRowKey(d), key, `a ${termType} row should be keyed by ${key}`)

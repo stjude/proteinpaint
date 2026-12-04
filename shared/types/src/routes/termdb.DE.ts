@@ -64,11 +64,12 @@ export type VolcanoRenderRequest = {
 	 * Differential methylation can plot 'delta_beta' instead: fold_change there is a difference
 	 * of M-values, a logit, so it orders elements correctly but its magnitude does not say how
 	 * much methylation changed. Delta-beta does, on the 0-1 scale the biology is discussed in.
+	 * Differential cell-cell communication can plot 'delta_mean', the difference of the group means.
 	 *
 	 * Whichever field is chosen, significanceThresholds.foldChangeCutoff is interpreted in THAT
 	 * field's units -- the caller sends the cutoff matching the axis it asked for. Otherwise the
 	 * threshold lines would sit at coordinates unrelated to what is classified significant. */
-	xField?: 'fold_change' | 'delta_beta' | 'delta_psi'
+	xField?: 'fold_change' | 'delta_beta' | 'delta_psi' | 'delta_mean'
 	/** Recentre the x axis on the median effect size across all tested rows, so the origin is the
 	 * typical row rather than zero. Off by default.
 	 *
