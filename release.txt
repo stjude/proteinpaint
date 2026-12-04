@@ -1,2 +1,1 @@
-Features:
-- Cell-cell communication variables: the variable search has a "Cell-Cell Communication" tab on a dataset with ligand-receptor matrices (ds.queries.singleCell.LR). A sender, a receiver and a feature type list the pathways, interactions or totals between the two cell groups, with the number of samples in which each is detected, and choosing one makes a variable for summary, scatter and survival plots, the sample matrix, the facet table, regression, data download and filters
+
