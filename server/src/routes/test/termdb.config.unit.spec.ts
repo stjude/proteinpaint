@@ -603,6 +603,7 @@ tape('getUserTab() - returns the status, message, and list without the empty or 
 		status: 'Administrator',
 		msgs: [{ txt: 'msg' }, { email: "o'connor@example.org" }, { label: 'Docs', link: 'https://example.org' }],
 		list: { label: 'Sites', items: ['a', '', 7, 'b'] },
+		tabLabel: 'ADMIN',
 		other: 1
 	}))
 	test.deepEqual(
@@ -610,7 +611,8 @@ tape('getUserTab() - returns the status, message, and list without the empty or 
 		{
 			status: 'Administrator',
 			msgs: [{ txt: 'msg' }, { email: "o'connor@example.org" }, { label: 'Docs', link: 'https://example.org' }],
-			list: { label: 'Sites', items: ['a', 'b'] }
+			list: { label: 'Sites', items: ['a', 'b'] },
+			tabLabel: 'ADMIN'
 		},
 		'Should return only the known fields, and the list without the empty or invalid items'
 	)
@@ -623,7 +625,7 @@ tape('getUserTab() - returns undefined or leaves out a field without a usable va
 		{},
 		{ tabs: {} },
 		{ tabs: { user: {} } },
-		{ tabs: { user: { top: 'USER' } } },
+		{ tabs: { user: { missingAccessLabels: { a: 'Incomplete access' } } } },
 		{ tabs: { user: { getContent: { msgs: [{ txt: 'x' }] } } } }
 	]) {
 		const ds: any = { cohort: { massNav } }
@@ -658,6 +660,7 @@ tape('getUserTab() - returns undefined or leaves out a field without a usable va
 			]
 		],
 		isPublic: ['true', 1, false],
+		tabLabel: ['', 7, { text: 'x' }],
 		list: [
 			'a',
 			{ items: ['a'] },
@@ -689,6 +692,15 @@ tape('getUserTab() - returns undefined or leaves out a field without a usable va
 		),
 		{ isPublic: true },
 		'Should return isPublic alone'
+	)
+	test.deepEqual(
+		getUserTab(
+			getDs(() => ({ tabLabel: 'Full access' })),
+			{},
+			{}
+		),
+		{ tabLabel: 'Full access' },
+		'Should return tabLabel alone'
 	)
 
 	const log = console.log
@@ -738,7 +750,8 @@ tape('getUserTab() - computes the content for each value of selectCohort, by ind
 		received.push(q.cohortKeys)
 		return {
 			status: q.cohortKeys.join('+') || 'none',
-			msgs: [{ txt: q.clientAuthResult[q.cohortKeys[0]]?.role || 'public' }]
+			msgs: [{ txt: q.clientAuthResult[q.cohortKeys[0]]?.role || 'public' }],
+			tabLabel: q.clientAuthResult[q.cohortKeys[0]]?.role?.toUpperCase()
 		}
 	})
 	ds.cohort.termdb = { selectCohort: { values: [{ keys: ['abbrev'] }, { keys: ['full'] }, { keys: ['x', 'y'] }, {}] } }
@@ -746,13 +759,13 @@ tape('getUserTab() - computes the content for each value of selectCohort, by ind
 		getUserTab(ds, { abbrev: { role: 'admin' }, full: { role: 'user' } }, {}),
 		{
 			byCohort: {
-				0: { status: 'abbrev', msgs: [{ txt: 'admin' }] },
-				1: { status: 'full', msgs: [{ txt: 'user' }] },
+				0: { status: 'abbrev', msgs: [{ txt: 'admin' }], tabLabel: 'ADMIN' },
+				1: { status: 'full', msgs: [{ txt: 'user' }], tabLabel: 'USER' },
 				2: { status: 'x+y', msgs: [{ txt: 'public' }] },
 				3: { status: 'none', msgs: [{ txt: 'public' }] }
 			}
 		},
-		'Should return the content of each cohort, with its own role'
+		'Should return the content of each cohort, with its own role and tabLabel, and no tabLabel without a role'
 	)
 	test.deepEqual(received, [['abbrev'], ['full'], ['x', 'y'], []], 'Should pass the keys of each value to the hook')
 
@@ -778,18 +791,23 @@ tape(
 	'getClientMassNav() - sends the content in massNav.tabs.user, without the hook, and does not change the ds',
 	function (test) {
 		const getContent = () => ({})
-		const massNav = { title: 't', tabs: { about: { top: 'A' }, user: { top: 'USER', getContent } } }
+		const missingAccessLabels = { a: 'Incomplete access' }
+		const massNav = { title: 't', tabs: { about: { top: 'A' }, user: { missingAccessLabels, getContent } } }
 		const out = getClientMassNav(massNav, { status: 's', byCohort: { 0: { isPublic: true } } })
 		test.deepEqual(
 			out,
 			{
 				title: 't',
-				tabs: { about: { top: 'A' }, user: { top: 'USER', status: 's', byCohort: { 0: { isPublic: true } } } }
+				tabs: { about: { top: 'A' }, user: { missingAccessLabels, status: 's', byCohort: { 0: { isPublic: true } } } }
 			},
-			'Should merge the content into the user tab entry'
+			'Should merge the content into the user tab entry, and keep its static fields such as missingAccessLabels'
 		)
 		test.equal(massNav.tabs.user.getContent, getContent, 'Should not remove the hook from the ds')
-		test.deepEqual(getClientMassNav(massNav, undefined).tabs.user, { top: 'USER' }, 'Should still leave out the hook')
+		test.deepEqual(
+			getClientMassNav(massNav, undefined).tabs.user,
+			{ missingAccessLabels },
+			'Should still leave out the hook'
+		)
 		test.equal(getClientMassNav(undefined, { status: 's' }), undefined, 'Should not add a massNav to a ds without one')
 		const noUser = { tabs: { about: {} } }
 		test.equal(getClientMassNav(noUser, { status: 's' }), noUser, 'Should not add a user tab to a ds without one')

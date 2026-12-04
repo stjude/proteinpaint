@@ -2983,7 +2983,7 @@ type MassNav = {
 		groups?: MassNavTabEntry
 		filter?: MassNavTabEntry
 		search?: MassNavTabEntry
-		/** shown as USER when the ds requires authorization, otherwise as SESSION */
+		/** shown as ACCESS/SESSION when the ds requires authorization, otherwise as SESSION */
 		user?: MassNavUserTabEntry
 	}
 	/** customize background color of active navigation tab */
@@ -3012,8 +3012,15 @@ type MassNavTabEntry = {
 	disabledMessage?: string
 }
 
-type MassNavUserTabEntry = MassNavTabEntry &
+/** The rows of the user tab are not set by the ds: the top row names the session controls for any ds, the middle row
+ * is the access phrase of the user, and the bottom row is the days left of a session opened from a url */
+type MassNavUserTabEntry = Omit<MassNavTabEntry, 'top' | 'mid' | 'btm'> &
 	UserTabContent & {
+		/** optional. the phrase for the middle row of the tab when the sign-in of the user is rejected for missing
+		 * access, in place of tabLabel, by the linkKey of the rejection: the names of the missing datasets joined by a
+		 * comma, same as the keys of termdb.dataDownloadCatch.missingAccess.links. a rejected user has no session,
+		 * so that getContent() gets the same auth as for a user that has not signed in */
+		missingAccessLabels?: { [linkKey: string]: string }
 		/** optional. computes what the user tab shows from the auth of the user. termdb/config calls it and sends
 		 * the content to the client in this entry, in termdbConfig.massNav.tabs.user, in place of the hook and
 		 * leaving out a field with an invalid value. when the ds has termdb.selectCohort, it is called once for
@@ -3045,6 +3052,9 @@ type UserTabContent = {
 	/** true if the signed-in user has only public access, such as a public role, so that the default heading
 	 * reads 'Public access' instead of 'Signed in' */
 	isPublic?: boolean
+	/** the phrase for the middle row of the tab, such as the role or the level of access of the user, in place of
+	 * the default sign-in phrase such as 'Signed in' */
+	tabLabel?: string
 }
 
 /** The auth of the user, as passed to massNav.tabs.user.getContent() */

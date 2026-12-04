@@ -20,7 +20,8 @@ import { markSavedState, getSavedStateRefusal } from './sessionForm.ts'
 - the session open/save/share/delete functionality, moved from the former session button. The options are always
   shown as buttons, and the selected option renders into dom.contentDiv
 
-The nav tab label is always 'SESSION'. nav.ts sets it.
+nav.ts sets the rows of the nav tab, and not the ds: the top row is 'ACCESS/SESSION' if the dataset requires
+authorization, otherwise 'SESSION', so that it names the session options for any dataset
 */
 
 /** A dataset requires authorization if the server sent a non-empty termdbConfig.requiredAuth[] */
@@ -41,9 +42,11 @@ export function getUserTabContent(userTab: any, activeCohort?: number): any {
  * The sign-in status line.
  * isPublic: termdbConfig.massNav.tabs.user.isPublic, from the optional ds hook massNav.tabs.user.getContent(), true if the
  * signed-in user has only public access, such as a public role
+ * rejection: vocabApi.tokenVerificationPayload, the response to a rejected sign-in. a sign-in that was rejected for
+ * missing access is still a sign-in, so the status is the reason, in place of a prompt to sign in
  */
-export function getAuthStatus(signedIn: boolean, isPublic?: boolean): string {
-	if (!signedIn) return 'Requires sign-in'
+export function getAuthStatus(signedIn: boolean, isPublic?: boolean, rejection?: { error?: string }): string {
+	if (!signedIn) return rejection?.error == 'Missing access' ? 'Missing access' : 'Requires sign-in'
 	return isPublic === true ? 'Public access' : 'You are signed in.'
 }
 
@@ -216,6 +219,7 @@ export class MassUser implements RxComponent {
 		const signedIn = vocabApi.hasVerifiedToken()
 		// computed by the optional ds hook massNav.tabs.user.getContent(), from the auth of the user
 		const userTab = getUserTabContent(this.state.termdbConfig.massNav?.tabs?.user, this.state.activeCohort)
+		const status = userTab?.status || getAuthStatus(signedIn, userTab?.isPublic, vocabApi.tokenVerificationPayload)
 		// same label style as SESSION, with the status on the same row
 		const row = div.append('div')
 		row
@@ -224,14 +228,11 @@ export class MassUser implements RxComponent {
 			.style('font-weight', 'bold')
 			.style('opacity', 0.65)
 			.text('ACCESS')
-		row
-			.append('span')
-			.attr('data-testid', 'sjpp-massnav-user-auth-status')
-			.style('margin-left', '10px')
-			.text(userTab?.status || getAuthStatus(signedIn, userTab?.isPublic))
-		// reason for a failed sign-in, if any
+		row.append('span').attr('data-testid', 'sjpp-massnav-user-auth-status').style('margin-left', '10px').text(status)
+		// reason for a failed sign-in, if any, unless it is the status
 		const msg = vocabApi.tokenVerificationMessage
-		if (!signedIn && msg) row.append('span').style('margin-left', '5px').style('opacity', 0.65).text(msg)
+		if (!signedIn && msg && msg != status)
+			row.append('span').style('margin-left', '5px').style('opacity', 0.65).text(msg)
 		// the messages under the row, as the rows of a table2col: the label, and the value as text, an email
 		// or a link. a message with only text shows the text alone. by property, so that no sentence is split around
 		// its target, which would not survive a change of the wording. text, not html, and the target is the value as

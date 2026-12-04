@@ -1,77 +1,137 @@
 import tape from 'tape'
-import { getUserTabMid } from '../nav.ts'
+import { getUserTabLabel } from '../nav.ts'
 
 /**
  * Tests
- *  - getUserTabMid()
+ *  - getUserTabLabel() without required authorization
+ *  - getUserTabLabel() default by the sign-in status
+ *  - getUserTabLabel() tabLabel from the ds hook
+ *  - getUserTabLabel() for a sign-in rejected for missing access
  */
 
 const requiredAuth = [{ route: 'termdb', type: 'jwt', headerKey: 'x-ds-access-token' }]
+
+/** termdbConfig of a dataset that requires authorization, with the user tab entry as sent by the server */
+function getConfig(user?: any, selectCohort?: any) {
+	return { requiredAuth, selectCohort, massNav: { tabs: { user } } }
+}
 
 tape('\n', test => {
 	test.comment('-***- mass/nav -***-')
 	test.end()
 })
 
-tape('getUserTabMid()', test => {
-	test.equal(
-		getUserTabMid({ requiredAuth, clientAuthResult: { role: 'admin' } }),
-		'ADMIN',
-		'should show the role in upper case'
-	)
-	test.equal(getUserTabMid({ clientAuthResult: { role: 'admin' } }), '', 'should not show a role without requiredAuth')
-	test.equal(
-		getUserTabMid({ requiredAuth: [], clientAuthResult: { role: 'admin' } }),
-		'',
-		'should ignore an empty requiredAuth'
-	)
-	test.equal(getUserTabMid({ requiredAuth }), '', 'should be empty without clientAuthResult')
-	test.equal(
-		getUserTabMid({ requiredAuth, clientAuthResult: { role: 5 } }),
-		'',
-		'should ignore a role that is not a string'
-	)
-	test.equal(getUserTabMid(undefined), '', 'should be empty without termdbConfig')
-	test.equal(
-		getUserTabMid({ requiredAuth, clientAuthResult: { full: { role: 'admin' }, abbrev: { role: 'public' } } }),
-		'',
-		'should not pick a role from a nested cohort entry'
-	)
+tape('getUserTabLabel() without required authorization', test => {
+	const user = { tabLabel: 'ADMIN', missingAccessLabels: { a: 'Incomplete access' } }
+	const rejection = { error: 'Missing access', linkKey: 'a' }
+	for (const signedIn of [true, false]) {
+		test.equal(
+			getUserTabLabel({ massNav: { tabs: { user } } }, 0, signedIn, rejection),
+			'',
+			`should be empty without requiredAuth, signedIn=${signedIn}`
+		)
+		test.equal(
+			getUserTabLabel({ requiredAuth: [], massNav: { tabs: { user } } }, 0, signedIn, rejection),
+			'',
+			`should be empty for an empty requiredAuth, signedIn=${signedIn}`
+		)
+		test.equal(
+			getUserTabLabel(undefined, 0, signedIn),
+			'',
+			`should be empty without termdbConfig, signedIn=${signedIn}`
+		)
+	}
+	test.end()
+})
 
-	// a role per cohort
+tape('getUserTabLabel() default by the sign-in status', test => {
+	test.equal(getUserTabLabel({ requiredAuth }, -1, false), 'Not signed in', 'should say when the user is not signed in')
+	test.equal(getUserTabLabel({ requiredAuth }, -1, true), 'Signed in', 'should say when the user is signed in')
+	test.equal(
+		getUserTabLabel(getConfig({ msgs: [{ txt: 'x' }] }), undefined, true),
+		'Signed in',
+		'should use the default when the ds hook gave no tabLabel'
+	)
+	test.equal(
+		getUserTabLabel(getConfig({ isPublic: true }), undefined, true),
+		'Public',
+		'should say Public for a signed-in user with only public access'
+	)
+	test.equal(
+		getUserTabLabel(getConfig({ isPublic: true }), undefined, false),
+		'Not signed in',
+		'should not say Public for a user that is not signed in'
+	)
+	test.equal(
+		getUserTabLabel(getConfig({ isPublic: 'true' }), undefined, true),
+		'Signed in',
+		'should ignore an isPublic that is not true'
+	)
+	test.end()
+})
+
+tape('getUserTabLabel() tabLabel from the ds hook', test => {
+	for (const signedIn of [true, false]) {
+		test.equal(
+			getUserTabLabel(getConfig({ tabLabel: 'Full access', isPublic: true }), undefined, signedIn),
+			'Full access',
+			`should show the tabLabel in place of the default, signedIn=${signedIn}`
+		)
+	}
+
+	// a tabLabel per cohort
 	const selectCohort = { values: [{ keys: ['abbrev'] }, { keys: ['full'] }] }
-	const clientAuthResult = { abbrev: { role: 'user' }, full: { role: 'admin' } }
-	test.equal(
-		getUserTabMid({ requiredAuth, selectCohort, clientAuthResult }, 0),
-		'USER',
-		'should show the role of the first active cohort'
-	)
-	test.equal(
-		getUserTabMid({ requiredAuth, selectCohort, clientAuthResult }, 1),
-		'ADMIN',
-		'should show the role of the second active cohort'
-	)
+	const user = { byCohort: { 0: { tabLabel: 'USER' }, 1: { tabLabel: 'ADMIN' } } }
+	test.equal(getUserTabLabel(getConfig(user, selectCohort), 0, true), 'USER', 'should show the tabLabel of cohort 0')
+	test.equal(getUserTabLabel(getConfig(user, selectCohort), 1, true), 'ADMIN', 'should show the tabLabel of cohort 1')
 	for (const activeCohort of [-1, 2, undefined]) {
 		test.equal(
-			getUserTabMid({ requiredAuth, selectCohort, clientAuthResult }, activeCohort),
-			'',
-			`should be empty for activeCohort=${activeCohort}`
+			getUserTabLabel(getConfig(user, selectCohort), activeCohort, true),
+			'Signed in',
+			`should use the default without content for activeCohort=${activeCohort}`
 		)
 	}
 	test.equal(
-		getUserTabMid({ requiredAuth, selectCohort, clientAuthResult: { full: { role: 'admin' } } }, 0),
-		'',
-		'should be empty without a role for the active cohort'
+		getUserTabLabel(getConfig({ byCohort: { 1: { tabLabel: 'ADMIN' } } }, selectCohort), 0, false),
+		'Not signed in',
+		'should use the default for a cohort without content'
+	)
+	test.end()
+})
+
+tape('getUserTabLabel() for a sign-in rejected for missing access', test => {
+	const user = { tabLabel: 'Public', missingAccessLabels: { a: 'Incomplete access', b: 'Incomplete access' } }
+	const config = getConfig(user)
+	for (const linkKey of ['a', 'b']) {
+		test.equal(
+			getUserTabLabel(config, undefined, false, { error: 'Missing access', linkKey }),
+			'Incomplete access',
+			`should show the phrase of the ds for the missing dataset ${linkKey}`
+		)
+	}
+	for (const linkKey of ['a,b', 'b,a', 'A', 'c', '', undefined]) {
+		test.equal(
+			getUserTabLabel(config, undefined, false, { error: 'Missing access', linkKey }),
+			'Public',
+			`should show the tabLabel without a phrase for linkKey=${linkKey}`
+		)
+	}
+	for (const error of ['Invalid token', 'missing access', '', undefined]) {
+		test.equal(
+			getUserTabLabel(config, undefined, false, { error, linkKey: 'a' }),
+			'Public',
+			`should not use the phrase for a rejection with error=${error}`
+		)
+	}
+	test.equal(
+		getUserTabLabel(config, undefined, true, { error: 'Missing access', linkKey: 'a' }),
+		'Public',
+		'should not use the phrase for a signed-in user, such as in an earlier session'
 	)
 	test.equal(
-		getUserTabMid({ selectCohort, clientAuthResult }, 1),
-		'',
-		'should not show a cohort role without requiredAuth'
-	)
-	test.equal(
-		getUserTabMid({ requiredAuth, selectCohort, clientAuthResult: { ...clientAuthResult, role: 'public' } }, 1),
-		'PUBLIC',
-		'should prefer the role for the dataset'
+		getUserTabLabel(getConfig(), undefined, false, { error: 'Missing access', linkKey: 'a' }),
+		'Not signed in',
+		'should use the default for a ds without missingAccessLabels'
 	)
 	test.end()
 })
