@@ -1,19 +1,24 @@
 name: "Merge Change Log"
 
 on:
-  pull_request_target:
-    types:
-      - closed
+  # a merged PR pushes to these branches
+  push:
     branches:
       - master
       - release-*
+    paths:
+      - release.txt
 
 permissions:
   contents: read
 
+# one run at a time per branch, so that two merges do not push competing change log commits
+concurrency:
+  group: merge-change-log-${{ github.ref }}
+  cancel-in-progress: false
+
 jobs:
   merge:
-    if: github.event.pull_request.merged
     runs-on: ubuntu-22.04
 
     steps:
@@ -29,25 +34,37 @@ jobs:
           scope: '@sjcrh'
 
       - name: Detect changes
+        env:
+          BRANCH: ${{ github.ref_name }}
         run: |
-          NOTES=$(node ./build/changeLogGenerator.cjs)
-          if [[ "$NOTES" != "" ]]; then
-            echo "$NOTES" > CHANGELOG.md
-          fi
-          
-          if [[ "$(git diff --name-only CHANGELOG.md)" == "CHANGELOG.md" ]]; then
-            git add CHANGELOG.md
-            
-            if [[ -s release.txt ]]; then
-              echo '' > release.txt
-              git add release.txt
+          git config --global user.email "PPTeam@STJUDE.ORG"
+          git config --global user.name "PPTeam CI"
+          # generate from the latest branch, and start over from it if the branch advances before the push,
+          # so that the notes of a merge that lands during this run are not dropped or conflicted
+          for attempt in 1 2 3 4 5; do
+            git fetch -q origin "$BRANCH"
+            git reset -q --hard "origin/$BRANCH"
+            # a blank release.txt, such as after this workflow's own commit or a release's version commit, has no notes to merge
+            if ! grep -q '[^[:space:]]' release.txt; then
+              echo "no release notes to merge"
+              exit 0
             fi
-            
-            git config --global user.email "PPTeam@STJUDE.ORG"
-            git config --global user.name "PPTeam CI"
-            git commit -m "append release notes to change log"
-            BRANCH=$(git rev-parse --abbrev-ref HEAD)
-            # okay to rebase since only changelog.md, release.txt are changed
-            git pull --rebase
-            git push origin $BRANCH
-          fi
+            NOTES=$(node ./build/changeLogGenerator.cjs)
+            if [[ "$NOTES" != "" ]]; then
+              echo "$NOTES" > CHANGELOG.md
+            fi
+            if [[ "$(git diff --name-only CHANGELOG.md)" != "CHANGELOG.md" ]]; then
+              echo "no change log update"
+              exit 0
+            fi
+            echo '' > release.txt
+            git add CHANGELOG.md release.txt
+            git commit -q -m "append release notes to change log"
+            if git push origin "HEAD:$BRANCH"; then
+              exit 0
+            fi
+            echo "$BRANCH advanced during attempt $attempt, starting over from it"
+            sleep $((attempt * 5))
+          done
+          echo "could not push the change log update to $BRANCH"
+          exit 1
