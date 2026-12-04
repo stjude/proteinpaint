@@ -25,7 +25,6 @@ REQUEST
 
 RESPONSE
     { "ok": true, "cluster_data": [DiffSpliceEntry...],
-      "junctions_by_cluster": {cluster_id: [[start, stop, p, psi_control, psi_case]...]},
       "num_controls": N, "num_cases": M, "skipped": {},
       "n_clusters_tested": 20906, "n_significant_fdr05": 7508, "truncated": false }
 
@@ -406,13 +405,9 @@ def cmd_screen(args, return_data=False, stages=None):
     out = out.merge(eff, on="cluster", how="left")
     print(f"  effect sizes from counts [{timer()-t_ps:.1f}s]")
 
-    # Every tested junction, for showing a cluster's junctions in the genome browser.
-    # intron ids hold 1-based coordinates of the last base of the left exon and the first
-    # base of the right exon.
+    # Every tested junction, for the volcano's table of introns
     junctions = pd.DataFrame({"intron": intron_ids[keep],
                               "cluster": km["chr"].to_numpy() + ":" + clu_of_intron[keep],
-                              "start": km["start"].astype(np.int64).to_numpy() - 1,
-                              "stop": km["end"].astype(np.int64).to_numpy() - 1,
                               "gene": intron_genes[keep],
                               "events": intron_events[keep],
                               "psi_control": psi1,
@@ -431,25 +426,6 @@ def cmd_screen(args, return_data=False, stages=None):
           "  Volcano: deltapsi on x, -log10(p) on y. deltapsi is descriptive (mean of\n"
           "  per-sample PSI), not the model-based estimate `run` reports -- they track\n"
           "  each other closely but only `run` accounts for overdispersion.")
-
-
-def junctions_by_cluster(junctions, cluster_ids):
-    """Junction table -> {cluster id: [[start, stop, p, psi_control, psi_case], ...]}.
-
-    Arrays rather than objects, and rounded (p to 4 significant digits, PSI to 4 decimals),
-    since a screen carries ~100k junctions: this halves them to ~4.4 MB on a 100v100 AML run.
-    Coordinates are already in the junction track's convention, see cmd_screen().
-    """
-    def psi(v):
-        return round(float(v), 4) if np.isfinite(v) else None
-
-    out = {}
-    for r in junctions.itertuples(index=False):
-        if r.cluster not in cluster_ids or not np.isfinite(r.p):
-            continue
-        out.setdefault(r.cluster, []).append(
-            [int(r.start), int(r.stop), float(f"{r.p:.4g}"), psi(r.psi_control), psi(r.psi_case)])
-    return out
 
 
 def handle(req):
@@ -490,7 +466,6 @@ def handle(req):
         return {
             "status": "no_clusters",
             "cluster_data": [],
-            "junctions_by_cluster": {},
             "num_controls": len(_read_sample_list(group1)),
             "num_cases": len(_read_sample_list(group2)),
             "skipped": {},
@@ -510,7 +485,6 @@ def handle(req):
 
     body = {
         "cluster_data": cluster_rows(out, "control", "case", introns_by_cluster(junctions)),
-        "junctions_by_cluster": junctions_by_cluster(junctions, set(out["cluster"])),
         "num_controls": len(_read_sample_list(group1)),
         "num_cases": len(_read_sample_list(group2)),
         "skipped": {},

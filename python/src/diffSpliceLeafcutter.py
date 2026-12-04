@@ -26,15 +26,11 @@ REQUEST
 
 RESPONSE
     { "ok": true, "cluster_data": [DiffSpliceEntry...],
-      "junctions_by_cluster": {cluster_id: [[start, stop, null, psi_control, psi_case]...]},
       "num_controls": N, "num_cases": M, "skipped": {reason: count},
       "n_clusters_tested": 20906, "n_significant_fdr05": 7508, "truncated": false }
 
     When no cluster survives filtering the body is still ok, with "status": "no_clusters", an
     empty cluster_data, and the reasons in `skipped`.
-
-The test is per cluster, so a junction has no p of its own: its p in junctions_by_cluster is
-null, not the cluster's. 
 """
 
 import warnings
@@ -1190,25 +1186,6 @@ def portal_tables(cluster_table, junc_table, intron_ids, intron_genes, intron_ev
     return out.sort_values("p", kind="stable").reset_index(drop=True), j
 
 
-def junctions_by_cluster(junctions, cluster_ids):
-    """Junction table -> {cluster id: [[start, stop, null, psi_control, psi_case], ...]}.
-
-    Coordinates follow the junction track: intron ids hold the
-    1-based last base of the left exon and first base of the right exon. The p slot is null
-    because the test is per cluster, and repeating the cluster's p here would present it as a
-    junction's own.
-    """
-    def psi(v):
-        return round(float(v), 4) if np.isfinite(v) else None
-
-    out = {}
-    for r in junctions.itertuples(index=False):
-        if r.cluster in cluster_ids:
-            out.setdefault(r.cluster, []).append(
-                [int(r.start) - 1, int(r.stop) - 1, None, psi(r.psi_control), psi(r.psi_case)])
-    return out
-
-
 def run_leafcutter(args):
     stages = StageTimes(_load_seconds)
     g1 = _read_sample_list(args.group1)
@@ -1240,7 +1217,7 @@ def run_leafcutter(args):
                if reason != "Success"}
     body = {"num_controls": len(g1), "num_cases": len(g2), "skipped": skipped}
     if cluster_table is None:
-        return {**body, "status": "no_clusters", "cluster_data": [], "junctions_by_cluster": {},
+        return {**body, "status": "no_clusters", "cluster_data": [],
                 "n_clusters_tested": 0, "n_significant_fdr05": 0, "truncated": False,
                 "timings": stages.report()}
 
@@ -1252,7 +1229,6 @@ def run_leafcutter(args):
         out = out.head(args.top)
     body = {**body,
             "cluster_data": cluster_rows(out, "control", "case", introns_by_cluster(junctions)),
-            "junctions_by_cluster": junctions_by_cluster(junctions, set(out["cluster"])),
             "n_clusters_tested": n_tested,
             "n_significant_fdr05": n_sig,
             "truncated": truncated}
@@ -1402,7 +1378,6 @@ def selftest():
 
     rows = {r["cluster_id"]: r for r in res["cluster_data"]}
     hit = rows["chr1:clu_0_+"]
-    junctions = res["junctions_by_cluster"]["chr1:clu_0_+"]
     checks = {
         "the shifted cluster ranks first": res["cluster_data"][0]["cluster_id"] == hit["cluster_id"],
         "the shifted cluster is significant": hit["adjusted_p_value"] < 1e-6,
@@ -1416,7 +1391,6 @@ def selftest():
         "the cluster row has its top intron's gene and events, and its span":
         hit["genes"] == "GENE" and hit["events"] == "SE,A3SS" and hit["n_junc"] == 2
         and (hit["start"], hit["stop"]) == (1000, 1101),
-        "junctions are 0-based with no p": [j[:3] for j in junctions] == [[999, 1099, None], [999, 1100, None]],
         "only the clusters that pass the filter are tested": sorted(rows) == [
             f"chr1:clu_{i}_+" for i in range(5)],
         "skipped clusters are counted": sum(res["skipped"].values()) == 3,
@@ -1431,7 +1405,6 @@ def selftest():
         and nan_row["original_p_value"] == 0.5 and nan_row["delta_psi"] == 0.0,
         "workers are started when there are multiple jobs": get_context.called,
         "two workers give the same results as one": two_workers["cluster_data"] == res["cluster_data"]
-        and two_workers["junctions_by_cluster"] == res["junctions_by_cluster"]
         and two_workers["n_clusters_tested"] == res["n_clusters_tested"],
         "timings cover every stage": set(res["timings"]) == {
             "load_packages", "read_h5", "filter", "fit", "collect_results", "format_output", "total"},

@@ -1,20 +1,18 @@
 import type { MassAppApi } from '#mass/types/mass'
 import { groupColors } from '../groupColors'
-import { getGroupFilterEntry, getGroupForRegion, withOthersGroup } from '#mass/groups'
+import { getGroupFilterEntry, getGroupForRegion, getSamplelstFilter, withOthersGroup } from '#mass/groups'
 import { downloadTable, fileDateStamp, GeneSetEditUI, MultiTermWrapperEditUI, sayerror } from '#dom'
 import { to_svg } from '#src/client'
 import type { VolcanoDom, VolcanoPlotConfig } from '../VolcanoTypes'
 import { DNA_METHYLATION, GENE_EXPRESSION, DMR_SCAN_ELEMENT_TYPE } from '#types'
 import { findVolcanoHandler, getVolcanoHandler, type ClusterTerms } from '../handlers'
-import type { DmrScanSummary } from '#types'
+import type { DiffSpliceIntron, DmrScanSummary } from '#types'
 import { CCRE_TRACK_NAME } from '#plots/dmr/viewModel/DmrViewModel.ts'
 import { getGEunit } from '#tw/geneExpression'
 import { getDNAMethUnit, getDNAMethTermName } from '#tw/dnaMethylation'
 import { elementNoun } from '../promoterLabel'
 import { HYPER_COLOR, HYPO_COLOR } from '#shared/dmrColors.js'
-import { dofetch3 } from '#common/dofetch'
 import { launchMethylationBrowser } from '../../../dnameth/launch'
-import { getGroupColors } from '../colors'
 
 export class VolcanoInteractions {
 	app: MassAppApi
@@ -430,42 +428,67 @@ export class VolcanoInteractions {
 		})
 	}
 
-	/* Open a genome browser on an intron cluster, with its junctions as a track whose y is the
-	-log10 p of each junction, or |ΔPSI| with leafcutter that has no such p, and whose color tells
-	the group with higher PSI.
-	The junctions come from the cached data, by re-sending the analysis request with the cluster id. */
-	async launchSpliceGenomeBrowser(d: { cluster_id: string; genes?: string; chr: string; start: number; stop: number }) {
-		const data = await dofetch3('termdb/diffSplice', { body: { ...this.daRequest, clusterId: d.cluster_id } })
-		if (data.error) {
+	/* Open the genome browser at the selected intron cluster.
+	   Create one junction track for each group: 
+	       The control group's junctions point up.
+		   The case group's junctions point down.
+	   Each track displays all junctions from the dataset's junction file,
+	   using read counts from the samples in that group.
+	   For junctions that also belong to an intron in the volcano plot,
+	       show the group's PSI value, splicing event, and splicing class in the tooltip.
+		   The junction's line thickness is proportional to its PSI.*/
+	launchSpliceGenomeBrowser(d: {
+		cluster_id: string
+		genes?: string
+		chr: string
+		start: number
+		stop: number
+		introns?: DiffSpliceIntron[]
+	}) {
+		if (!d.introns) {
 			// dom.error may still be hidden by the last ComponentApi.update()
-			sayerror(this.dom.error.style('display', ''), data.error)
+			sayerror(
+				this.dom.error.style('display', ''),
+				'This result has no intron data. Please re-run the analysis to open the genome browser.'
+			)
 			return
 		}
-		const config = this.app.getState().plots.find((p: VolcanoPlotConfig) => p.id === this.id)
-		const { caseColor, controlColor } = getGroupColors(config)
-		// a cluster id is chr:clu_<n>_<strand>; the chr is already shown by the genome browser
+		// the introns of every cluster of the volcano on the chromosome, so that those of a nearby cluster have PSI too
+		const clusters = [
+			{ cluster_id: d.cluster_id, introns: d.introns },
+			...this.data.filter(c => c.chr == d.chr && c.cluster_id != d.cluster_id && c.introns)
+		]
 		const cluster = d.cluster_id.slice(d.cluster_id.indexOf(':') + 1)
-		const strand = cluster.split('_').pop()
 		const pad = Math.max(500, Math.round((d.stop - d.start) * 0.2))
+		// the groups as the analysis read them, with an in:false placeholder resolved
+		const groups = this.daRequest.samplelst.groups
+		const track = (i: number, psiIndex: 5 | 6) => ({
+			type: 'j2',
+			name: `${groups[i].name}${d.genes ? ' ' + d.genes : ''} ${cluster}`,
+			filterObj: groupFilter(groups[i]),
+			psiJunctions: clusters.flatMap(c => {
+				// a cluster id is chr:clu_<n>_<strand>
+				const strand = c.cluster_id.split('_').pop()
+				// the introns are 1-based exon boundaries, as their ids; the junction file is 0-based
+				return c.introns.map((intron: DiffSpliceIntron) => ({
+					start: intron[0] - 1,
+					stop: intron[1] - 1,
+					strand,
+					psi: intron[psiIndex],
+					events: intron[4],
+					splicing_class: intron[2]
+				}))
+			}),
+			...(i == 1 ? { pointDown: true } : {})
+		})
 		this.app.dispatch({
 			type: 'plot_create',
 			config: {
 				chartType: 'genomeBrowser',
-				// as for a scan DMR: a coordinate with no gene opens in genomic mode
 				blockIsProteinMode: false,
-				// cluster start/stop are the 1-based exon boundaries; the junctions are already 0-based
+				// cluster start/stop are the 1-based exon boundaries
 				geneSearchResult: { chr: d.chr, start: Math.max(0, d.start - 1 - pad), stop: d.stop + pad },
-				tracks: [
-					{
-						type: 'j2',
-						name: d.genes ? `${d.genes} ${cluster}` : cluster,
-						custom_data: data.junctions.map(j => ({ ...j, strand })),
-						deltaPsiGroups: {
-							control: { name: config.samplelst.groups[0].name, color: controlColor },
-							case: { name: config.samplelst.groups[1].name, color: caseColor }
-						}
-					}
-				]
+				tracks: [track(0, 5), track(1, 6)]
 			}
 		})
 	}
@@ -570,4 +593,10 @@ const geneClusterTerms: ClusterTerms = {
 		if (!d.gene_name || d.unknownGene) return
 		return { gene: d.gene_name, name: `${d.gene_name} ${getGEunit(vocabApi)}`, type: GENE_EXPRESSION }
 	}
+}
+
+/** The filter of a group of an analysis request: its own filter, or one of the samples it lists */
+function groupFilter(group: any) {
+	if (group.filter && !Array.isArray(group.values)) return structuredClone(group.filter)
+	return getSamplelstFilter(group.values.map((v: any) => v.sampleId))
 }

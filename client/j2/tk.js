@@ -18,6 +18,12 @@ export type Tk = {
 	/ junctions point down, with the feet at the top and the discs at the bottom, e.g. for the lower of two sample
 	/ groups; the heatmap columns are then not linked to the discs. see jugDirection() in render.js
 	pointDown?: boolean
+	/ PSI of the track's samples, e.g. from a differential splicing volcano, for the junctions it has. Every junction
+	/ is still shown; one that matches gets psi, events and splicing_class, see addJunctionPsi()
+	psiJunctions?: { start: number; stop: number; strand: string; psi: number | null; events?: string; splicing_class?: string }[]
+	/ y of the junctions of a track with psiJunctions[]: 'psi' (default), where a junction without a PSI is at 0, or
+	/ 'medianReadCount'
+	yAxis?: string
 }
 export type Junction = {
 	chr: string
@@ -118,17 +124,26 @@ async function getTkData(tk, block) {
 		data = await dofetch3('termdb/junctions', { body, headers })
 	}
 	if (data.error) throw new Error(data.error)
+	if (tk.psiJunctions) return addJunctionPsi(data, tk)
 	return data
+}
+
+/* Adds psi, events and splicing_class to each junction found in tk.psiJunctions[] by start-stop-strand, and keeps
+the other junctions as they are. On the PSI y axis a junction without a PSI is at 0, see yValue() in render.js */
+export function addJunctionPsi(data, tk) {
+	const byKey = new Map(tk.psiJunctions.map(p => [`${p.start}-${p.stop}-${p.strand}`, p]))
+	const junctions = (data.junctions || []).map(j => {
+		const p = byKey.get(`${j.start}-${j.stop}-${j.strand}`)
+		return p ? { ...j, psi: p.psi, events: p.events, splicing_class: p.splicing_class } : j
+	})
+	return { ...data, junctions }
 }
 
 /*
 tk.custom_data[] are junctions supplied on the client, e.g. those of a differential splicing cluster
 each junction requires chr, start and stop, and may have:
 	strand
-	p: y is -log10 p when every junction has it
 	medianReadCount, sampleCount: y is read count when every junction has medianReadCount, as junctions from the server
-	psi_control, psi_case: shown in tooltip; with tk.deltaPsiGroups, colored by the group with higher PSI,
-		and y is |ΔPSI| when not every junction has p, as a leafcutter cluster, which is tested as a whole
 	types[], info{}: types hidden in the legend are removed, as computeTypes() does on the server
 	IR{}: intron retention summary, removed when the IR type is hidden, as the server does not send it then
 see tk.rows.jug.yAxisKey in renderTk()
@@ -150,10 +165,6 @@ async function dataFromCustomData(tk, block) {
 		if (hidden?.has(JT_ir)) delete j2.IR
 		// rawdata2track() may swap start and mate.start of a same-chr sv
 		if (j.sv) j2.sv = { ...j.sv, mate: { ...j.sv.mate } }
-		// a p of 0 has underflowed, keep it finite on the axis
-		if (Number.isFinite(j.p)) j2.negLog10p = -Math.log10(Math.max(j.p, Number.MIN_VALUE))
-		if (tk.deltaPsiGroups && Number.isFinite(j.psi_control) && Number.isFinite(j.psi_case))
-			j2.absDeltaPsi = Math.abs(j.psi_case - j.psi_control)
 		return [j2]
 	})
 	const data = { junctions }

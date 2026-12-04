@@ -31,6 +31,14 @@ export async function makeTk(tk, block) {
 	}
 	// junctions point down, with the discs at the bottom, see jugDirection() in render.js
 	if ('pointDown' in tk && typeof tk.pointDown != 'boolean') throw new Error('tk.pointDown not boolean')
+	if (tk.psiJunctions) {
+		if (!Array.isArray(tk.psiJunctions)) throw new Error('tk.psiJunctions not array')
+		for (const p of tk.psiJunctions) {
+			if (!Number.isInteger(p.start) || !Number.isInteger(p.stop)) throw new Error('psi junction needs start and stop')
+		}
+		if (tk.yAxis == undefined) tk.yAxis = 'psi'
+		else if (tk.yAxis != 'psi' && tk.yAxis != 'medianReadCount') throw new Error('tk.yAxis not psi or medianReadCount')
+	}
 	if (tk.hiddentypes) {
 		// comma joined type strings to be hidden by default. the property will be assessed by legend and removed
 		if (typeof tk.hiddentypes != 'string') throw new Error('tk.hiddentypes not string')
@@ -349,6 +357,32 @@ function configPanel(tk, block) {
 				renderTk(null, tk, block)
 				block.block_setheight()
 			})
+	}
+
+	// y of the junctions of a track with PSI: their PSI or median read count
+	if (tk.psiJunctions) {
+		const row = holder.append('div').style('margin-bottom', '15px')
+		row.append('span').text('Y axis').style('margin-right', '10px')
+		const name = Math.random().toString()
+		for (const [value, label] of [
+			['psi', 'PSI'],
+			['medianReadCount', 'Median read count']
+		]) {
+			const id = Math.random().toString()
+			row
+				.append('input')
+				.attr('type', 'radio')
+				.attr('name', name)
+				.attr('id', id)
+				.property('checked', tk.yAxis == value)
+				.on('change', () => {
+					tk.yAxis = value
+					tk.tkconfigtip.hide()
+					// reloaded, so that the y axis and the y of every junction are set anew
+					loadTk(tk, block)
+				})
+			row.append('label').attr('for', id).style('margin-right', '10px').text(label)
+		}
 	}
 
 	// log scale of read count

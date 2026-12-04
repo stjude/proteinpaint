@@ -230,6 +230,7 @@ export function renderTk(data, tk, block) {
 	jug
 		.append('line')
 		.attr('stroke', d => d.color)
+		.attr('stroke-width', d => legWidth(d))
 		.attr('x1', d => set_leg_x1(d))
 		.attr('y2', jugDirection(tk) * tk.rows.jug.legheight)
 		.attr('stroke-opacity', lineopacity)
@@ -242,6 +243,7 @@ export function renderTk(data, tk, block) {
 	jug
 		.append('line')
 		.attr('stroke', d => d.color)
+		.attr('stroke-width', d => legWidth(d))
 		.attr('x2', d => set_leg_x2(d))
 		.attr('y1', jugDirection(tk) * tk.rows.jug.legheight)
 		.attr('stroke-opacity', lineopacity)
@@ -604,32 +606,31 @@ function j2block(j, block, viewpxwidth) {
 	return false
 }
 
-/* y of a junction, see tk.rows.jug.yAxisKey in renderTk() */
+/* y of a junction, see tk.rows.jug.yAxisKey in renderTk(); on the PSI axis, 0 for a junction without a PSI, one
+not in tk.psiJunctions[] */
 function yValue(j, tk) {
+	if (tk.rows.jug.yAxisKey == 'psi') return Number.isFinite(j.psi) ? j.psi : 0
 	return tk.rows.jug.yAxisKey ? j[tk.rows.jug.yAxisKey] : 0
 }
 
-/* y of junctions: median read count for junctions from the server
-for custom junctions, the first that every junction has of -log10 p, |ΔPSI| and median read count,
-otherwise none and all are at the bottom
+/* y of junctions: median read count for junctions from the server, or PSI for a track with tk.psiJunctions
+custom junctions are at their median read count when every junction has it, otherwise all are at the bottom
 */
 function getYAxisKey(data, tk) {
-	if (!tk.custom_data) return 'medianReadCount'
-	if (data.junctions.every(j => Number.isFinite(j.negLog10p))) return 'negLog10p'
-	if (data.junctions.every(j => Number.isFinite(j.absDeltaPsi))) return 'absDeltaPsi'
+	// a track with PSI may be at the PSI of the junctions, see tk.yAxis
+	if (!tk.custom_data) return tk.psiJunctions ? tk.yAxis : 'medianReadCount'
 	return Number.isFinite(data.maxReadCount) ? 'medianReadCount' : undefined
 }
 
-/* title of the y axis, to tell significance from effect size as junctions look the same with either; none for read count */
+/* title of the y axis, to tell PSI from read count; none for read count */
 function getYAxisTitle(yAxisKey) {
-	if (yAxisKey == 'negLog10p') return '-log10(p)'
-	if (yAxisKey == 'absDeltaPsi') return '|ΔPSI|'
+	if (yAxisKey == 'psi') return 'PSI'
 }
 
-/* top of the linear y axis: the largest |ΔPSI|, or 1 if all are 0; at least 1 for other values */
+/* top of the linear y axis: 1 for PSI, so that the tracks of two groups compare; at least 1 for read count */
 function getYDomainMax(yAxisKey, values) {
-	const max = Math.max(0, ...values)
-	return yAxisKey == 'absDeltaPsi' ? max || 1 : Math.max(1, max)
+	if (yAxisKey == 'psi') return 1
+	return Math.max(1, ...values)
 }
 
 /* top of the y range: a disc is centered at its value, so a disc less than its radius from the top of the axis
@@ -644,18 +645,18 @@ function setColor(tk) {
 	for (const j of tk.data) {
 		// remove prior color, as color may be reassigned by switching infoFilter and then calling renderTk()
 		delete j.color
-		// with tk.deltaPsiGroups, a junction with PSI of both groups is colored by the group with higher PSI
-		const d = tk.deltaPsiGroups && j.psi_case != null && j.psi_control != null ? j.psi_case - j.psi_control : 0
-		j.higherPsiIn = d > 0 ? 'case' : d < 0 ? 'control' : undefined
-		if (j.higherPsiIn) {
-			j.color = tk.deltaPsiGroups[j.higherPsiIn].color
-		} else if (tk.deltaPsiGroups || (tk.custom_data && !j.types.length)) {
+		if (tk.custom_data && !j.types.length) {
 			j.color = '#858585'
 		} else {
 			j.color = JTypes[j.types[0]]?.color
 			if (j.color == undefined) throw new Error('unknown j.type')
 		}
 	}
+}
+
+/* the legs of a junction with a PSI are as thick as it, as in a sashimi plot: 1px for 0 to 6px for 1 */
+function legWidth(j) {
+	return Number.isFinite(j.psi) ? 1 + 5 * j.psi : 1
 }
 
 function set_jug(d) {
@@ -949,13 +950,11 @@ function showOneJunction(j, tk, holder, block, isClickMenu = false) {
 				.text(JTypes[t]?.name || '?')
 		}
 	}
-	// optional fields of a custom junction
-	if (Number.isFinite(j.p)) table.addRow('p-value', roundValueAuto(j.p))
-	if ('psi_control' in j || 'psi_case' in j) {
-		const psi = v => (v == null ? 'NA' : roundValueAuto(v))
-		table.addRow(`PSI, ${tk.deltaPsiGroups?.control.name || 'control'}`, psi(j.psi_control))
-		table.addRow(`PSI, ${tk.deltaPsiGroups?.case.name || 'case'}`, psi(j.psi_case))
-		if (j.psi_control != null && j.psi_case != null) table.addRow('ΔPSI', roundValueAuto(j.psi_case - j.psi_control))
+	// a junction found in tk.psiJunctions[]: its PSI in the track's samples, and its intron's annotation
+	if ('psi' in j) {
+		table.addRow('PSI', j.psi == null ? 'NA' : roundValueAuto(j.psi))
+		if (j.events) table.addRow('Event', j.events)
+		if (j.splicing_class) table.addRow('Splicing class', j.splicing_class)
 	}
 	let samplesCell // shows the buttons of the term of the read count of each sample, when there are samples
 	if (Number.isFinite(j.medianReadCount)) {
