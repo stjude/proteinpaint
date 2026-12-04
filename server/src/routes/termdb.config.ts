@@ -20,6 +20,7 @@ import {
 	DNA_METHYLATION,
 	SSGSEA,
 	PSEUDOBULK,
+	LIGAND_RECEPTOR,
 	JUNCTION,
 	TERM_COLLECTION,
 	SINGLECELL_NUMERIC_VALUE
@@ -757,6 +758,8 @@ export function getDsAllowedTermTypes(ds) {
 			typeSet.add(SINGLECELL_NUMERIC_VALUE)
 		if (ds.queries.singleCell?.geneExpression) typeSet.add(SINGLECELL_GENE_EXPRESSION)
 		if (ds.queries.singleCell?.pseudobulk) typeSet.add(PSEUDOBULK)
+		// set with a matrix, which the values of a ligandReceptor term are read from
+		if (ds.queries.singleCell?.LR?.get) typeSet.add(LIGAND_RECEPTOR)
 	}
 	if (ds.cohort.termdb.termCollections?.length) typeSet.add(TERM_COLLECTION)
 	return [...typeSet]

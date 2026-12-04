@@ -1512,6 +1512,9 @@ export type SingleCellLR = {
 	/** added on init() when there is a matrix: the values of ligandReceptor terms by sample, as the getters
 	of the other numeric non-dictionary term types; term2sample2value is keyed by tw.$id */
 	get?: (param: any) => Promise<any>
+	/** added on init() when there is a matrix: the features of a feature type that the matrix has between two
+	cell groups, for choosing the feature of a ligandReceptor term */
+	listFeatures?: (featureType: LRFeatureType, source: string, target: string) => Promise<LRFeature[]>
 	/** added on init() when there is a matrix: sample types of the samples in the matrix files */
 	sampleTypes?: number[]
 	/** termdb sampleTypesByTerms{} filtered for those entries with sample types present in .sampleTypes[] */
@@ -1545,6 +1548,19 @@ export type LRInteraction = {
 	/** kind of signaling, e.g. 'Secreted Signaling', 'Cell-Cell Contact' */
 	annotation?: string
 	evidence?: string
+}
+
+/** a feature of a feature type between two cell groups: a row of the matrix of the feature type */
+export type LRFeature = {
+	/** an interaction id, a pathway name, or one of LRAggregateFeatures */
+	feature: string
+	/** of an interaction: its display label and its pathway */
+	name?: string
+	pathway?: string
+	/** number of samples of the matrix in which both cell groups were analysed */
+	samples: number
+	/** number of those samples in which the value is above 0, i.e. the feature is significant */
+	detected: number
 }
 
 export type SingleCellLRSampleData = {
