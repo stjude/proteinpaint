@@ -78,6 +78,23 @@ tape('getAuthStatus()', test => {
 	)
 	test.equal(getAuthStatus(true, true), 'Public access', 'should read Public access for a user with only public access')
 	test.equal(getAuthStatus(true, 'true' as any), 'You are signed in.', 'should only accept true for public access')
+	test.equal(
+		getAuthStatus(false, undefined, { error: 'Missing access' }),
+		'Missing access',
+		'should not prompt to sign in after a sign-in that was rejected for missing access'
+	)
+	for (const error of ['Invalid token', 'missing access', '', undefined]) {
+		test.equal(
+			getAuthStatus(false, undefined, { error }),
+			'Requires sign-in',
+			`should require sign-in after a sign-in that was rejected with error=${error}`
+		)
+	}
+	test.equal(
+		getAuthStatus(true, false, { error: 'Missing access' }),
+		'You are signed in.',
+		'should ignore the rejection for a signed-in user'
+	)
 	test.end()
 })
 

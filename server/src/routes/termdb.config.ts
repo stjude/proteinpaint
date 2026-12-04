@@ -804,6 +804,7 @@ type UserTabContent = {
 	msgs?: UserTabMsg[]
 	list?: { label: string; items: string[] }
 	isPublic?: boolean
+	tabLabel?: string
 }
 type UserTab = UserTabContent & { byCohort?: { [index: number]: UserTabContent } }
 
@@ -847,6 +848,7 @@ function sanitizeUserTabContent(content): UserTabContent | undefined {
 		if (items.length) userTab.list = { label: list.label, items }
 	}
 	if (content.isPublic === true) userTab.isPublic = true
+	if (isNonEmptyString(content.tabLabel)) userTab.tabLabel = content.tabLabel
 	return Object.keys(userTab).length ? userTab : undefined
 }
 

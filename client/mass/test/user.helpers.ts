@@ -10,7 +10,9 @@ export const jwtAuth = { route: 'termdb', type: 'jwt', headerKey: 'x-ds-access-t
 export const basicAuth = { route: 'termdb', type: 'basic', headerKey: 'x-ds-access-token' }
 
 /** Mock the app and vocabApi that MassUser uses. Does not make any server requests. */
-export function getMockApp(opts: { termdbConfig?: any; verified?: boolean; tokenMessage?: string } = {}) {
+export function getMockApp(
+	opts: { termdbConfig?: any; verified?: boolean; tokenMessage?: string; tokenPayload?: any } = {}
+) {
 	const calls = { errors: [] as any[], dispatched: [] as any[] }
 	const state: any = {
 		vocab: { dslabel: 'TermdbTest', genome: 'hg38-test' },
@@ -25,7 +27,8 @@ export function getMockApp(opts: { termdbConfig?: any; verified?: boolean; token
 		vocabApi: {
 			hasVerifiedToken: () => !!opts.verified,
 			mayGetAuthHeaders: async () => ({}),
-			tokenVerificationMessage: opts.tokenMessage
+			tokenVerificationMessage: opts.tokenMessage,
+			tokenVerificationPayload: opts.tokenPayload
 		}
 	}
 	return { app, state, calls }
@@ -37,6 +40,7 @@ export function getUser(
 		termdbConfig?: any
 		verified?: boolean
 		tokenMessage?: string
+		tokenPayload?: any
 		sessionDaysLeft?: number | null
 		sessionId?: string | null
 		savedSessions?: any
