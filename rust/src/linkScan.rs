@@ -14,6 +14,8 @@
 //   layers/<layer>/pair_region, pair_feature, pair_distance    the pairs to test, sorted by region
 //   layers/<layer>/pair_part, parts    optional: where the region of each pair lies for the feature's gene, as an
 //                                      index into the names of parts, such as "promoter" and "gene body"
+//   layers/<layer>/class, class_column optional: what each feature is, in the dataset's words (empty for a feature
+//                                      without one), and the name and the description of the column that shows it
 //
 // Per pair: the rank correlation, across the samples given, of the region's methylation and the feature, adjusted for
 // the covariates and for the methylation of the region's domain (a partial correlation; ranks, covariates and domain
@@ -32,6 +34,8 @@
 //   groups    two arrays of names: the scan is run in all of them, and each link also gets the difference between
 //             the groups (second minus first) of the region's methylation, adjusted for the flagged covariates, and
 //             of the feature, with a P and a Benjamini-Hochberg q over the links' regions and features
+//             Without groups, each link gets the difference of its feature in every group of samples that a
+//             covariate marks (one with the values 0 and 1 only, such as a subtype): groupDiffs
 //   fdr       default 0.05
 //   direction "negative" (the default), "positive" or "both"
 // Output, JSON on stdout: {samples, df, pairs, null_pairs, rho_threshold, null_at_threshold, fdr, links: [...],
@@ -66,6 +70,8 @@ const MIN_SAMPLES: usize = 20;
 const CHUNK: usize = 4096;
 /// group size up to which the rank-sum test is exact, as in DEanalysis.rs
 const EXACT_UP_TO: usize = 50;
+/// fewest samples in a group that a covariate marks, and outside it, for the group's difference to be given
+const MIN_MARKED: usize = 5;
 
 /// Two groups: the q of each link's region, in the links' order, and a feature's (difference, P, q) by its index
 type GroupStats = (Vec<f64>, HashMap<usize, (f64, f64, f64)>);
@@ -209,6 +215,18 @@ fn scan(p: &Value) -> Result<Value, String> {
     let feature_gene = strings(&file, &format!("{}/gene", g))?;
     let feature_chr = strings(&file, &format!("{}/chr", g))?;
     let feature_pos = ints(&file, &format!("{}/pos", g))?;
+    // what each feature is, with the column that shows it: only in a file that has them
+    let feature_class = strings(&file, &format!("{}/class", g)).ok();
+    let class_column = match &feature_class {
+        Some(c) => {
+            let column = strings(&file, &format!("{}/class_column", g))?;
+            if c.len() != feature_name.len() || column.len() != 2 {
+                return Err(format!("{}/class does not go with the features and class_column", g));
+            }
+            Some(column)
+        }
+        None => None,
+    };
     let bins = file
         .dataset("bins/beta")
         .and_then(|d| d.read_2d::<f32>())
@@ -435,6 +453,43 @@ fn scan(p: &Value) -> Result<Value, String> {
         Some((cand.iter().map(|c| region_q[&c.region]).collect(), by_feature))
     };
 
+    // ---- without two groups: each linked feature in the groups of samples that the covariates mark ----
+    let marked: Vec<(usize, Vec<u8>)> = if group.is_empty() {
+        cov_rows
+            .iter()
+            .enumerate()
+            .filter(|(_, c)| c.iter().all(|&v| v == 0.0 || v == 1.0))
+            .map(|(i, c)| (i, c.iter().map(|&v| v as u8).collect::<Vec<u8>>()))
+            .filter(|(_, m)| {
+                let inside = m.iter().filter(|&&v| v == 1).count();
+                inside >= MIN_MARKED && n - inside >= MIN_MARKED
+            })
+            .collect()
+    } else {
+        vec![]
+    };
+    let marked_diffs: HashMap<usize, Vec<Value>> = if marked.is_empty() {
+        HashMap::new()
+    } else {
+        let cov_names = strings(&file, "covariates/names")?;
+        let mut features: Vec<usize> = cand.iter().map(|c| c.feature).collect();
+        features.sort_unstable();
+        features.dedup();
+        let rows: Vec<&[f64]> = features.iter().map(|&f| feature_raw[f].as_slice()).collect();
+        let masks: Vec<&[u8]> = marked.iter().map(|(_, m)| m.as_slice()).collect();
+        features
+            .iter()
+            .zip(marked_differences(&rows, &masks))
+            .map(|(f, diffs)| {
+                let list = diffs
+                    .iter()
+                    .map(|&(k, diff, q)| json!({"group": cov_names[marked[k].0], "diff": diff, "q": q}))
+                    .collect();
+                (*f, list)
+            })
+            .collect()
+    };
+
     let links: Vec<Value> = cand
         .iter()
         .enumerate()
@@ -449,6 +504,12 @@ fn scan(p: &Value) -> Result<Value, String> {
             });
             if let (Some(i), Some(names)) = (c.part, &part_names) {
                 link["genePart"] = json!(names[i as usize]);
+            }
+            if let Some(class) = feature_class.as_ref().map(|v| &v[c.feature]).filter(|s| !s.is_empty()) {
+                link["featureClass"] = json!(class);
+            }
+            if let Some(diffs) = marked_diffs.get(&c.feature).filter(|d| !d.is_empty()) {
+                link["groupDiffs"] = json!(diffs);
             }
             if let Some((region_q, by_feature)) = &group_stats {
                 let (diff, p, q) = by_feature[&c.feature];
@@ -466,6 +527,9 @@ fn scan(p: &Value) -> Result<Value, String> {
         "samples": n, "df": df, "pairs": out.tested, "null_pairs": null_pairs,
         "rho_threshold": rho_threshold, "null_at_threshold": null_at, "fdr": fdr_at, "links": links
     });
+    if let Some(column) = class_column {
+        result["feature_class_column"] = json!({"label": column[0], "tooltip": column[1]});
+    }
     if want_positive {
         result["rho_threshold_positive"] = json!(rho_threshold_positive);
         result["null_at_threshold_positive"] = json!(null_at_positive);
@@ -670,6 +734,25 @@ fn group_difference(v: &[f64], group: &[u8]) -> (f64, f64) {
     (diff, wilcoxon_rank_sum_test(b, a, EXACT_UP_TO, 't', true))
 }
 
+/// Each row of values in each group of samples (1 for a sample in the group): the mean in the group minus the mean
+/// of the other samples, with the Benjamini-Hochberg q of its rank-sum P over every row and group. Per row: (index
+/// of the group, difference, q), without the groups that have too few values on a side to test.
+fn marked_differences(rows: &[&[f64]], groups: &[&[u8]]) -> Vec<Vec<(usize, f64, f64)>> {
+    let stats: Vec<(f64, f64)> = rows
+        .par_iter()
+        .flat_map_iter(|v| groups.iter().map(move |g| group_difference(v, g)))
+        .collect();
+    let q = bh_adjust(&stats.iter().map(|s| s.1).collect::<Vec<f64>>());
+    (0..rows.len())
+        .map(|r| {
+            (0..groups.len())
+                .map(|k| (k, stats[r * groups.len() + k].0, q[r * groups.len() + k]))
+                .filter(|x| x.2.is_finite())
+                .collect()
+        })
+        .collect()
+}
+
 /// k of 0..n, sorted, the same at every run (a fixed-seed xorshift and a partial shuffle): a scan gives the same
 /// links each time it is run on the same samples
 fn sample_indices(n: usize, k: usize) -> Vec<usize> {
@@ -729,6 +812,23 @@ mod tests {
         let design = DMatrix::from_fn(6, 3, |i, j| [1.0, group[i], cov[i]][j]);
         let y: Vec<f64> = (0..6).map(|i| 1.0 + 2.0 * group[i] + 3.0 * cov[i]).collect();
         assert!((group_effect(&y, &design).0 - 2.0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn a_row_differs_in_the_group_that_holds_its_high_values() {
+        let high_in_first: Vec<f64> = (0..12)
+            .map(|i| if i < 6 { 10.0 + i as f64 } else { (i - 6) as f64 })
+            .collect();
+        let flat: Vec<f64> = (0..12).map(|i| (i % 2) as f64).collect();
+        let first: Vec<u8> = (0..12).map(|i| (i < 6) as u8).collect();
+        let lone: Vec<u8> = (0..12).map(|i| (i == 0) as u8).collect();
+        let out = marked_differences(&[&high_in_first, &flat], &[&first, &lone]);
+        // the group of one sample cannot be tested: only the first group is given
+        assert_eq!(out[0].len(), 1);
+        let (k, diff, q) = out[0][0];
+        assert_eq!(k, 0);
+        assert!((diff - 10.0).abs() < 1e-9 && q < 0.05, "diff {} q {}", diff, q);
+        assert!(out[1][0].1.abs() < 1e-9 && out[1][0].2 > 0.5);
     }
 
     #[test]

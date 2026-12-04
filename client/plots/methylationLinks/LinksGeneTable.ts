@@ -19,6 +19,8 @@ export type LinksGeneTableOpts = {
 	linkedTo: string
 	/** names of the two groups, when each link has the difference between them */
 	groups?: string[]
+	/** the column of what a link's feature is (featureClass), when the links have it */
+	featureClass?: { label: string; tooltip: string }
 	/** what the score is, when it is not that of a correlation across the samples */
 	scoreIs?: string
 	/** css height beyond which the rows scroll */
@@ -53,6 +55,37 @@ function getColumns(opts: LinksGeneTableOpts): LinkColumn[] {
 			tooltip: 'Where the strongest region lies for the gene',
 			value: top => (top.genePart ? partText(top.genePart) : '')
 		},
+		!!opts.featureClass && {
+			label: opts.featureClass.label,
+			// short words of the dataset: on one line, the rows stay as high as the others
+			nowrap: true,
+			sortable: true,
+			filterable: true,
+			tooltip: opts.featureClass.tooltip,
+			value: top => top.featureClass || ''
+		},
+		...(opts.genes.some(g => g.links[0].differsIn)
+			? [
+					{
+						label: 'Differs most in',
+						nowrap: true,
+						sortable: true,
+						filterable: true,
+						tooltip:
+							`The group of samples, among those that the scan adjusts for, in which the ${opts.linkedTo} ` +
+							'differs from the other samples by the most. Empty when it differs in none (q of 0.05 or more)',
+						value: top => top.differsIn || ''
+					},
+					{
+						label: 'Difference there',
+						signed: true,
+						sortable: true,
+						filterable: true,
+						tooltip: `Mean ${opts.linkedTo} in that group, minus the mean in the other samples`,
+						value: top => top.differsInBy ?? ''
+					}
+			  ]
+			: []),
 		opts.genes.some(g => g.links[0].subsetSamples) && {
 			label: 'Samples in the subset',
 			sortable: true,

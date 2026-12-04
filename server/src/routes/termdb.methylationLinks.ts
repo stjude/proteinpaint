@@ -210,6 +210,18 @@ export function higherIn(l: {
 	return l.featureDiff > 0 ? 'second' : 'first'
 }
 
+/** Of the groups of samples that a scan gives a link's feature in, each with the difference from the other samples
+ * and its q: the one that differs (q under groupDifferenceQ) by the most. Nothing when none differs. */
+export function mostDifferentGroup(
+	diffs?: { group: string; diff: number; q: number }[]
+): { differsIn: string; differsInBy: number } | undefined {
+	let top: { group: string; diff: number } | undefined
+	for (const d of diffs || []) {
+		if (d.q < groupDifferenceQ && (!top || Math.abs(d.diff) > Math.abs(top.diff))) top = d
+	}
+	return top && { differsIn: top.group, differsInBy: top.diff }
+}
+
 /* ---- a new scan, on request ---- */
 
 /** The links that a scan of the genome finds in the request's samples: those of its cohort (all of the scan file's
@@ -248,6 +260,8 @@ async function scanLinks(q: MethylationLinksRequest, ds: any, scan?: { file: str
 		...(l.genePart ? { genePart: l.genePart } : {}),
 		// the same as the gene in a layer of genes
 		...(l.feature != l.gene ? { feature: l.feature } : {}),
+		...(l.featureClass ? { featureClass: l.featureClass } : {}),
+		...mostDifferentGroup(l.groupDiffs),
 		...(q.groups ? { methDiff: l.methDiff, methQ: l.methQ, featureDiff: l.featureDiff, featureQ: l.featureQ } : {}),
 		...(q.groups && higherIn(l) ? { higherIn: higherIn(l) } : {})
 	}))
@@ -255,6 +269,7 @@ async function scanLinks(q: MethylationLinksRequest, ds: any, scan?: { file: str
 		links,
 		scan: {
 			...{ layer, samples: out.samples as number, pairs: out.pairs as number, fdr: out.fdr as number },
+			...(out.feature_class_column ? { featureClass: out.feature_class_column } : {}),
 			...(q.groups ? { groups: q.groups.map((g, i) => ({ name: g.name, samples: out.group_sizes[i] as number })) } : {})
 		}
 	}

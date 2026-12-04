@@ -206,6 +206,8 @@ class MethylationLinks extends PlotBase implements RxComponent {
 	/** of the links that are drawn: what a region is linked to, in words, and the names of the two groups, if any */
 	linkedTo = 'gene expression'
 	groupNames?: string[]
+	/** the column of what a link's feature is, when the scan gives one */
+	featureClass?: { label: string; tooltip: string }
 	/** the place whose button over the plot was pressed, until the buttons are drawn again */
 	partPressed?: string
 	/** the links are those that a few samples carry */
@@ -417,6 +419,7 @@ class MethylationLinks extends PlotBase implements RxComponent {
 		// a link of a subset has the differences that a link of two groups has: of the subset minus the other samples
 		this.subset = !groups && view == subsetView
 		this.groupNames = this.subset ? subsetSides : data.scan?.groups?.map(g => g.name)
+		this.featureClass = data.scan?.featureClass
 		this.dom.cohort.text(
 			this.subset
 				? subsetText(this.linkedTo, filtered)
@@ -577,6 +580,7 @@ class MethylationLinks extends PlotBase implements RxComponent {
 			genes: this.genes,
 			linkedTo: this.linkedTo,
 			groups: this.groupNames,
+			featureClass: this.featureClass,
 			scoreIs: this.subset ? subsetScoreIs(this.linkedTo) : undefined,
 			// down to the plot's axis label
 			maxHeight: `${plotHeight + 100}px`,
