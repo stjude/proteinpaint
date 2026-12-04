@@ -8,6 +8,7 @@ Features:
 - Differential cell-cell communication: two sample groups of the groups tab can be compared by a rank-sum test of each ligand-receptor feature (an interaction, a pathway, or the totals) between the cell groups of a sample, on a dataset with ligand-receptor matrices (ds.queries.singleCell.LR). The volcano has controls for the feature type, the level of the cell groups, the sender and the receiver, and a dot opens the violin or box plot of its feature by the two groups
 - Cell-cell communication variables: the variable search has a "Cell-Cell Communication" tab on a dataset with ligand-receptor matrices (ds.queries.singleCell.LR). A sender, a receiver and a feature type list the pathways, interactions or totals between the two cell groups, with the number of samples in which each is detected, and choosing one makes a variable for summary, scatter and survival plots, the sample matrix, the facet table, regression, data download and filters
 - Sample view shows a tile for each term collection of a dataset, numeric or categorical, in place of the mutation signature tile
+- Mass nav: the user tab of a dataset that requires authorization is labeled ACCESS/SESSION, so that it names the session options, and its middle row shows the access of the user: the phrase from the dataset, or the sign-in status. A dataset no longer sets the rows of this tab
 
 
 ## 2.233.0

@@ -1,2 +1,1 @@
-Features:
-- Mass nav: the user tab of a dataset that requires authorization is labeled ACCESS/SESSION, so that it names the session options, and its middle row shows the access of the user: the phrase from the dataset, or the sign-in status. A dataset no longer sets the rows of this tab
+
