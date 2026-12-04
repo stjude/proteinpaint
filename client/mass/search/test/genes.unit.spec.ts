@@ -32,7 +32,8 @@ const noTypes = {
 	snvindel: false,
 	cnv: false,
 	svfusion: false,
-	genomeBrowser: false
+	genomeBrowser: false,
+	junction: false
 }
 const coord = { chr: 'chr17', start: 1, stop: 2 }
 function geneRow(dataTypes: Partial<typeof noTypes>, c: typeof coord | null = coord): GeneRow {
@@ -94,6 +95,40 @@ tape('init() browser buttons follow gbRestrictMode', t => {
 	t.deepEqual(labels(), ['Summary', 'Protein view', 'Genome view'], 'both views')
 	t.deepEqual(labels('protein'), ['Summary', 'Protein view'], 'protein only')
 	t.deepEqual(labels('genomic'), ['Summary', 'Genome view'], 'genomic only')
+	t.end()
+})
+
+tape('splice junction button needs junction data in the dataset and the gene, and a genomic view', t => {
+	const cfg = (queries: any) => ({ allowedTermTypes: [], queries })
+	const row = geneRow({ junction: true })
+	t.equal(includeResult(cfg({ junction: {} })), true, 'junction data alone is gene data')
+	t.equal(hasAnyGeneAction({ ...noTypes, junction: true }), true)
+	t.deepEqual(labelsFor(makeHandler(cfg({ junction: {} })), row), ['Splice junctions'])
+	t.deepEqual(labelsFor(makeHandler(cfg({})), row), [], 'dataset without junction data')
+	t.deepEqual(labelsFor(makeHandler(cfg({ junction: {} })), geneRow({})), [], 'gene without junction data')
+	t.deepEqual(labelsFor(makeHandler(cfg({ junction: {} })), geneRow({ junction: true }, null)), [], 'no coordinate')
+	t.deepEqual(
+		labelsFor(makeHandler(cfg({ junction: {}, gbRestrictMode: 'protein' })), row),
+		[],
+		'protein-only browser has no region view'
+	)
+	t.deepEqual(
+		labelsFor(
+			makeHandler(cfg({ junction: {}, snvindel: {}, gbRestrictMode: 'genomic' })),
+			geneRow({ junction: true, snvindel: true })
+		),
+		['Genome view', 'Splice junctions'],
+		'alongside mutation buttons'
+	)
+	t.end()
+})
+
+tape('splice junction button launches the junction view at the gene coordinate', async t => {
+	const h = makeHandler({ queries: { junction: {} } })
+	const action = h.categoriesFor(geneRow({ junction: true }))[0].actions[0]
+	let launched: any
+	await action.run(h, { launcher: { launchJunctionView: c => (launched = c) } } as any, geneRow({ junction: true }))
+	t.deepEqual(launched, coord)
 	t.end()
 })
 
