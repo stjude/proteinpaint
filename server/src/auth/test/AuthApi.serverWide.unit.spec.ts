@@ -244,7 +244,7 @@ tape('server-wide middleware: accepts a session that was established for the req
 	await app.routes['/jwt-status'].post(loginReq, loginRes)
 	test.equal(loginRes.sentData?.status, 'ok', 'should log in to the dataset')
 	const cookies = loginRes.cookies
-	test.ok(Object.keys(cookies).length, 'should set a session cookie')
+	test.ok(Object.keys(cookies).length, 'should set a embedder cookie')
 
 	test.ok(
 		check(middleware, { query: { dslabel }, cookies }).nextCalled,

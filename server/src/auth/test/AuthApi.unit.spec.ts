@@ -22,7 +22,7 @@ function makeShapedCred(overrides: any = {}) {
 		headerKey,
 		authRoute: '/jwt-status',
 		route: 'termdb',
-		cookieId: headerKey,
+		embedderCookie: headerKey,
 		dslabel,
 		...overrides
 	}
@@ -243,8 +243,8 @@ tape(
 		)
 		const { authApi, app } = await makeAuthApiWithRoutes({}, genomes)
 
-		// Establish a session via /jwt-status and capture the session cookie (same pattern as the getDsAuth test)
-		let capturedSessionCookieId = ''
+		// Establish a session via /jwt-status and capture the embedder cookie (same pattern as the getDsAuth test)
+		let capturedEmbedderCookieId = ''
 		let capturedSessionId = ''
 		await new Promise<void>(resolve => {
 			const req = {
@@ -261,7 +261,7 @@ tape(
 				header(key: string, val: string) {
 					if (key === 'Set-Cookie') {
 						const parts = val.split(';')[0].split('=')
-						capturedSessionCookieId = parts[0]
+						capturedEmbedderCookieId = parts[0]
 						capturedSessionId = parts[1]
 					}
 				},
@@ -276,7 +276,7 @@ tape(
 			query: { embedder, dslabel },
 			headers: {},
 			path: '/termdb/sampleScatter',
-			cookies: { [capturedSessionCookieId]: capturedSessionId }
+			cookies: { [capturedEmbedderCookieId]: capturedSessionId }
 		}
 		test.equal(
 			authApi.canDisplaySampleIds(req, ds as any),
@@ -318,8 +318,8 @@ tape('AuthApi.canDisplaySampleIds: allows a logged-in request on the exact /term
 	)
 	const { authApi, app } = await makeAuthApiWithRoutes({}, genomes)
 
-	// Establish a session via /jwt-status and capture the session cookie (same pattern as the getDsAuth test)
-	let capturedSessionCookieId = ''
+	// Establish a session via /jwt-status and capture the embedder cookie (same pattern as the getDsAuth test)
+	let capturedEmbedderCookieId = ''
 	let capturedSessionId = ''
 	await new Promise<void>(resolve => {
 		const req = {
@@ -336,7 +336,7 @@ tape('AuthApi.canDisplaySampleIds: allows a logged-in request on the exact /term
 			header(key: string, val: string) {
 				if (key === 'Set-Cookie') {
 					const parts = val.split(';')[0].split('=')
-					capturedSessionCookieId = parts[0]
+					capturedEmbedderCookieId = parts[0]
 					capturedSessionId = parts[1]
 				}
 			},
@@ -351,7 +351,7 @@ tape('AuthApi.canDisplaySampleIds: allows a logged-in request on the exact /term
 		query: { embedder, dslabel },
 		headers: {},
 		path: '/termdb/matrix',
-		cookies: { [capturedSessionCookieId]: capturedSessionId }
+		cookies: { [capturedEmbedderCookieId]: capturedSessionId }
 	}
 	test.equal(
 		authApi.canDisplaySampleIds(req, ds as any),
@@ -565,8 +565,8 @@ tape('AuthApi.getDsAuth: shows insession=true after session is established', asy
 	)
 	const { authApi, app } = await makeAuthApiWithRoutes({}, genomes)
 
-	// Establish a session via /jwt-status and capture the session cookie
-	let capturedSessionCookieId = ''
+	// Establish a session via /jwt-status and capture the embedder cookie
+	let capturedEmbedderCookieId = ''
 	let capturedSessionId = ''
 	await new Promise<void>(resolve => {
 		const req = {
@@ -583,7 +583,7 @@ tape('AuthApi.getDsAuth: shows insession=true after session is established', asy
 			header(key: string, val: string) {
 				if (key === 'Set-Cookie') {
 					const parts = val.split(';')[0].split('=')
-					capturedSessionCookieId = parts[0]
+					capturedEmbedderCookieId = parts[0]
 					capturedSessionId = parts[1]
 				}
 			},
@@ -593,11 +593,11 @@ tape('AuthApi.getDsAuth: shows insession=true after session is established', asy
 	})
 	await sleep(50)
 
-	// getDsAuth needs the session cookie to find the active session
+	// getDsAuth needs the embedder cookie to find the active session
 	const req = {
 		query: { embedder },
 		headers: {},
-		cookies: { [capturedSessionCookieId]: capturedSessionId },
+		cookies: { [capturedEmbedderCookieId]: capturedSessionId },
 		get: () => embedder
 	}
 	const result = authApi.getDsAuth(req)
@@ -694,7 +694,7 @@ tape('AuthApi.getNonsensitiveInfo: returns clientAuthResult from active session'
 	const { authApi, app } = await makeAuthApiWithRoutes()
 
 	// Establish a session
-	let sessionCookieId = ''
+	let sessionEmbedderId = ''
 	let sessionId = ''
 	await new Promise<void>(resolve => {
 		const req = {
@@ -711,7 +711,7 @@ tape('AuthApi.getNonsensitiveInfo: returns clientAuthResult from active session'
 			header(_key: string, val: string) {
 				if (_key === 'Set-Cookie') {
 					const parts = val.split(';')[0].split('=')
-					sessionCookieId = parts[0]
+					sessionEmbedderId = parts[0]
 					sessionId = parts[1]
 				}
 			},
@@ -724,7 +724,7 @@ tape('AuthApi.getNonsensitiveInfo: returns clientAuthResult from active session'
 	const req = {
 		query: { dslabel, embedder },
 		headers: {},
-		cookies: { [sessionCookieId]: sessionId }
+		cookies: { [sessionEmbedderId]: sessionId }
 	}
 	const result = authApi.getNonsensitiveInfo(req as any)
 	test.deepEqual(result.clientAuthResult, clientAuthResult, 'should return clientAuthResult from active session')
@@ -788,7 +788,7 @@ tape('AuthApi.getNonsensitiveInfo: returns clientAuthResult for glob dslabel and
 	const query = { dslabel: 'realDs1', embedder: 'portal.example.org' }
 
 	// establish a session
-	let sessionCookieId = ''
+	let sessionEmbedderId = ''
 	let sessionId = ''
 	await new Promise<void>(resolve => {
 		const req = { query, headers: { [headerKey]: loginToken }, path: '/jwt-status', ip: '127.0.0.1', cookies: {} }
@@ -797,7 +797,7 @@ tape('AuthApi.getNonsensitiveInfo: returns clientAuthResult for glob dslabel and
 				resolve()
 			},
 			header(_key: string, val: string) {
-				if (_key === 'Set-Cookie') [sessionCookieId, sessionId] = val.split(';')[0].split('=')
+				if (_key === 'Set-Cookie') [sessionEmbedderId, sessionId] = val.split(';')[0].split('=')
 			},
 			status() {}
 		}
@@ -806,7 +806,7 @@ tape('AuthApi.getNonsensitiveInfo: returns clientAuthResult for glob dslabel and
 	await sleep(50)
 
 	test.ok(sessionId, 'should establish a session for glob-matched dslabel and embedder keys')
-	const req = { query, headers: {}, cookies: { [sessionCookieId]: sessionId } }
+	const req = { query, headers: {}, cookies: { [sessionEmbedderId]: sessionId } }
 	test.deepEqual(
 		authApi.getNonsensitiveInfo(req as any).clientAuthResult,
 		clientAuthResult,
@@ -854,7 +854,7 @@ tape('AuthApi.getRequiredCredForDsEmbedder: matches wildcard embedder pattern', 
 	const creds: any = {
 		[dslabel]: {
 			termdb: {
-				'*': makeShapedCred({ cookieId: 'wildcard-cookie' })
+				'*': makeShapedCred({ embedderCookie: 'wildcard-cookie' })
 			}
 		}
 	}
@@ -1042,7 +1042,7 @@ tape('AuthApi.getUserDatasets: returns the login jwt datasets of an active sessi
 	test.deepEqual(authApi.getUserDatasets(loggedOutReq, ds), [], 'should return an empty array without a session')
 
 	const postJwtStatus = async (token: string) => {
-		let sessionCookie = ['', '']
+		let embedderCookie = ['', '']
 		const response: any = await new Promise(resolve => {
 			const req = {
 				query: { embedder, dslabel },
@@ -1054,7 +1054,7 @@ tape('AuthApi.getUserDatasets: returns the login jwt datasets of an active sessi
 			const res = {
 				send: resolve,
 				header(key: string, val: string) {
-					if (key === 'Set-Cookie') sessionCookie = val.split(';')[0].split('=')
+					if (key === 'Set-Cookie') embedderCookie = val.split(';')[0].split('=')
 				},
 				status() {}
 			}
@@ -1064,7 +1064,7 @@ tape('AuthApi.getUserDatasets: returns the login jwt datasets of an active sessi
 			query: { embedder, dslabel },
 			headers: {},
 			path: '/termdb/violinBox',
-			cookies: { [sessionCookie[0]]: sessionCookie[1] }
+			cookies: { [embedderCookie[0]]: embedderCookie[1] }
 		}
 		const bearerReq = {
 			query: { embedder, dslabel },
@@ -1083,7 +1083,7 @@ tape('AuthApi.getUserDatasets: returns the login jwt datasets of an active sessi
 	test.deepEqual(
 		authApi.getUserDatasets(login.cookieReq, ds),
 		expected,
-		'should return the string entries of the login jwt datasets for a session cookie'
+		'should return the string entries of the login jwt datasets for a embedder cookie'
 	)
 
 	// simulate another server process, which tracks the session from the signed session jwt
@@ -1100,7 +1100,7 @@ tape('AuthApi.getUserDatasets: returns the login jwt datasets of an active sessi
 	test.deepEqual(
 		authApi.getUserDatasets(refresh.cookieReq, ds),
 		expected,
-		'should keep the login jwt datasets for a session cookie after a refresh'
+		'should keep the login jwt datasets for a embedder cookie after a refresh'
 	)
 	const { authApi: authApi3 } = await makeAuthApiWithRoutes({ dsnames }, genomes)
 	test.deepEqual(

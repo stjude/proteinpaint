@@ -214,7 +214,8 @@ export async function validateDsCredentials(creds: ServerConfigDsCredentials, ge
 					throw `dsCredentials[${dslabel}][${serverRoute}][${embedderHost}].jwtAlgorithms is only supported for type: 'jwt'`
 				cred.dslabel = dslabel
 				cred.route = serverRoute
-				cred.cookieId = (serverRoute == 'termdb' && cred.headerKey) || `${dslabel}-${serverRoute}-${embedderHost}-Id`
+				cred.embedderCookie =
+					(serverRoute == 'termdb' && cred.headerKey) || `${dslabel}-${serverRoute}-${embedderHost}-embedder-cookie`
 
 				if (cred.looseIpCheck) {
 					// convert to cred.ipCheck property, see checkIPaddress() function below for logic

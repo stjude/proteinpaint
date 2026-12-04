@@ -184,7 +184,7 @@ export class Vocab {
 		const headers = {}
 		// TODO: may remove custom header later, after extensive testing that nothing would break in prod
 		if (auth.headerKey && typeof this.verifiedToken == 'string') headers[auth.headerKey] = this.verifiedToken
-		// in cases where CORS prevents an http-domain based session cookie from being passed to the PP server,
+		// in cases where CORS prevents an http-domain based embedder cookie from being passed to the PP server,
 		// then this header will be used by the PP server
 		if (this.sessionId) headers['x-sjppds-sessionid'] = this.sessionId
 		// may use a saved jwt to verify against a random server process in a farm;

@@ -25,7 +25,7 @@ function makeShapedCred(overrides: any = {}) {
 		headerKey,
 		authRoute: '/jwt-status',
 		route: 'termdb',
-		cookieId: headerKey,
+		embedderCookie: headerKey,
 		dslabel,
 		...overrides
 	}
@@ -378,7 +378,7 @@ tape('middleware: valid session - calls next() and updates session time', async 
 	const req: any = {
 		query: { dslabel, embedder },
 		path: '/termdb/matrix',
-		// The session cookie key is 'x-ds-access-token' (cred.cookieId)
+		// The embedder cookie key is 'x-ds-access-token' (cred.embedderCookie)
 		cookies: { [headerKey]: sessionId },
 		headers: {},
 		ip: '127.0.0.1'
@@ -398,7 +398,7 @@ tape('middleware: valid session - calls next() and updates session time', async 
 
 tape('middleware: an inherited-name session id resolves to no session (401)', function (test) {
 	test.timeoutAfter(1000)
-	// The session id is request-controlled (here via the session cookie), so an id colliding with an
+	// The session id is request-controlled (here via the embedder cookie), so an id colliding with an
 	// Object.prototype member must never resolve an inherited value into a live session at the
 	// middleware read (~L86), even though a real session already populates the dslabel's Map.
 	const inheritedIds = ['__proto__', 'constructor', 'toString']

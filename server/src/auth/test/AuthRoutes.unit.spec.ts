@@ -27,7 +27,7 @@ function makeJwtCred(overrides: any = {}) {
 		headerKey,
 		authRoute: '/jwt-status',
 		route: 'termdb',
-		cookieId: headerKey,
+		embedderCookie: headerKey,
 		dslabel,
 		...overrides
 	}
@@ -42,7 +42,7 @@ function makeBasicCred(overrides: any = {}) {
 		headerKey,
 		authRoute: '/dslogin',
 		route: '/**',
-		cookieId: headerKey,
+		embedderCookie: headerKey,
 		dslabel,
 		password,
 		...overrides
@@ -294,7 +294,7 @@ tape('/dslogin: returns ok with jwt on successful basic login', async function (
 // POST /dslogout
 // ─────────────────────────────────────────
 
-tape('/dslogout: returns 401 when no session cookie is present', async function (test) {
+tape('/dslogout: returns 401 when no embedder cookie is present', async function (test) {
 	test.timeoutAfter(500)
 	test.plan(2)
 
@@ -304,12 +304,12 @@ tape('/dslogout: returns 401 when no session cookie is present', async function 
 		query: { dslabel, embedder },
 		path: '/dslogout',
 		headers: {},
-		cookies: {} // no session cookie
+		cookies: {} // no embedder cookie
 	}
 	const res = makeMockRes()
 
 	await app.routes['/dslogout'].post(req, res)
-	test.equal(res.statusCode, 401, 'should set 401 when no session cookie')
+	test.equal(res.statusCode, 401, 'should set 401 when no embedder cookie')
 	test.ok(res.sentData?.error, 'should send an error message')
 	test.end()
 })
@@ -358,7 +358,7 @@ tape('/dslogout: deletes session and clears cookie on valid logout', async funct
 	test.equal(res.sentData?.status, 'ok', 'should return ok status on successful logout')
 	test.equal(res.statusCode, 200, 'should return 200 status')
 	test.equal(auth.sessions.get(dslabel)?.get(sessionId), undefined, 'should remove session from auth.sessions')
-	test.ok(res.headers['Set-Cookie']?.includes(`${headerKey}=;`), 'should clear the session cookie')
+	test.ok(res.headers['Set-Cookie']?.includes(`${headerKey}=;`), 'should clear the embedder cookie')
 	test.end()
 })
 
@@ -452,7 +452,7 @@ tape('/dslogout: deletes the session for a termdb-scoped credential', async func
 	await app.routes['/dslogout'].post(req, res)
 	test.equal(res.sentData?.status, 'ok', 'should return ok')
 	test.equal(auth.sessions.get(dslabel)?.get(sessionId), undefined, 'should remove the session')
-	test.ok(res.headers['Set-Cookie']?.includes(`${headerKey}=;`), 'should clear the session cookie')
+	test.ok(res.headers['Set-Cookie']?.includes(`${headerKey}=;`), 'should clear the embedder cookie')
 	test.end()
 })
 
@@ -476,7 +476,7 @@ tape('/dslogout: clears the cookie using the resolved credential', async functio
 	await app.routes['/dslogout'].post(req, res)
 	test.equal(res.sentData?.status, 'ok', 'should return ok')
 	test.equal(auth.sessions.get(dslabel)?.get(sessionId), undefined, 'should remove the session')
-	test.ok(res.headers['Set-Cookie']?.includes(`${headerKey}=;`), 'should clear the session cookie')
+	test.ok(res.headers['Set-Cookie']?.includes(`${headerKey}=;`), 'should clear the embedder cookie')
 	test.end()
 })
 
@@ -633,8 +633,8 @@ tape(
 		const creds: any = {
 			[dslabel]: {
 				'/**': {
-					'sitea.com': makeBasicCred({ cookieId: 'cookie-a' }),
-					'siteb.com': makeBasicCred({ cookieId: 'cookie-b' })
+					'sitea.com': makeBasicCred({ embedderCookie: 'cookie-a' }),
+					'siteb.com': makeBasicCred({ embedderCookie: 'cookie-b' })
 				}
 			}
 		}
@@ -666,8 +666,8 @@ tape("/dslogout: validates against the session's own stored configuration", asyn
 	const creds: any = {
 		[dslabel]: {
 			'/**': {
-				'sitea.com': makeBasicCred({ cookieId: sharedCookieId }),
-				'siteb.com': makeBasicCred({ cookieId: sharedCookieId })
+				'sitea.com': makeBasicCred({ embedderCookie: sharedCookieId }),
+				'siteb.com': makeBasicCred({ embedderCookie: sharedCookieId })
 			}
 		}
 	}
@@ -836,12 +836,12 @@ tape('/dslogout: accepts a request when the host value includes a matching port'
 	test.end()
 })
 
-tape('/dslogout: finds the session cookie under a customized name', async function (test) {
+tape('/dslogout: finds the embedder cookie under a customized name', async function (test) {
 	test.timeoutAfter(500)
 	test.plan(2)
 
 	const customCookieId = 'custom-cookie-name'
-	const creds: any = { [dslabel]: { '/**': { 'sitea.com': makeBasicCred({ cookieId: customCookieId }) } } }
+	const creds: any = { [dslabel]: { '/**': { 'sitea.com': makeBasicCred({ embedderCookie: customCookieId }) } } }
 	const auth = new Auth(creds, {}, {}, { port: 3000 })
 	const sessionId = 'test-logout-origin-fallback-session-id'
 	auth.sessions.set(dslabel, new Map([[sessionId, { time: Date.now(), ip: '127.0.0.1' }]]))
@@ -869,7 +869,7 @@ tape('/dslogout: prefers the more specific configuration match', async function 
 	const creds: any = {
 		[dslabel]: {
 			'/**': {
-				'sitea.com': makeBasicCred({ cookieId: wildcardTestCookieId }),
+				'sitea.com': makeBasicCred({ embedderCookie: wildcardTestCookieId }),
 				'*': { type: 'forbidden', dslabel, route: '/**' }
 			}
 		}
@@ -1138,12 +1138,12 @@ tape('/authorizedActions: appends action to file and returns ok', async function
 	test.end()
 })
 
-tape('/authorizedActions: finds the session cookie under a customized name', async function (test) {
+tape('/authorizedActions: finds the embedder cookie under a customized name', async function (test) {
 	test.timeoutAfter(500)
 	test.plan(2)
 
 	const customCookieId = 'custom-cookie-name'
-	const auth = makeAuthWithJwt({ cookieId: customCookieId })
+	const auth = makeAuthWithJwt({ embedderCookie: customCookieId })
 	const sessionId = 'test-action-custom-cookie-session-id'
 	auth.sessions.set(dslabel, new Map([[sessionId, { time: Date.now(), ip: '127.0.0.1', email: 'user@test.com' }]]))
 

@@ -390,7 +390,7 @@ export function getCacheControl(path, responseMaxAge, isPrivate = false) {
 	// immutable response before expiration, client must revalidate after max-age;
 	// by convention, any path that has a dot will be treated as
 	// a static file and not handled here with cache-control.
-	// private: a route response can depend on the request credentials, such as a session cookie,
+	// private: a route response can depend on the request credentials, such as a embedder cookie,
 	// so only the browser cache of the requester may store it, and not a shared cache
 	if (!path.includes('.')) return `private, max-age=${responseMaxAge || 1}, immutable`
 }

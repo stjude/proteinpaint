@@ -34,7 +34,7 @@ function makeProtectedAuthApi(dslabel: string) {
 					headerKey: 'x-ds-access-token',
 					authRoute: '/jwt-status',
 					route: 'termdb',
-					cookieId: 'x-ds-access-token',
+					embedderCookie: 'x-ds-access-token',
 					dslabel
 				}
 			}

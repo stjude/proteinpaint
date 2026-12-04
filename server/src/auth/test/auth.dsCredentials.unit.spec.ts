@@ -455,7 +455,7 @@ tape('validateDsCredentials: unknown type throws an error', async function (test
 	test.end()
 })
 
-tape('validateDsCredentials: cookieId is set from headerKey for termdb route', async function (test) {
+tape('validateDsCredentials: embedderCookie is set from headerKey for termdb route', async function (test) {
 	test.timeoutAfter(500)
 	test.plan(1)
 
@@ -472,33 +472,36 @@ tape('validateDsCredentials: cookieId is set from headerKey for termdb route', a
 	}
 	await validateDsCredentials(creds, { hg38: { datasets: { testDs: {} } } })
 	const cred = creds.testDs.termdb['*']
-	test.equal(cred.cookieId, 'custom-header-key', 'should use headerKey as cookieId for termdb route')
+	test.equal(cred.embedderCookie, 'custom-header-key', 'should use headerKey as embedderCookie for termdb route')
 	test.end()
 })
 
-tape('validateDsCredentials: cookieId uses dslabel+route+embedder pattern for non-termdb route', async function (test) {
-	test.timeoutAfter(500)
-	test.plan(1)
+tape(
+	'validateDsCredentials: embedderCookie uses dslabel+route+embedder pattern for non-termdb route',
+	async function (test) {
+		test.timeoutAfter(500)
+		test.plan(1)
 
-	const creds: any = {
-		myDs: {
-			burden: {
-				myEmbedder: {
-					type: 'basic',
-					password: 'test' // pragma: allowlist secret
+		const creds: any = {
+			myDs: {
+				burden: {
+					myEmbedder: {
+						type: 'basic',
+						password: 'test' // pragma: allowlist secret
+					}
 				}
 			}
 		}
+		await validateDsCredentials(creds, { hg38: { datasets: { myDs: {} } } })
+		const cred = creds.myDs.burden['myEmbedder']
+		test.equal(
+			cred.embedderCookie,
+			'myDs-burden-myEmbedder-embedder-cookie',
+			'should set embedderCookie from dslabel+route+embedder for non-termdb route'
+		)
+		test.end()
 	}
-	await validateDsCredentials(creds, { hg38: { datasets: { myDs: {} } } })
-	const cred = creds.myDs.burden['myEmbedder']
-	test.equal(
-		cred.cookieId,
-		'myDs-burden-myEmbedder-Id',
-		'should set cookieId from dslabel+route+embedder for non-termdb route'
-	)
-	test.end()
-})
+)
 
 tape('validateDsCredentials: legacy type=login is reshaped correctly', async function (test) {
 	test.timeoutAfter(500)

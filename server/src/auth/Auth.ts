@@ -454,7 +454,7 @@ export class Auth {
 		// TODO: should deprecate session tracking by cookie and custom http header field,
 		// and rely exclusively on jwt from headers.authorization
 		return (
-			req.cookies?.[`${cred?.cookieId}`] ||
+			req.cookies?.[`${cred?.embedderCookie}`] ||
 			req.cookies?.[`${req.query.dslabel}SessionId`] ||
 			req.cookies?.[`x-ds-access-token`] ||
 			req.headers?.['x-sjppds-sessionid'] ||
@@ -509,7 +509,7 @@ export class Auth {
 			getOrCreateDslabelSessions(sessions, q.dslabel).set(id, payload)
 			if (!cred.cookieMode || cred.cookieMode == 'set-cookie') {
 				// For basic/password login that protects all routes (including /genomes),
-				// must use session cookie, since it's not practical for the client dofetch code
+				// must use embedder cookie, since it's not practical for the client dofetch code
 				// to always add a header.authorization or other custom http header field to
 				// every request. Also, different cookie IDs are submitted all at once, so the
 				// auth middleware or active server route handler can pick which cookie/header to use.
@@ -517,12 +517,12 @@ export class Auth {
 				// for the current requested data route that's being served, and it may not always
 				// be clear which specific session/token data to include in the client request.
 				//
-				// IMPORTANT: Session cookies only work when the proteinpaint server and client
+				// IMPORTANT: Embedder cookies only work when the proteinpaint server and client
 				// bundle are cohosted within the same embedder host/domain, otherwise CORS security
 				// will typically strip the 3rd-party PP cookie. TODO: Fix this if password-login
 				// is required for external embedders, otherwise just use jwt which already works.
 				//
-				res.header('Set-Cookie', `${cred.cookieId}=${id}; HttpOnly; SameSite=None; Secure`)
+				res.header('Set-Cookie', `${cred.embedderCookie}=${id}; HttpOnly; SameSite=None; Secure`)
 			}
 			return jwt
 		} catch (e) {

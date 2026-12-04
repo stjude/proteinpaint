@@ -237,7 +237,7 @@ export class AuthApi implements AuthInterface {
 				const query = Object.assign({}, req.query, { dslabel })
 				// path must be included: getSessionId -> mayAddSessionFromJwt matches
 				// req.path against cred.route, and without it the bearer-jwt branch
-				// throws and is discarded, leaving only the session cookie to prove
+				// throws and is discarded, leaving only the embedder cookie to prove
 				// insession — a cookie some browsers (webkit) won't send over plain
 				// http since it is flagged Secure
 				// a cred without a secret, such as type 'forbidden', cannot have a session

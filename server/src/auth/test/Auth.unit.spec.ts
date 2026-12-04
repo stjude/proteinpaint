@@ -30,7 +30,7 @@ function makeCred(overrides: any = {}) {
 		headerKey: 'x-ds-access-token',
 		authRoute: '/jwt-status',
 		route: 'termdb',
-		cookieId: 'x-ds-access-token',
+		embedderCookie: 'x-ds-access-token',
 		dslabel,
 		...overrides
 	}
@@ -908,13 +908,13 @@ tape('getSessionId: returns session id from cookie', function (test) {
 	test.plan(1)
 
 	const auth = makeAuth()
-	const cred = makeCred({ cookieId: 'myCookieId' })
+	const cred = makeCred({ embedderCookie: 'myCookieId' })
 	const req = {
 		cookies: { myCookieId: 'cookie-session-value' },
 		headers: {}
 	}
 	const id = auth.getSessionId(req, cred)
-	test.equal(id, 'cookie-session-value', 'should return session id from cookie matching cookieId')
+	test.equal(id, 'cookie-session-value', 'should return session id from cookie matching embedderCookie')
 	test.end()
 })
 
@@ -923,7 +923,7 @@ tape('getSessionId: returns session id from x-sjppds-sessionid header', function
 	test.plan(1)
 
 	const auth = makeAuth()
-	const cred = makeCred({ cookieId: 'nonexistent-cookie' })
+	const cred = makeCred({ embedderCookie: 'nonexistent-cookie' })
 	const req = {
 		cookies: {},
 		headers: { 'x-sjppds-sessionid': 'header-session-value' },
@@ -939,7 +939,7 @@ tape('getSessionId: returns session id from query param x-sjppds-sessionid', fun
 	test.plan(1)
 
 	const auth = makeAuth()
-	const cred = makeCred({ cookieId: 'nonexistent-cookie' })
+	const cred = makeCred({ embedderCookie: 'nonexistent-cookie' })
 	const req = {
 		cookies: {},
 		headers: {},

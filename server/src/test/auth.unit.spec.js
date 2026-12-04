@@ -328,10 +328,10 @@ tape('legacy reshape', async test => {
 						dslabel: 'ds0',
 						route: 'termdb',
 						authRoute: '/jwt-status',
-						cookieId: 'x-ds-token'
+						embedderCookie: 'x-ds-token'
 					},
 					// added by validateDsCredentials(), since there is no '*' embedder key
-					'*': { type: 'forbidden', dslabel: 'ds0', route: 'termdb', cookieId: 'ds0-termdb-*-Id' }
+					'*': { type: 'forbidden', dslabel: 'ds0', route: 'termdb', embedderCookie: 'ds0-termdb-*-Id' }
 				}
 			},
 			ds1: {
@@ -343,7 +343,7 @@ tape('legacy reshape', async test => {
 						dslabel: 'ds1',
 						route: '/**',
 						authRoute: '/dslogin',
-						cookieId: 'ds1-/**-*-Id',
+						embedderCookie: 'ds1-/**-*-Id',
 						headerKey: 'x-ds-access-token'
 					}
 				}
@@ -724,7 +724,7 @@ tape(`session flow for glob dslabel and embedder credential keys`, async test =>
 		}
 		await app.routes['/jwt-status'].post(req, res)
 		test.equal(status, 'ok', 'should log in through /jwt-status with glob-matched credential keys')
-		test.ok(Object.keys(cookies).length, 'should set a session cookie')
+		test.ok(Object.keys(cookies).length, 'should set a embedder cookie')
 	}
 
 	test.equal(
@@ -829,7 +829,7 @@ tape(`a valid request`, async test => {
 				test.deepEqual(data.status, 'ok', 'should respond ok')
 			},
 			header(key, val) {
-				test.equal(key, 'Set-Cookie', 'should set a session cookie')
+				test.equal(key, 'Set-Cookie', 'should set a embedder cookie')
 			},
 			status(num) {
 				test.fail(`should not set a status (${num})`)
@@ -883,8 +883,8 @@ tape(`mismatched ip address in /jwt-status`, async test => {
 				)
 			},
 			header(key, val) {
-				test.equal(key, 'Set-Cookie', 'should clear session cookie on unsuccessful login')
-				test.true(val.toLowerCase().includes('max-age=0'), 'should cause a session cookie to expire')
+				test.equal(key, 'Set-Cookie', 'should clear embedder cookie on unsuccessful login')
+				test.true(val.toLowerCase().includes('max-age=0'), 'should cause a embedder cookie to expire')
 			},
 			status(num) {
 				test.equal(num, 401, 'should set a 401 status')
@@ -945,8 +945,8 @@ tape(`invalid embedder`, async test => {
 				)
 			},
 			header(key, val) {
-				test.equal(key, 'Set-Cookie', 'should clear session cookie on unsuccessful login')
-				test.true(val.toLowerCase().includes('max-age=0'), 'should cause a session cookie to expire')
+				test.equal(key, 'Set-Cookie', 'should clear embedder cookie on unsuccessful login')
+				test.true(val.toLowerCase().includes('max-age=0'), 'should cause a embedder cookie to expire')
 			},
 			headers: {},
 			status(num) {
@@ -1001,8 +1001,8 @@ tape(`invalid dataset access`, async test => {
 				)
 			},
 			header(key, val) {
-				test.equal(key, 'Set-Cookie', 'should clear session cookie on unsuccessful login')
-				test.true(val.toLowerCase().includes('max-age=0'), 'should cause a session cookie to expire')
+				test.equal(key, 'Set-Cookie', 'should clear embedder cookie on unsuccessful login')
+				test.true(val.toLowerCase().includes('max-age=0'), 'should cause a embedder cookie to expire')
 			},
 			headers: {},
 			status(num) {
@@ -1057,8 +1057,8 @@ tape(`invalid jwt`, async test => {
 				)
 			},
 			header(key, val) {
-				test.equal(key, 'Set-Cookie', 'should clear session cookie on unsuccessful login')
-				test.true(val.toLowerCase().includes('max-age=0'), 'should cause a session cookie to expire')
+				test.equal(key, 'Set-Cookie', 'should clear embedder cookie on unsuccessful login')
+				test.true(val.toLowerCase().includes('max-age=0'), 'should cause a embedder cookie to expire')
 			},
 			headers: {},
 			status(num) {
@@ -1085,8 +1085,8 @@ tape(`invalid jwt`, async test => {
 				)
 			},
 			header(key, val) {
-				test.equal(key, 'Set-Cookie', 'should clear session cookie on unsuccessful login')
-				test.true(val.toLowerCase().includes('max-age=0'), 'should cause a session cookie to expire')
+				test.equal(key, 'Set-Cookie', 'should clear embedder cookie on unsuccessful login')
+				test.true(val.toLowerCase().includes('max-age=0'), 'should cause a embedder cookie to expire')
 			},
 			headers: {},
 			status(num) {
@@ -1114,8 +1114,8 @@ tape(`invalid jwt`, async test => {
 				)
 			},
 			header(key, val) {
-				test.equal(key, 'Set-Cookie', 'should clear session cookie on unsuccessful login')
-				test.true(val.toLowerCase().includes('max-age=0'), 'should cause a session cookie to expire')
+				test.equal(key, 'Set-Cookie', 'should clear embedder cookie on unsuccessful login')
+				test.true(val.toLowerCase().includes('max-age=0'), 'should cause a embedder cookie to expire')
 			},
 			headers: {},
 			status(num) {
@@ -1202,7 +1202,7 @@ tape(`session handling by the middleware`, async test => {
 				test.deepEqual(data.status, 'ok', 'should respond ok on a valid jwt-status login')
 			},
 			header(key, val) {
-				test.equal(key, 'Set-Cookie', 'should set a session cookie on a valid jwt-status login')
+				test.equal(key, 'Set-Cookie', 'should set a embedder cookie on a valid jwt-status login')
 				sessionId = val.split(';')[0].split('=')[1]
 			},
 			headers: {}
@@ -1267,7 +1267,7 @@ tape(`session handling by the middleware`, async test => {
 				)
 			},
 			header(key, val) {
-				test.fail('should NOT set a session cookie')
+				test.fail('should NOT set a embedder cookie')
 			},
 			headers: {}
 		}
@@ -1299,7 +1299,7 @@ tape(`session handling by the middleware`, async test => {
 				)
 			},
 			header(key, val) {
-				test.fail('should NOT set a session cookie')
+				test.fail('should NOT set a embedder cookie')
 			},
 			headers: {}
 		}
@@ -1434,7 +1434,7 @@ tape(`/dslogin`, async test => {
 				test.equal(typeof data.jwt, 'undefined', 'should respond without a jwt')
 			},
 			header(key, val) {
-				test.fail('should NOT set a session cookie')
+				test.fail('should NOT set a embedder cookie')
 			},
 			status(code) {
 				test.equal(code, 401, 'should respond with the expected header status code for an invalid /dslogin request')

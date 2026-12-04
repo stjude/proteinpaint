@@ -8,7 +8,7 @@ import { getSessionEntry, getOriginFromHeaders } from './Auth.ts'
 function matchesKnownCookie(req, cred, id) {
 	return (
 		!!id &&
-		(id === req.cookies?.[`${cred?.cookieId}`] ||
+		(id === req.cookies?.[`${cred?.embedderCookie}`] ||
 			id === req.cookies?.[`${req.query?.dslabel}SessionId`] ||
 			id === req.cookies?.['x-ds-access-token'])
 	)
@@ -92,7 +92,7 @@ export function setAuthRoutes(app, auth, basepath = '', serverconfig) {
 				? auth.getRouteCred(q.dslabel, routeKeys, q.embedder) || originCred
 				: originCred || auth.getRouteCred(q.dslabel, routeKeys, q.embedder)
 			const id = auth.getSessionId(req, cred)
-			if (!id) throw 'missing session cookie'
+			if (!id) throw 'missing embedder cookie'
 			const session = getSessionEntry(auth.sessions, q.dslabel, id)
 			if (session?.embedder) cred = auth.getRouteCred(q.dslabel, routeKeys, session.embedder) || cred
 			cred = assertAllowedSessionOrigin(auth, req, q.dslabel, routeKeys, cred, id)
@@ -102,7 +102,7 @@ export function setAuthRoutes(app, auth, basepath = '', serverconfig) {
 			}
 			auth.sessions.get(q.dslabel)?.delete(id)
 			//const ip = req.ip
-			res.header('Set-Cookie', `${cred.cookieId}=; HttpOnly; SameSite=None; Secure; Max-Age=0`)
+			res.header('Set-Cookie', `${cred.embedderCookie}=; HttpOnly; SameSite=None; Secure; Max-Age=0`)
 			res.send({ status: 'ok' })
 		} catch (e) {
 			res.status(401)
@@ -153,7 +153,7 @@ export function setAuthRoutes(app, auth, basepath = '', serverconfig) {
 			res.send({ status: 'ok', jwt, route: cred.route, clientAuthResult })
 		} catch (e) {
 			res.status(code)
-			res.header('Set-Cookie', `${cred.cookieId}=; HttpOnly; SameSite=None; Secure; Max-Age=0`)
+			res.header('Set-Cookie', `${cred.embedderCookie}=; HttpOnly; SameSite=None; Secure; Max-Age=0`)
 			res.send(e instanceof Error || typeof e != 'object' ? { error: e } : e)
 		}
 	})
@@ -203,7 +203,7 @@ export function setAuthRoutes(app, auth, basepath = '', serverconfig) {
 	})
 
 	app.post(basepath + '/demoToken', async (req, res) => {
-		let cookieId
+		let embedderCookie
 		try {
 			const q = req.query
 			const genome = auth.genomes[q.genome]
@@ -217,7 +217,7 @@ export function setAuthRoutes(app, auth, basepath = '', serverconfig) {
 				res.send({ status: 'ok' })
 				return
 			}
-			cookieId = cred.cookieId
+			embedderCookie = cred.embedderCookie
 			if (!cred.demoToken) throw `${q.dslabel} demoToken requests are not accepted by this portal`
 			else {
 				if (!cred.demoToken.roles.includes(q.role) || !ds.demoJwtInput[q.role]) {
@@ -253,7 +253,7 @@ export function setAuthRoutes(app, auth, basepath = '', serverconfig) {
 			cred.demoToken.computedByRole[q.role] = { jwt, exp: fullPayload.exp * 1000 } // track expiration in milliseconds
 			res.send({ status: 'ok', fakeTokensByRole: { [q.role]: jwt } })
 		} catch (e) {
-			if (cookieId) res.header('Set-Cookie', `${cookieId}=; HttpOnly; SameSite=None; Secure; Max-Age=0`)
+			if (embedderCookie) res.header('Set-Cookie', `${embedderCookie}=; HttpOnly; SameSite=None; Secure; Max-Age=0`)
 			res.status(401)
 			res.send(typeof e == 'object' ? e : { error: e })
 		}
