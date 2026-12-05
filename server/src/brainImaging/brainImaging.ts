@@ -2,8 +2,8 @@ import fs from 'fs'
 import path from 'path'
 import serverconfig from '#src/serverconfig.js'
 import type { QualTW, BrainImagingRequest, BrainImagingResponse, FilesByCategory } from '#types'
-import { getData } from '#src/termdb.matrix.js'
-import { filterSampleNamesByAccess } from '#src/termdb.sql.js'
+import { filterSampleNamesByAccess, get_active_groupset } from '#src/termdb.sql.js'
+import { getImagingSampleData } from './brainImagingSamples.ts'
 import { isNumericTerm } from '#shared'
 import { getColors } from '#shared'
 import { run_python } from '@sjcrh/proteinpaint-python'
@@ -84,8 +84,7 @@ async function getBrainImage(query: BrainImagingRequest, genomes: any, plane: st
 		// an explicit message beats rendering a bare template with no explanation
 		if (!selectedSampleNames.length) throw 'no selected samples pass the current filter'
 
-		const data = await getData({ terms, __protected__: query.__protected__ }, ds)
-		if (data.error) throw data.error
+		const data = await getImagingSampleData(query, ds, terms, selectedSampleNames)
 
 		/*
 		divideByCat's structure, When no divideByTW given, one fake divideByTwCat 'default' will be used.
@@ -120,55 +119,50 @@ async function getBrainImage(query: BrainImagingRequest, genomes: any, plane: st
 		*/
 		const divideByCat: { [key: string]: FilesByCategory } = {}
 		const uniqueOverlayTwCats = new Set()
-		/* a sample with several values for one term (e.g. a membership multivalue
-		term) comes back as {values:[{key,value},..]} instead of {key,value}; this
-		lists the category label(s) of a term value */
-		const getCategories = (tw: QualTW, value: any): string[] => {
-			const keys = value.values ? value.values.map(v => v.key) : [value.key]
-			// for numeric terms key has the bin label, for geneVariant terms, key is the group
-			return keys.map(k => tw.term.values?.[k]?.label || k)
-		}
 		for (const sampleName of selectedSampleNames) {
-			const sampleId = ds.sampleName2Id.get(sampleName)
-			// sampleData may be undefined for a sample with an imaging file but no
-			// annotation for the divide/overlay terms; it then stays in 'default'
+			const sampleId = ds.cohort.termdb.q.sampleName2id(sampleName)
+			/* a sample without a value for the divide-by or the overlay term is not drawn, e.g. one
+			that is not annotated for a dictionary term, or not assayed for a geneVariant term.
+			sampleData is undefined for a sample with no value for any of the terms */
 			const sampleData = data.samples[sampleId]
 			const samplePath = path.join(dirPath, sampleName) + '.nii'
 			// divide-by: a multi-member sample is rendered in each of its groups
 			let divideCategories = ['default']
 			let overlayCategory = 'default'
-			if (divideByTW && sampleData) {
-				const value = sampleData[divideByTW.$id!]
-				if (value) divideCategories = getCategories(divideByTW, value)
+			// the category of the overlay value, to look up its color; none for a joined category
+			let overlayCat: { key: string; label: string } | undefined
+			if (divideByTW) {
+				const value = sampleData?.[divideByTW.$id!]
+				if (!value) continue
+				divideCategories = getCategories(divideByTW, value).map(c => c.label)
 			}
-			if (overlayTW && sampleData) {
-				const value = sampleData[overlayTW.$id!]
+			if (overlayTW) {
+				const value = sampleData?.[overlayTW.$id!]
+				if (!value) continue
+				const categories = getCategories(overlayTW, value)
 				/* multivalue is not offered as overlay (see termdb.usecase.ts); a stale saved
-				session may still carry one, then its memberships are joined into one category */
-				if (value) {
-					overlayCategory = getCategories(overlayTW, value).join(', ')
-					uniqueOverlayTwCats.add(overlayCategory)
-				}
+				session may still carry one, then its memberships are joined into one category,
+				which is colored from the palette below */
+				overlayCategory = categories.map(c => c.label).join(', ')
+				if (categories.length == 1) overlayCat = categories[0]
+				uniqueOverlayTwCats.add(overlayCategory)
 			}
 			for (const divideCategory of divideCategories) {
 				if (!divideByCat[divideCategory]) divideByCat[divideCategory] = {}
 
 				if (!query.legendFilter?.includes(overlayCategory)) {
 					if (!divideByCat[divideCategory][overlayCategory]) {
-						let color = overlayTW?.term?.values?.[overlayCategory]?.color
-						if (overlayTW && isNumericTerm(overlayTW.term)) {
-							const bins = data.refs.byTermId[overlayTW.$id!].bins
-							color = bins.find(b => b.label == overlayCategory).color
-						}
 						divideByCat[divideCategory][overlayCategory] = {
 							samples: [],
-							color
+							color: overlayTW && overlayCat ? getCategoryColor(overlayTW, overlayCat, data) : undefined
 						}
 					}
 					divideByCat[divideCategory][overlayCategory].samples.push(samplePath)
 				}
 			}
 		}
+
+		if (!Object.keys(divideByCat).length) throw 'no selected samples have data for the divide-by or overlay term'
 
 		const k2c = getColors(uniqueOverlayTwCats.size)
 		const lengths: number[] = []
@@ -223,4 +217,28 @@ async function getBrainImage(query: BrainImagingRequest, genomes: any, plane: st
 	} else {
 		throw 'no reference or sample files'
 	}
+}
+
+/* the category key(s) and label(s) of a sample's value for a divide-by or overlay term.
+non-geneVariant terms may give several categories as {values:[{key,value},..]}.
+a scalar value has its category in .key: the bin label of a numeric term, or the group of
+a geneVariant term, whose .values[] lists the mutations of the sample rather than categories */
+export function getCategories(tw: QualTW, value: any): { key: string; label: string }[] {
+	// QualTW does not list geneVariant, but the divide-by or overlay term may be one
+	const termType: string = tw.term.type
+	const keys: string[] = termType != 'geneVariant' && value.values ? value.values.map(v => v.key) : [value.key]
+	return keys.map(key => ({ key, label: String(tw.term.values?.[key]?.label || key) }))
+}
+
+/* the color of an overlay category, from the term values, the numeric bins, or the active
+groupset (e.g. the groups of a geneVariant term). a color picked in the legend is saved in
+term.values under the category label, which is the legend key, so the label is also looked up.
+undefined lets the caller assign a palette color */
+export function getCategoryColor(tw: QualTW, category: { key: string; label: string }, data: any): string | undefined {
+	const color = tw.term.values?.[category.label]?.color || tw.term.values?.[category.key]?.color
+	if (color) return color
+	if (isNumericTerm(tw.term)) {
+		return data.refs.byTermId[tw.$id!]?.bins?.find(b => b.label == category.label)?.color
+	}
+	return get_active_groupset(tw.term, tw.q)?.groups?.find(g => g.name == category.key)?.color
 }
