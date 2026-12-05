@@ -58,8 +58,15 @@ export async function validateLR(ds: any): Promise<void> {
 	LR.interactions = parseInteractions(await readTsv(LR.interactionFile, 'interactionFile'))
 
 	const { sample2groups, group2parent } = parseGroups(await readTsv(LR.groupFile, 'groupFile'))
+	// a meta result of the single-cell data (e.g. the combined UMAP of all samples) is not a sample of the
+	// dataset, and may have a summary over the samples as its result
+	const metaIds = new Set<string>(
+		(ds.queries.singleCell.data?.plots || [])
+			.filter((p: any) => p.isMetaResult)
+			.map((p: any) => p.sampleId || p.name.replace(/\s/g, '_'))
+	)
 	for (const sample of sample2groups.keys()) {
-		if (ds.cohort.termdb.q.sampleName2id(sample) === undefined)
+		if (!metaIds.has(sample) && ds.cohort.termdb.q.sampleName2id(sample) === undefined)
 			throw new Error(`singleCell.LR.groupFile: unknown sample ${sample}`)
 		try {
 			await file_is_readable(sampleFile(LR, sample))
@@ -114,7 +121,18 @@ export async function validateLR(ds: any): Promise<void> {
 		const groups = typeof sample == 'string' ? sample2groups.get(sample) : undefined
 		if (!groups) return null
 		const text = await read_file(sampleFile(LR, sample))
-		return parseSampleResult(text, groups, LR.interactions!, sample)
+		const result = parseSampleResult(text, groups, LR.interactions!, sample)
+		// a summary is only for a meta result, and a meta result only has a summary: a p-value is never
+		// shown for values that are not of the method, and a sample is never shown without its p-values
+		if (!!result.isSummary != metaIds.has(sample))
+			throw new Error(
+				`singleCell.LR result of ${sample}: ${
+					result.isSummary
+						? 'a summary, but not for a meta result'
+						: 'a meta result needs the summary columns, not pval'
+				}`
+			)
+		return result
 	}
 }
 
@@ -399,7 +417,9 @@ export function makeGroupLst(
 	})
 }
 
-/** the result file of a sample. Throws when the file does not agree with the group and interaction files */
+/** the result file of a sample. Throws when the file does not agree with the group and interaction files.
+A file with the columns samples and samplesAnalysed in place of pval is a summary over the samples of the
+cohort (see SingleCellLR.folder): its rows have no p-value, and the result has isSummary */
 export function parseSampleResult(
 	text: string,
 	groups: LRSampleGroup[],
@@ -408,7 +428,13 @@ export function parseSampleResult(
 ): SingleCellLRSampleData {
 	const where = `singleCell.LR result of ${sample}`
 	const tsv = parseTsv(text, where)
-	requireColumns(tsv.header, ['source', 'target', 'interaction', 'prob', 'pval'], where)
+	const isSummary = tsv.header.includes('samples') || tsv.header.includes('samplesAnalysed')
+	if (isSummary && tsv.header.includes('pval')) throw new Error(`${where}: a summary must not have a pval column`)
+	requireColumns(
+		tsv.header,
+		['source', 'target', 'interaction', 'prob', ...(isSummary ? ['samples', 'samplesAnalysed'] : ['pval'])],
+		where
+	)
 	const groupNames = new Set(groups.map(g => g.name))
 	const rows: LRSampleRow[] = []
 	// null prototype: keyed by interaction ids from a file
@@ -419,11 +445,22 @@ export function parseSampleResult(
 		const interaction = interactions.get(r.interaction)
 		if (!interaction) throw new Error(`${where}: unknown interaction ${r.interaction}`)
 		const prob = Number(r.prob)
-		const pval = Number(r.pval)
 		if (!(prob > 0) || !Number.isFinite(prob)) throw new Error(`${where}: prob is not a positive number`)
-		if (r.pval === '' || !(pval >= 0 && pval <= 1)) throw new Error(`${where}: pval is not between 0 and 1`)
 		used[r.interaction] = interaction
-		rows.push({ source: r.source, target: r.target, interaction: r.interaction, prob, pval })
+		const row: LRSampleRow = { source: r.source, target: r.target, interaction: r.interaction, prob }
+		if (isSummary) {
+			const samples = Number(r.samples)
+			const samplesAnalysed = Number(r.samplesAnalysed)
+			if (!Number.isInteger(samples) || !Number.isInteger(samplesAnalysed) || samples < 1 || samples > samplesAnalysed)
+				throw new Error(`${where}: samples and samplesAnalysed must be integers with 1 <= samples <= samplesAnalysed`)
+			row.samples = samples
+			row.samplesAnalysed = samplesAnalysed
+		} else {
+			const pval = Number(r.pval)
+			if (r.pval === '' || !(pval >= 0 && pval <= 1)) throw new Error(`${where}: pval is not between 0 and 1`)
+			row.pval = pval
+		}
+		rows.push(row)
 	}
-	return { groups, rows, interactions: used }
+	return { groups, rows, interactions: used, ...(isSummary ? { isSummary: true as const } : {}) }
 }

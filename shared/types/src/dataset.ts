@@ -1478,7 +1478,12 @@ export type SingleCellLR = {
 	group absent for a sample was not analysed there, which is different from no communication */
 	groupFile: string
 	/** per-sample result at <folder>/<sample><fileSuffix>: tsv with header
-	source, target, interaction, prob, pval; significant rows only */
+	source, target, interaction, prob, pval; significant rows only.
+	A meta result of data.plots[] (isMetaResult) may have a file too, named by its sampleId. It is a
+	summary over the samples of the cohort and not a result of the method, so it has no p-value: its
+	header is source, target, interaction, prob, samples, samplesAnalysed. prob is the mean over the
+	samples in which both groups were analysed (samplesAnalysed), and samples is how many of those have
+	the interaction as significant. Such a file must not have a pval column */
 	folder: string
 	fileSuffix: string
 	/** display overrides by group name; a group without one is shown by its name and a default color */
@@ -1558,6 +1563,9 @@ export type SingleCellLRSampleData = {
 	groups: LRSampleGroup[]
 	/** the significant entries of the sample */
 	rows: LRSampleRow[]
+	/** true when this is a summary over the samples of the cohort (a meta result) and not the result of one
+	sample: rows[] have samples and samplesAnalysed, and no pval */
+	isSummary?: true
 	/** the interactions of rows[], by interaction id */
 	interactions: { [interaction: string]: LRInteraction }
 }
@@ -1569,8 +1577,14 @@ export type LRSampleRow = {
 	target: string
 	/** interaction id */
 	interaction: string
+	/** of a summary: the mean over samplesAnalysed, a sample without the interaction counting as 0 */
 	prob: number
-	pval: number
+	/** p-value of the method. Absent in a summary, which has none */
+	pval?: number
+	/** only in a summary: number of samples in which the interaction is significant */
+	samples?: number
+	/** only in a summary: number of samples in which both groups were analysed */
+	samplesAnalysed?: number
 }
 
 export type SingleCellMetaResult = {

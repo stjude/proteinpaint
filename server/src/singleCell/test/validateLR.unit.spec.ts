@@ -272,6 +272,33 @@ tape('parseSampleResult()', test => {
 	const one = parseSampleResult(s1Tsv.split('\n').slice(0, 2).join('\n'), groups, interactions, 'S1')
 	test.deepEqual(Object.keys(one.interactions), ['MIF_CD74_CD44'], 'should leave out the interactions without an entry')
 
+	// a summary over the samples: sample counts in place of a p-value
+	const sumHeader = 'source\ttarget\tinteraction\tprob\tsamples\tsamplesAnalysed\n'
+	const sum = parseSampleResult(sumHeader + 'B\tT\tCD99_CD99\t0.1\t3\t10', groups, interactions, 'S1')
+	test.equal(sum.isSummary, true, 'should flag a file with sample counts as a summary')
+	test.deepEqual(
+		sum.rows,
+		[{ source: 'B', target: 'T', interaction: 'CD99_CD99', prob: 0.1, samples: 3, samplesAnalysed: 10 }],
+		'should give the sample counts and no p-value for a summary'
+	)
+	test.equal(re.isSummary, undefined, 'should not flag the result of a sample as a summary')
+	test.throws(
+		() => parseSampleResult(sumHeader + 'B\tT\tCD99_CD99\t0.1\t11\t10', groups, interactions, 'S1'),
+		/samples <= samplesAnalysed/,
+		'should throw on more samples than were analysed'
+	)
+	test.throws(
+		() =>
+			parseSampleResult(
+				'source\ttarget\tinteraction\tprob\tpval\tsamples\tsamplesAnalysed\nB\tT\tCD99_CD99\t0.1\t0\t3\t10',
+				groups,
+				interactions,
+				'S1'
+			),
+		/must not have a pval column/,
+		'should throw on a summary with a p-value column'
+	)
+
 	const header = 'source\ttarget\tinteraction\tprob\tpval\n'
 	const bad: [string, string, string][] = [
 		['B\tM\tCD99_CD99\t0.1\t0', 'not a group of the sample', 'a group that the sample does not have'],
