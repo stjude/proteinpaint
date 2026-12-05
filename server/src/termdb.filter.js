@@ -1,7 +1,7 @@
 import { getBin, dictionaryNumericTypes, dtTermTypes, isNonDictionaryType } from '#shared/terms.js'
 import { TermTypes } from '#types'
 import { validateTermCollectionTvs, getTvsDenominators } from '#shared/filter.js'
-import { getSnpData, getData, getAnnotationSampleMapping } from './termdb.matrix.js'
+import { getSnpData, getData, getAnnotationSampleMapping, getSqlAnnotationSampleMapping } from './termdb.matrix.js'
 import { filterByItem, tvsUsesMafFilter } from './mds3.init.js'
 import { sql } from './sql.ts'
 
@@ -720,8 +720,9 @@ function get_multivalue(tvs, CTEname, ds, sampleMapping, sampleTypes) {
 }
 
 function mayMapSamples(query, tw, ds, sampleMapping, sampleTypes) {
-	const mapping = getAnnotationSampleMapping({ ds, sampleMapping, sampleTypes }, tw)
-	if (!mapping) return query
+	const sampleMappingInfo = getAnnotationSampleMapping({ ds, sampleMapping, sampleTypes }, tw)
+	if (!sampleMappingInfo) return query
+	const mapping = getSqlAnnotationSampleMapping(sampleMappingInfo)
 
 	return sql`SELECT DISTINCT ${mapping.target} as sample
 	FROM sample_ancestry sa

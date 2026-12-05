@@ -135,7 +135,6 @@ tape('Matrix search handler only shows gene search', async test => {
 	test.equal(handler.queryOrigins, undefined, 'should not initialize origin selector state')
 	test.equal(handler.sampleTypeSelect, undefined, 'should not initialize sample type selector')
 	test.equal(handler.querySampleTypes, undefined, 'should not initialize sample type selector state')
-	test.equal(handler.querySampleTypesByTerms, undefined, 'should not initialize sample type selector state')
 
 	const geneSearchInput: any = holder.select('input[type="search"]').node()
 	geneSearchInput.value = 'TP53'

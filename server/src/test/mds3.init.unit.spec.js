@@ -87,12 +87,7 @@ test('mutation query sample types', async t => {
 			[3444, 2],
 			[3332, 3]
 		]),
-		cohort: {
-			termdb: {
-				q: { sampleName2id: Number },
-				sampleTypesByTerms: { visit: { Diagnosis: [2], Relapse: [3], Other: [4] } }
-			}
-		},
+		cohort: { termdb: { q: { sampleName2id: Number } } },
 		queries: {
 			snvindel: { byrange: { bcffile: folder + 'TermdbTest.bcf.gz' } },
 			cnv: { file: folder + 'TermdbTest_CNV_gene.gz' },
@@ -110,11 +105,6 @@ test('mutation query sample types', async t => {
 			await validate(ds, { majorchr: {} })
 			const query = ds.queries[type]
 			t.deepEqual(query.sampleTypes.slice().sort(), expected, `${type} derives unique sample types from its header`)
-			t.deepEqual(
-				query.sampleTypesByTerms,
-				{ visit: type == 'cnv' ? { Relapse: [3] } : { Diagnosis: [2], Relapse: [3] } },
-				`${type} restricts term-based choices to available sample types`
-			)
 		}
 	} finally {
 		serverconfig.tpmasterdir = originalTpMasterDir

@@ -780,19 +780,24 @@ tape('getTwSampleTypes(): defaults', t => {
 					1: { parent_id: 0 },
 					2: { parent_id: 1 },
 					3: {},
-					4: { parent_id: '0' }
+					4: { parent_id: '0' },
+					5: { parent_id: 0 }
 				},
 				term2SampleType: new Map()
 			}
 		}
 	}
 
-	t.deepEqual(getTwSampleTypes({ term }, ds), { sampleTypes: [1, 2] }, 'Should use default sample types')
+	t.deepEqual(
+		getTwSampleTypes({ term }, ds),
+		{ sampleTypes: [2, 5] },
+		'Should default to the leaf sample types, without the root or an intermediate type'
+	)
 	t.equal(term.sampleTypeLabel, '', 'Should clear the sample type label when using defaults')
 	const dtTerm = { type: 'dtsnvindel', parentTerm: {}, sampleTypeLabel: 'Custom label' }
 	t.deepEqual(
 		getTwSampleTypes({ term: dtTerm }, ds),
-		{ sampleTypes: [1, 2] },
+		{ sampleTypes: [2, 5] },
 		'Should use defaults when a data-type term has no parent sample types or dataset mapping'
 	)
 	t.equal(dtTerm.sampleTypeLabel, '', 'Should clear the data-type term label when using defaults')
@@ -800,7 +805,7 @@ tape('getTwSampleTypes(): defaults', t => {
 		const sampleTerm = { type: 'samplelst', values: { group: { list } }, sampleTypeLabel: 'List label' }
 		t.deepEqual(
 			getTwSampleTypes({ term: sampleTerm }, ds),
-			{ sampleTypes: [1, 2] },
+			{ sampleTypes: [2, 5] },
 			'Should use defaults when the sample list has no truthy first sample ID'
 		)
 		t.equal(sampleTerm.sampleTypeLabel, '', 'Should clear the sample list label when using defaults')
@@ -825,7 +830,6 @@ tape('setQuerySampleTypes()', t => {
 	const q2: any = {}
 	setQuerySampleTypes(q2, [1, 2], {})
 	t.deepEqual(q2.sampleTypes, [], 'Should offer no sample types for a dataset without sample types')
-	t.equal(q2.sampleTypesByTerms, undefined, 'Should have no sample types by terms without a termdb')
 	t.end()
 })
 

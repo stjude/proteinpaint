@@ -48,9 +48,9 @@ tape('\n', function (test) {
 tape('addNonDictionaryQueries() - mutation sample types', test => {
 	const ds: any = {
 		queries: {
-			snvindel: { sampleTypes: [2], sampleTypesByTerms: { visit: { Diagnosis: [2] } }, allowSNPs: true },
+			snvindel: { sampleTypes: [2], allowSNPs: true },
 			cnv: { sampleTypes: [2, 3], type: 'copyNumber' },
-			svfusion: { sampleTypes: [3], sampleTypesByTerms: { visit: { Relapse: [3] } }, dtLst: [2, 5] },
+			svfusion: { sampleTypes: [3], dtLst: [2, 5] },
 			itd: { sampleTypes: [] }
 		}
 	}
@@ -58,11 +58,6 @@ tape('addNonDictionaryQueries() - mutation sample types', test => {
 	addNonDictionaryQueries(c, ds, { defaultcoord: {} })
 	for (const type of ['snvindel', 'cnv', 'svfusion', 'itd']) {
 		test.deepEqual(c.queries[type].sampleTypes, ds.queries[type].sampleTypes, `${type} exposes its sample types`)
-		test.deepEqual(
-			c.queries[type].sampleTypesByTerms,
-			ds.queries[type].sampleTypesByTerms,
-			`${type} exposes its sample type groups when present`
-		)
 	}
 	test.equal(c.queries.snvindel.allowSNPs, true, 'preserves SNV/indel settings')
 	test.equal(c.queries.cnv.type, 'copyNumber', 'preserves CNV settings')
@@ -93,15 +88,13 @@ tape('addNonDictionaryQueries() - ligand-receptor query', test => {
 				aggregate: { file: '/tp/a.h5', items: new Set() }
 			},
 			get: async () => ({}),
-			sampleTypes: [7],
-			sampleTypesByTerms: { visit: { Baseline: [7] } }
+			sampleTypes: [7]
 		}
 		const c: any = {}
 		addNonDictionaryQueries(c, dsWith(withMatrix), { defaultcoord: {} })
 		const p = c.queries.singleCell.LR
 		test.deepEqual(p.featureTypes, ['pathway', 'aggregate'], 'exposes the feature types that have a matrix')
 		test.deepEqual(p.sampleTypes, [7], 'exposes the sample types of the matrix samples')
-		test.deepEqual(p.sampleTypesByTerms, { visit: { Baseline: [7] } }, 'exposes the sample type groups')
 		test.notOk('matrixInfo' in p, 'does not expose the matrix files')
 	}
 	test.end()
@@ -852,6 +845,20 @@ async function callInit(genome, dslabel) {
 	await init({ genomes: { hg38: genome } })({ query: { genome: 'hg38', dslabel } }, res)
 	return sent
 }
+
+tape('init() - exposes the sample type checkbox setting', async function (test) {
+	const genome = getGenomeWithMds3NoTermdb()
+	const ds: any = genome.datasets.NoTermdbDs
+	ds.cohort = { termdb: { hideSampleTypeSelect: true, termtypeByCohort: {} } }
+	const data = await callInit(genome, 'NoTermdbDs')
+	test.equal(data.error, undefined, 'returns the configuration without error')
+	test.equal(data.termdbConfig?.hideSampleTypeSelect, true, 'exposes the setting when enabled')
+	delete ds.cohort.termdb.hideSampleTypeSelect
+	const defaultData = await callInit(genome, 'NoTermdbDs')
+	test.equal(defaultData.error, undefined, 'returns the default configuration without error')
+	test.notOk('hideSampleTypeSelect' in defaultData.termdbConfig, 'omits the setting by default')
+	test.end()
+})
 
 tape('init() - serves the mds3 track settings of a mds3 ds without termdb', async function (test) {
 	const data = await callInit(getGenomeWithMds3NoTermdb(), 'NoTermdbDs')

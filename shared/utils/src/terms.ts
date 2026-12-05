@@ -1,4 +1,4 @@
-import type { Term, SampleTypesByTerms } from '#types'
+import type { Term } from '#types'
 import {
 	dtgeneexpression,
 	dtssgsea,
@@ -810,15 +810,19 @@ export function getTwSampleTypes(tw: any, ds: any): TwSampleTypes {
 	return { sampleTypes: getDefaultSampleTypes(ds) }
 }
 
-// default sample types will be all non-root sample types
+/* default sample types are the leaf sample types: those with a parent that are not the parent of
+another sample type. An intermediate type (e.g. a visit above its samples) is left out, since a set
+holding both a type and its ancestor reads as parent-level data to be mapped onto child samples
+(see inferSampleMapping() in server/src/termdb.matrix.ts) */
 export function getDefaultSampleTypes(ds: any) {
-	const sampleTypes = Object.keys(ds.cohort.termdb.sampleTypes)
-		.filter(key => Number.isInteger(ds.cohort.termdb.sampleTypes[key].parent_id))
+	const sampleTypes = ds.cohort.termdb.sampleTypes
+	const parents = new Set(Object.values<any>(sampleTypes).map(config => config.parent_id))
+	return Object.keys(sampleTypes)
 		.map(Number)
-	return sampleTypes
+		.filter(type => Number.isInteger(sampleTypes[type].parent_id) && !parents.has(type))
 }
 
-/* set q.sampleTypes[] and q.sampleTypesByTerms{} of a query (e.g. queries.geneExpression) from
+/* set q.sampleTypes[] of a query (e.g. queries.geneExpression) from
 the termdb sample ids its data holds, for the client's sample type selector. A sample with no
 sample type is skipped, since the selector has nothing to offer for it. */
 export function setQuerySampleTypes(q: any, sampleIds: Iterable<number>, ds: any) {
@@ -831,23 +835,6 @@ export function setQuerySampleTypes(q: any, sampleIds: Iterable<number>, ds: any
 		}
 	}
 	q.sampleTypes = [...sampleTypes]
-	q.sampleTypesByTerms = getQuerySampleTypesByTerms(ds.cohort?.termdb?.sampleTypesByTerms, q.sampleTypes)
-}
-
-// filter sampleTypesByTerms for those entries with query sample types
-export function getQuerySampleTypesByTerms(sampleTypesByTerms: SampleTypesByTerms, querySampleTypes: number[]) {
-	if (!sampleTypesByTerms) return
-	const querySampleTypesByTerms: any = {}
-	for (const [term, values] of Object.entries(sampleTypesByTerms)) {
-		const queryValues: any = {}
-		for (const [value, sampleTypes] of Object.entries(values)) {
-			const filteredSampleTypes = sampleTypes.filter(sampleType => querySampleTypes.includes(sampleType))
-			if (filteredSampleTypes.length) queryValues[value] = filteredSampleTypes
-		}
-		if (Object.keys(queryValues).length) querySampleTypesByTerms[term] = queryValues
-	}
-	if (!Object.keys(querySampleTypesByTerms).length) return
-	return querySampleTypesByTerms
 }
 
 //Returns human readable label for each term type; label is just for printing and not computing
