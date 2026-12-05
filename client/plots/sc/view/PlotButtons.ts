@@ -238,7 +238,8 @@ export class PlotButtons {
 					return {
 						chartType: 'lrChord',
 						sample,
-						headerText: this.makeHeaderText(sample, false),
+						// a meta result has a summary over the samples, and is not headed as a sample
+						headerText: this.makeHeaderText(sample, sample?.isMetaResult || false),
 						plotName: 'Cell-cell communication'
 					}
 				}
