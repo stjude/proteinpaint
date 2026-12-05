@@ -288,6 +288,6 @@ const TMEgenes = [
 const dictTerms = [
 	{ id: 'case.disease_type' },
 	{ id: 'case.primary_site' },
-	{ id: 'case.demographic.gender' },
+	{ id: 'case.demographic.sex_at_birth' },
 	{ id: 'Overall Survival' }
 ]
