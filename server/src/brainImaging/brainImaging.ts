@@ -224,7 +224,9 @@ non-geneVariant terms may give several categories as {values:[{key,value},..]}.
 a scalar value has its category in .key: the bin label of a numeric term, or the group of
 a geneVariant term, whose .values[] lists the mutations of the sample rather than categories */
 export function getCategories(tw: QualTW, value: any): { key: string; label: string }[] {
-	const keys: string[] = tw.term.type != 'geneVariant' && value.values ? value.values.map(v => v.key) : [value.key]
+	// QualTW does not list geneVariant, but the divide-by or overlay term may be one
+	const termType: string = tw.term.type
+	const keys: string[] = termType != 'geneVariant' && value.values ? value.values.map(v => v.key) : [value.key]
 	return keys.map(key => ({ key, label: String(tw.term.values?.[key]?.label || key) }))
 }
 
