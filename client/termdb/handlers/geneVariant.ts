@@ -5,14 +5,13 @@ import {
 	GeneSetEditUI,
 	table2col,
 	renderSampleTypeSelect,
-	renderSampleTypesByTermsSelect,
 	getSelectedSampleTypes,
 	mayGetSampleTypeLabel,
 	renderCheckboxSelect,
 	getSelectedCheckboxValues
 } from '#dom'
 import type { VocabApi, DtAssayAvailabilityTerm } from '#types'
-import { getQuerySampleTypesByTerms, getOriginLabel, canQueryDtByRegion } from '#shared/terms.js'
+import { getOriginLabel, canQueryDtByRegion } from '#shared/terms.js'
 import { dtTerms, dtcnv, dtsnvindel, morigin } from '#shared/common.js'
 import { isEligibleForAllelicGroupset } from '../../tw/geneVariant'
 import { mayShowRememberedGvQ } from './rememberedGvQ.ts'
@@ -42,7 +41,6 @@ export class SearchHandler {
 	queryOrigins?: string[]
 	sampleTypeSelect?: any
 	querySampleTypes?: any
-	querySampleTypesByTerms?: any
 	term: any // tw.term
 	q: any // tw.q
 	callback: any
@@ -172,7 +170,7 @@ export class SearchHandler {
 			}
 			{
 				this.dom.originSelectRow = table.addRow()
-				this.dom.sampleTypeSelectRow = table.addRow()
+				if (!this.opts.app.vocabApi.termdbConfig?.hideSampleTypeSelect) this.dom.sampleTypeSelectRow = table.addRow()
 				this.updateOriginSelect()
 			}
 		}
@@ -229,22 +227,10 @@ export class SearchHandler {
 	}
 
 	updateSampleTypeSelect() {
-		const [td1, td2] = this.dom.sampleTypeSelectRow
 		this.querySampleTypes = this.getQuerySampleTypes()
-		this.querySampleTypesByTerms = getQuerySampleTypesByTerms(
-			this.opts.app.vocabApi.termdbConfig?.sampleTypesByTerms,
-			this.querySampleTypes
-		)
-		if (this.querySampleTypesByTerms) {
-			// query sample types by terms defined
-			this.sampleTypeSelect = renderSampleTypesByTermsSelect(
-				td2,
-				this.querySampleTypesByTerms,
-				this.opts.app.vocabApi.termdbConfig
-			)
-		} else {
-			this.sampleTypeSelect = renderSampleTypeSelect(td2, this.querySampleTypes, this.opts.app.vocabApi.termdbConfig)
-		}
+		if (!this.dom.sampleTypeSelectRow) return
+		const [td1, td2] = this.dom.sampleTypeSelectRow
+		this.sampleTypeSelect = renderSampleTypeSelect(td2, this.querySampleTypes, this.opts.app.vocabApi.termdbConfig)
 		if (this.sampleTypeSelect) {
 			td1.style('display', null).text('Sample Type')
 			td2.style('display', null).style('padding-left', '10px')
@@ -579,13 +565,11 @@ export class SearchHandler {
 	mayApplySampleType(): boolean {
 		this.term.sampleTypes = getSelectedSampleTypes({
 			sampleTypeSelect: this.sampleTypeSelect,
-			querySampleTypes: this.querySampleTypes,
-			querySampleTypesByTerms: this.querySampleTypesByTerms
+			querySampleTypes: this.querySampleTypes
 		})
 		this.term.sampleTypeLabel = mayGetSampleTypeLabel({
 			sampleTypeSelect: this.sampleTypeSelect,
 			querySampleTypes: this.querySampleTypes,
-			querySampleTypesByTerms: this.querySampleTypesByTerms,
 			termdbConfig: this.opts.app.vocabApi.termdbConfig
 		})
 		if (this.sampleTypeSelect && !this.term.sampleTypes?.length) {

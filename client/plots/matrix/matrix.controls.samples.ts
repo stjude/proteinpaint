@@ -2,7 +2,7 @@ import { getSorterUi } from './matrix.sorterUi'
 import { fillTermWrapper } from '#termsetting'
 import { make_radios, make_one_checkbox } from '#dom'
 import { select } from 'd3-selection'
-import { isNumericTerm } from '#shared/terms.js'
+import { isNumericTerm, ROOT_SAMPLE_TYPE } from '#shared/terms.js'
 import type { MatrixControls } from './matrix.controls'
 
 export function setSamplesBtn(self: MatrixControls, s: any) {
@@ -19,7 +19,7 @@ export function setSamplesBtn(self: MatrixControls, s: any) {
 			styles: { display: 'inline-block' },
 			options: [
 				{ label: l.Sample, value: 'parentToChildren' },
-				{ label: getParentSampleTypeName(self.opts.app.vocabApi.termdbConfig), value: 'childrenToParent' }
+				{ label: getRootSampleTypeName(self.opts.app.vocabApi.termdbConfig), value: 'childrenToParent' }
 			],
 			getDisplayStyle(plot: any) {
 				return plot.chartType == 'matrix' && self.opts.app.vocabApi.termdbConfig.hasSampleAncestry
@@ -354,17 +354,10 @@ export function updateSamplesControls(self: MatrixControls, app: any, parent: an
 	}
 }
 
-// return the name of parent sample type
-// currently only supporting sample ancestry with a single parent
-function getParentSampleTypeName(termdbConfig: any) {
+// return the capitalized name of the root sample type (e.g. Patient), for a dataset with sample ancestry
+export function getRootSampleTypeName(termdbConfig: any) {
 	if (!termdbConfig.hasSampleAncestry) return
-	const sampleTypes = termdbConfig.sampleTypes || {}
-	const parentIds = new Set<number>()
-	for (const st of Object.values(sampleTypes) as any[]) {
-		if (Number.isInteger(st.parent_id)) parentIds.add(st.parent_id)
-	}
-	if (parentIds.size !== 1) throw `expected a single parent sample type, found ${parentIds.size}`
-	const name = sampleTypes[[...parentIds][0]]?.name
-	if (!name) throw 'missing parent sample type name'
+	const name = termdbConfig.sampleTypes?.[ROOT_SAMPLE_TYPE]?.name
+	if (!name) throw 'missing root sample type name'
 	return name.charAt(0).toUpperCase() + name.slice(1)
 }

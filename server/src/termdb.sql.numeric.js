@@ -1,5 +1,5 @@
 import { getUncomputableClause, get_bins } from './termdb.sql.js'
-import { getAnnotationSampleMapping } from './termdb.matrix.js'
+import { getAnnotationSampleMapping, getSqlAnnotationSampleMapping } from './termdb.matrix.js'
 import { dictionaryNumericTypes } from '#shared/terms.js'
 import { sql } from './sql.ts'
 
@@ -45,7 +45,8 @@ export const discrete = {
 		const annoTable = `anno_${term.type}`
 		if (!dictionaryNumericTypes.has(term.type)) throw `unknown '${annoTable}' table (discrete.getCTE)`
 
-		const mapping = filter ? getAnnotationSampleMapping(request, { term, q }) : undefined
+		const sampleMappingInfo = filter ? getAnnotationSampleMapping(request, { term, q }) : undefined
+		const mapping = sampleMappingInfo ? getSqlAnnotationSampleMapping(sampleMappingInfo) : undefined
 		const bins = get_bins(q, term, ds, index, filter, mapping)
 		//console.log('last2', bins[bins.length - 2], 'last1', bins[bins.length - 1])
 		const bin_def_lst = []
