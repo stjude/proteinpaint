@@ -1344,8 +1344,17 @@ this must be the colorColumn from one of the plots. In the client app, as soon a
 }
 
 type ColorColumn = {
-	/** 0-based column number in the tabular file */
+	/** 0-based column number in the tabular file. Absent for a column that is computed, see getValue() */
 	index?: number
+	/** for a column that is not in the file: the value of a cell, from the fields of its row in the
+	file; '' for no value. Added on init(), e.g. the pathway columns from the ligand-receptor results
+	(server/src/singleCell/lrPathwayColumns.ts) */
+	getValue?: (row: string[]) => string
+	/** awaited before getValue() is used in a request, to load what it needs */
+	prepare?: () => Promise<void>
+	/** set on a pathway column from the ligand-receptor results: the pathway, and whether the value is of
+	what the cell group sends, receives, or both. Copied to the term of the column */
+	lrPathway?: { pathway: string; role: 'both' | 'send' | 'receive' }
 	/** name of the column */
 	name: string
 	/** column values (categories) to color mapping */
@@ -1495,6 +1504,13 @@ export type SingleCellLR = {
 	fileSuffix: string
 	/** display overrides by group name; a group without one is shown by its name and a default color */
 	groups?: { [group: string]: { label?: string; color?: string } }
+	/** the lineage-level group that a cell of a meta result plot belongs to, from the fields of its row
+	in the plot file; undefined for a cell that is in no group. With it, the meta result plots get a
+	numeric color column per pathway and role, see server/src/singleCell/lrPathwayColumns.ts */
+	getCellGroup?: (row: string[]) => string | undefined
+	/** the pathway by which a meta result plot is colored when it is opened; without it the plot opens
+	colored by its first color column. Needs getCellGroup() */
+	defaultPathway?: string
 	/** sample-by-feature HDF5 matrices over the cohort, in the item/samples/matrix layout. with them
 	the dataset has ligandReceptor terms, see the type LigandReceptorTerm.
 	an item is 'source|target|feature', where feature is an interaction id, a pathway name, or for
