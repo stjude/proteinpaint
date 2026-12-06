@@ -703,6 +703,7 @@ export function addNonDictionaryQueries(c, ds: Mds3, genome): void {
 				valueLabel: LR.valueLabel || 'Communication probability',
 				pvalueCutoff: LR.pvalueCutoff,
 				minCellsPerGroup: LR.minCellsPerGroup,
+				defaultPathway: LR.defaultPathway,
 				sampleCount: LR.sample2groups?.size || 0,
 				groups: LR.groupLst || [],
 				// the feature types that ligandReceptor terms can be made of; none without a matrix
