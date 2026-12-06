@@ -6,6 +6,7 @@ import { TermTypeGroups } from '#shared/terms.js'
 import { SINGLECELL_CELLTYPE, SINGLECELL_GENE_EXPRESSION, SINGLECELL_LR_PLOT_NAME } from '#types'
 import type { SCSample } from '../SCTypes'
 import type { Settings } from '../settings/Settings'
+import { makeLRPathwayTW } from '../../scatter/view/lrPathwayControls.ts'
 
 /** Rendering for the plot buttons that appear below the item
  * table. Plot buttons are rendered based on the available plots
@@ -238,7 +239,8 @@ export class PlotButtons {
 					return {
 						chartType: 'lrChord',
 						sample,
-						headerText: this.makeHeaderText(sample, false),
+						// a meta result has a summary over the samples, and is not headed as a sample
+						headerText: this.makeHeaderText(sample, sample?.isMetaResult || false),
 						plotName: 'Cell-cell communication'
 					}
 				}
@@ -328,6 +330,18 @@ export class PlotButtons {
 			const key = plot.colorColumns[0]?.type == 'numeric' ? 'scnv' : 'scct'
 			config.colorTW = await this.makeScTW(key, sample, plot)
 		}
+		/* a meta result with pathway terms from the ligand-receptor results (term.lrPathway) opens colored by the
+		default pathway of the dataset, as what the cell groups send or receive. The pathway controls of the
+		scatter plot change the pathway and the role, and switch back to the cell types */
+		const pathwayTerm =
+			isMeta &&
+			this.scnvTerms?.find(
+				t =>
+					t.plot == plot.name &&
+					t.lrPathway?.role == 'both' &&
+					t.lrPathway.pathway == this.scTermdbConfig?.LR?.defaultPathway
+			)
+		if (pathwayTerm) config.colorTW = await makeLRPathwayTW(pathwayTerm, sample, plot.name)
 		return config
 	}
 

@@ -31,6 +31,7 @@ import { SingleCellMetaCache } from './SingleCellMetaCache.ts'
 import { run_python } from '@sjcrh/proteinpaint-python'
 import { validatePseudobulk } from './validatePseudobulk.ts'
 import { validateLR } from './validateLR.ts'
+import { addLRPathwayColumns } from './lrPathwayColumns.ts'
 import type { ReqQueryAddons } from '#routes/types.js'
 import initBinConfig from '#shared/termdb.initbinconfig.js'
 
@@ -115,7 +116,11 @@ export async function validate_query_singleCell(ds: any, _genome: any): Promise<
 	validateDataPlots(q.data, !hasDsSamplesGetter || !hasDsDataGetter)
 
 	// before validateSamples(), which lists the samples with a ligand-receptor result among the samples
-	if (q.LR) await validateLR(ds)
+	if (q.LR) {
+		await validateLR(ds)
+		// before colorColumn2terms(), so that the pathway columns of the meta result plots become terms
+		addLRPathwayColumns(ds)
+	}
 
 	if (!hasDsSamplesGetter) await validateSamples(q, ds) // added q.samples.get()
 
@@ -432,6 +437,8 @@ function validateDataNative(D: SingleCellData, ds: any): void {
 			 * to avoid work around logic like this.*/
 			const checkColorBy = typeof q.colorBy == 'string' ? q.colorBy : q.colorBy?.[plot.name]
 			const colorColumn = plot.colorColumns.find(c => c.name == checkColorBy) || plot.colorColumns[0]
+			// a computed column (not in the file) may have to load its data first
+			if (colorColumn?.prepare) await colorColumn.prepare()
 
 			const expCells: Cell[] = []
 			const noExpCells: Cell[] = []
@@ -440,7 +447,7 @@ function validateDataNative(D: SingleCellData, ds: any): void {
 				const cellId = l[0],
 					x = Number(l[plot.coordsColumns.x]),
 					y = Number(l[plot.coordsColumns.y])
-				const category = l[colorColumn?.index] || ''
+				const category = (colorColumn?.getValue ? colorColumn.getValue(l) : l[colorColumn?.index]) || ''
 				if (!cellId) throw new Error('cell id missing')
 				if (!Number.isFinite(x) || !Number.isFinite(y)) throw new Error('x/y not number')
 				const cell: Cell = { cellId, x, y, category }
@@ -590,6 +597,8 @@ function colorColumn2terms(plots: SingleCellPlot[], ds: any): void {
 			const baseValues = c.colorMap ? Object.keys(c.colorMap) : []
 			const base = {
 				name: c.name,
+				// of a pathway column from the ligand-receptor results, for the pathway controls of the plot
+				...(c.lrPathway ? { lrPathway: c.lrPathway } : {}),
 				isleaf: true,
 				/** Note, term may apply to multiple plots.
 				 * The plot denotes the data file defined in the ds file,

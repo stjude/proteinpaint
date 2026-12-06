@@ -1338,8 +1338,17 @@ this must be the colorColumn from one of the plots. In the client app, as soon a
 }
 
 type ColorColumn = {
-	/** 0-based column number in the tabular file */
+	/** 0-based column number in the tabular file. Absent for a column that is computed, see getValue() */
 	index?: number
+	/** for a column that is not in the file: the value of a cell, from the fields of its row in the
+	file; '' for no value. Added on init(), e.g. the pathway columns from the ligand-receptor results
+	(server/src/singleCell/lrPathwayColumns.ts) */
+	getValue?: (row: string[]) => string
+	/** awaited before getValue() is used in a request, to load what it needs */
+	prepare?: () => Promise<void>
+	/** set on a pathway column from the ligand-receptor results: the pathway, and whether the value is of
+	what the cell group sends, receives, or both. Copied to the term of the column */
+	lrPathway?: { pathway: string; role: 'both' | 'send' | 'receive' }
 	/** name of the column */
 	name: string
 	/** column values (categories) to color mapping */
@@ -1479,11 +1488,23 @@ export type SingleCellLR = {
 	group absent for a sample was not analysed there, which is different from no communication */
 	groupFile: string
 	/** per-sample result at <folder>/<sample><fileSuffix>: tsv with header
-	source, target, interaction, prob, pval; significant rows only */
+	source, target, interaction, prob, pval; significant rows only.
+	A meta result of data.plots[] (isMetaResult) may have a file too, named by its sampleId. It is a
+	summary over the samples of the cohort and not a result of the method, so it has no p-value: its
+	header is source, target, interaction, prob, samples, samplesAnalysed. prob is the mean over the
+	samples in which both groups were analysed (samplesAnalysed), and samples is how many of those have
+	the interaction as significant. Such a file must not have a pval column */
 	folder: string
 	fileSuffix: string
 	/** display overrides by group name; a group without one is shown by its name and a default color */
 	groups?: { [group: string]: { label?: string; color?: string } }
+	/** the lineage-level group that a cell of a meta result plot belongs to, from the fields of its row
+	in the plot file; undefined for a cell that is in no group. With it, the meta result plots get a
+	numeric color column per pathway and role, see server/src/singleCell/lrPathwayColumns.ts */
+	getCellGroup?: (row: string[]) => string | undefined
+	/** the pathway by which a meta result plot is colored when it is opened; without it the plot opens
+	colored by its first color column. Needs getCellGroup() */
+	defaultPathway?: string
 	/** sample-by-feature HDF5 matrices over the cohort, in the item/samples/matrix layout. with them
 	the dataset has ligandReceptor terms, see the type LigandReceptorTerm.
 	an item is 'source|target|feature', where feature is an interaction id, a pathway name, or for
@@ -1559,6 +1580,9 @@ export type SingleCellLRSampleData = {
 	groups: LRSampleGroup[]
 	/** the significant entries of the sample */
 	rows: LRSampleRow[]
+	/** true when this is a summary over the samples of the cohort (a meta result) and not the result of one
+	sample: rows[] have samples and samplesAnalysed, and no pval */
+	isSummary?: true
 	/** the interactions of rows[], by interaction id */
 	interactions: { [interaction: string]: LRInteraction }
 }
@@ -1570,8 +1594,14 @@ export type LRSampleRow = {
 	target: string
 	/** interaction id */
 	interaction: string
+	/** of a summary: the mean over samplesAnalysed, a sample without the interaction counting as 0 */
 	prob: number
-	pval: number
+	/** p-value of the method. Absent in a summary, which has none */
+	pval?: number
+	/** only in a summary: number of samples in which the interaction is significant */
+	samples?: number
+	/** only in a summary: number of samples in which both groups were analysed */
+	samplesAnalysed?: number
 }
 
 export type SingleCellMetaResult = {
