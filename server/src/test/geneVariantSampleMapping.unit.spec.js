@@ -11,11 +11,11 @@ function makeDs() {
 	const connection = guardDb(new Database(':memory:'), 'off')
 	connection.exec(`
 		CREATE TABLE sampleidmap (id INTEGER, name TEXT, sample_type INTEGER);
-		CREATE TABLE sample_ancestry (sample_id INTEGER, ancestor_id INTEGER);
+		CREATE TABLE sample_ancestry (sample_id INTEGER, ancestor_id INTEGER, distance INTEGER);
 		CREATE TABLE anno_categorical (sample INTEGER, term_id TEXT, value TEXT);
 		INSERT INTO sampleidmap VALUES (10,'p1',1),(11,'p2',1),
 			(20,'c1',2),(21,'c2',2),(22,'c3',2),(30,'sister',3);
-		INSERT INTO sample_ancestry VALUES (20,10),(21,10),(22,11),(30,10);
+		INSERT INTO sample_ancestry VALUES (20,10,1),(21,10,1),(22,11,1),(30,10,1);
 		INSERT INTO anno_categorical VALUES (20,'status','keep'),(21,'status','drop'),
 			(22,'status','drop'),(10,'parentStatus','keep'),(11,'parentStatus','drop');
 	`)

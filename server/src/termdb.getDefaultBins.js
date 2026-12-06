@@ -6,9 +6,8 @@ import {
 	LIGAND_RECEPTOR
 } from '#types'
 import initBinConfig from '#shared/termdb.initbinconfig.js'
-import { resolveSampleMapping } from './termdb.matrix.js'
+import { resolveSampleMapping, getCachedTermValues } from './termdb.matrix.js'
 import { getSingleCellCellValues } from './singleCell/matrixData.ts'
-import { mayLimitSamples } from './mds3.filter.js'
 import { resolveTermId } from './termdb.termCollection.ts'
 
 // TODO convert to route
@@ -34,11 +33,8 @@ export async function trigger_getDefaultBins(q, ds, res) {
 		tw.$id = resolveTermId(tw.$id)
 		if (ds.termid2sample2value?.has(tw.term.id)) {
 			// term data is cached
-			// use the cached data to compute bins
-			const sample2value = ds.termid2sample2value.get(tw.term.id)
-			const limitSamples = await mayLimitSamples(q, [...sample2value.keys()], ds)
-			for (const [sample, value] of sample2value) {
-				if (limitSamples && !limitSamples.has(sample)) continue
+			// use the cached data to compute bins: the values that the query returns, mapped to its sample types
+			for (const value of (await getCachedTermValues(q, tw, ds)).values()) {
 				lst.push(value)
 				if (value < min) min = value
 				if (value > max) max = value

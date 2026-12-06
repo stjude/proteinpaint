@@ -724,13 +724,100 @@ tape('getSampleData_dictionaryTerms_cached: maps cached values to the queried sa
 	t.end()
 })
 
+tape('sample mapping in a database: a sample gets the value of the nearest source, then of the lowest id', async t => {
+	const connection = guardDb(new Database(':memory:'), 'off')
+	// case 10 > visits 20 and 21 > specimens 30 (of 20) and 31 (of 21)
+	connection.exec(`
+		CREATE TABLE sampleidmap (id INTEGER, sample_type INTEGER);
+		CREATE TABLE sample_ancestry (sample_id INTEGER, ancestor_id INTEGER, distance INTEGER);
+		INSERT INTO sampleidmap VALUES (10, 1), (20, 2), (21, 2), (30, 3), (31, 3);
+		INSERT INTO sample_ancestry VALUES (31, 10, 2), (31, 21, 1), (30, 10, 2), (30, 20, 1), (21, 10, 1), (20, 10, 1);
+	`)
+	const ds = {
+		cohort: {
+			db: { connection },
+			termdb: {
+				hasSampleAncestry: true,
+				sampleTypes: { 1: { parent_id: null }, 2: { parent_id: 1 }, 3: { parent_id: 2 } }
+			}
+		},
+		sampleId2Type: new Map([
+			[10, 1],
+			[20, 2],
+			[21, 2],
+			[30, 3],
+			[31, 3]
+		])
+	}
+	try {
+		// values of a getter
+		const tw = (...types) => ({ term: { type: 'geneExpression', sampleTypes: types } })
+		const map = async (term, sampleTypes, values) => ({
+			...(await mayMapNonDictionaryData(term, { ds, sampleMapping: 'toSampleTypes', sampleTypes }, values))
+		})
+		t.deepEqual(
+			await map(tw(1, 2), [3], { 10: 'case', 20: 'visit' }),
+			{ 30: 'visit', 31: 'case' },
+			'a specimen gets the value of its visit over that of its case, which has a lower id'
+		)
+		t.deepEqual(
+			await map(tw(2, 3), [1], { 21: 'visit', 30: 'specimen' }),
+			{ 10: 'visit' },
+			'a case gets the value of a visit over that of a specimen under another visit'
+		)
+		t.deepEqual(
+			await map(tw(3), [1], { 31: 'b', 30: 'a' }),
+			{ 10: 'a' },
+			'a case gets the value of the specimen with the lowest id'
+		)
+
+		// annotations of the dictionary, of the samples of the term's types: those of the higher ids are listed first
+		const annotations = { 31: 'specimen 31', 30: 'specimen 30', 21: 'visit 21', 10: 'case' }
+		const getRows = async (termTypes, sampleTypes) => {
+			const selects = [31, 30, 21, 10]
+				.filter(id => termTypes.includes(ds.sampleId2Type.get(id)))
+				.map(id => sql`SELECT ${id} AS sample, ${annotations[id]} AS key, ${annotations[id]} AS value`)
+			const CTEs = [{ tablename: 'm', sql: sql`m AS (${sql.join(selects, sql` UNION ALL `)})` }]
+			const q = { ds, sampleMapping: 'toSampleTypes', sampleTypes }
+			const term = { $id: 'm', term: { type: 'categorical', sampleTypes: termTypes } }
+			return (await getAnnotationRows(q, [term], undefined, CTEs)).sort((a, b) => a.sample - b.sample)
+		}
+		t.deepEqual(
+			(await getRows([1, 2], [3])).map(row => [row.sample, row.value]),
+			[
+				[30, 'case'],
+				[31, 'visit 21']
+			],
+			'a specimen gets the annotation of its visit over that of its case, and else that of its case'
+		)
+		t.deepEqual(
+			(await getRows([3], [1])).map(row => [row.sample, row.value]),
+			[[10, 'specimen 30']],
+			'a case gets the annotation of the specimen with the lowest id, whichever row is first'
+		)
+		t.deepEqual(
+			(await getRows([2, 3], [1])).map(row => [row.sample, row.value]),
+			[[10, 'visit 21']],
+			'a case gets the annotation of a visit over that of a specimen'
+		)
+		t.deepEqual(
+			Object.keys((await getRows([3], [1]))[0]),
+			['sample', 'key', 'value', 'term_id'],
+			'a row has the columns of an annotation only'
+		)
+	} finally {
+		connection.close()
+	}
+	t.end()
+})
+
 tape('getAnnotationRows: a term of the target type and of a type below it keeps its own annotations', async t => {
 	const connection = guardDb(new Database(':memory:'), 'off')
 	connection.exec(`
 		CREATE TABLE sampleidmap (id INTEGER, sample_type INTEGER);
-		CREATE TABLE sample_ancestry (sample_id INTEGER, ancestor_id INTEGER);
+		CREATE TABLE sample_ancestry (sample_id INTEGER, ancestor_id INTEGER, distance INTEGER);
 		INSERT INTO sampleidmap VALUES (10, 1), (20, 2), (21, 2), (30, 3), (31, 3);
-		INSERT INTO sample_ancestry VALUES (20, 10), (21, 10), (30, 20), (30, 10), (31, 21), (31, 10);
+		INSERT INTO sample_ancestry VALUES (20, 10, 1), (21, 10, 1), (30, 20, 1), (30, 10, 2), (31, 21, 1), (31, 10, 2);
 	`)
 	const ds = {
 		cohort: {
@@ -1093,10 +1180,10 @@ tape('getAnnotationRows: resolved direction maps actual annotations and omission
 	const connection = guardDb(new Database(':memory:'), 'off')
 	connection.exec(`
 		CREATE TABLE sampleidmap (id INTEGER, sample_type INTEGER);
-		CREATE TABLE sample_ancestry (sample_id INTEGER, ancestor_id INTEGER);
+		CREATE TABLE sample_ancestry (sample_id INTEGER, ancestor_id INTEGER, distance INTEGER);
 		CREATE TABLE anno_categorical (sample INTEGER, term_id TEXT, value TEXT);
 		INSERT INTO sampleidmap VALUES (10, 1), (20, 2), (30, 3), (40, 4);
-		INSERT INTO sample_ancestry VALUES (20, 10), (30, 10), (40, 20), (40, 10);
+		INSERT INTO sample_ancestry VALUES (20, 10, 1), (30, 10, 1), (40, 20, 1), (40, 10, 2);
 		INSERT INTO anno_categorical VALUES (10, 'p', 'P');
 	`)
 	const ds = {
@@ -1188,11 +1275,11 @@ tape('dictionary numeric bins use only annotations whose mapped samples pass the
 	try {
 		connection.exec(`
 			CREATE TABLE sampleidmap (id INTEGER, sample_type INTEGER);
-			CREATE TABLE sample_ancestry (sample_id INTEGER, ancestor_id INTEGER);
+			CREATE TABLE sample_ancestry (sample_id INTEGER, ancestor_id INTEGER, distance INTEGER);
 			CREATE TABLE anno_categorical (sample INTEGER, term_id TEXT, value TEXT);
 			CREATE TABLE anno_float (sample INTEGER, term_id TEXT, value REAL);
 			INSERT INTO sampleidmap VALUES (10, 1), (11, 1), (12, 1), (20, 2), (21, 2), (22, 2);
-			INSERT INTO sample_ancestry VALUES (20, 10), (21, 11), (22, 12);
+			INSERT INTO sample_ancestry VALUES (20, 10, 1), (21, 11, 1), (22, 12, 1);
 			INSERT INTO anno_categorical VALUES (10, 'group', 'keep'), (11, 'group', 'keep'),
 				(20, 'group', 'keep'), (21, 'group', 'keep');
 			INSERT INTO anno_float VALUES (10, 'parent', 7.6), (11, 'parent', 2.4), (12, 'parent', 30),
@@ -2061,9 +2148,9 @@ function makeSampleMappingDs(valuesByTerm) {
 	const connection = guardDb(new Database(':memory:'), 'off')
 	connection.exec(`
 		CREATE TABLE sampleidmap (id INTEGER, sample_type INTEGER);
-		CREATE TABLE sample_ancestry (sample_id INTEGER, ancestor_id INTEGER);
+		CREATE TABLE sample_ancestry (sample_id INTEGER, ancestor_id INTEGER, distance INTEGER);
 		INSERT INTO sampleidmap VALUES (10, 1), (20, 2), (30, 3), (40, 2);
-		INSERT INTO sample_ancestry VALUES (20, 10), (30, 10), (40, 10);
+		INSERT INTO sample_ancestry VALUES (20, 10, 1), (30, 10, 1), (40, 10, 1);
 	`)
 	const ds = makeNoDbDs()
 	ds.cohort.db = { connection }

@@ -604,7 +604,7 @@ export async function mayMapNonDictionaryData(tw, q, sample2value) {
 		const { source, target, targetTypes } = getSqlAnnotationSampleMapping(mapping)
 		rows = q.ds.cohort.db.connection
 			.prepare(
-				sql`SELECT ${source} AS source, ${target} AS target
+				sql`SELECT ${source} AS source, ${target} AS target, sa.distance AS distance
 					FROM sample_ancestry sa
 					JOIN sampleidmap sm ON ${target} = sm.id
 					WHERE ${source} IN (${sql.list(sampleIds)})
@@ -628,15 +628,23 @@ export async function mayMapNonDictionaryData(tw, q, sample2value) {
 	}
 
 	/* Several source samples may map to one target sample (e.g. the samples of a case). The target gets the
-	value of one: the nearest in the hierarchy when the ancestry tells the distance, then the lowest sample id, so
-	that the choice does not depend on the order of the ancestry rows. */
-	rows.sort((a, b) => (a.distance ?? 0) - (b.distance ?? 0) || compareSampleIds(a.source, b.source))
+	value of one: the nearest in the hierarchy, then the lowest sample id, so that the choice does not depend on
+	the order of the ancestry rows. getAnnotationRows() chooses the same way. */
+	rows.sort(compareAnnotationSources)
 	for (const { source, target } of rows) {
 		if (Object.hasOwn(mappedValues, target)) continue
 		mappedValues[target] = sample2value[source]
 	}
 
 	return mappedValues
+}
+
+// the order in which the source samples that map to one target sample are used: the nearest, then the lowest id
+function compareAnnotationSources(
+	a: { source: string | number; distance?: number },
+	b: { source: string | number; distance?: number }
+) {
+	return (a.distance ?? 0) - (b.distance ?? 0) || compareSampleIds(a.source, b.source)
 }
 
 // numeric ids by value, others as strings
@@ -1170,22 +1178,31 @@ async function getSampleData_dictionaryTerms_uncached(q, termWrappers) {
 	throw 'unknown method for dictionary terms'
 }
 
+/* The cached values of a term (ds.termid2sample2value) that a query asks for, as Map(sample id => value): mapped
+to the queried sample types when the values are of other sample types, as a getter maps its own, and then of the
+samples that the filters keep. Also used to compute the default bins of the term (termdb.getDefaultBins.js), so
+that these are of the values that the query returns. */
+export async function getCachedTermValues(q, tw, ds = q.ds): Promise<Map<any, any>> {
+	let sample2value = ds.termid2sample2value.get(tw.term.id)
+	const _q = q.ds ? q : { ...q, ds }
+	if (getAnnotationSampleMapping(_q, tw)) {
+		const mapped = await mayMapNonDictionaryData(tw, _q, Object.fromEntries(sample2value))
+		sample2value = new Map(Object.entries(mapped).map(([sid, value]) => [normalizeSampleId(sid), value]))
+	}
+	const limitSamples = await mayLimitSamples(q, [...sample2value.keys()], ds)
+	if (!limitSamples) return sample2value
+	return new Map([...sample2value].filter(([sample]) => limitSamples.has(sample)))
+}
+
 export async function getSampleData_dictionaryTerms_cached(q, termWrappers, samples, byTermId) {
 	for (const tw of termWrappers) {
-		let sample2value = q.ds.termid2sample2value.get(tw.term.id)
-		if (getAnnotationSampleMapping(q, tw)) {
-			// the cached values are of other sample types than the queried ones: map them, as a getter maps its own
-			const mapped = await mayMapNonDictionaryData(tw, q, Object.fromEntries(sample2value))
-			sample2value = new Map(Object.entries(mapped).map(([sid, value]) => [normalizeSampleId(sid), value]))
-		}
-		const limitSamples = await mayLimitSamples(q, [...sample2value.keys()], q.ds)
+		const sample2value = await getCachedTermValues(q, tw)
 		let lstOfBins // of this tw. only set when q.mode is discrete
 		if (tw.q?.mode == 'discrete' || tw.q?.mode == 'binary') {
 			lstOfBins = await findListOfBins(q, tw, q.ds)
 			byTermId[tw.$id] = { bins: lstOfBins }
 		}
 		for (const [sample, value] of sample2value) {
-			if (limitSamples && !limitSamples.has(sample)) continue
 			const sampleEntry = getOrCreateSampleEntry(samples, sample, { sample })
 			if (sampleEntry[tw.$id]) throw 'should not have multiple values for sample'
 			let key = value
@@ -1294,12 +1311,17 @@ When sampleMapping is childrenToParent, map child annotations onto the target pa
 export async function getAnnotationRows(q, termWrappers, filter, CTEs) {
 	const filterCTE = filter ? sql.id(filter.CTEname) : null
 	const mappedTermIds = new Set()
+	const mappings = termWrappers.map(tw => getAnnotationSampleMapping(q, tw))
+	// when a term is mapped, a row tells which sample its annotation is of, and how far that sample is from
+	// the sample of the row, to keep one annotation per sample below. A sample's own annotation is at distance 0
+	const hasMapping = mappings.some(Boolean)
+	const ownSource = hasMapping ? sql`, 0 as distance, sample as source` : sql``
 	const selects = CTEs.map((t, i) => {
 		const tw = termWrappers[i]
 		// for "samplelst" term, term.id is missing and must use term.name
 		const termId = tw.$id || tw.term.id || tw.term.name
 		const table = sql.id(t.tablename)
-		const mapping = getAnnotationSampleMapping(q, tw)
+		const mapping = mappings[i]
 		if (mapping) {
 			if (![MULTIVALUE, CONDITION].includes(tw.term.type)) {
 				// do not include multivalue terms to prevent
@@ -1308,15 +1330,16 @@ export async function getAnnotationRows(q, termWrappers, filter, CTEs) {
 				mappedTermIds.add(termId)
 			}
 			const { source, target, targetTypes } = getSqlAnnotationSampleMapping(mapping)
-			const mapped = sql`SELECT ${target} as sample, key, value, ${termId} as term_id
+			const mapped = sql`SELECT ${target} as sample, key, value, ${termId} as term_id,
+					sa.distance as distance, ${source} as source
 				FROM sample_ancestry sa
 				JOIN ${table} ON ${source} = sample
 				JOIN sampleidmap sm ON ${target} = sm.id
 				WHERE sm.sample_type IN (${targetTypes})
 				${filterCTE ? sql`AND ${target} IN ${filterCTE}` : sql``}`
 			if (!mapping.keepTargetSamples) return mapped
-			// the samples of a target type first, so that each keeps its own annotation over a mapped one
-			return sql`SELECT sample, key, value, ${termId} as term_id
+			// also the samples of a target type: each keeps its own annotation over a mapped one
+			return sql`SELECT sample, key, value, ${termId} as term_id ${ownSource}
 				FROM ${table}
 				JOIN sampleidmap sm ON sample = sm.id
 				WHERE sm.sample_type IN (${targetTypes})
@@ -1325,7 +1348,7 @@ export async function getAnnotationRows(q, termWrappers, filter, CTEs) {
 				${mapped}`
 		}
 		// query annotations directly
-		return sql`SELECT sample, key, value, ${termId} as term_id
+		return sql`SELECT sample, key, value, ${termId} as term_id ${ownSource}
 				FROM ${table}
 				${filterCTE ? sql`WHERE sample IN ${filterCTE}` : sql``}`
 	})
@@ -1338,22 +1361,28 @@ export async function getAnnotationRows(q, termWrappers, filter, CTEs) {
 		${sql.join(selects, sql`\nUNION ALL\n`)}`
 
 	const rows = q.ds.cohort.db.connection.prepare(query).all()
+	if (!hasMapping) return rows
 
-	if (mappedTermIds.size) {
-		// term data has been mapped to different sample hierarchy
-		// keep first mapped value for each target sample.
-		const seenValues = new Map()
-		return rows.filter(row => {
-			if (!mappedTermIds.has(row.term_id)) return true
-			let termIds = seenValues.get(row.sample)
-			if (!termIds) seenValues.set(row.sample, (termIds = new Set()))
-			if (termIds.has(row.term_id)) return false
-			termIds.add(row.term_id)
-			return true
-		})
+	/* Term data has been mapped to a different sample hierarchy, and several source samples may map to one target
+	sample (e.g. the samples of a case). The target keeps one annotation per term: its own, else that of the
+	nearest sample in the hierarchy, then of the lowest sample id, as mayMapNonDictionaryData() chooses. */
+	const keptRows = new Map() // sample => term id => row
+	for (const row of rows) {
+		if (!mappedTermIds.has(row.term_id)) continue
+		let byTermId = keptRows.get(row.sample)
+		if (!byTermId) keptRows.set(row.sample, (byTermId = new Map()))
+		const kept = byTermId.get(row.term_id)
+		if (!kept || compareAnnotationSources(row, kept) < 0) byTermId.set(row.term_id, row)
 	}
-
-	return rows
+	const result: any[] = []
+	for (const row of rows) {
+		if (mappedTermIds.has(row.term_id) && keptRows.get(row.sample).get(row.term_id) !== row) continue
+		// the columns that were added to choose a row
+		delete row.distance
+		delete row.source
+		result.push(row)
+	}
+	return result
 }
 
 const termTypesWithJsonValue = new Set(['termCollection'])
