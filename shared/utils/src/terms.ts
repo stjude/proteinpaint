@@ -773,9 +773,13 @@ export function getBin(lst: any[], value: number) {
 export function getTwSampleTypes(tw: any, ds: any): TwSampleTypes {
 	const term = tw?.term
 	if (!term) return {}
+	// the sample types of the data that the term reads, when its query lists them
+	const dataSampleTypes = getTermDataSampleTypes(term, ds)
 	// prioritize user-defined sample types
 	if (term.sampleTypes) {
-		return { sampleTypes: term.sampleTypes }
+		// those that the data have, so that a type without data does not decide how samples are mapped
+		const withData = dataSampleTypes ? term.sampleTypes.filter(type => dataSampleTypes.includes(Number(type))) : []
+		return { sampleTypes: withData.length ? withData : term.sampleTypes }
 	}
 	if (dtTermTypes.has(term.type)) {
 		if (term.parentTerm.sampleTypes) {
@@ -802,12 +806,41 @@ export function getTwSampleTypes(tw: any, ds: any): TwSampleTypes {
 			return Number.isInteger(sampleType) ? { sampleTypes: [sampleType] } : {}
 		}
 	}
-	// use default sample types
+	// use the sample types of the term's data, or else the default sample types
 	// define term.sampleTypeLabel here to prevent building label based
-	// on the default sample types, which may be many sample types (see
+	// on these sample types, which may be many sample types (see
 	// getSampleData() in server/src/termdb.matrix.ts)
 	term.sampleTypeLabel = ''
-	return { sampleTypes: getDefaultSampleTypes(ds) }
+	return { sampleTypes: dataSampleTypes || getDefaultSampleTypes(ds) }
+}
+
+/* The sample types of the data that a term reads: those of the query (ds.queries{}) that serves its term type,
+set at init by setQuerySampleTypes(). undefined when the term type has no such query, or the query lists none
+(e.g. a getter that a dataset supplies).
+
+A term picker sets term.sampleTypes from these, but not every term comes from one: a term stated in a url or a
+session, or picked by a handler without a sample type select, has none */
+function getTermDataSampleTypes(term: any, ds: any): number[] | undefined {
+	const q = ds?.queries
+	if (!q) return
+	const query = termType2query[term.type]?.(q, term)
+	return query?.sampleTypes?.length ? query.sampleTypes : undefined
+}
+
+// by term type, gets the query that holds the data of a term from ds.queries{}
+const termType2query: { [termType: string]: (q: any, term: any) => any } = {
+	[GENE_EXPRESSION]: q => q.geneExpression,
+	[ISOFORM_EXPRESSION]: q => q.isoformExpression,
+	[SSGSEA]: q => q.ssGSEA,
+	[DNA_METHYLATION]: q => q.dnaMethylation,
+	[JUNCTION]: q => q.junction,
+	[LIGAND_RECEPTOR]: q => q.singleCell?.LR,
+	// a category (cell type) has its own files, thus its own samples; term.id is the category of a term without a gene
+	[PSEUDOBULK]: (q, term) => {
+		const pseudobulk = q.singleCell?.pseudobulk
+		const category = pseudobulk?.[term.assay]?.[term.memberId]?.categories?.[term.category ?? term.id]
+		return category?.sampleTypes?.length ? category : pseudobulk
+	}
 }
 
 /* default sample types are the leaf sample types: those with a parent that are not the parent of
@@ -823,8 +856,9 @@ export function getDefaultSampleTypes(ds: any) {
 }
 
 /* set q.sampleTypes[] of a query (e.g. queries.geneExpression) from
-the termdb sample ids its data holds, for the client's sample type selector. A sample with no
-sample type is skipped, since the selector has nothing to offer for it. */
+the termdb sample ids its data holds, for the client's sample type selector and for the sample types of a
+term that states none (getTwSampleTypes()). A sample with no sample type is skipped, since the selector has
+nothing to offer for it. */
 export function setQuerySampleTypes(q: any, sampleIds: Iterable<number>, ds: any) {
 	const sampleTypes = new Set<number>()
 	// a dataset without a termdb (e.g. a custom junction track) has no sample types to offer

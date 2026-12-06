@@ -1,4 +1,5 @@
 import { getData } from '#src/termdb.matrix.js'
+import { getTwSampleTypes } from '#shared/terms.js'
 import { getTwByIndex, getTwBins } from '#src/termdb.twFromRequest.ts'
 import { run_rust } from '@sjcrh/proteinpaint-rust'
 import { TermTypes } from '#types'
@@ -71,6 +72,7 @@ export async function get_survival(q: any, ds: any) {
 				terms: twLst,
 				filter: q.filter,
 				filter0: q.filter0,
+				...getSurvivalSampleMapping(st, ds),
 				__protected__: q.__protected__,
 				__abortSignal: q.__abortSignal
 			},
@@ -208,6 +210,19 @@ function getSampleArray(data: any, st: any) {
 	const key = st.$id
 	const lst = Object.values(data.samples as Record<string, any>).filter((i: any) => i[key])
 	return lst.sort((a: any, b: any) => (a[key].value < b[key].value ? -1 : 1))
+}
+
+/** In a dataset with a sample hierarchy, the samples that a survival term describes (e.g. the cases) are the unit of
+ *  the analysis: an overlay or divide-by term of the samples below them is mapped up to them. Left to be inferred,
+ *  the survival of a case would be given to each of its samples instead, and a case with several samples counted
+ *  as many times.
+ *  Not set when the dataset does not tell the sample type of the survival term. */
+export function getSurvivalSampleMapping(st, ds) {
+	const termdb = ds.cohort.termdb
+	if (!termdb.hasSampleAncestry || !termdb.term2SampleType?.has(st.term.id)) return {}
+	const sampleTypes = getTwSampleTypes(st, ds).sampleTypes
+	if (!sampleTypes?.length) return {}
+	return { sampleMapping: 'toSampleTypes', sampleTypes }
 }
 
 /** getData() keys every sample's annotation by tw.$id, so one lookup covers all term

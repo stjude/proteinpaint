@@ -25,9 +25,9 @@ tape('non-dictionary numeric filters consume getter-mapped target values', async
 	const connection = guardDb(new Database(':memory:'), 'off')
 	connection.exec(`
 		CREATE TABLE sampleidmap (id INTEGER, sample_type INTEGER);
-		CREATE TABLE sample_ancestry (sample_id INTEGER, ancestor_id INTEGER);
+		CREATE TABLE sample_ancestry (sample_id INTEGER, ancestor_id INTEGER, distance INTEGER);
 		INSERT INTO sampleidmap VALUES (10, 1), (20, 2), (30, 3);
-		INSERT INTO sample_ancestry VALUES (20, 10), (30, 10);
+		INSERT INTO sample_ancestry VALUES (20, 10, 1), (30, 10, 1);
 	`)
 	const ds = {
 		queries: {},
@@ -91,10 +91,10 @@ tape('filter sample mapping: maps both directions and preserves unmapped samples
 	const connection = guardDb(new Database(':memory:'), 'off')
 	connection.exec(`
 		CREATE TABLE sampleidmap (id INTEGER, sample_type INTEGER);
-		CREATE TABLE sample_ancestry (sample_id INTEGER, ancestor_id INTEGER);
+		CREATE TABLE sample_ancestry (sample_id INTEGER, ancestor_id INTEGER, distance INTEGER);
 		CREATE TABLE anno_categorical (sample INTEGER, term_id TEXT, value TEXT);
 		INSERT INTO sampleidmap VALUES (10, 1), (20, 2), (30, 3), (40, 2);
-		INSERT INTO sample_ancestry VALUES (20, 10), (30, 10), (40, 10);
+		INSERT INTO sample_ancestry VALUES (20, 10, 1), (30, 10, 1), (40, 10, 1);
 		INSERT INTO anno_categorical VALUES (10, 'parent', 'P'), (20, 'child', 'C'), (40, 'child', 'C');
 	`)
 	const ds = {
@@ -141,14 +141,125 @@ tape('filter sample mapping: maps both directions and preserves unmapped samples
 	t.end()
 })
 
+tape('filter sample mapping: a term of the target type and of a type above it keeps its own samples', async t => {
+	const connection = guardDb(new Database(':memory:'), 'off')
+	// parent 10 > children 20 and 40; parent 11 > child 50
+	connection.exec(`
+		CREATE TABLE sampleidmap (id INTEGER, sample_type INTEGER);
+		CREATE TABLE sample_ancestry (sample_id INTEGER, ancestor_id INTEGER, distance INTEGER);
+		CREATE TABLE anno_categorical (sample INTEGER, term_id TEXT, value TEXT);
+		INSERT INTO sampleidmap VALUES (10, 1), (11, 1), (20, 2), (40, 2), (50, 2);
+		INSERT INTO sample_ancestry VALUES (20, 10, 1), (40, 10, 1), (50, 11, 1);
+		INSERT INTO anno_categorical VALUES (10, 'mixed', 'M'), (50, 'mixed', 'M');
+	`)
+	const ds = {
+		cohort: { db: { connection }, termdb: { sampleTypes: { 1: { parent_id: null }, 2: { parent_id: 1 } } } }
+	}
+	try {
+		for (const [sampleTypes, mapping, targetTypes, expected, label] of [
+			[[1, 2], 'parentToChildren', [2], [20, 40, 50], 'the children of a parent, and a child with its own value'],
+			[[1, 2], 'childrenToParent', [1], [10, 11], 'a parent with its own value, and the parent of a child'],
+			[[1], 'parentToChildren', [2], [20, 40], 'a term of the parent type only is mapped as before'],
+			[[1, 2], undefined, [2], [10, 50], 'no sample is mapped without a mapping']
+		]) {
+			const filter = {
+				type: 'tvslst',
+				in: true,
+				lst: [
+					{
+						type: 'tvs',
+						tvs: { term: { id: 'mixed', name: 'mixed', type: 'categorical', sampleTypes }, values: [{ key: 'M' }] }
+					}
+				]
+			}
+			const cte = await getFilterCTEs(filter, ds, mapping, targetTypes)
+			const rows = connection
+				.prepare(sql`WITH ${cte.filters} SELECT sample FROM ${sql.id(cte.CTEname)} ORDER BY sample`)
+				.all()
+			t.deepEqual(
+				rows.map(row => row.sample),
+				expected,
+				label
+			)
+		}
+	} finally {
+		connection.close()
+	}
+	t.end()
+})
+
+tape('filter sample mapping: a sample with its own value is kept by that value only', async t => {
+	const connection = guardDb(new Database(':memory:'), 'off')
+	// parent 10 > children 20 and 40; parent 11 > child 50. Sample 20 and its parent have different values, as
+	// sample 50 and its parent; sample 40 has no value of its own
+	connection.exec(`
+		CREATE TABLE sampleidmap (id INTEGER, sample_type INTEGER);
+		CREATE TABLE sample_ancestry (sample_id INTEGER, ancestor_id INTEGER, distance INTEGER);
+		CREATE TABLE anno_categorical (sample INTEGER, term_id TEXT, value TEXT);
+		CREATE TABLE anno_float (sample INTEGER, term_id TEXT, value REAL);
+		INSERT INTO sampleidmap VALUES (10, 1), (11, 1), (20, 2), (40, 2), (50, 2);
+		INSERT INTO sample_ancestry VALUES (20, 10, 1), (40, 10, 1), (50, 11, 1);
+		INSERT INTO anno_categorical VALUES (10, 'mixed', 'A'), (20, 'mixed', 'B'), (11, 'mixed', 'B'), (50, 'mixed', 'A');
+		INSERT INTO anno_float VALUES (10, 'num', 5), (20, 'num', 50), (11, 'num', 50), (50, 'num', 5);
+	`)
+	const ds = {
+		cohort: {
+			db: { connection },
+			termdb: {
+				sampleTypes: { 1: { parent_id: null }, 2: { parent_id: 1 } },
+				q: { termjsonByOneid: id => ({ id, type: 'float' }) }
+			}
+		}
+	}
+	const categoricalTvs = (sampleTypes, isnot) => ({
+		term: { id: 'mixed', name: 'mixed', type: 'categorical', sampleTypes },
+		values: [{ key: 'A' }],
+		isnot
+	})
+	const numericTvs = sampleTypes => ({
+		term: { id: 'num', name: 'num', type: 'float', sampleTypes },
+		ranges: [{ startunbounded: true, stop: 10 }]
+	})
+	try {
+		for (const [tvs, mapping, targetTypes, expected, label] of [
+			[
+				categoricalTvs([1, 2]),
+				'parentToChildren',
+				[2],
+				[40, 50],
+				'a child with another value is not kept for its parent'
+			],
+			[categoricalTvs([1, 2]), 'childrenToParent', [1], [10], 'a parent with another value is not kept for its child'],
+			[categoricalTvs([1, 2], true), 'parentToChildren', [2], [20], 'a negated filter keeps a child by its own value'],
+			[categoricalTvs([1]), 'parentToChildren', [2], [20, 40], 'a term of the parent type only is mapped as before'],
+			[numericTvs([1, 2]), 'parentToChildren', [2], [40, 50], 'a child with a value out of range is not kept'],
+			[numericTvs([1, 2]), 'childrenToParent', [1], [10], 'a parent with a value out of range is not kept']
+		]) {
+			const filter = { type: 'tvslst', in: true, lst: [{ type: 'tvs', tvs }] }
+			const cte = await getFilterCTEs(filter, ds, mapping, targetTypes)
+			const rows = connection
+				.prepare(sql`WITH ${cte.filters} SELECT sample FROM ${sql.id(cte.CTEname)} ORDER BY sample`)
+				.all()
+			t.deepEqual(
+				rows.map(row => row.sample),
+				expected,
+				label
+			)
+		}
+	} finally {
+		connection.close()
+	}
+	t.end()
+})
+
 tape('get_samples resolves sample mapping for filter-only SQL callers', async t => {
 	const connection = guardDb(new Database(':memory:'), 'off')
 	connection.exec(`
 		CREATE TABLE sampleidmap (id INTEGER, name TEXT, sample_type INTEGER);
-		CREATE TABLE sample_ancestry (sample_id INTEGER, ancestor_id INTEGER);
+		CREATE TABLE sample_ancestry (sample_id INTEGER, ancestor_id INTEGER, distance INTEGER);
 		CREATE TABLE anno_categorical (sample INTEGER, term_id TEXT, value TEXT);
 		INSERT INTO sampleidmap VALUES (10, 'P1', 1), (20, 'S1', 2), (30, 'S2', 2);
-		INSERT INTO sample_ancestry VALUES (20, 10), (30, 10);
+		INSERT INTO sample_ancestry VALUES (20, 10, 1), (30, 10, 1);
 		INSERT INTO anno_categorical VALUES (10, 'parent', 'P'), (20, 'child', 'C');
 	`)
 	const ds = {
@@ -201,9 +312,9 @@ tape('non-dictionary collection filters map source IDs after computing fractions
 	const connection = guardDb(new Database(':memory:'), 'off')
 	connection.exec(`
 		CREATE TABLE sampleidmap (id INTEGER, sample_type INTEGER);
-		CREATE TABLE sample_ancestry (sample_id INTEGER, ancestor_id INTEGER);
+		CREATE TABLE sample_ancestry (sample_id INTEGER, ancestor_id INTEGER, distance INTEGER);
 		INSERT INTO sampleidmap VALUES (10, 1), (20, 2);
-		INSERT INTO sample_ancestry VALUES (20, 10);
+		INSERT INTO sample_ancestry VALUES (20, 10, 1);
 	`)
 	try {
 		for (const [sampleMapping, sourceType, targetType, sourceId, expectedId] of [
