@@ -1,5 +1,5 @@
 import tape from 'tape'
-import { isoformParts, isoformUsage, annotationOf, dmrColor, groupMakeups } from '../tk'
+import { isoformParts, isoformUsage, annotationOf, dmrColor, groupMakeups, startSiteShares } from '../tk'
 import { rankSumP } from '#shared/rankSum.js'
 
 /**
@@ -10,6 +10,8 @@ import { rankSumP } from '#shared/rankSum.js'
  *   - isoformParts: the most expressed isoforms apart, the rest as one part, no parts for a sample without expression
  *   - isoformParts with two groups: the isoforms by p of their share, q over all tested, none for a share near 0, none
  *     when a group has too few samples with a makeup
+ *   - startSiteShares: isoforms starting within 300 bp are one start site, on either strand; null without a makeup;
+ *     none with one start site
  *   - dmrColor: light at the smallest |Δβ| to dark at the largest, blue for hypo, orange for hyper
  */
 
@@ -184,5 +186,52 @@ tape('dmrColor', test => {
 	test.ok(r2 > b2, 'and orange for hyper')
 	test.equal(c(-0.9), c(-0.3), 'with the end color past the largest')
 	test.equal(dmrColor(0.2, 0.2)(-0.2), c(-0.3), 'and the darkest for a single size')
+	test.end()
+})
+
+tape('startSiteShares', test => {
+	// a and b start 200 bp apart (one site), c 5 kb away; d has no model and is left out of every site
+	const isoforms = [
+		{ isoform: 'a', start: 1000, stop: 9000, strand: '+' },
+		{ isoform: 'b', start: 1200, stop: 9000, strand: '+' },
+		{ isoform: 'c', start: 6000, stop: 9000, strand: '+' }
+	]
+	const s = startSiteShares({
+		expressedIsoforms: ['a', 'b', 'c', 'd'],
+		isoforms,
+		samples: [{ isoformValues: [1, 2, 6, 1] }, { isoformValues: [0, 0, 0, 0] }]
+	})!
+	test.deepEqual(
+		s.sites,
+		[
+			{ pos: 1000, isoforms: ['a', 'b'] },
+			{ pos: 6000, isoforms: ['c'] }
+		],
+		'should join isoforms that start within 300 bp into one start site'
+	)
+	test.deepEqual(s.shares[0], [0.3, 0.6], "should give each site its isoforms' share of all the isoforms' expression")
+	test.deepEqual(s.shares[1], [null, null], 'should give null to a sample without a makeup')
+	const minus = startSiteShares({
+		expressedIsoforms: ['a', 'b'],
+		isoforms: [
+			{ isoform: 'a', start: 100, stop: 5000, strand: '-' },
+			{ isoform: 'b', start: 100, stop: 2000, strand: '-' }
+		],
+		samples: [{ isoformValues: [3, 1] }]
+	})!
+	test.deepEqual(
+		minus.sites.map(x => x.pos),
+		[2000, 5000],
+		'should take the stop as the start on the minus strand'
+	)
+	test.equal(
+		startSiteShares({
+			expressedIsoforms: ['a', 'b'],
+			isoforms: isoforms.slice(0, 2),
+			samples: [{ isoformValues: [1, 1] }]
+		}),
+		undefined,
+		'should give none with one start site'
+	)
 	test.end()
 })
