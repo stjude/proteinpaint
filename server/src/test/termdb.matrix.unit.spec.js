@@ -289,7 +289,7 @@ tape('resolveSampleMapping: finds parents shared across sample type sets', t => 
 	t.end()
 })
 
-tape('resolveSampleMapping: childrenToParent targets the common parent of the sample types that have one', t => {
+tape('resolveSampleMapping: childrenToParent targets the root sample type', t => {
 	const ds = {
 		cohort: {
 			termdb: {
@@ -312,17 +312,18 @@ tape('resolveSampleMapping: childrenToParent targets the common parent of the sa
 		resolveSampleMapping(q, ds)
 		return q
 	}
-	t.deepEqual(resolve([[2], [3]]).sampleTypes, [1], 'sister sample types map to their common parent')
-	t.deepEqual(resolve([[2]]).sampleTypes, [1], 'a single child-level term maps to its parent')
+	t.deepEqual(resolve([[2], [3]]).sampleTypes, [1], 'sister sample types map to their root')
+	t.deepEqual(resolve([[2]]).sampleTypes, [1], 'a single child-level term maps to its root')
 	t.deepEqual(
 		resolve([[1], [2]]).sampleTypes,
 		[1],
 		'a term without a parent is not mapped and does not change the target'
 	)
-	t.deepEqual(resolve([[4], [1]]).sampleTypes, [2], 'the target is the parent of the deepest term, not the root')
+	t.deepEqual(resolve([[4]]).sampleTypes, [1], 'a term below an intermediate type maps to the root, not to its parent')
+	t.deepEqual(resolve([[4], [1]]).sampleTypes, [1], 'the target is the root, not the parent of the deepest term')
 	t.deepEqual(resolve([[1], [1]]).sampleTypes, [1], 'nothing is mapped when no sample type has a parent')
-	t.throws(() => resolve([[1], [5]]), /unexpected q.sampleTypes.length/, 'several unmapped sample types are rejected')
-	t.deepEqual(resolve([[2], [4]]).sampleTypes, [1], 'different levels map to their closest shared ancestor')
+	t.throws(() => resolve([[1], [5]]), /multiple root sample types found/, 'several root sample types are rejected')
+	t.deepEqual(resolve([[2], [4]]).sampleTypes, [1], 'different levels map to their root')
 	t.equal(resolve([[2], [3]]).sampleMapping, 'childrenToParent', 'the explicit mapping is preserved')
 	t.end()
 })
@@ -378,13 +379,16 @@ tape('sample mapping traverses multilevel sample hierarchies', t => {
 
 	for (const [terms, mapping, target] of [
 		[[tw(4), tw(5)], undefined, [2]],
-		[[tw(4), tw(6)], undefined, [1]],
-		[[tw(4), tw(6)], 'childrenToParent', [1]],
-		[[tw(4)], 'childrenToParent', [2]]
+		[[tw(4), tw(6)], undefined, [1]]
 	]) {
 		const q = resolve(terms, mapping)
-		t.equal(q.sampleMapping, 'childrenToParent', 'divergent or explicit child types map upward')
+		t.equal(q.sampleMapping, 'childrenToParent', 'divergent child types map upward')
 		t.deepEqual(q.sampleTypes, target, 'only the nearest shared ancestor is targeted')
+	}
+	for (const terms of [[tw(4), tw(6)], [tw(4)], [tw(1), tw(5)]]) {
+		const q = resolve(terms, 'childrenToParent')
+		t.equal(q.sampleMapping, 'childrenToParent', 'the explicit mapping is preserved')
+		t.deepEqual(q.sampleTypes, [0], 'explicit upward mapping targets the root, above the nearest shared ancestor')
 	}
 	const aligned = resolve([tw(4, 6), tw(6, 4)])
 	t.notOk(aligned.sampleMapping, 'matching sets in different branches remain aligned')
@@ -399,7 +403,7 @@ tape('sample mapping traverses multilevel sample hierarchies', t => {
 	t.throws(() => resolve([tw(4), tw(8)]), /unable to infer sample mapping/, 'unrelated trees do not map')
 	t.throws(
 		() => resolve([tw(4), tw(8)], 'childrenToParent'),
-		/multiple parent sample types found/,
+		/multiple root sample types found/,
 		'explicit upward mapping rejects unrelated trees'
 	)
 	t.end()

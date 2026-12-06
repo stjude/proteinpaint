@@ -60,7 +60,7 @@ export class SearchHandler {
 	}
 
 	get query() {
-		return this.app.vocabApi.termdbConfig?.queries.singleCell.pseudobulk
+		return this.app.vocabApi.termdbConfig?.queries?.singleCell?.pseudobulk
 	}
 
 	async runCallback(term: PseudobulkSelection | PseudobulkSelection[]) {

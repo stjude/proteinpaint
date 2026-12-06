@@ -494,8 +494,10 @@ export function getGbSampleTypeQuery(termdbConfig: any) {
 	return { sampleTypes }
 }
 
-/** the sample types chosen for the genome browser, undefined for none or every one */
+/** the sample types chosen for the genome browser, undefined for none or every one. A kept choice (e.g. of a saved
+ * session or a launcher) is not applied when the dataset hides the sample type row, which would show and change it */
 export function getGbSampleTypes(config: any, termdbConfig: any): number[] | undefined {
+	if (termdbConfig?.hideSampleTypeSelect) return
 	return getChosenSampleTypes(getGbSampleTypeQuery(termdbConfig), config.sampleTypes)
 }
 

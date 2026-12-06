@@ -152,7 +152,8 @@ export async function validatePseudobulk(ds: any) {
 		const _t = param.terms[0]?.term
 		if (!_t) throw new Error('param.terms[0].term missing')
 		const member = pseudobulk[_t.assay]?.[_t.memberId]
-		if (!member) throw new Error('Invalid member.')
+		// a member has enabledMethods: pseudobulk.sampleTypes[] and pseudobulk.get() are not assays
+		if (!member?.enabledMethods) throw new Error('Invalid member.')
 		if (!member.enabledMethods.has(method)) throw new Error(`Invalid method for ${_t.assay}.${_t.memberId}.`)
 		const thisCategory = member?.categories?.[_t.category]
 		if (!thisCategory)

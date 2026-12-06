@@ -86,6 +86,12 @@ export function getSampleTypeAncestors(
 	}
 }
 
+// get the root sample type above a sample type, itself when it has no parent
+function getRootSampleType(type: number, sampleTypes: Record<number, { parent_id: number | null }>): number {
+	const ancestors = getSampleTypeAncestors(type, sampleTypes)
+	return ancestors.length ? ancestors[ancestors.length - 1] : Number(type)
+}
+
 export function shouldMapParent2Children(tw, ds, sampleMapping: SampleMapping | undefined, qSampleTypes) {
 	if (sampleMapping !== 'parentToChildren' || !qSampleTypes?.length) return false
 	const st = getTwSampleTypes(tw, ds)
@@ -883,7 +889,9 @@ across terms and filters
 		q.sampleTypes will be child sample types (if defined) or
 		default sample types (all leaf sample types)
 	- caller defines q.sampleMapping = 'childrenToParent':
-		q.sampleTypes will be common parent sample type
+		q.sampleTypes will be the root sample type (e.g. case, above
+		visit > specimen > sample), which the caller names this
+		option by (see matrix.controls.samples.ts)
 	- caller does not define q.sampleMapping:
 		q.sampleMapping and q.sampleTypes will be inferred based
 		on sample types of terms and filters
@@ -905,24 +913,12 @@ export function resolveSampleMapping(q, ds) {
 			const childTypes = [...new Set(sampleTypesLst.flatMap(st => st.childSampleTypes || []))]
 			q.sampleTypes = childTypes.length ? childTypes : getDefaultSampleTypes(ds)
 		} else if (q.sampleMapping === 'childrenToParent') {
-			// map to common parent sample type
+			// map to the root sample type of the queried sample types
 			const sampleTypes = ds.cohort.termdb.sampleTypes
 			const types = sampleTypesLst.flatMap(st => st.sampleTypes || [])
-			const ancestorSets = types
-				.map(type => getSampleTypeAncestors(type, sampleTypes))
-				.filter(ancestors => ancestors.length)
-			const parents = getClosestCommonAncestors(ancestorSets, sampleTypes)
-			if (ancestorSets.length && !parents.length) throw new Error('multiple parent sample types found')
-			if (parents.length > 1) throw new Error('multiple parent sample types found')
-			if (parents.length) {
-				// common parent sample type
-				q.sampleTypes = parents
-			} else {
-				// no parent sample type (i.e. root terms)
-				// use sample type of the queried terms
-				q.sampleTypes = [...new Set(types)]
-			}
-			if (q.sampleTypes.length != 1) throw new Error('unexpected q.sampleTypes.length')
+			const roots = new Set(types.map(type => getRootSampleType(type, sampleTypes)))
+			if (roots.size != 1) throw new Error('multiple root sample types found')
+			q.sampleTypes = [...roots]
 		} else {
 			throw new Error('invalid q.sampleMapping')
 		}

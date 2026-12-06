@@ -123,7 +123,7 @@ async function getSunburst(q: SunburstRequest, ds: any): Promise<SunburstRespons
 		// rings of a sample type, not only of patients: count only samples of that type or below it
 		samples = samples.filter(s => {
 			const t = ds.sampleId2Type?.get(Number(s.sample))
-			return t === undefined || t == unitType || getSampleTypeAncestors(t, sampleTypes).includes(unitType)
+			return t === undefined || t == unitType || ancestorTypes(t, sampleTypes).includes(unitType)
 		})
 		unit = sampleTypes[unitType]
 	}
@@ -133,15 +133,21 @@ async function getSunburst(q: SunburstRequest, ds: any): Promise<SunburstRespons
 	}
 }
 
+/** ids of the ancestor sample types of a sample type, nearest first; none for a type that the dataset does not
+ *  define, such as the type of a sample or a term that is left out of its sample types */
+function ancestorTypes(type: number, sampleTypes: any): number[] {
+	return sampleTypes[type] ? getSampleTypeAncestors(type, sampleTypes) : []
+}
+
 /** the deepest of the rings' sample types, which the chart counts; throws when two rings' types are not
  *  on one line of descent (e.g. primary and PDX samples, both children of patient), as no value maps
  *  between them. Undefined when no ring has a known sample type */
 export function getUnitSampleType(types: (number | undefined)[], sampleTypes: any): number | undefined {
 	const lst = [...new Set(types.filter((t): t is number => Number.isInteger(t)))]
 	if (!lst.length) return
-	const depth = (t: number) => getSampleTypeAncestors(t, sampleTypes).length
+	const depth = (t: number) => ancestorTypes(t, sampleTypes).length
 	const deepest = lst.reduce((a, b) => (depth(b) > depth(a) ? b : a))
-	const line = new Set([deepest, ...getSampleTypeAncestors(deepest, sampleTypes)])
+	const line = new Set([deepest, ...ancestorTypes(deepest, sampleTypes)])
 	const other = lst.find(t => !line.has(t))
 	if (other !== undefined) {
 		const name = (t: number) => sampleTypes[t]?.plural_name || `sample type ${t}`

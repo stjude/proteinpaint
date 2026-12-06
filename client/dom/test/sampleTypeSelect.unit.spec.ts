@@ -43,7 +43,7 @@ tape('mayRenderSampleTypeRow(): renders only when there is a choice', test => {
 	mayRenderSampleTypeRow(holder, { sampleTypes: [2] }, config)
 	test.equal(holder.selectAll('input[type=checkbox]').size(), 0, 'clears the previous select')
 
-	holder.remove()
+	if (test['_ok']) holder.remove()
 	test.end()
 })
 

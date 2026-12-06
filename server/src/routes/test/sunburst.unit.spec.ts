@@ -224,5 +224,10 @@ tape('getUnitSampleType()', test => {
 		/cannot be combined/,
 		'Should reject a type off the line'
 	)
+	test.throws(
+		() => getUnitSampleType([2, 9], sampleTypes),
+		/primary samples and sample type 9 cannot be combined|sample type 9 and primary samples cannot be combined/,
+		'Should name a type that the dataset does not define by its id, without failing on it'
+	)
 	test.end()
 })
