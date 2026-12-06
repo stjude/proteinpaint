@@ -141,6 +141,53 @@ tape('filter sample mapping: maps both directions and preserves unmapped samples
 	t.end()
 })
 
+tape('filter sample mapping: a term of the target type and of a type above it keeps its own samples', async t => {
+	const connection = guardDb(new Database(':memory:'), 'off')
+	// parent 10 > children 20 and 40; parent 11 > child 50
+	connection.exec(`
+		CREATE TABLE sampleidmap (id INTEGER, sample_type INTEGER);
+		CREATE TABLE sample_ancestry (sample_id INTEGER, ancestor_id INTEGER);
+		CREATE TABLE anno_categorical (sample INTEGER, term_id TEXT, value TEXT);
+		INSERT INTO sampleidmap VALUES (10, 1), (11, 1), (20, 2), (40, 2), (50, 2);
+		INSERT INTO sample_ancestry VALUES (20, 10), (40, 10), (50, 11);
+		INSERT INTO anno_categorical VALUES (10, 'mixed', 'M'), (50, 'mixed', 'M');
+	`)
+	const ds = {
+		cohort: { db: { connection }, termdb: { sampleTypes: { 1: { parent_id: null }, 2: { parent_id: 1 } } } }
+	}
+	try {
+		for (const [sampleTypes, mapping, targetTypes, expected, label] of [
+			[[1, 2], 'parentToChildren', [2], [20, 40, 50], 'the children of a parent, and a child with its own value'],
+			[[1, 2], 'childrenToParent', [1], [10, 11], 'a parent with its own value, and the parent of a child'],
+			[[1], 'parentToChildren', [2], [20, 40], 'a term of the parent type only is mapped as before'],
+			[[1, 2], undefined, [2], [10, 50], 'no sample is mapped without a mapping']
+		]) {
+			const filter = {
+				type: 'tvslst',
+				in: true,
+				lst: [
+					{
+						type: 'tvs',
+						tvs: { term: { id: 'mixed', name: 'mixed', type: 'categorical', sampleTypes }, values: [{ key: 'M' }] }
+					}
+				]
+			}
+			const cte = await getFilterCTEs(filter, ds, mapping, targetTypes)
+			const rows = connection
+				.prepare(sql`WITH ${cte.filters} SELECT sample FROM ${sql.id(cte.CTEname)} ORDER BY sample`)
+				.all()
+			t.deepEqual(
+				rows.map(row => row.sample),
+				expected,
+				label
+			)
+		}
+	} finally {
+		connection.close()
+	}
+	t.end()
+})
+
 tape('get_samples resolves sample mapping for filter-only SQL callers', async t => {
 	const connection = guardDb(new Database(':memory:'), 'off')
 	connection.exec(`

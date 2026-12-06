@@ -56,6 +56,7 @@ export async function validatePseudobulk(ds: any) {
 
 			for (const category in member.categories) {
 				const co = member.categories[category] // category object
+				const categorySamples = new Set<number>() // of the files of all methods
 				// push a term
 				ds.queries.singleCell.terms.push({
 					name: co.label || category,
@@ -94,6 +95,7 @@ export async function validatePseudobulk(ds: any) {
 							throw `unknown sample ${sn} from HDF5 ${methodFile}`
 						}
 						co[`${method}Samples`].push(si)
+						categorySamples.add(si)
 						allSamples.add(si)
 					}
 					// sample names (not ids); used by the termdb/DE route as its allSampleSet
@@ -117,9 +119,12 @@ export async function validatePseudobulk(ds: any) {
 					/** If validated, category object will have .percentSamples[], .percentSampleset, and percentFile:str properties populated */
 					await validateMethodFile('percent')
 				}
+				// the sample types of a term of this category, which may be fewer than those of all categories
+				setQuerySampleTypes(co, categorySamples, ds)
 			}
 		}
 	}
+	// the sample types of all categories, for the client's sample type selector
 	setQuerySampleTypes(pseudobulk, allSamples, ds)
 
 	/** Get pseudobulk data for the specified terms and genes, using the specified aggregation method.

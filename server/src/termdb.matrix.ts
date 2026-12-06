@@ -50,6 +50,9 @@ type AnnotationSampleMapping = {
 	source: 'sample_id' | 'ancestor_id'
 	target: 'sample_id' | 'ancestor_id'
 	targetTypes: number[]
+	// the term also has samples of the target types: these keep their own annotations, which are not in the
+	// sample ancestry (a sample is not its own ancestor)
+	keepTargetSamples: boolean
 }
 
 /* centralized resolution of a sample id -> display refs ({ label, ... }) for refs.bySampleId{}.
@@ -92,8 +95,13 @@ function getRootSampleType(type: number, sampleTypes: Record<number, { parent_id
 	return ancestors.length ? ancestors[ancestors.length - 1] : Number(type)
 }
 
+/* Whether the samples of a term are mapped to the queried sample types, and in which direction, is read from
+the sample types of the term: down to their children when a queried type is below one of them, up to their parent
+when a queried type is above one. sampleMapping only tells that the request maps samples, not the direction: the
+terms of a request may map in different ones, e.g. to the specimen that a case-level term and a sample-level
+term share. */
 export function shouldMapParent2Children(tw, ds, sampleMapping: SampleMapping | undefined, qSampleTypes) {
-	if (sampleMapping !== 'parentToChildren' || !qSampleTypes?.length) return false
+	if (!sampleMapping || !qSampleTypes?.length) return false
 	const st = getTwSampleTypes(tw, ds)
 	const twSampleTypes = st.sampleTypes || []
 	return qSampleTypes.some(qSampleType => {
@@ -103,7 +111,7 @@ export function shouldMapParent2Children(tw, ds, sampleMapping: SampleMapping | 
 }
 
 export function shouldMapChildren2Parent(tw, ds, sampleMapping: SampleMapping | undefined, qSampleTypes) {
-	if (sampleMapping !== 'childrenToParent' || !qSampleTypes?.length) return false
+	if (!sampleMapping || !qSampleTypes?.length) return false
 	const st = getTwSampleTypes(tw, ds)
 	const twSampleTypes = st.sampleTypes || []
 	return twSampleTypes.some(twSampleType => {
@@ -124,11 +132,15 @@ export function getAnnotationSampleMapping(q, tw): AnnotationSampleMapping | und
 	const parent2Children = shouldMapParent2Children(tw, q.ds, q.sampleMapping, q.sampleTypes)
 	const children2Parent = shouldMapChildren2Parent(tw, q.ds, q.sampleMapping, q.sampleTypes)
 	if (!parent2Children && !children2Parent) return
+	// a term with samples both above and below the queried sample types
 	if (parent2Children && children2Parent) throw new Error('cannot map samples in both directions')
+	const targetTypes: number[] = q.sampleTypes.map(st => getSampleTypeId(st, q.ds))
+	const twSampleTypes = getTwSampleTypes(tw, q.ds).sampleTypes || []
 	return {
 		source: parent2Children ? 'ancestor_id' : 'sample_id',
 		target: parent2Children ? 'sample_id' : 'ancestor_id',
-		targetTypes: q.sampleTypes.map(st => getSampleTypeId(st, q.ds))
+		targetTypes,
+		keepTargetSamples: twSampleTypes.some(type => targetTypes.includes(Number(type)))
 	}
 }
 
@@ -137,7 +149,8 @@ export function getSqlAnnotationSampleMapping(mapping: AnnotationSampleMapping) 
 	return {
 		source: columns[mapping.source],
 		target: columns[mapping.target],
-		targetTypes: sql.list(mapping.targetTypes, { allowEmpty: true })
+		targetTypes: sql.list(mapping.targetTypes, { allowEmpty: true }),
+		keepTargetSamples: mapping.keepTargetSamples
 	}
 }
 
@@ -577,7 +590,15 @@ export async function mayMapNonDictionaryData(tw, q, sample2value) {
 	const mappedValues = Object.create(null)
 	if (!sampleIds.length) return mappedValues
 
-	let rows: { source: string | number; target: string | number }[]
+	if (mapping.keepTargetSamples) {
+		// a sample of a target type keeps its own value, over one mapped to it
+		for (const id of sampleIds) {
+			const type = q.ds.sampleId2Type?.get(Number(id)) ?? q.ds.sampleId2Type?.get(id)
+			if (mapping.targetTypes.includes(type)) mappedValues[id] = sample2value[id]
+		}
+	}
+
+	let rows: { source: string | number; target: string | number; distance?: number }[]
 	if (q.ds.cohort?.db) {
 		// sqlite db
 		const { source, target, targetTypes } = getSqlAnnotationSampleMapping(mapping)
@@ -600,22 +621,28 @@ export async function mayMapNonDictionaryData(tw, q, sample2value) {
 			const targetType = q.ds.sampleId2Type.get(target)
 			if (targetType == null) throw new Error('target sample type missing')
 			if (!mapping.targetTypes.includes(targetType)) continue
-			rows.push({ source, target })
+			rows.push({ source, target, distance: row.distance })
 		}
 	} else {
 		throw new Error('unable to map sample hierarchy')
 	}
 
+	/* Several source samples may map to one target sample (e.g. the samples of a case). The target gets the
+	value of one: the nearest in the hierarchy when the ancestry tells the distance, then the lowest sample id, so
+	that the choice does not depend on the order of the ancestry rows. */
+	rows.sort((a, b) => (a.distance ?? 0) - (b.distance ?? 0) || compareSampleIds(a.source, b.source))
 	for (const { source, target } of rows) {
-		if (Object.hasOwn(mappedValues, target)) {
-			// multiple source values map to target value
-			// just using first one
-			continue
-		}
+		if (Object.hasOwn(mappedValues, target)) continue
 		mappedValues[target] = sample2value[source]
 	}
 
 	return mappedValues
+}
+
+// numeric ids by value, others as strings
+function compareSampleIds(a: string | number, b: string | number) {
+	const [x, y] = [Number(a), Number(b)]
+	return Number.isFinite(x) && Number.isFinite(y) ? x - y : String(a).localeCompare(String(b))
 }
 
 function twlstGeneCountReducer(sum, tw) {
@@ -892,9 +919,17 @@ across terms and filters
 		q.sampleTypes will be the root sample type (e.g. case, above
 		visit > specimen > sample), which the caller names this
 		option by (see matrix.controls.samples.ts)
-	- caller does not define q.sampleMapping:
+	- caller does not define q.sampleMapping, or defines 'toSampleTypes':
 		q.sampleMapping and q.sampleTypes will be inferred based
-		on sample types of terms and filters
+		on sample types of terms and filters, see inferSampleMapping()
+	- caller defines q.sampleMapping = 'toSampleTypes' and q.sampleTypes:
+		the samples are mapped to these sample types, the unit of
+		the caller's analysis (e.g. the cases of a survival term)
+
+Once resolved, q.sampleTypes are the sample types that the samples of every term
+and filter are mapped to, each from its own sample types (shouldMapParent2Children(),
+shouldMapChildren2Parent()), and q.sampleMapping tells which way the request maps:
+undefined when no term or filter is mapped.
 */
 export function resolveSampleMapping(q, ds) {
 	if (!ds.cohort?.termdb?.hasSampleAncestry) {
@@ -903,76 +938,106 @@ export function resolveSampleMapping(q, ds) {
 		return
 	}
 	validateSampleMapping(q, ds)
-	if (q.sampleMapping && q.sampleTypes) return
+	if (q.sampleMapping && q.sampleTypes) {
+		// the caller names the sample types to map to (e.g. those of a survival term): tell which way the request maps
+		if (q.sampleMapping === 'toSampleTypes') {
+			q.sampleMapping = getSampleMappingDirection(getSampleTypesLst(q, ds), q.sampleTypes, ds)
+			if (!q.sampleMapping) delete q.sampleMapping
+		}
+		return
+	}
 	const sampleTypesLst = getSampleTypesLst(q, ds)
 	if (!sampleTypesLst.length) return
-	if (q.sampleMapping) {
-		// q.sampleMapping defined by caller
-		if (q.sampleMapping === 'parentToChildren') {
-			// map to child sample types
-			const childTypes = [...new Set(sampleTypesLst.flatMap(st => st.childSampleTypes || []))]
-			q.sampleTypes = childTypes.length ? childTypes : getDefaultSampleTypes(ds)
-		} else if (q.sampleMapping === 'childrenToParent') {
-			// map to the root sample type of the queried sample types
-			const sampleTypes = ds.cohort.termdb.sampleTypes
-			const types = sampleTypesLst.flatMap(st => st.sampleTypes || [])
-			const roots = new Set(types.map(type => getRootSampleType(type, sampleTypes)))
-			if (roots.size != 1) throw new Error('multiple root sample types found')
-			q.sampleTypes = [...roots]
-		} else {
-			throw new Error('invalid q.sampleMapping')
-		}
+	if (q.sampleMapping === 'parentToChildren') {
+		// map to child sample types
+		const childTypes = [...new Set(sampleTypesLst.flatMap(st => st.childSampleTypes || []))]
+		q.sampleTypes = childTypes.length ? childTypes : getDefaultSampleTypes(ds)
+	} else if (q.sampleMapping === 'childrenToParent') {
+		// map to the root sample type of the queried sample types
+		const sampleTypes = ds.cohort.termdb.sampleTypes
+		const types = sampleTypesLst.flatMap(st => st.sampleTypes || [])
+		const roots = new Set(types.map(type => getRootSampleType(type, sampleTypes)))
+		if (roots.size != 1) throw new Error('multiple root sample types found')
+		q.sampleTypes = [...roots]
 	} else {
-		// q.sampleMapping not defined by caller
-		// infer sample mapping
+		// q.sampleMapping not defined by caller, or the caller leaves the target sample types to be inferred
 		inferSampleMapping(q, sampleTypesLst, ds)
 	}
 	validateSampleMapping(q, ds)
 }
 
+/* Infer the sample types that the samples of every term and filter are mapped to (q.sampleTypes), and which way
+the request then maps (q.sampleMapping).
+
+The sample type sets of the terms and filters (sampleTypesLst[]) that are aligned need no mapping. Otherwise the
+target is, in this order:
+- the lowest queried sample types that every set has data of, or can be mapped down to: a set gives its values to
+  the sample types below it without loss (e.g. a case-level term or cohort filter to the samples of a case)
+- else the closest common ancestor of the sets that are not above another one: e.g. the specimen of a tumor sample
+  and of a microenvironment sample, which are mapped up to it, and a case-level term down to it
+
+A term above the others that names the child sample types that its data are about (childSampleTypes) is taken to
+have data of these only. */
 function inferSampleMapping(q, sampleTypesLst: TwSampleTypes[], ds): void {
-	const types = [...new Set(sampleTypesLst.flatMap(st => st.sampleTypes || []))]
-	const childTypes = [...new Set(sampleTypesLst.flatMap(st => st.childSampleTypes || []))]
 	// determine if sample types are aligned
 	if (sampleTypesAreAligned(sampleTypesLst, ds)) {
 		// sample types aligned, no need for mapping
-		if (!q.sampleTypes) q.sampleTypes = types
+		if (!q.sampleTypes) q.sampleTypes = [...new Set(sampleTypesLst.flatMap(st => st.sampleTypes || []))]
+		if (q.sampleMapping === 'toSampleTypes') delete q.sampleMapping
 		return
 	}
-	// determine if sample types are in parent-child relationship
+	q.sampleTypes = getTargetSampleTypes(sampleTypesLst, ds)
+	q.sampleMapping = getSampleMappingDirection(sampleTypesLst, q.sampleTypes, ds)
+	if (!q.sampleMapping) delete q.sampleMapping
+}
+
+function getTargetSampleTypes(sampleTypesLst: TwSampleTypes[], ds): number[] {
 	const sampleTypes = ds.cohort.termdb.sampleTypes
-	const parentTypes = new Set(types.flatMap(type => getSampleTypeAncestors(type, sampleTypes)))
-	if (types.some(type => parentTypes.has(type))) {
-		// sample types are in parent-child relationship
-		// map parent samples to child samples
-		q.sampleMapping = 'parentToChildren'
-		q.sampleTypes = childTypes.length ? childTypes : types.filter(type => !parentTypes.has(type))
-		return
-	}
-	// determine if sample types intersect
-	const [first, ...rest] = sampleTypesLst
-	const intersection = [...new Set(first.sampleTypes || [])].filter(type =>
-		rest.every(st => (st.sampleTypes || []).includes(type))
-	)
-	if (intersection.length) {
-		// sample types intersect across terms/filters
-		// query the intersecting sample types
-		q.sampleTypes = intersection
-		return
-	}
-	// determine if sample types share common parent
-	const ancestorSets = sampleTypesLst.map(st =>
-		(st.sampleTypes || []).flatMap(type => getSampleTypeAncestors(type, sampleTypes))
-	)
+	const unique = (types: any[] = []) => [...new Set(types.map(Number))]
+	const lst = sampleTypesLst.map(st => ({ types: unique(st.sampleTypes), childTypes: unique(st.childSampleTypes) }))
+	// the sample types above another queried sample type
+	const parentTypes = new Set(lst.flatMap(st => st.types).flatMap(type => getSampleTypeAncestors(type, sampleTypes)))
+	/* per set:
+	lowest: its sample types that are not above another queried one. None for a set of parent types only, unless
+		its term names child sample types
+	has(): whether the set has data of a sample type, or can be mapped down to it */
+	const sets = lst.map(st => {
+		const useChildTypes = st.childTypes.length > 0 && st.types.every(type => parentTypes.has(type))
+		if (useChildTypes) return { lowest: st.childTypes, has: (type: number) => st.childTypes.includes(type) }
+		const has = (type: number) =>
+			st.types.includes(type) || getSampleTypeAncestors(type, sampleTypes).some(a => st.types.includes(a))
+		return { lowest: st.types.filter(type => !parentTypes.has(type)), has }
+	})
+	const lowestTypes = [...new Set(sets.flatMap(set => set.lowest))]
+	const sharedTypes = lowestTypes.filter(type => sets.every(set => set.has(type)))
+	if (sharedTypes.length) return sharedTypes
+	const ancestorSets = sets
+		.filter(set => set.lowest.length)
+		.map(set => set.lowest.flatMap(type => getSampleTypeAncestors(type, sampleTypes)))
 	const commonParentTypes = getClosestCommonAncestors(ancestorSets, sampleTypes)
-	if (commonParentTypes.length) {
-		// sample type sets share a common parent
-		// map child samples to parent samples
-		q.sampleMapping = 'childrenToParent'
-		q.sampleTypes = commonParentTypes
-		return
-	}
+	if (commonParentTypes.length) return commonParentTypes
 	throw new Error('unable to infer sample mapping')
+}
+
+// which way the terms and filters of sampleTypesLst[] map to the target sample types, undefined when none does
+function getSampleMappingDirection(
+	sampleTypesLst: TwSampleTypes[],
+	targetTypes: number[],
+	ds
+): SampleMapping | undefined {
+	const sampleTypes = ds.cohort.termdb.sampleTypes
+	const targetAncestors = new Set(targetTypes.flatMap(type => getSampleTypeAncestors(type, sampleTypes)))
+	let parentToChildren = false
+	let childrenToParent = false
+	for (const st of sampleTypesLst) {
+		for (const type of st.sampleTypes || []) {
+			if (targetAncestors.has(Number(type))) parentToChildren = true
+			if (getSampleTypeAncestors(type, sampleTypes).some(ancestor => targetTypes.includes(ancestor)))
+				childrenToParent = true
+		}
+	}
+	if (parentToChildren && childrenToParent) return 'toSampleTypes'
+	return parentToChildren ? 'parentToChildren' : childrenToParent ? 'childrenToParent' : undefined
 }
 
 function getClosestCommonAncestors(
@@ -1023,7 +1088,7 @@ function sampleTypesAreAligned(sampleTypesLst: TwSampleTypes[], ds): boolean {
 }
 
 function validateSampleMapping(q, ds) {
-	if (q.sampleMapping && q.sampleMapping !== 'parentToChildren' && q.sampleMapping !== 'childrenToParent') {
+	if (q.sampleMapping && !['parentToChildren', 'childrenToParent', 'toSampleTypes'].includes(q.sampleMapping)) {
 		throw new Error('invalid q.sampleMapping')
 	}
 	if (q.sampleTypes === undefined) return
@@ -1107,7 +1172,12 @@ async function getSampleData_dictionaryTerms_uncached(q, termWrappers) {
 
 export async function getSampleData_dictionaryTerms_cached(q, termWrappers, samples, byTermId) {
 	for (const tw of termWrappers) {
-		const sample2value = q.ds.termid2sample2value.get(tw.term.id)
+		let sample2value = q.ds.termid2sample2value.get(tw.term.id)
+		if (getAnnotationSampleMapping(q, tw)) {
+			// the cached values are of other sample types than the queried ones: map them, as a getter maps its own
+			const mapped = await mayMapNonDictionaryData(tw, q, Object.fromEntries(sample2value))
+			sample2value = new Map(Object.entries(mapped).map(([sid, value]) => [normalizeSampleId(sid), value]))
+		}
 		const limitSamples = await mayLimitSamples(q, [...sample2value.keys()], q.ds)
 		let lstOfBins // of this tw. only set when q.mode is discrete
 		if (tw.q?.mode == 'discrete' || tw.q?.mode == 'binary') {
@@ -1172,8 +1242,7 @@ function getSampleTypesLst(q, ds): TwSampleTypes[] {
 	const twTypes = getTwSampleTypesLst(twLst, ds)
 	const filterTypes = getFilterSampleTypesLst(filter, ds)
 	const filter0Types = ds.getFilter0SampleTypesLst ? ds.getFilter0SampleTypesLst(filter0, ds) : []
-	const sampleTypesLst = [...twTypes, ...filterTypes, ...filter0Types]
-	for (const st of sampleTypesLst) {
+	for (const st of [...twTypes, ...filterTypes, ...filter0Types]) {
 		if (!Array.isArray(st.sampleTypes) || !st.sampleTypes.length) throw new Error('sampleTypes is empty')
 		st.sampleTypes.forEach(sampleType => getSampleTypeId(sampleType, ds))
 		if (st.childSampleTypes) {
@@ -1182,7 +1251,12 @@ function getSampleTypesLst(q, ds): TwSampleTypes[] {
 			st.childSampleTypes.forEach(sampleType => getSampleTypeId(sampleType, ds))
 		}
 	}
-	return sampleTypesLst
+	/* A filter keeps the samples of its term's sample types, and the samples under these: childSampleTypes names
+	the samples that the values of a term are about, for a term whose values are shown. So a filter does not use
+	it to choose the sample types of a request: e.g. a filter of a patient-level call, made on tumor samples,
+	keeps the patients, and all their samples */
+	const ofFilter = (st: TwSampleTypes): TwSampleTypes => ({ sampleTypes: st.sampleTypes })
+	return [...twTypes, ...filterTypes.map(ofFilter), ...filter0Types.map(ofFilter)]
 }
 
 function getTwSampleTypesLst(twLst, ds): TwSampleTypes[] {
@@ -1234,12 +1308,21 @@ export async function getAnnotationRows(q, termWrappers, filter, CTEs) {
 				mappedTermIds.add(termId)
 			}
 			const { source, target, targetTypes } = getSqlAnnotationSampleMapping(mapping)
-			return sql`SELECT ${target} as sample, key, value, ${termId} as term_id
+			const mapped = sql`SELECT ${target} as sample, key, value, ${termId} as term_id
 				FROM sample_ancestry sa
 				JOIN ${table} ON ${source} = sample
 				JOIN sampleidmap sm ON ${target} = sm.id
 				WHERE sm.sample_type IN (${targetTypes})
 				${filterCTE ? sql`AND ${target} IN ${filterCTE}` : sql``}`
+			if (!mapping.keepTargetSamples) return mapped
+			// the samples of a target type first, so that each keeps its own annotation over a mapped one
+			return sql`SELECT sample, key, value, ${termId} as term_id
+				FROM ${table}
+				JOIN sampleidmap sm ON sample = sm.id
+				WHERE sm.sample_type IN (${targetTypes})
+				${filterCTE ? sql`AND sample IN ${filterCTE}` : sql``}
+				UNION ALL
+				${mapped}`
 		}
 		// query annotations directly
 		return sql`SELECT sample, key, value, ${termId} as term_id

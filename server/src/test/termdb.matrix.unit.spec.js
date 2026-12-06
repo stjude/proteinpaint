@@ -445,6 +445,345 @@ tape('resolveSampleMapping: a term without sample types reads the leaf types of 
 	t.end()
 })
 
+/* a case with visits, the specimens of a visit, and the samples of a specimen:
+1 case > 2 visit > 3 marrow > 5 tumor, 7 microenvironment
+                 > 4 blood  > 6 tumor, 8 plasma */
+const specimenSampleTypes = {
+	1: { parent_id: null },
+	2: { parent_id: 1 },
+	3: { parent_id: 2 },
+	4: { parent_id: 2 },
+	5: { parent_id: 3 },
+	6: { parent_id: 4 },
+	7: { parent_id: 3 },
+	8: { parent_id: 4 }
+}
+
+tape('resolveSampleMapping: maps terms above and below to the sample type they share', t => {
+	const ds = {
+		cohort: {
+			termdb: {
+				hasSampleAncestry: true,
+				sampleTypes: specimenSampleTypes,
+				// a case-level term whose data are about the tumor samples
+				term2SampleType: new Map([['risk', { sampleType: 1, childSampleTypes: [5, 6] }]])
+			}
+		},
+		getFilter0SampleTypesLst: filter0 => filter0 || []
+	}
+	const tw = (...types) => ({ term: { sampleTypes: types } })
+	const riskTw = { term: { id: 'risk' } }
+	const filter = (...types) => ({ type: 'tvslst', lst: [{ type: 'tvs', tvs: { term: { sampleTypes: types } } }] })
+	const [caseTw, tumorTw, envTw] = [tw(1), tw(5, 6), tw(7)]
+	const riskFilter = { type: 'tvslst', lst: [{ type: 'tvs', tvs: { term: { id: 'risk' } } }] }
+	for (const [label, query, sampleMapping, sampleTypes] of [
+		['tumor and microenvironment terms', { terms: [tumorTw, envTw] }, 'childrenToParent', [3]],
+		['with a case-level term', { terms: [tumorTw, envTw, caseTw] }, 'toSampleTypes', [3]],
+		['with a case-level filter', { terms: [tumorTw, envTw], filter: filter(1) }, 'toSampleTypes', [3]],
+		['with a case-level filter0', { terms: [tumorTw, envTw], filter0: [{ sampleTypes: [1] }] }, 'toSampleTypes', [3]],
+		['with a visit-level term', { terms: [tumorTw, envTw, tw(2)] }, 'toSampleTypes', [3]],
+		['with a term of the specimen itself', { terms: [tumorTw, envTw, tw(3)] }, 'childrenToParent', [3]],
+		['a case-level term and a tumor term', { terms: [caseTw, tumorTw] }, 'parentToChildren', [5, 6]],
+		[
+			'a case-level and a specimen term over a tumor term',
+			{ terms: [caseTw, tw(3), tumorTw] },
+			'parentToChildren',
+			[5]
+		],
+		['terms of marrow and blood samples', { terms: [tw(7), tw(8)] }, 'childrenToParent', [2]],
+		['a term about the tumor samples, and a tumor term', { terms: [riskTw, tw(5, 6, 8)] }, 'parentToChildren', [5, 6]],
+		['a term about the tumor samples, and a microenvironment term', { terms: [riskTw, envTw] }, 'toSampleTypes', [3]],
+		['a term about the tumor samples, and a case-level term', { terms: [riskTw, caseTw] }, undefined, [1]],
+		// a filter keeps the cases and their samples, whichever of these its term is about
+		[
+			'a filter about the tumor samples, and a microenvironment term',
+			{ terms: [envTw], filter: riskFilter },
+			'parentToChildren',
+			[7]
+		],
+		[
+			'a filter0 about the tumor samples, and a microenvironment term',
+			{ terms: [envTw], filter0: [{ sampleTypes: [1], childSampleTypes: [5, 6] }] },
+			'parentToChildren',
+			[7]
+		],
+		[
+			'a filter about the tumor samples, and tumor and microenvironment terms',
+			{ terms: [tumorTw, envTw], filter: riskFilter },
+			'toSampleTypes',
+			[3]
+		],
+		[
+			'a filter about the tumor samples, and a case-level term mapped to its samples',
+			{ terms: [caseTw], filter: riskFilter, sampleMapping: 'parentToChildren' },
+			'parentToChildren',
+			[5, 6, 7, 8]
+		],
+		[
+			'a term about the tumor samples, mapped to its samples',
+			{ terms: [riskTw], sampleMapping: 'parentToChildren' },
+			'parentToChildren',
+			[5, 6]
+		],
+		[
+			'toSampleTypes without sample types',
+			{ terms: [tumorTw, envTw, caseTw], sampleMapping: 'toSampleTypes' },
+			'toSampleTypes',
+			[3]
+		],
+		[
+			'toSampleTypes of aligned terms',
+			{ terms: [tumorTw, tumorTw], sampleMapping: 'toSampleTypes' },
+			undefined,
+			[5, 6]
+		],
+		[
+			'toSampleTypes to the cases, of terms below them',
+			{ terms: [caseTw, tumorTw, envTw], sampleMapping: 'toSampleTypes', sampleTypes: [1] },
+			'childrenToParent',
+			[1]
+		],
+		[
+			'toSampleTypes to the cases, of case-level terms',
+			{ terms: [caseTw, caseTw], sampleMapping: 'toSampleTypes', sampleTypes: [1] },
+			undefined,
+			[1]
+		],
+		[
+			'toSampleTypes to the specimen, of terms above and below it',
+			{ terms: [caseTw, envTw], sampleMapping: 'toSampleTypes', sampleTypes: ['3'] },
+			'toSampleTypes',
+			[3]
+		]
+	]) {
+		const q = structuredClone(query)
+		resolveSampleMapping(q, ds)
+		t.equal(q.sampleMapping, sampleMapping, `${label}: mapping`)
+		t.deepEqual(q.sampleTypes, sampleTypes, `${label}: target types`)
+	}
+	t.throws(
+		() => resolveSampleMapping({ terms: [caseTw], sampleMapping: 'toParent' }, ds),
+		/invalid q.sampleMapping/,
+		'an unknown mapping is rejected'
+	)
+	t.end()
+})
+
+tape('sample mapping direction of a term is read from its sample types', t => {
+	const ds = { cohort: { termdb: { hasSampleAncestry: true, sampleTypes: specimenSampleTypes } } }
+	const tw = (...types) => ({ term: { sampleTypes: types } })
+	// to the marrow specimen [3], by term sample types: [maps down, maps up]
+	const cases = [
+		['a case-level term', tw(1), true, false],
+		['a visit-level term', tw(2), true, false],
+		['a marrow sample term', tw(5), false, true],
+		['a marrow and blood sample term', tw(5, 6), false, true],
+		['a term of the specimen', tw(3), false, false],
+		['a blood sample term', tw(8), false, false],
+		['a blood specimen term', tw(4), false, false]
+	]
+	for (const sampleMapping of ['toSampleTypes', 'parentToChildren', 'childrenToParent']) {
+		for (const [label, term, down, up] of cases) {
+			t.equal(shouldMapParent2Children(term, ds, sampleMapping, [3]), down, `${sampleMapping}, ${label}: maps down`)
+			t.equal(shouldMapChildren2Parent(term, ds, sampleMapping, [3]), up, `${sampleMapping}, ${label}: maps up`)
+		}
+	}
+	t.equal(shouldMapParent2Children(tw(1), ds, undefined, [3]), false, 'no mapping down without q.sampleMapping')
+	t.equal(shouldMapChildren2Parent(tw(5), ds, undefined, [3]), false, 'no mapping up without q.sampleMapping')
+	t.equal(shouldMapParent2Children(tw(1), ds, 'toSampleTypes', []), false, 'no mapping without target sample types')
+
+	const q = { ds, sampleMapping: 'toSampleTypes', sampleTypes: [3] }
+	t.deepEqual(
+		getAnnotationSampleMapping(q, tw(1)),
+		{ source: 'ancestor_id', target: 'sample_id', targetTypes: [3], keepTargetSamples: false },
+		'a case-level term maps down to the specimen'
+	)
+	t.deepEqual(
+		getAnnotationSampleMapping(q, tw(7)),
+		{ source: 'sample_id', target: 'ancestor_id', targetTypes: [3], keepTargetSamples: false },
+		'a sample term maps up to the specimen, in the same request'
+	)
+	t.deepEqual(
+		getAnnotationSampleMapping(q, tw(3, 5)),
+		{ source: 'sample_id', target: 'ancestor_id', targetTypes: [3], keepTargetSamples: true },
+		'a term of the specimen and its samples keeps the specimen samples'
+	)
+	t.equal(getAnnotationSampleMapping(q, tw(3)), undefined, 'a term of the specimen is not mapped')
+	t.throws(
+		() => getAnnotationSampleMapping(q, tw(1, 5)),
+		/cannot map samples in both directions/,
+		'a term with samples above and below the target is rejected'
+	)
+	t.end()
+})
+
+// samples of specimenSampleTypes: case 10 > visit 11 > marrow 12 > tumor 15 and 14; marrow 13 (same visit) > tumor 16
+function makeSpecimenDs() {
+	return {
+		cohort: {
+			termdb: {
+				hasSampleAncestry: true,
+				sampleTypes: specimenSampleTypes,
+				// the rows of the higher sample id first: the order must not decide which source is used
+				sampleAncestry: [
+					{ sample_id: 15, ancestor_id: 12, distance: 1 },
+					{ sample_id: 15, ancestor_id: 11, distance: 2 },
+					{ sample_id: 15, ancestor_id: 10, distance: 3 },
+					{ sample_id: 14, ancestor_id: 12, distance: 1 },
+					{ sample_id: 14, ancestor_id: 11, distance: 2 },
+					{ sample_id: 14, ancestor_id: 10, distance: 3 },
+					{ sample_id: 16, ancestor_id: 13, distance: 1 },
+					{ sample_id: 16, ancestor_id: 11, distance: 2 },
+					{ sample_id: 16, ancestor_id: 10, distance: 3 },
+					{ sample_id: 13, ancestor_id: 11, distance: 1 },
+					{ sample_id: 13, ancestor_id: 10, distance: 2 },
+					{ sample_id: 12, ancestor_id: 11, distance: 1 },
+					{ sample_id: 12, ancestor_id: 10, distance: 2 },
+					{ sample_id: 11, ancestor_id: 10, distance: 1 }
+				]
+			}
+		},
+		sampleId2Type: new Map([
+			[10, 1],
+			[11, 2],
+			[12, 3],
+			[13, 3],
+			[14, 5],
+			[15, 5],
+			[16, 5]
+		])
+	}
+}
+
+tape('mayMapNonDictionaryData: keeps target samples and picks one source by distance, then id', async t => {
+	const ds = makeSpecimenDs()
+	const tw = (...types) => ({ term: { type: 'geneExpression', sampleTypes: types } })
+	const map = async (term, sampleTypes, values) => ({
+		...(await mayMapNonDictionaryData(term, { ds, sampleMapping: 'toSampleTypes', sampleTypes }, values))
+	})
+	t.deepEqual(
+		await map(tw(5), [3], { 15: 'b', 14: 'a', 16: 'c' }),
+		{ 12: 'a', 13: 'c' },
+		'a specimen gets the value of its sample with the lowest id'
+	)
+	t.deepEqual(
+		await map(tw(3, 5), [1], { 16: 'sample', 13: 'specimen' }),
+		{ 10: 'specimen' },
+		'a case gets the value of the nearest sample below it, over a lower one'
+	)
+	t.deepEqual(
+		await map(tw(3, 5), [3], { 12: 'own', 14: 'a', 16: 'c' }),
+		{ 12: 'own', 13: 'c' },
+		'a sample of a target type keeps its own value, and another gets a mapped one'
+	)
+	t.deepEqual(
+		await map(tw(1), [3], { 10: 'case' }),
+		{ 12: 'case', 13: 'case' },
+		'a case gives its value to each specimen below it'
+	)
+	t.deepEqual(await map(tw(3), [3], { 12: 'own' }), { 12: 'own' }, 'values of the target type are returned as they are')
+	t.end()
+})
+
+tape('getSampleData_dictionaryTerms_cached: maps cached values to the queried sample types', async t => {
+	const ds = makeSpecimenDs()
+	// a term of the tumor samples, with cached values
+	ds.cohort.termdb.term2SampleType = new Map([['fraction', 5]])
+	ds.termid2sample2value = new Map([
+		[
+			'fraction',
+			new Map([
+				[15, 0.5],
+				[14, 0.2],
+				[16, 0.4]
+			])
+		]
+	])
+	const tw = { $id: 'fraction', term: { id: 'fraction', type: 'float' }, q: { mode: 'continuous' } }
+	const get = async q => {
+		const samples = Object.create(null)
+		await getSampleData_dictionaryTerms_cached({ ds, ...q }, [tw], samples, {})
+		return Object.fromEntries(Object.entries(samples).map(([id, sample]) => [id, sample.fraction.value]))
+	}
+	t.deepEqual(
+		await get({ sampleMapping: 'childrenToParent', sampleTypes: [3] }),
+		{ 12: 0.2, 13: 0.4 },
+		'a specimen gets the cached value of a sample below it'
+	)
+	t.deepEqual(
+		await get({ sampleMapping: 'toSampleTypes', sampleTypes: [1] }),
+		{ 10: 0.2 },
+		'a case gets the cached value of a sample below it'
+	)
+	t.deepEqual(
+		await get({ sampleTypes: [5] }),
+		{ 14: 0.2, 15: 0.5, 16: 0.4 },
+		'the samples keep their values without mapping'
+	)
+	t.deepEqual(await get({ sampleTypes: [3] }), {}, 'no value is of another sample type without mapping')
+	t.end()
+})
+
+tape('getAnnotationRows: a term of the target type and of a type below it keeps its own annotations', async t => {
+	const connection = guardDb(new Database(':memory:'), 'off')
+	connection.exec(`
+		CREATE TABLE sampleidmap (id INTEGER, sample_type INTEGER);
+		CREATE TABLE sample_ancestry (sample_id INTEGER, ancestor_id INTEGER);
+		INSERT INTO sampleidmap VALUES (10, 1), (20, 2), (21, 2), (30, 3), (31, 3);
+		INSERT INTO sample_ancestry VALUES (20, 10), (21, 10), (30, 20), (30, 10), (31, 21), (31, 10);
+	`)
+	const ds = {
+		cohort: {
+			db: { connection },
+			termdb: {
+				hasSampleAncestry: true,
+				sampleTypes: { 1: { parent_id: null }, 2: { parent_id: 1 }, 3: { parent_id: 2 } }
+			}
+		}
+	}
+	try {
+		// annotations of sample 20 (type 2) and of the samples below 20 and 21 (type 3)
+		const mixedTw = { $id: 'm', term: { type: 'categorical', sampleTypes: [2, 3] } }
+		const CTEs = [
+			{
+				tablename: 'm',
+				sql: sql`m AS (
+					SELECT 20 AS sample, 'own' AS key, 'own' AS value
+					UNION ALL SELECT 30, 'below 20', 'below 20'
+					UNION ALL SELECT 31, 'below 21', 'below 21')`
+			}
+		]
+		const q = { ds, sampleMapping: 'toSampleTypes', sampleTypes: [2] }
+		const rows = await getAnnotationRows(q, [mixedTw], undefined, CTEs)
+		t.deepEqual(
+			rows.map(row => [row.sample, row.value]),
+			[
+				[20, 'own'],
+				[21, 'below 21']
+			],
+			'a sample of the target type keeps its own annotation, and another gets a mapped one'
+		)
+		const filter = { CTEname: 'f', filters: sql`f AS (SELECT 21 AS sample)` }
+		t.deepEqual(
+			(await getAnnotationRows(q, [mixedTw], filter, CTEs)).map(row => [row.sample, row.value]),
+			[[21, 'below 21']],
+			'the filter applies to the kept and to the mapped samples'
+		)
+		const typeTw = { $id: 'm', term: { type: 'categorical', sampleTypes: [3] } }
+		t.deepEqual(
+			(await getAnnotationRows(q, [typeTw], undefined, CTEs)).map(row => [row.sample, row.value]),
+			[
+				[20, 'below 20'],
+				[21, 'below 21']
+			],
+			'a term of the lower type only is mapped as before'
+		)
+	} finally {
+		connection.close()
+	}
+	t.end()
+})
+
 tape('resolveSampleMapping: resolves automatic and explicit mapping with validated target types', t => {
 	const ds = {
 		cohort: {
@@ -902,6 +1241,34 @@ tape('dictionary numeric bins use only annotations whose mapped samples pass the
 			t.deepEqual(samples[low]?.[id], { key: '<5', value: 2.4 }, `${label}: value below 5 is in the lower bin`)
 			t.equal(refs[id].bins.length, 2, `${label}: the filtered-out outlier does not extend the bin range`)
 		}
+
+		// a term with annotations of the target type (parents 11 and 12) and of the type below it (child 20, of parent 10)
+		connection.exec(`INSERT INTO anno_float VALUES (20, 'mixed', 7.6), (11, 'mixed', 2.4), (12, 'mixed', 30)`)
+		const filter = {
+			type: 'tvslst',
+			lst: [
+				{
+					type: 'tvs',
+					tvs: {
+						term: { id: 'group', type: 'categorical', name: 'Group', sampleTypes: [1] },
+						values: [{ key: 'keep' }]
+					}
+				}
+			]
+		}
+		const tw = {
+			$id: 'mixed',
+			term: { id: 'mixed', type: 'float', sampleTypes: [1, 2] },
+			q: { type: 'regular-bin', bin_size: 5, startinclusive: true, first_bin: { startunbounded: true, stop: 5 } }
+		}
+		const [samples, refs] = await getSampleData_dictionaryTerms_termdb(
+			{ ds, filter, sampleMapping: 'childrenToParent', sampleTypes: [1] },
+			[tw]
+		)
+		t.deepEqual(Object.keys(samples), ['10', '11'], 'mixed levels: a mapped and a kept sample are returned')
+		t.deepEqual(samples[10]?.mixed, { key: '≥5', value: 7.6 }, 'mixed levels: the mapped value is binned')
+		t.deepEqual(samples[11]?.mixed, { key: '<5', value: 2.4 }, 'mixed levels: the value of a target sample is binned')
+		t.equal(refs.mixed.bins.length, 2, 'mixed levels: the filtered-out outlier does not extend the bin range')
 	} finally {
 		connection.close()
 	}
@@ -1983,12 +2350,12 @@ tape('getAnnotationSampleMapping: identifies in-memory source and target fields'
 	const downward = getAnnotationSampleMapping({ ds, sampleMapping: 'parentToChildren', sampleTypes: [2] }, parentTw)
 	t.deepEqual(
 		upward,
-		{ source: 'sample_id', target: 'ancestor_id', targetTypes: [1] },
+		{ source: 'sample_id', target: 'ancestor_id', targetTypes: [1], keepTargetSamples: false },
 		'maps children to parents without SQL fragments'
 	)
 	t.deepEqual(
 		downward,
-		{ source: 'ancestor_id', target: 'sample_id', targetTypes: [2] },
+		{ source: 'ancestor_id', target: 'sample_id', targetTypes: [2], keepTargetSamples: false },
 		'maps parents to children without SQL fragments'
 	)
 	t.equal(getAnnotationSampleMapping({ ds, sampleTypes: [2] }, childTw), undefined, 'aligned samples need no mapping')
@@ -2007,7 +2374,7 @@ tape('getAnnotationSampleMapping: identifies in-memory source and target fields'
 		t.deepEqual(mapping, expected, 'mapping is independent of database presence')
 		t.deepEqual(
 			getSqlAnnotationSampleMapping(mapping),
-			{ source, target, targetTypes: sql.list(query.sampleTypes) },
+			{ source, target, targetTypes: sql.list(query.sampleTypes), keepTargetSamples: false },
 			'converts to SQL fragments'
 		)
 	}

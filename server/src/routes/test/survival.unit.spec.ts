@@ -1,5 +1,5 @@
 import tape from 'tape'
-import { getTermData, get_survival, orderTests } from '../termdb.survival.ts'
+import { getTermData, get_survival, getSurvivalSampleMapping, orderTests } from '../termdb.survival.ts'
 import { getTwByIndex } from '#src/termdb.twFromRequest.ts'
 
 /**
@@ -8,6 +8,7 @@ import { getTwByIndex } from '#src/termdb.twFromRequest.ts'
  *  - the $id that this route keys its sample data by
  *  - get_survival() request validation
  *  - orderTests()
+ *  - getSurvivalSampleMapping()
  *
  * The reassembly of a posted term wrapper is covered by termdb.twFromRequest.unit.spec.ts
  */
@@ -209,6 +210,31 @@ tape('orderTests: keeps a series that is not in the order after the others', fun
 			['B', 'A']
 		],
 		'Should put the unknown series last'
+	)
+	test.end()
+})
+
+tape('getSurvivalSampleMapping()', test => {
+	const st = { term: survivalTerm }
+	const getDs = (termdb: any) => ({ cohort: { termdb } })
+	const sampleTypes = { 1: { parent_id: null }, 2: { parent_id: 1 } }
+	test.deepEqual(
+		getSurvivalSampleMapping(
+			st,
+			getDs({ hasSampleAncestry: true, sampleTypes, term2SampleType: new Map([['efs', 1]]) })
+		),
+		{ sampleMapping: 'toSampleTypes', sampleTypes: [1] },
+		'should map the samples of the other terms to the sample type of the survival term'
+	)
+	test.deepEqual(
+		getSurvivalSampleMapping(st, getDs({ sampleTypes, term2SampleType: new Map([['efs', 1]]) })),
+		{},
+		'should not set a mapping in a dataset without a sample hierarchy'
+	)
+	test.deepEqual(
+		getSurvivalSampleMapping(st, getDs({ hasSampleAncestry: true, sampleTypes, term2SampleType: new Map() })),
+		{},
+		'should leave the mapping to be inferred when the dataset does not tell the sample type of the survival term'
 	)
 	test.end()
 })

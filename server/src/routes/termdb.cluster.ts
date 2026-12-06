@@ -485,6 +485,7 @@ async function validateNativeIsoform(q: IsoformExpressionQuery, ds: any) {
 			}
 			q.samples.push(si)
 		}
+		setQuerySampleTypes(q, q.samples, ds)
 		// store available isoform IDs so the client can filter the list
 		q.availableItems = await getH5samples(q.file, 'item')
 		if (!Array.isArray(q.availableItems)) throw new Error('availableItems not array')

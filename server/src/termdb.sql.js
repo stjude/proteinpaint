@@ -497,13 +497,13 @@ export function get_numericMinMaxPct(ds, term, filter, percentiles = [], mapping
 		// the sample data
 		const filteredSamples = sql.id(filter.CTEname)
 		sampleFilter = mapping
-			? sql`sample IN (
+			? sql`(sample IN (
 				SELECT ${mapping.source}
 				FROM sample_ancestry sa
 				JOIN sampleidmap sm ON ${mapping.target} = sm.id
 				WHERE sm.sample_type IN (${mapping.targetTypes})
 				AND ${mapping.target} IN ${filteredSamples}
-			) AND`
+			) ${mapping.keepTargetSamples ? sql`OR sample IN ${filteredSamples}` : sql``}) AND`
 			: sql`sample IN ${filteredSamples} AND`
 	}
 	const query = sql`WITH

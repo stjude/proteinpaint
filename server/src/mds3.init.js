@@ -1942,6 +1942,7 @@ export async function validate_query_ssGSEA(ds, genome) {
 			if (si == undefined) throw `unknown sample ${sn} from HDF5 ${q.file}`
 			q.samples.push(si)
 		}
+		setQuerySampleTypes(q, q.samples, ds)
 		console.log(`${ds.label}: ssGSEA HDF5 file validated. Samples:`, samples.length)
 	} catch (error) {
 		throw `${ds.label}: Failed to validate ssGSEA HDF5 file: ${error}`

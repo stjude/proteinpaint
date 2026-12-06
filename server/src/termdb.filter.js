@@ -724,9 +724,17 @@ function mayMapSamples(query, tw, ds, sampleMapping, sampleTypes) {
 	if (!sampleMappingInfo) return query
 	const mapping = getSqlAnnotationSampleMapping(sampleMappingInfo)
 
-	return sql`SELECT DISTINCT ${mapping.target} as sample
+	const mapped = sql`SELECT DISTINCT ${mapping.target} as sample
 	FROM sample_ancestry sa
 	JOIN sampleidmap sm ON ${mapping.target} = sm.id
 	WHERE ${mapping.source} in (${query})
 	AND sm.sample_type IN (${mapping.targetTypes})`
+	if (!sampleMappingInfo.keepTargetSamples) return mapped
+	// the term also has samples of the target types, which are not their own ancestors
+	return sql`SELECT sm.id as sample
+	FROM sampleidmap sm
+	WHERE sm.id in (${query})
+	AND sm.sample_type IN (${mapping.targetTypes})
+	UNION
+	${mapped}`
 }
