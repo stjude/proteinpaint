@@ -75,14 +75,21 @@ export function renderLRPathwayControls(scatter: Scatter) {
 		const term = terms.find(t => t.lrPathway.pathway == pathway && t.lrPathway.role == role)
 		if (term) await setColorTW(await makeLRPathwayTW(term, sample, plotName))
 	}
+	// the cell type term of the plot
+	const cellTypeTerm = termdbConfig.termType2terms?.[TermTypeGroups.SINGLECELL_CELLTYPE]?.find(
+		(t: any) => t.plot == plotName
+	)
 	const setCellType = async () => {
-		const term = termdbConfig.termType2terms?.[TermTypeGroups.SINGLECELL_CELLTYPE]?.find((t: any) => t.plot == plotName)
-		if (!term) return
+		if (!cellTypeTerm) return
 		await setColorTW({
-			$id: await digestMessage(`${plotName}-${sample.sID}-${term.name}`),
-			term: Object.assign(structuredClone(term), { sample })
+			$id: await digestMessage(`${plotName}-${sample.sID}-${cellTypeTerm.name}`),
+			term: Object.assign(structuredClone(cellTypeTerm), { sample })
 		})
 	}
+	// whether the cells are colored by that term. Neither radio is checked when they are colored by something
+	// else (e.g. the expression of a gene) or by nothing, so that a click on either one takes effect
+	const colorTerm = config.colorTW?.term
+	const byCellType = !!cellTypeTerm && colorTerm?.type == cellTypeTerm.type && colorTerm?.name == cellTypeTerm.name
 
 	holder
 		.attr('data-testid', 'sjpp-scatter-lrpathway-controls')
@@ -101,7 +108,7 @@ export function renderLRPathwayControls(scatter: Scatter) {
 		styles: { display: 'inline-block' },
 		options: [
 			{ label: 'Pathway', value: 'pathway', checked: !!current, testid: 'sjpp-scatter-lrpathway-by-pathway' },
-			{ label: 'Cell type', value: 'celltype', checked: !current, testid: 'sjpp-scatter-lrpathway-by-celltype' }
+			{ label: 'Cell type', value: 'celltype', checked: byCellType, testid: 'sjpp-scatter-lrpathway-by-celltype' }
 		],
 		callback: (v: any) => (v == 'pathway' ? setPathway(pathway, role) : setCellType())
 	})
