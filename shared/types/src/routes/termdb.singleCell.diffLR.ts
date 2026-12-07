@@ -69,6 +69,8 @@ export type DiffLRPreAnalysisResponse = {
 	/** samples left out as another sample of the same patient is tested; absent when none */
 	repeatedSamples?: DiffLRSampleCounts
 	alert?: string
+	/** Set when samples are left out of both groups, with the reason. The run is offered, of the other samples */
+	sampleAlert?: string
 }
 
 export type DiffLRFullResponse = {
@@ -77,6 +79,9 @@ export type DiffLRFullResponse = {
 	sample_size2: number
 	/** samples left out as another sample of the same patient is tested; absent when none */
 	repeatedSamples?: DiffLRSampleCounts
+	/** Set when samples were left out of both groups, with the reason: the run is of the other samples, and the
+	 * client shows the text */
+	sampleAlert?: string
 	/** features that were not tested, by reason */
 	skipped: { [reason: string]: number }
 	/** added to both means for the fold change, so that a feature absent from one group has one: the smallest

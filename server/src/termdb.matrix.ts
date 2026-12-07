@@ -523,7 +523,7 @@ async function getSampleData(q, ds) {
 	sqlite path intersects them with q.filter in getAnnotationRows(), so this path must not hand
 	back a sample that the filter, filter0 or authApi.mayAdjustFilter() excluded. */
 	const scopedSamples = sampleLstTws.length ? await getSampleLstScope(q, ds) : undefined
-	setSampleLstData(sampleLstTws, samples, scopedSamples)
+	setSampleLstData(await mapSampleLstGroups(q, sampleLstTws), samples, scopedSamples)
 
 	// resolve each id -> display refs via the dataset's id2sampleRefs() (see id2sampleRef())
 	// null-prototype: sid can legitimately be '__proto__' now that samples{} preserves it, and a
@@ -786,6 +786,48 @@ by integer still matches the stringified id. */
 function isInSampleLstScope(scopedSamples, sampleId) {
 	if (!scopedSamples) return true // ds reported no bound
 	return scopedSamples.has(sampleId) || scopedSamples.has(Number(sampleId))
+}
+
+/*
+The samplelst terms with the samples of their groups mapped to the queried sample types (q.sampleTypes), as the
+values of a term of other sample types are (mayMapNonDictionaryData()): the patients of a group stand for their
+samples, and the samples of a group for the patient or the specimen that the other terms are mapped to. Without
+it a group annotates only the samples that it lists, and matches no sample of a term of another sample type. The
+sqlite path maps the CTE of a samplelst term in getAnnotationRows().
+
+A queried sample that several samples of the groups map to is of the group of the nearest one, then of the lowest
+sample id, as it has the value of that sample for another term. The list of a negated group is mapped by itself: it
+only tells the samples that the group does not cover.
+
+A term that needs no mapping is returned as it is, and a mapped one as a copy.
+*/
+export async function mapSampleLstGroups(q, termWrappers) {
+	const mapped: any[] = []
+	for (const tw of termWrappers) {
+		const groups = tw.q?.groups
+		if (!Array.isArray(groups) || !getAnnotationSampleMapping(q, tw)) {
+			mapped.push(tw)
+			continue
+		}
+		const idsOf = group => (group.values || []).map(v => v?.sampleId || v?.sample).filter(id => id || id === 0)
+		// a sample that several groups list is of the first, as setSampleLstData() annotates it
+		const sample2group = Object.create(null)
+		for (const [i, group] of groups.entries()) {
+			if (group.in === false) continue
+			for (const id of idsOf(group)) if (!(id in sample2group)) sample2group[id] = i
+		}
+		const values: any[][] = groups.map(() => [])
+		for (const [sampleId, i] of Object.entries(await mayMapNonDictionaryData(tw, q, sample2group)))
+			values[i as number].push({ sampleId })
+		for (const [i, group] of groups.entries()) {
+			if (group.in !== false) continue
+			const listed = Object.create(null)
+			for (const id of idsOf(group)) listed[id] = true
+			values[i] = Object.keys(await mayMapNonDictionaryData(tw, q, listed)).map(sampleId => ({ sampleId }))
+		}
+		mapped.push({ ...tw, q: { ...tw.q, groups: groups.map((group, i) => ({ ...group, values: values[i] })) } })
+	}
+	return mapped
 }
 
 /*

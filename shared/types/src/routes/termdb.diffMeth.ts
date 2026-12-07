@@ -89,6 +89,8 @@ export type DiffMethPreAnalysisResponse = {
 	data: Record<string, number>
 	/** validation message; the client hides the run button while it is present */
 	alert?: string
+	/** Set when samples are left out of both groups, with the reason. The run is offered, of the other samples */
+	sampleAlert?: string
 }
 
 /** Response for a full differential methylation run (preAnalysis absent/false). */
@@ -100,6 +102,9 @@ export type DiffMethFullResponse = {
 	sample_size1: number
 	/** Effective sample size for group 2 */
 	sample_size2: number
+	/** Set when samples were left out of both groups, with the reason: the run is of the other samples, and the
+	 * client shows the text. Not set for a DMR scan, whose pre-analysis response has it */
+	sampleAlert?: string
 	/** Present only for a DMR scan: what the scan did and found, beyond the rows themselves. */
 	scan?: DmrScanSummary
 }

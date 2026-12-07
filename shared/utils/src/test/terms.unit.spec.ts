@@ -767,6 +767,15 @@ tape('getTwSampleTypes(): sample lists', t => {
 			t.equal(term.sampleTypeLabel, 'List label', 'Should preserve the label when resolving a sample ID')
 		}
 	}
+	const ds = { cohort: { termdb: { term2SampleType: new Map() } }, sampleId2Type: new Map([['sample-b', 4]]) }
+	for (const first of [{ list: [] }, { list: [{}] }, {}, null]) {
+		const term = { type: 'samplelst', values: { first, second: { list: [{ sampleId: 'sample-b' }] } } }
+		t.deepEqual(
+			getTwSampleTypes({ term }, ds),
+			{ sampleTypes: [4] },
+			`Should resolve the first sample of a later group when the first group is ${JSON.stringify(first)}`
+		)
+	}
 	t.end()
 })
 

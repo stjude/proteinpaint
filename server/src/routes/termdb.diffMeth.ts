@@ -45,7 +45,8 @@ export function init({ genomes }) {
 						[group1Name]: groups.group1names.length,
 						[group2Name]: groups.group2names.length
 					},
-					...(alerts.length ? { alert: alerts.join(' | ') } : {})
+					...(alerts.length ? { alert: alerts.join(' | ') } : {}),
+					...(groups.sampleAlert ? { sampleAlert: groups.sampleAlert } : {})
 				})
 				return
 			}
@@ -77,6 +78,7 @@ export function init({ genomes }) {
 				sample_size1: result.sample_size1,
 				sample_size2: result.sample_size2
 			}
+			if (result.sampleAlert) output.sampleAlert = result.sampleAlert
 			if (result.scan) {
 				output.scan = result.scan
 				if (result.scan.binMethylation) {

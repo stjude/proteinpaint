@@ -15,6 +15,7 @@ import { renderVolcano } from '#src/renderVolcano.ts'
 import { cacheOrRecompute } from '#src/utils/cacheOrRecompute.ts'
 import {
 	buildGroupValues,
+	droppedSamplesAlert,
 	canonicalizeSamplelst,
 	resolveDaContext,
 	resolveGroups,
@@ -109,7 +110,8 @@ export function init({ genomes }) {
 						[group1Name]: groups.group1names.length,
 						[group2Name]: groups.group2names.length
 					},
-					...(alerts.length ? { alert: alerts.join(' | ') } : {})
+					...(alerts.length ? { alert: alerts.join(' | ') } : {}),
+					...(groups.sampleAlert ? { sampleAlert: groups.sampleAlert } : {})
 				})
 				return
 			}
@@ -145,6 +147,7 @@ export function init({ genomes }) {
 				method: result.method
 			}
 			if (result.skipped) output.skipped = result.skipped
+			if (result.sampleAlert) output.sampleAlert = result.sampleAlert
 			res.send(output)
 		} catch (e: any) {
 			res.status(e.status || 500).send({ status: 'error', error: e.message || e, code: e.code })
@@ -311,6 +314,7 @@ async function runDsFresh(
 		sample_size2: result.num_cases ?? groups.group2names.length,
 		method: label,
 		...(result.skipped ? { skipped: result.skipped } : {}),
+		...(groups.sampleAlert ? { sampleAlert: groups.sampleAlert } : {}),
 		junctionsByCluster: result.junctions_by_cluster
 	}
 }
@@ -412,6 +416,8 @@ export async function resolveDsSampleGroups(
 			`Common samples found between both groups: ${commonnames.length} sample${commonnames.length == 1 ? '' : 's'}`
 		)
 
+	// absent when no sample was dropped
+	const sampleAlert = droppedSamplesAlert([g1.dropped, g2.dropped], ds)
 	return {
 		group1names: g1.names,
 		group2names: g2.names,
@@ -419,6 +425,7 @@ export async function resolveDsSampleGroups(
 		conf1_group2: g2.conf1,
 		conf2_group1: g1.conf2,
 		conf2_group2: g2.conf2,
-		alerts
+		alerts,
+		...(sampleAlert ? { sampleAlert } : {})
 	}
 }

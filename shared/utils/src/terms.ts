@@ -799,8 +799,8 @@ export function getTwSampleTypes(tw: any, ds: any): TwSampleTypes {
 		}
 	}
 	if (term.type == 'samplelst') {
-		const key = Object.keys(term.values)[0]
-		const sampleId = term.values[key].list[0]?.sampleId
+		// the first sample that a group lists: the first group may list none, e.g. one whose filter matched no sample
+		const sampleId = Object.values<any>(term.values || {}).find(v => v?.list?.[0]?.sampleId)?.list[0].sampleId
 		if (sampleId) {
 			const sampleType = ds.sampleId2Type.get(Number(sampleId) || sampleId)
 			return Number.isInteger(sampleType) ? { sampleTypes: [sampleType] } : {}

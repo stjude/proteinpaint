@@ -195,7 +195,8 @@ async function runDmFresh(
 	const cacheResult: DmCacheResult = {
 		promoterRows: result.promoter_data,
 		sample_size1: groups.group1names.length,
-		sample_size2: groups.group2names.length
+		sample_size2: groups.group2names.length,
+		...(groups.sampleAlert ? { sampleAlert: groups.sampleAlert } : {})
 	}
 	return cacheResult
 }
