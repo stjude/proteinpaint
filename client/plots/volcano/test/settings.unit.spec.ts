@@ -95,13 +95,13 @@ tape('getDefaultVolcanoSettings() by data type', test => {
 			getDefaultVolcanoSettings({}, { termType: tt.JUNCTION }),
 			{
 				...base,
-				method: 'edgeR',
+				method: 'leafcutter',
 				minSamplesPerIntron: 5,
-				minSamplesPerGroup: 3,
+				minSamplesPerGroup: 4,
 				minCountsPerCluster: 20,
 				deltaPsiCutoff: 0.05
 			},
-			'splicing adds the cluster filters and edgeR'
+			'splicing adds the cluster filters and leafcutter'
 		)
 		for (const termType of [tt.SINGLECELL_CELLTYPE, tt.PROTEOME_DAP, tt.SINGLECELL_GENE_EXPRESSION, 'unknown']) {
 			test.deepEqual(getDefaultVolcanoSettings({}, { termType }), base, `${termType} has the shared settings only`)
@@ -180,6 +180,18 @@ tape('validateVolcanoSettings() by data type', test => {
 		{ termType: tt.JUNCTION, samplelst: { groups: groupsOf(300, 200) }, overrides: { minSamplesPerIntron: 7 } }
 	)
 	test.deepEqual([dsOverride.minSamplesPerIntron, dsOverride.minSamplesPerGroup], [7, 5], 'an override is not scaled')
+	// of a session saved when the method was a choice
+	const dsSaved: any = { volcano: { method: 'edgeR' } }
+	const dsMethod: any = {}
+	validateVolcanoSettings(
+		{ termType: tt.JUNCTION, settings: { volcano: dsMethod } },
+		{ termType: tt.JUNCTION, samplelst: { groups: groupsOf(300, 200) }, settings: dsSaved }
+	)
+	test.deepEqual(
+		[dsMethod.method, dsSaved.volcano.method],
+		['leafcutter', 'leafcutter'],
+		'splicing replaces a saved method that is no longer offered'
+	)
 	const geVolcano: any = { minSamplesPerGroup: 1, elementType: '' }
 	validateVolcanoSettings(
 		{ termType: tt.GENE_EXPRESSION, settings: { volcano: geVolcano } },
@@ -309,8 +321,8 @@ tape('control inputs by data type', test => {
 	)
 	test.deepEqual(
 		inputOf(tt.JUNCTION, 'method').options.map(o => o.value),
-		['edgeR', 'leafcutter'],
-		'splicing methods'
+		['leafcutter'],
+		'splicing method'
 	)
 	withFeatures({}, () => {
 		test.deepEqual(
@@ -339,14 +351,13 @@ tape('control inputs by data type', test => {
 tape('getPlotConfig() by data type', async test => {
 	const app: any = { vocabApi: { termdbConfig: { queries: { singleCell: { DEgenes: { termId: 'cluster' } } } } } }
 	const samplelst = { groups: groupsOf(3, 3) }
-	for (const termType of [tt.GENE_EXPRESSION, tt.DNA_METHYLATION]) {
+	// splicing too, as its leafcutter test adjusts for the confounders
+	for (const termType of [tt.GENE_EXPRESSION, tt.DNA_METHYLATION, tt.JUNCTION]) {
 		const c: any = await getPlotConfig({ termType, samplelst }, app)
 		test.deepEqual(c.confounderTws, [], `${termType} starts with no confounder`)
 		test.deepEqual(c.samplelst, samplelst, `${termType} keeps its groups`)
 		test.equal(c.sample, undefined, `${termType} names no single-cell sample`)
 	}
-	const ds: any = await getPlotConfig({ termType: tt.JUNCTION, samplelst }, app)
-	test.equal(ds.confounderTws, undefined, 'splicing has no confounder list')
 	const scct: any = await getPlotConfig({ termType: tt.SINGLECELL_CELLTYPE, sample: 's1' }, app)
 	test.deepEqual(
 		[scct.sample, scct.termId, scct.categoryName, scct.confounderTws],

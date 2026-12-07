@@ -718,14 +718,9 @@ export function addNonDictionaryQueries(c, ds: Mds3, genome): void {
 	}
 	if (q.junction) {
 		q2.junction = getSampleTypesPayload(q.junction)
-		if (q.junction.cluster) {
-			/* Defaults to true unless overridden by ds. The cap is enforced server-side 
-			on eligible samples; h5 and maxSamplesPerGroup are not forwarded.*/
-			const c = q.junction.cluster
-			const so: any = {}
-			if (c.defaultMethod) so.defaultMethod = c.defaultMethod
-			q2.junction.cluster = Object.keys(so).length ? so : true
-		}
+		/* only whether the ds has it: the h5 and maxSamplesPerGroup are not forwarded, and the cap
+		is enforced server-side on eligible samples */
+		if (q.junction.cluster) q2.junction.cluster = true
 	}
 }
 

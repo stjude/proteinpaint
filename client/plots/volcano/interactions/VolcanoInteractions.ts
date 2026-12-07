@@ -1,21 +1,19 @@
 import type { MassAppApi } from '#mass/types/mass'
 import { groupColors } from '../groupColors'
-import { getGroupFilterEntry, getGroupForRegion, withOthersGroup } from '#mass/groups'
+import { getGroupFilterEntry, getGroupForRegion, getSamplelstFilter, withOthersGroup } from '#mass/groups'
 import { downloadTable, fileDateStamp, GeneSetEditUI, MultiTermWrapperEditUI, sayerror } from '#dom'
 import { to_svg } from '#src/client'
 import type { VolcanoDom, VolcanoPlotConfig } from '../VolcanoTypes'
 import { DNA_METHYLATION, GENE_EXPRESSION, DMR_SCAN_ELEMENT_TYPE } from '#types'
 import { findVolcanoHandler, getVolcanoHandler, type ClusterTerms } from '../handlers'
-import type { DmrScanSummary } from '#types'
+import type { DiffSpliceIntron, DmrScanSummary } from '#types'
 import { CCRE_TRACK_NAME } from '#plots/dmr/viewModel/DmrViewModel.ts'
 import { getGEunit } from '#tw/geneExpression'
 import { getDNAMethUnit, getDNAMethTermName } from '#tw/dnaMethylation'
 import { elementNoun } from '../promoterLabel'
 import { sendsConfounders } from '../handlers/dnaMethylation'
 import { HYPER_COLOR, HYPO_COLOR } from '#shared/dmrColors.js'
-import { dofetch3 } from '#common/dofetch'
 import { launchMethylationBrowser } from '../../../dnameth/launch'
-import { getGroupColors } from '../colors'
 
 export class VolcanoInteractions {
 	app: MassAppApi
@@ -145,11 +143,17 @@ export class VolcanoInteractions {
 
 		/* Without a note, nothing in a capped file reveals that "how many were significant" is
 		unanswerable from it. Only reachable now when the full fetch is unavailable or fails. */
+		/* Counted in dots, not rows: a handler may split a dot into several rows, such as a splicing
+		cluster into its introns, and totalSignificantRows counts dots. */
+		const tableRows = findVolcanoHandler(termType)?.pValueTableRows
+		const sortedBy = tableRows?.sortedBy || 'fold-change'
+		// the dots that the rows are of: without a split, a row is a dot
+		const dotCount = tableRows ? this.data.length : rows.length
 		const cappedNote = (reason: string) =>
-			`Top ${rows.length.toLocaleString()} of ${this.totalSignificantRows.toLocaleString()} significant results, ` +
-			`selected by adjusted p-value and sorted by fold-change. This file is not the complete result set (${reason}).`
+			`Top ${dotCount.toLocaleString()} of ${this.totalSignificantRows.toLocaleString()} significant results, ` +
+			`selected by adjusted p-value and sorted by ${sortedBy}. This file is not the complete result set (${reason}).`
 
-		if (this.totalSignificantRows > rows.length) {
+		if (this.totalSignificantRows > dotCount) {
 			if (!this.fetchAllRows) subsetNote = cappedNote('complete set unavailable')
 			else {
 				// a full table can be tens of thousands of rows; say something before the wait
@@ -434,42 +438,54 @@ export class VolcanoInteractions {
 		})
 	}
 
-	/* Open a genome browser on an intron cluster, with its junctions as a track whose y is the
-	-log10 p of each junction, or |ΔPSI| with leafcutter that has no such p, and whose color tells
-	the group with higher PSI.
-	The junctions come from the cached data, by re-sending the analysis request with the cluster id. */
-	async launchSpliceGenomeBrowser(d: { cluster_id: string; genes?: string; chr: string; start: number; stop: number }) {
-		const data = await dofetch3('termdb/diffSplice', { body: { ...this.daRequest, clusterId: d.cluster_id } })
-		if (data.error) {
+	/* Open the genome browser at the selected intron cluster.
+	   Create one junction track for each group: 
+	       The control group's junctions point up.
+		   The case group's junctions point down.
+	   Each track displays all junctions from the dataset's junction file,
+	   using read counts from the samples in that group.
+	   For junctions that are introns of a cluster of the analysis, anywhere the browser goes,
+	       show the group's PSI value, splicing event, and splicing class in the tooltip.
+	   A track holds the analysis request, as the volcano config holds its settings, and not the introns: it reads
+	   those in view from the server on each load, see getDiffSplicePsi() in j2/tk.js. */
+	launchSpliceGenomeBrowser(d: {
+		cluster_id: string
+		genes?: string
+		chr: string
+		start: number
+		stop: number
+		introns?: DiffSpliceIntron[]
+	}) {
+		if (!d.introns) {
 			// dom.error may still be hidden by the last ComponentApi.update()
-			sayerror(this.dom.error.style('display', ''), data.error)
+			sayerror(
+				this.dom.error.style('display', ''),
+				'This result has no intron data. Please re-run the analysis to open the genome browser.'
+			)
 			return
 		}
-		const config = this.app.getState().plots.find((p: VolcanoPlotConfig) => p.id === this.id)
-		const { caseColor, controlColor } = getGroupColors(config)
-		// a cluster id is chr:clu_<n>_<strand>; the chr is already shown by the genome browser
 		const cluster = d.cluster_id.slice(d.cluster_id.indexOf(':') + 1)
-		const strand = cluster.split('_').pop()
 		const pad = Math.max(500, Math.round((d.stop - d.start) * 0.2))
+		// the analysis request without the volcano's rendering
+		const request = { ...this.daRequest }
+		delete request.volcanoRender
+		// the groups as the analysis read them, with an in:false placeholder resolved
+		const groups = request.samplelst.groups
+		const track = (i: number, group: 'control' | 'case') => ({
+			type: 'j2',
+			name: `${groups[i].name}${d.genes ? ' ' + d.genes : ''} ${cluster}`,
+			...groupTrackFilters(groups[i]),
+			diffSplice: { request, group },
+			...(i == 1 ? { pointDown: true } : {})
+		})
 		this.app.dispatch({
 			type: 'plot_create',
 			config: {
 				chartType: 'genomeBrowser',
-				// as for a scan DMR: a coordinate with no gene opens in genomic mode
 				blockIsProteinMode: false,
-				// cluster start/stop are the 1-based exon boundaries; the junctions are already 0-based
+				// cluster start/stop are the 1-based exon boundaries
 				geneSearchResult: { chr: d.chr, start: Math.max(0, d.start - 1 - pad), stop: d.stop + pad },
-				tracks: [
-					{
-						type: 'j2',
-						name: d.genes ? `${d.genes} ${cluster}` : cluster,
-						custom_data: data.junctions.map(j => ({ ...j, strand })),
-						deltaPsiGroups: {
-							control: { name: config.samplelst.groups[0].name, color: controlColor },
-							case: { name: config.samplelst.groups[1].name, color: caseColor }
-						}
-					}
-				]
+				tracks: [track(0, 'control'), track(1, 'case')]
 			}
 		})
 	}
@@ -574,4 +590,17 @@ const geneClusterTerms: ClusterTerms = {
 		if (!d.gene_name || d.unknownGene) return
 		return { gene: d.gene_name, name: `${d.gene_name} ${getGEunit(vocabApi)}`, type: GENE_EXPRESSION }
 	}
+}
+
+/** The samples of a group of an analysis request, as the filters of a track: the group's own filter, with the cohort
+ * filter0 that it was made with, if any (null: with none), as the analysis reads such a group; or a filter of the
+ * samples that the group lists */
+export function groupTrackFilters(group: any): { filterObj: any; filter0?: any } {
+	if (group.filter && !Array.isArray(group.values)) {
+		return {
+			filterObj: structuredClone(group.filter),
+			...(group.filter0 !== undefined ? { filter0: structuredClone(group.filter0) } : {})
+		}
+	}
+	return { filterObj: getSamplelstFilter(group.values.map((v: any) => v.sampleId)) }
 }

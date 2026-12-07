@@ -1,7 +1,7 @@
 import tape from 'tape'
 import { select } from 'd3-selection'
 import { VolcanoPlotView } from '../view/VolcanoPlotView'
-import { VolcanoInteractions, getGroupsFilter } from '../interactions/VolcanoInteractions'
+import { VolcanoInteractions, getGroupsFilter, groupTrackFilters } from '../interactions/VolcanoInteractions'
 import { VolcanoViewModel } from '../viewModel/VolcanoViewModel'
 import { DATermTypes as tt } from '../../diffAnalysis/enabledTermTypes'
 import * as testData from './testData'
@@ -14,6 +14,8 @@ import * as testData from './testData'
 	- the click actions of a single-cell cell type gene
 	- the box plot and violin of a gene
 	- the download menu by data type
+	- the p-value table download of rows finer than the dots
+	- the filters of the track of a group
 	- the group labels, sample size rows and provenance by data type
 */
 
@@ -370,6 +372,101 @@ tape('download menu by data type', test => {
 	test.end()
 })
 
+tape('p-value table download of rows finer than the dots', async test => {
+	// keeps the file from being saved, and reads its lines instead
+	let lines: string[] = []
+	const onClick = (event: any) => {
+		const a = event.target.closest?.('a[download]')
+		if (!a) return
+		event.preventDefault()
+		const text = decodeURIComponent(a.getAttribute('href').split(',')[1])
+		lines = text
+			.replace(/^\uFEFF/, '')
+			.split('\n')
+			.filter(Boolean)
+	}
+	document.addEventListener('click', onClick, true)
+	const table = (...introns: string[]) => ({ columns: [{ label: 'Intron' }], rows: introns.map(i => [{ value: i }]) })
+	const getInteractions = (dots: number, significant: number) => {
+		const interactions: any = new VolcanoInteractions({} as any, 'v', {} as any)
+		// each cluster shown has 2 introns
+		interactions.pValueTableData = table(...Array.from({ length: dots * 2 }, (_, i) => `i${i}`))
+		interactions.data = Array.from({ length: dots }, () => ({}))
+		interactions.totalSignificantRows = significant
+		return interactions
+	}
+	try {
+		// 2 of 3 significant clusters are shown, in 4 rows
+		const capped = getInteractions(2, 3)
+		let fetched = 0
+		capped.fetchAllRows = async () => {
+			fetched++
+			return table('i0', 'i1', 'i2', 'i3', 'i4', 'i5')
+		}
+		await capped.downloadPvalueTable(tt.JUNCTION)
+		test.equal(fetched, 1, 'should fetch every row when clusters are left out, though the rows outnumber the clusters')
+		test.deepEqual(
+			lines,
+			['Intron', 'i0', 'i1', 'i2', 'i3', 'i4', 'i5'],
+			'should write the complete table, without a note'
+		)
+
+		const unavailable = getInteractions(2, 3)
+		await unavailable.downloadPvalueTable(tt.JUNCTION)
+		test.equal(lines.length, 6, 'should write the rows shown when the complete table is unavailable')
+		test.ok(
+			lines[0].startsWith('# Top 2 of 3 significant results, selected by adjusted p-value and sorted by |ΔPSI|.'),
+			`should note the subset in clusters: ${lines[0]}`
+		)
+
+		const complete = getInteractions(3, 3)
+		complete.fetchAllRows = async () => {
+			throw new Error('should not fetch a table that is complete')
+		}
+		await complete.downloadPvalueTable(tt.JUNCTION)
+		test.equal(lines.length, 7, 'should write the rows of a complete table as they are, without a note')
+
+		// one row per dot: the rows are counted
+		const ge: any = new VolcanoInteractions({} as any, 'v', {} as any)
+		ge.pValueTableData = table('g0', 'g1')
+		ge.totalSignificantRows = 3
+		await ge.downloadPvalueTable(tt.GENE_EXPRESSION)
+		test.ok(
+			lines[0].startsWith('# Top 2 of 3 significant results'),
+			`should note the subset of a table of one row per dot: ${lines[0]}`
+		)
+	} finally {
+		document.removeEventListener('click', onClick, true)
+	}
+	test.end()
+})
+
+tape('filters of the track of a group', test => {
+	const filter = { type: 'tvslst', in: true, join: '', lst: [{ type: 'tvs', tvs: { term: { id: 'a' } } }] }
+	const byFilter = { name: 'A', filter }
+	const out = groupTrackFilters(byFilter)
+	test.deepEqual(out, { filterObj: filter }, 'a group defined by a filter gives its filter')
+	test.notEqual(out.filterObj, filter, 'as a copy')
+	test.deepEqual(
+		groupTrackFilters({ ...byFilter, filter0: { op: 'in' } }),
+		{ filterObj: filter, filter0: { op: 'in' } },
+		'with the cohort filter that the group was made with'
+	)
+	test.deepEqual(
+		groupTrackFilters({ ...byFilter, filter0: null }),
+		{ filterObj: filter, filter0: null },
+		'also when it was made with none'
+	)
+	const listed = groupTrackFilters({ name: 'B', values: [{ sampleId: 1 }, { sampleId: 2 }], filter0: { op: 'in' } })
+	test.deepEqual(
+		listed.filterObj.lst[0].tvs.term.values[Object.keys(listed.filterObj.lst[0].tvs.term.values)[0]].list,
+		[{ sampleId: 1 }, { sampleId: 2 }],
+		'a group that lists its samples gives a filter of them'
+	)
+	test.notOk('filter0' in listed, 'without a cohort filter, as the analysis reads the listed samples')
+	test.end()
+})
+
 const settings = {
 	defaultSignColor: 'red',
 	defaultNonSignColor: 'black',
@@ -421,7 +518,7 @@ function getViewModel(termType: string, extra: any = {}) {
 			centered: false
 		},
 		images: [],
-		method: termType == tt.JUNCTION ? 'leafcutter' : 'edgeR',
+		...(termType == tt.JUNCTION ? {} : { method: 'edgeR' }),
 		sample_size1: 3,
 		sample_size2: 4
 	}
@@ -473,7 +570,7 @@ tape('group labels, sample size rows and provenance by data type', test => {
 	test.equal(
 		ds.viewData.provenance,
 		`${groupsLine}; method: leafcutter; min samples per intron: 5; min samples per group: 3; min counts per cluster: 20; significance: adjusted p < 0.05, |delta-PSI| > 0.05`,
-		'splicing provenance names the engine that ran'
+		'splicing provenance names leafcutter'
 	)
 
 	const dap = getViewModel(tt.PROTEOME_DAP)

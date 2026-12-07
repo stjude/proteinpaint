@@ -10,6 +10,7 @@ import { select } from 'd3-selection'
 
 /* Tests:
 	- the request body of each data type
+	- splicing confounders
 	- sendsConfounders(): which scans send confounders, for the scan and its follow-ups
 	- the isoform expression handler
 	- cell-cell communication request body
@@ -167,6 +168,11 @@ tape('isoform expression request body', async test => {
 		},
 		'should send the DE parameters of gene expression, with the isoform term type'
 	)
+	test.end()
+})
+
+tape('splicing confounders', test => {
+	test.ok(getVolcanoHandler(tt.JUNCTION).actions.includes('confounders'), 'splicing should offer confounders')
 	test.end()
 })
 
@@ -334,7 +340,6 @@ tape('sendsConfounders(): which scans send confounders, for the scan and its fol
 
 tape('splicing request body', async test => {
 	const settings = getRenderSettings({
-		method: 'leafcutter',
 		minSamplesPerIntron: 5,
 		minSamplesPerGroup: 3,
 		minCountsPerCluster: 30,
@@ -350,7 +355,6 @@ tape('splicing request body', async test => {
 			samplelst: getSamplelst(),
 			filter: termfilter.filter,
 			filter0: termfilter.filter0,
-			method: 'leafcutter',
 			minSamplesPerIntron: 5,
 			minSamplesPerGroup: 3,
 			minCountsPerCluster: 30,

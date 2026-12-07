@@ -12,7 +12,7 @@ export function initLegend(tk, block) {
 	if (!tk.legend) tk.legend = {}
 	tk.legend.tip = new Menu({ padding: '0px' })
 
-	const [tr, td, td0] = legend_newrow(block, tk.custom_data ? tk.name : tk.dslabel)
+	const [tr, td, td0] = legend_newrow(block, getTkName(tk))
 	tk.legend.headTd = td0 // for updating tk name in legend when filterObj updates
 
 	tk.tr_legend = tr // to be compatible with block.tk_remove()
@@ -22,6 +22,12 @@ export function initLegend(tk, block) {
 	tk.legend.table = table
 	create_type(tk, block)
 }
+/* The name of the track, in its label and in the legend: that of the dataset, or the track's own for custom junctions
+and for the track of a group of an analysis (tk.diffSplice), which is one of several junction tracks of the dataset */
+export function getTkName(tk) {
+	return tk.custom_data || (tk.diffSplice && tk.name) ? tk.name : tk.dslabel
+}
+
 export function updateLegend(data, tk, block) {
 	if (!tk.legend) {
 		// if using invalid dslabel, upon initiating initLegend() will not be called

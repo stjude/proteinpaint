@@ -190,7 +190,11 @@ tape(
 			])
 		}
 		const out = await getJunctionData({ terms: [{ $id: 'x', term }], readcountCutoff: 5 }, listJunctions, {}, totals)
-		t.deepEqual({ ...out.term2sample2value.get('x') }, { s1: 25, s2: 0 }, 'the share of each sample with reads of the gene')
+		t.deepEqual(
+			{ ...out.term2sample2value.get('x') },
+			{ s1: 25, s2: 0 },
+			'the share of each sample with reads of the gene'
+		)
 		t.equal(cutoff, 0, "every read counts, as in the test, not the request's read count cutoff")
 		t.deepEqual(asked, [term.region, 'G'], 'the totals of the term gene in its region')
 		for (const [bad, msg] of [

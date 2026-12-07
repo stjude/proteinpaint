@@ -1,15 +1,12 @@
 import tape from 'tape'
-import { getClusterJunctions, pickDsEngine, resolveDsSampleGroups } from '../termdb.diffSplice.ts'
+import { resolveDsSampleGroups, clustersInRegions } from '../termdb.diffSplice.ts'
 import { getAuthApi, authApi } from '#src/auth.js'
 
 /*
 test sections:
 
 resolveDsSampleGroups lists the samples of a group that is defined by a filter
-getClusterJunctions returns the junctions of one cluster
-getClusterJunctions keeps a null p, as leafcutter has no per-junction test
-getClusterJunctions throws for a cluster without junction data
-pickDsEngine runs the script of the requested method
+clustersInRegions keeps the clusters with introns that overlap a region
 */
 
 const names: Record<number, string> = { 1: 's1', 2: 's2', 3: 's3', 4: 's4' }
@@ -140,69 +137,36 @@ tape('resolveDsSampleGroups lists the samples of a group that is defined by a fi
 	t.end()
 })
 
-tape('getClusterJunctions returns the junctions of one cluster', t => {
-	const result: any = {
-		junctionsByCluster: {
-			'chr1:clu_4_-': [
-				[1390864, 1393395, 1.2e-8, 0.95, 0.88],
-				[1390864, 1393500, 0.06, 0.05, null]
-			],
-			'chr2:clu_9_+': [[100, 200, 0.5, 0.5, 0.5]]
-		}
-	}
-	t.deepEqual(
-		getClusterJunctions(result, 'chr1:clu_4_-'),
+tape('clustersInRegions keeps the clusters with introns that overlap a region', test => {
+	const intron = [101, 201, 'PR', 'G', '', 0.5, 0.4] as any
+	const row = (cluster_id: string, chr: string, start: number, stop: number, introns?: any[]) =>
+		({ cluster_id, chr, start, stop, ...(introns ? { introns } : {}) } as any)
+	const rows = [
+		row('chr1:clu_1_+', 'chr1', 101, 201, [intron]),
+		// past the region
+		row('chr1:clu_2_+', 'chr1', 5000, 6000, [intron]),
+		// in the region, on another chromosome
+		row('chr2:clu_3_-', 'chr2', 101, 201, [intron]),
+		// in the region, without introns, as in a result cached before them
+		row('chr1:clu_4_-', 'chr1', 150, 180),
+		// its 1-based start is one past the region's 0-based stop
+		row('chr1:clu_5_+', 'chr1', 1001, 1100, [intron])
+	]
+	test.deepEqual(
+		clustersInRegions(rows, [{ chr: 'chr1', start: 0, stop: 1000 }]),
 		[
-			{ chr: 'chr1', start: 1390864, stop: 1393395, p: 1.2e-8, psi_control: 0.95, psi_case: 0.88 },
-			{ chr: 'chr1', start: 1390864, stop: 1393500, p: 0.06, psi_control: 0.05, psi_case: null }
+			{ cluster_id: 'chr1:clu_1_+', introns: [intron] },
+			{ cluster_id: 'chr1:clu_5_+', introns: [intron] }
 		],
-		'should return only that cluster, with the chr of its id'
+		'keeps the clusters with introns on the chromosome of the region that overlap it'
 	)
-	t.end()
-})
-
-tape('getClusterJunctions keeps a null p, as leafcutter has no per-junction test', t => {
-	const result: any = { junctionsByCluster: { 'chr1:clu_4_-': [[1, 2, null, 0.5, 0.25]] } }
-	t.deepEqual(
-		getClusterJunctions(result, 'chr1:clu_4_-'),
-		[{ chr: 'chr1', start: 1, stop: 2, p: null, psi_control: 0.5, psi_case: 0.25 }],
-		'should return a junction with a null p'
+	test.deepEqual(
+		clustersInRegions(rows, [
+			{ chr: 'chr1', start: 4000, stop: 4500 },
+			{ chr: 'chr2', start: 0, stop: 300 }
+		]).map(c => c.cluster_id),
+		['chr2:clu_3_-'],
+		'a cluster in any of the regions'
 	)
-	t.end()
-})
-
-tape('pickDsEngine runs the script of the requested method', t => {
-	t.deepEqual(pickDsEngine(), { script: 'diffSpliceEdgeR.py', label: 'edgeR' }, 'should default to edgeR')
-	t.deepEqual(pickDsEngine('edgeR'), { script: 'diffSpliceEdgeR.py', label: 'edgeR' }, 'should run the edgeR screen')
-	t.deepEqual(
-		pickDsEngine('leafcutter'),
-		{ script: 'diffSpliceLeafcutter.py', label: 'leafcutter' },
-		'should run leafcutter'
-	)
-	t.throws(
-		() => pickDsEngine('limma' as any),
-		/unknown differential splicing method 'limma'/,
-		'should throw for an unknown method'
-	)
-	t.end()
-})
-
-tape('getClusterJunctions throws for a cluster without junction data', t => {
-	const result: any = { junctionsByCluster: { 'chr1:clu_4_-': [[1, 2, 0.1, 0.5, 0.5]] } }
-	t.throws(
-		() => getClusterJunctions(result, 'chr1:clu_5_-'),
-		/No junction data for cluster chr1:clu_5_-/,
-		'should throw for a cluster that is not in the screen'
-	)
-	t.throws(
-		() => getClusterJunctions(result, '__proto__'),
-		/No junction data for cluster __proto__/,
-		'should throw for an inherited property name'
-	)
-	t.throws(
-		() => getClusterJunctions({} as any, 'chr1:clu_4_-'),
-		/No junction data for cluster chr1:clu_4_-/,
-		'should throw for a cache result written without junction data'
-	)
-	t.end()
+	test.end()
 })

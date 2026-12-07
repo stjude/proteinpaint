@@ -133,11 +133,6 @@ export class VolcanoViewModel {
 		const plotDim = this.setPlotDimensions()
 		const pointData = this.setPointData(plotDim, controlColor, caseColor)
 
-		// sort by effect size, for the rendered table and the downloaded one alike; it is the one
-		// column drawn as a bar
-		const foldChangeIdx = this.pValueTable.columns.findIndex(c => c.barplot)
-		this.pValueTable.rows.sort((a: any, b: any) => b[foldChangeIdx].value - a[foldChangeIdx].value)
-
 		this.viewData = {
 			images: response.images || [],
 			termInfo: this.setTermInfo(plotDim),
@@ -334,6 +329,10 @@ export class VolcanoViewModel {
 		// if this ever ran twice on one view model
 		this.pValueTable.rows = []
 		this.pValueTable.rowKeys.clear()
+		const tableRows = this.handler.pValueTableRows
+		const run = { settings: this.settings, config: this.config, scan: this.scan }
+		// each table row with the object its cells were read from, which the sort may compare
+		const entries: { source: any; row: any[] }[] = []
 		const dataCopy: any = structuredClone(this.dataRows)
 		for (const d of dataCopy) {
 			const highlightKey = this.handler.getRowKey(d)
@@ -343,18 +342,21 @@ export class VolcanoViewModel {
 			this.getGenesColor(d, d.significant, controlColor, caseColor)
 			if (d.significant) {
 				this.numSignificant++
-				// header and cell come from one column, so a cell cannot land under another column's header
-				const row = this.tableColumns.map(c => ({ value: c.value(d) }))
-				/* Always collected, whether or not the table is displayed: "Download p-value table"
-				reads these rows, and gating them on showPValueTable made that download emit a
-				header with no rows. `row` above is built either way, so this only adds the push. */
-				this.pValueTable.rows.push(row)
-				/* Record the dot identity for this row. The methylation Promoter cell shows a
-				formatted label (formatPromoterLabel), so row[0].value cannot be used to find the dot --
-				hover/click highlighting must go through this map instead. Reuses the same highlightKey
-				compared against config.highlightedData above, so the three stay in lock-step by
-				construction. */
-				this.pValueTable.rowKeys.set(row, highlightKey)
+				// one row per dot, unless the handler splits a dot into several rows
+				for (const source of tableRows ? tableRows.getRows(d, run) : [d]) {
+					// header and cell come from one column, so a cell cannot land under another column's header
+					const row = this.tableColumns.map(c => ({ value: c.value(source) }))
+					/* Always collected, whether or not the table is displayed: "Download p-value table"
+					reads these rows, and gating them on showPValueTable made that download emit a
+					header with no rows. `row` above is built either way, so this only adds the push. */
+					entries.push({ source, row })
+					/* Record the dot identity for this row. The methylation Promoter cell shows a
+					formatted label (formatPromoterLabel), so row[0].value cannot be used to find the dot --
+					hover/click highlighting must go through this map instead. Reuses the same highlightKey
+					compared against config.highlightedData above, so the three stay in lock-step by
+					construction. A row split from a dot carries the dot's key, so it highlights that dot. */
+					this.pValueTable.rowKeys.set(row, highlightKey)
+				}
 			} else {
 				this.numNonSignificant++
 			}
@@ -373,9 +375,23 @@ export class VolcanoViewModel {
 		this.numNonSignificant = Math.max(0, this.response.data.totalRows - this.numSignificant)
 		this.numSignificantUp = this.response.data.totalSignificantUp ?? 0
 		this.numSignificantDown = this.response.data.totalSignificantDown ?? 0
+		this.pValueTable.rows = this.sortTableRows(entries)
 		//Sort so the highlighted points appear on top
 		dataCopy.sort((a: any, b: any) => a.highlighted - b.highlighted)
 		return dataCopy
+	}
+
+	/** The p-value table's rows in their default order, for the rendered table and the downloaded
+	 * one alike: the handler's order when it splits dots into rows, else by effect size, the one
+	 * column drawn as a bar */
+	sortTableRows(entries: { source: any; row: any[] }[]): any[][] {
+		const tableRows = this.handler.pValueTableRows
+		if (tableRows) entries.sort((a, b) => tableRows.compare(a.source, b.source))
+		else {
+			const foldChangeIdx = this.pValueTable.columns.findIndex(c => c.barplot)
+			entries.sort((a, b) => b.row[foldChangeIdx].value - a.row[foldChangeIdx].value)
+		}
+		return entries.map(e => e.row)
 	}
 
 	getGenesColor(d: DataPointEntry, significant: boolean, controlColor: string, caseColor: string) {
@@ -605,6 +621,8 @@ export class VolcanoViewModel {
 	 * apart. effectIndex is the index of the effect-size column. */
 	getTableColumns(): { columns: VolcanoColumn[]; effectIndex: number } {
 		const run = { settings: this.settings, config: this.config, scan: this.scan }
+		// a table whose rows are finer than the dots has its own columns
+		if (this.handler.pValueTableRows) return this.handler.pValueTableRows.getColumns(run)
 		const effect = this.handler.getTableEffectColumn?.(run) || {
 			label: 'log₂(fold-change)',
 			value: d => roundValueAuto(d.fold_change)

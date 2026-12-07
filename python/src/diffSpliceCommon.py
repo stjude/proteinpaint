@@ -1,9 +1,9 @@
 """
-diffSpliceCommon.py -- the code that diffSpliceEdgeR.py and diffSpliceLeafcutter.py share: the h5
-reader, the sample and covariate input, the response rows, the stage timings and the JSON boundary.
+diffSpliceCommon.py -- the helpers of diffSpliceLeafcutter.py: the h5 reader, the sample and
+covariate input, the response rows, the stage timings and the JSON boundary.
 
-Not a script of its own. Both scripts import it inside their import guard, after they cap the
-BLAS/OpenMP threads, so numpy is already loaded with that cap when this module imports it.
+Not a script of its own. diffSpliceLeafcutter.py imports it inside its import guard, after it caps
+the BLAS/OpenMP threads, so numpy is already loaded with that cap when this module imports it.
 """
 
 import json
@@ -56,7 +56,9 @@ def read_h5_samples(h5_path, sample_names, row_ranges=None, prefetch="auto"):
     """
     Read the given samples out of the HDF5 store.
 
-    Returns (buf, intron_ids, cluster_ids, cluster_starts) where buf is [samples x introns].
+    Returns (buf, intron_ids, cluster_ids, cluster_starts, intron_genes, intron_events) where
+    buf is [samples x introns]. intron_genes and intron_events are aligned with intron_ids,
+    "" where the store has no annotation for an intron (or no such dataset at all).
     Samples are read one row at a time: handing h5py a list of indices instead builds a
     union of hyperslabs and is dramatically slower for the same bytes (measured 0.4s vs 3.9s
     on a 927k x 200 store).
@@ -145,18 +147,28 @@ def read_h5_samples(h5_path, sample_names, row_ranges=None, prefetch="auto"):
         if mem is not None:
             mem.close()
 
-        all_ids = np.array([s.decode() if isinstance(s, bytes) else str(s)
-                            for s in f["intron_ids"][:]])
-        intron_ids = all_ids if keep is None else all_ids[keep]
+        def strings(name):
+            v = np.array([s.decode() if isinstance(s, bytes) else str(s) for s in f[name][:]])
+            return v if keep is None else v[keep]
+
+        intron_ids = strings("intron_ids")
         cluster_ids = np.array([s.decode() if isinstance(s, bytes) else str(s)
                                 for s in f["cluster_ids"][:]])
         cluster_starts = f["cluster_starts"][:]
-        if "cluster_genes" in f:
+        # per-intron annotation, written by buildGeneH5.py; absent from older stores
+        n = len(intron_ids)
+        if "intron_genes" in f:
+            intron_genes = strings("intron_genes")
+        elif "cluster_genes" in f:
+            # an older store names the gene(s) of each cluster instead: its introns all get them
             cluster_genes = np.array([s.decode() if isinstance(s, bytes) else str(s)
                                       for s in f["cluster_genes"][:]])
+            per_intron = np.repeat(cluster_genes, np.diff(cluster_starts))
+            intron_genes = per_intron if keep is None else per_intron[keep]
         else:
-            cluster_genes = np.array([""] * len(cluster_ids))
-    return buf, intron_ids, cluster_ids, cluster_starts, cluster_genes
+            intron_genes = np.full(n, "")
+        intron_events = strings("intron_events") if "intron_events" in f else np.full(n, "")
+    return buf, intron_ids, cluster_ids, cluster_starts, intron_genes, intron_events
 
 
 def _available_cpus():
@@ -295,11 +307,89 @@ class _CapturedIO:
         self._buf.close()
 
 
-def cluster_rows(df, name1, name2):
+def covered_samples(buf, cluster_starts, min_coverage, clusters):
+    """[samples x clusters]: whether a sample's reads in the cluster, over all its introns, are at
+    least min_coverage (minCountsPerCluster) and above 0, the samples that the filter of
+    min_samples_per_group counts. `buf` is [samples x introns].
+
+    `clusters` are the indices, in cluster_starts, of the clusters to report, e.g. those that were
+    tested, and the columns are in their order: a store has many more clusters than a run tests,
+    and a matrix of all of them would be the size of the counts.
+    """
+    out = np.empty((buf.shape[0], len(clusters)), dtype=bool)
+    for k, c in enumerate(clusters):
+        tot = buf[:, int(cluster_starts[c]):int(cluster_starts[c + 1])].sum(axis=1)
+        out[:, k] = (tot > 0) & (tot >= min_coverage)
+    return out
+
+
+def effective_samples(covered, n1):
+    """Per cluster, n_eff of each group: the number of its samples covered, see covered_samples(),
+    with the control group's n1 samples first. Returns (control, case), arrays aligned with the
+    clusters.
+    """
+    return covered[:n1].sum(0), covered[n1:].sum(0)
+
+
+def add_intron_stats(junctions, buf, intron_ids, n1, covered, cluster_ids):
+    """Adds to the junction table, per intron and group, n_detect: of the group's n_eff samples,
+    those covered in the cluster (see covered_samples), the number with reads in the intron, so
+    that n_detect <= n_eff.
+
+    `junctions` needs cluster and intron, the tested introns; `buf` is [samples x introns], its
+    columns aligned with `intron_ids` and the control group's n1 samples first. `covered` is
+    covered_samples(), its columns aligned with `cluster_ids`, the cluster ids without chr.
+    """
+    col = {i: k for k, i in enumerate(intron_ids)}
+    pos = {c: k for k, c in enumerate(cluster_ids)}
+    n = len(junctions)
+    stats = {k: np.zeros(n, dtype=np.int64) for k in ("n_detect_control", "n_detect_case")}
+    rows = pd.Series(np.arange(n))
+    for cluster, idx in rows.groupby(junctions["cluster"].to_numpy(), sort=False):
+        idx = idx.to_numpy()
+        # the junction table names a cluster chr:<cluster id>
+        ok = covered[:, pos[cluster.split(":", 1)[1]]]
+        y = buf[:, [col[i] for i in junctions["intron"].to_numpy()[idx]]]
+        for name, sl in (("control", slice(0, n1)), ("case", slice(n1, None))):
+            g = y[sl][ok[sl]]                  # the group's covered samples, its n_eff
+            stats["n_detect_" + name][idx] = (g > 0).sum(0)
+    for k, v in stats.items():
+        junctions[k] = v
+    return junctions
+
+
+def introns_by_cluster(junctions):
+    """Junction table -> {cluster id: [[start, stop, splicing_class, gene, events, psi_control,
+    psi_case, n_detect_control, n_detect_case], ...]}, for the volcano's table of introns.
+
+    `junctions` needs cluster (chr:clu_*), intron (the id), gene, events, psi_control, psi_case,
+    and the columns of add_intron_stats(). start and stop are as in the intron id, and splicing_class is its 5th field (PR,
+    UP, NE, ...), "" when the id has none. Arrays rather than objects, and PSI rounded to 4
+    decimals, because every tested cluster carries them.
+    """
+    def psi(v):
+        return round(float(v), 4) if np.isfinite(v) else None
+
+    def txt(v):
+        return v if isinstance(v, str) else ""
+
+    out = {}
+    cols = ["cluster", "intron", "gene", "events", "psi_control", "psi_case",
+            "n_detect_control", "n_detect_case"]
+    for r in junctions[cols].itertuples(index=False):
+        f = r.intron.split(":")
+        out.setdefault(r.cluster, []).append(
+            [int(f[1]), int(f[2]), f[4] if len(f) > 4 else "", txt(r.gene), txt(r.events),
+             psi(r.psi_control), psi(r.psi_case), int(r.n_detect_control), int(r.n_detect_case)])
+    return out
+
+
+def cluster_rows(df, name1, name2, introns=None):
     """Cluster table -> DiffSpliceEntry rows.
 
-    `df` needs cluster, genes, n_junc, p, fdr, deltapsi, top_intron, psi_<name1>,
-    psi_<name2>, chr, start, stop.
+    `df` needs cluster, genes, events, n_junc, p, fdr, deltapsi, top_intron, psi_<name1>,
+    psi_<name2>, n_eff_control, n_eff_case, chr, start, stop. genes and events are those of the top
+    intron. `introns` is the output of introns_by_cluster(), and gives each row its introns.
     """
     def num(v, default=None):
         if v is None:
@@ -334,14 +424,19 @@ def cluster_rows(df, name1, name2):
             # --- DiffSpliceEntry ---
             "cluster_id": cid,
             "genes": genes,
+            "events": txt(r.get("events")),
             "n_junc": int(num(r.get("n_junc"), 0)),
             "delta_psi": dpsi,
             "top_intron": txt(r.get("top_intron")),
             "psi_control": num(r.get(f"psi_{name1}"), 0.0),
             "psi_case": num(r.get(f"psi_{name2}"), 0.0),
+            # samples of each group with coverage >= minCountsPerCluster in the cluster
+            "n_eff_control": int(num(r.get("n_eff_control"), 0)),
+            "n_eff_case": int(num(r.get("n_eff_case"), 0)),
             "chr": txt(r.get("chr")),
             "start": int(num(r.get("start"), 0)),
             "stop": int(num(r.get("stop"), 0)),
+            "introns": (introns or {}).get(cid, []),
         }
         rows.append(row)
     return rows

@@ -1,5 +1,5 @@
 import { Menu } from '#dom'
-import { initLegend, updateLegend } from './legend'
+import { initLegend, updateLegend, getTkName } from './legend'
 import { loadTk, groupTestQ } from './tk'
 import { renderTk } from './render'
 import { getFilterName } from '../mds3/filterName'
@@ -31,6 +31,18 @@ export async function makeTk(tk, block) {
 	}
 	// junctions point down, with the discs at the bottom, see jugDirection() in render.js
 	if ('pointDown' in tk && typeof tk.pointDown != 'boolean') throw new Error('tk.pointDown not boolean')
+	if (tk.diffSplice) {
+		if (typeof tk.diffSplice.request != 'object') throw new Error('tk.diffSplice.request not object')
+		if (tk.diffSplice.group != 'control' && tk.diffSplice.group != 'case')
+			throw new Error('tk.diffSplice.group not control or case')
+		if (tk.custom_data) throw new Error('tk.diffSplice is not for custom junctions')
+		// junctions with a lower PSI are not shown, see filterByPsi() in tk.js; 0 shows all
+		if (tk.psiCutoff == undefined) tk.psiCutoff = 0
+		else if (!Number.isFinite(tk.psiCutoff) || tk.psiCutoff < 0 || tk.psiCutoff > 1)
+			throw new Error('tk.psiCutoff not a number from 0 to 1')
+		if (tk.yAxis == undefined) tk.yAxis = 'psi'
+		else if (tk.yAxis != 'psi' && tk.yAxis != 'medianReadCount') throw new Error('tk.yAxis not psi or medianReadCount')
+	}
 	if (tk.hiddentypes) {
 		// comma joined type strings to be hidden by default. the property will be assessed by legend and removed
 		if (typeof tk.hiddentypes != 'string') throw new Error('tk.hiddentypes not string')
@@ -114,8 +126,9 @@ export async function makeTk(tk, block) {
 		await Promise.all(rehydrateFilter(tk.filterObj, tk.vocabApi))
 		makeSampleFilterLabel(tk, block)
 	}
+	if (tk.diffSplice) makePsiErrorLabel(tk, block)
 
-	tk.tklabel.text(tk.dslabel || tk.name)
+	tk.tklabel.text(getTkName(tk) || tk.name)
 
 	tk.clear = () => {
 		// called in loadTk, when uninitialized is true
@@ -148,10 +161,13 @@ function loadTk_finish_closure(tk, block) {
 	return data => {
 		// update legend name in case filter has changed
 		// tk.legend{} is missing if tk is not initiated (wrong ds name)
+		// the dataset's name is followed by the filter; a track with a name of its own is told by that
+		const name = getTkName(tk)
 		tk.legend?.headTd.text(
-			tk.custom_data ? tk.name : tk.dslabel + (tk.filterObj ? ' - ' + getFilterName(tk.filterObj) : '')
+			name == tk.dslabel && tk.filterObj && !tk.custom_data ? name + ' - ' + getFilterName(tk.filterObj) : name
 		)
 		tk.leftlabels.doms.filterObj?.text(getFilterName(tk.filterObj))
+		tk.leftlabels.doms.psiError?.attr('display', tk.psiError ? '' : 'none')
 
 		if (data) {
 			// centralized place on indicating if tk has error or simply no data
@@ -217,6 +233,26 @@ function makeSampleFilterLabel(tk, block) {
 					tk.load()
 				}
 			}).main(tk.filterObj)
+		})
+	tk.leftlabels.laby = y + labyspace + block.labelfontsize
+}
+
+/* Of a track with tk.diffSplice, under the labels above: shown when the PSI of the junctions in view could not be
+read, see getTkData() in tk.js. The junctions are then drawn without a PSI; a click shows why, see tk.psiError */
+function makePsiErrorLabel(tk, block) {
+	const y = tk.leftlabels.laby || labyspace + block.labelfontsize
+	tk.leftlabels.doms.psiError = makelabel(tk, block, y)
+		.attr('data-testid', 'sjpp-j2-leftlabel-psierror')
+		.attr('fill', '#b00')
+		.attr('display', 'none')
+		.text('PSI unavailable')
+		.on('click', event => {
+			tk.menutip.clear().showunder(event.target)
+			tk.menutip.d
+				.append('div')
+				.style('margin', '10px')
+				.style('max-width', '400px')
+				.text(`The PSI of the junctions could not be read: ${tk.psiError}`)
 		})
 	tk.leftlabels.laby = y + labyspace + block.labelfontsize
 }
@@ -306,6 +342,35 @@ function configPanel(tk, block) {
 			.text('For a junction, samples with read count lower than cutoff will not be shown.')
 	}
 
+	// PSI cutoff of a track with PSI
+	if (tk.diffSplice) {
+		const row = holder.append('div').style('margin-bottom', '15px')
+		row.append('span').html('PSI cutoff&nbsp;')
+		row
+			.append('input')
+			.property('value', tk.psiCutoff)
+			.attr('type', 'number')
+			.attr('min', 0)
+			.attr('max', 1)
+			.attr('step', 0.05)
+			.style('width', '50px')
+			.on('keyup', event => {
+				if (event.code != 'Enter' && event.code != 'NumpadEnter') return
+				// an invalid value cancels the cutoff, as for the read count cutoff
+				const v = Number(event.target.value)
+				const cutoff = Number.isFinite(v) && v > 0 ? Math.min(v, 1) : 0
+				event.target.value = cutoff
+				if (cutoff == tk.psiCutoff) return
+				tk.psiCutoff = cutoff
+				loadTk(tk, block)
+			})
+		row
+			.append('div')
+			.style('font-size', '.7em')
+			.style('color', '#858585')
+			.text('Junctions with PSI lower than cutoff will not be shown. A junction without PSI counts as 0.')
+	}
+
 	// heatmap of samples by the most frequent junctions; the read counts by sample are from the server
 	if (!tk.custom_data) {
 		const row = holder.append('div').style('margin-bottom', '15px')
@@ -350,6 +415,32 @@ function configPanel(tk, block) {
 				renderTk(null, tk, block)
 				block.block_setheight()
 			})
+	}
+
+	// y of the junctions of a track with PSI: their PSI or median read count
+	if (tk.diffSplice) {
+		const row = holder.append('div').style('margin-bottom', '15px')
+		row.append('span').text('Y axis').style('margin-right', '10px')
+		const name = Math.random().toString()
+		for (const [value, label] of [
+			['psi', 'PSI'],
+			['medianReadCount', 'Median read count']
+		]) {
+			const id = Math.random().toString()
+			row
+				.append('input')
+				.attr('type', 'radio')
+				.attr('name', name)
+				.attr('id', id)
+				.property('checked', tk.yAxis == value)
+				.on('change', () => {
+					tk.yAxis = value
+					tk.tkconfigtip.hide()
+					// reloaded, so that the y axis and the y of every junction are set anew
+					loadTk(tk, block)
+				})
+			row.append('label').attr('for', id).style('margin-right', '10px').text(label)
+		}
 	}
 
 	// log scale of read count

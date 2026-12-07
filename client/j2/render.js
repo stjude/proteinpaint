@@ -608,34 +608,42 @@ function j2block(j, block, viewpxwidth) {
 	return false
 }
 
-/* y of a junction, see tk.rows.jug.yAxisKey in renderTk() */
+/* y of a junction, see tk.rows.jug.yAxisKey in renderTk(); on the PSI axis, 0 for a junction without a PSI */
 function yValue(j, tk) {
+	if (tk.rows.jug.yAxisKey == 'psi') return Number.isFinite(j.psi) ? j.psi : 0
 	return tk.rows.jug.yAxisKey ? j[tk.rows.jug.yAxisKey] : 0
 }
 
-/* y of junctions: median read count for junctions from the server
+/* y of junctions: median read count for junctions from the server, PSI for a track with tk.diffSplice, or the
+difference of the groups' shares for junctions tested between groups (tk.groupTw)
 for custom junctions, the first that every junction has of -log10 p, |ΔPSI| and median read count,
 otherwise none and all are at the bottom
 */
 function getYAxisKey(data, tk) {
 	// junctions tested between two groups, see setGroupTest() in tk.js
 	if (data.groups) return 'absDeltaPsi'
-	if (!tk.custom_data) return 'medianReadCount'
+	/* a track with PSI may be at the PSI of the junctions, see tk.yAxis; at their read count when the PSI could not be
+	read, see tk.psiError, as every junction would be at 0 */
+	if (!tk.custom_data) return tk.diffSplice && !tk.psiError ? tk.yAxis : 'medianReadCount'
 	if (data.junctions.every(j => Number.isFinite(j.negLog10p))) return 'negLog10p'
 	if (data.junctions.every(j => Number.isFinite(j.absDeltaPsi))) return 'absDeltaPsi'
 	return Number.isFinite(data.maxReadCount) ? 'medianReadCount' : undefined
 }
 
-/* title of the y axis, to tell significance from effect size as junctions look the same with either; none for read count */
+/* title of the y axis, to tell PSI, significance, effect size or the difference of the groups' shares from read count,
+as junctions look the same with either; none for read count */
 function getYAxisTitle(yAxisKey, tk) {
+	if (yAxisKey == 'psi') return 'PSI'
 	// junctions tested between groups: the difference of the groups' shares of the junction's gene, see setGroupTest()
 	if (yAxisKey == 'absDeltaPsi' && tk.groupTw && !tk.custom_data) return '|Δ share|, points'
 	if (yAxisKey == 'negLog10p') return '-log10(p)'
 	if (yAxisKey == 'absDeltaPsi') return '|ΔPSI|'
 }
 
-/* top of the linear y axis: the largest |ΔPSI|, or 1 if all are 0; at least 1 for other values */
+/* top of the linear y axis: 1 for PSI, so that the tracks of two groups compare; the largest |ΔPSI| or difference of
+the groups' shares, or 1 if all are 0; at least 1 for other values */
 function getYDomainMax(yAxisKey, values) {
+	if (yAxisKey == 'psi') return 1
 	const max = Math.max(0, ...values)
 	return yAxisKey == 'absDeltaPsi' ? max || 1 : Math.max(1, max)
 }
@@ -977,6 +985,13 @@ function showOneJunction(j, tk, holder, block, isClickMenu = false) {
 					? `${roundValueAuto((psiCase - psiControl) * 100)} percentage points`
 					: roundValueAuto(psiCase - psiControl)
 			)
+	}
+	/* a junction that is an intron tested by the analysis of tk.diffSplice, 
+	   matched by start, stop and strand: the PSI that leafcutter fitted for the track's group */
+	if ('psi' in j) {
+		table.addRow('PSI', j.psi == null ? 'NA' : roundValueAuto(j.psi))
+		if (j.events) table.addRow('Event', j.events)
+		if (j.splicing_class) table.addRow('Splicing class', j.splicing_class)
 	}
 	let samplesCell // shows the buttons of the term of the read count of each sample, when there are samples
 	if (Number.isFinite(j.medianReadCount)) {

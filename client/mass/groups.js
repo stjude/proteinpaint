@@ -589,7 +589,7 @@ export function getDiffAnalyses(self) {
 			label: `Differential ${termType2label(TermTypes.DNA_METHYLATION)} Analysis`,
 			show: showMethylationPreAnalysis
 		})
-	// differential splicing; no method radio yet, only edgeR is wired (leafcutter to be added)
+	// differential splicing, with leafcutter
 	if (queries.junction?.cluster)
 		lst.push({
 			dataType: 'junction',

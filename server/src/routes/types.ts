@@ -2,7 +2,7 @@
 // the client does not know about them, so do not put this in shared/types
 
 import type { DEImage, DiffMethEntry, DmrScanSummary, GeneDEEntry, GenesetEnrichmentResponse } from '#types'
-import type { DiffLREntry, DiffLRSampleCounts, DiffSpliceEntry, DiffSpliceMethod } from '#types'
+import type { DiffLREntry, DiffLRSampleCounts, DiffSpliceEntry } from '#types'
 
 // these req.query key-values are not submitted from the client
 export type ReqQueryAddons = {
@@ -70,13 +70,10 @@ export type DsCacheResult = {
 	clusterRows: DiffSpliceEntry[]
 	sample_size1: number
 	sample_size2: number
-	method: DiffSpliceMethod
 	// clusters dropped before testing, keyed by reason, as the engine reported them
+	skipped?: { [reason: string]: number }
 	/** the samples that were dropped from the groups, see droppedSamplesAlert() in utils/sampleGroups.ts */
 	sampleAlert?: string
-	skipped?: { [reason: string]: number }
-	// every tested junction of each cluster, as [start, stop, p, psi_control, psi_case]; leafcutter has no junction p
-	junctionsByCluster: { [clusterId: string]: [number, number, number | null, number | null, number | null][] }
 }
 
 /** gsea/{cacheid}.json. Self-contained: the blitzgsea result is pickled

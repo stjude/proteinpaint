@@ -206,6 +206,16 @@ export class View {
 					plotFilter: this.state.config.filter,
 					...this.trackSampleTypes
 				})
+			// a junction track of a sample group, as of a differential splicing volcano, filters its own samples
+			if (tk.type == 'j2' && tk.diffSplice)
+				Object.assign(tk, {
+					massApp: this.opts.app,
+					dslabel: this.state.vocab.dslabel,
+					vocabApi: this.opts.vocabApi,
+					termdbConfig: this.opts.vocabApi?.termdbConfig,
+					// the cohort filter that its group was made with, if any (null: with none), as the analysis read the group
+					filter0: tk.filter0 !== undefined ? tk.filter0 : this.state.filter0
+				})
 			tklst.push(tk)
 		}
 		return tklst
@@ -318,8 +328,9 @@ export class View {
 			for (const tk of tklst) {
 				let isTk // whether a block track is this tk
 				if (tk.dslabel) {
-					// Official tracks from the same dataset can have different types (e.g. mds3 and j2).
-					isTk = i => i.dslabel == tk.dslabel && i.type == tk.type
+					/* Official tracks from the same dataset can have different types (e.g. mds3 and j2). The junction track
+					of a group of an analysis is another track than the dataset's own, and than that of the other group */
+					isTk = i => i.dslabel == tk.dslabel && i.type == tk.type && i.diffSplice?.group == tk.diffSplice?.group
 				} else if (tk.name) {
 					// identify tk by name
 					isTk = i => i.name == tk.name
@@ -358,7 +369,9 @@ export class View {
 				}
 			}
 			if (this.state.config.junction && !this.state.config.junction.shown) {
-				const i = this.blockInstance.tklst.findIndex(t => t.type == 'j2' && t.dslabel == this.state.vocab.dslabel)
+				const i = this.blockInstance.tklst.findIndex(
+					t => t.type == 'j2' && t.dslabel == this.state.vocab.dslabel && !t.diffSplice
+				)
 				if (i != -1) this.blockInstance.tk_remove(i)
 			}
 			// the methylation track is one of config.tracks[]: without it there, it was turned off

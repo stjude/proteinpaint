@@ -4,9 +4,7 @@ diffSpliceLeafcutter.py -- genome-wide leafcutter differential splicing for the 
     run_python('diffSpliceLeafcutter.py', JSON.stringify(req))
 
 The Dirichlet-multinomial likelihood-ratio test over every testable cluster. 
-The h5 reader, the request input and the row format are shared with diffSpliceEdgeR.py in
-diffSpliceCommon.py. The cluster filter is written in each script and has to match, so that both
-test the same clusters: a change to its thresholds or order has to be made in both.
+The h5 reader, the request input and the row format are in diffSpliceCommon.py.
 
 
 REQUEST
@@ -17,7 +15,7 @@ REQUEST
       "covariates": {"s1": {"batch": "A"}, ...} default null (a path also works)
       "min_coverage":           20,
       "min_samples_per_intron":  5,
-      "min_samples_per_group":   3,
+      "min_samples_per_group":   4,
       "max_cluster_size":     null,             null = no cap
       "threads":                 8,             clamped to available CPUs, and to 1 for fewer
                                                 than 2000 clusters: a worker costs seconds to start
@@ -26,15 +24,11 @@ REQUEST
 
 RESPONSE
     { "ok": true, "cluster_data": [DiffSpliceEntry...],
-      "junctions_by_cluster": {cluster_id: [[start, stop, null, psi_control, psi_case]...]},
       "num_controls": N, "num_cases": M, "skipped": {reason: count},
       "n_clusters_tested": 20906, "n_significant_fdr05": 7508, "truncated": false }
 
     When no cluster survives filtering the body is still ok, with "status": "no_clusters", an
     empty cluster_data, and the reasons in `skipped`.
-
-The test is per cluster, so a junction has no p of its own: its p in junctions_by_cluster is
-null, not the cluster's. 
 """
 
 import warnings
@@ -83,7 +77,8 @@ try:
     _load_seconds = timer() - _t_load
 
     from diffSpliceCommon import (StageTimes, _available_cpus, _encode_covariates, _read_sample_list,
-                                  cluster_rows, get_intron_meta, main, read_h5_samples)
+                                  cluster_rows, get_intron_meta, introns_by_cluster, main,
+                                  read_h5_samples, add_intron_stats, covered_samples, effective_samples)
 
 except Exception as _import_error:
     json.dump({"ok": False,
@@ -1143,11 +1138,11 @@ def differential_splicing_batched(buf, intron_ids, cluster_ids, cluster_starts, 
 # Request handling
 # --------------------------------------------------------------------------------------
 
-def portal_tables(cluster_table, junc_table, cluster_ids, cluster_genes):
-    """The engine's tables -> the (clusters, junctions) tables the screen also produces.
+def portal_tables(cluster_table, junc_table, intron_ids, intron_genes, intron_events):
+    """The engine's tables -> the (clusters, junctions) tables of the response.
 
-    A cluster's effect is the signed model-based deltaPSI of its largest |deltaPSI| junction,
-    the same rule the screen applies to its descriptive PSI.
+    A cluster's effect is the signed model-based deltaPSI of its largest |deltaPSI| junction.
+    Its gene and events are those of that junction too.
     """
     meta = get_intron_meta(junc_table["intron"].to_numpy())
     j = pd.DataFrame({
@@ -1164,42 +1159,28 @@ def portal_tables(cluster_table, junc_table, cluster_ids, cluster_genes):
     groups = j.groupby("clu", sort=False)
     # fillna: idxmax is NaN for a cluster whose PSI are all NaN, and .loc would then fail the request
     top = j.loc[j["deltapsi"].abs().fillna(-1).groupby(j["clu"], sort=False).idxmax()].set_index("clu")
-    gene_of = dict(zip(cluster_ids, cluster_genes))
+    gene_of = dict(zip(intron_ids, intron_genes))
+    events_of = dict(zip(intron_ids, intron_events))
+    j["gene"] = [gene_of.get(i, "") for i in j["intron"]]
+    j["events"] = [events_of.get(i, "") for i in j["intron"]]
     clusters = cluster_table.copy()
     clu = clusters.index.to_numpy()
+    top_intron = top["intron"].reindex(clu).to_numpy()
     out = pd.DataFrame({
         "cluster": top["cluster"].reindex(clu).to_numpy(),
-        "genes": [gene_of.get(c, "") or np.nan for c in clu],
+        "genes": [gene_of.get(i, "") for i in top_intron],
+        "events": [events_of.get(i, "") for i in top_intron],
         "n_junc": groups.size().reindex(clu).to_numpy(),
         "p": clusters["p"].to_numpy(),
         "fdr": clusters["p.adjust"].to_numpy(),
         "deltapsi": top["deltapsi"].reindex(clu).to_numpy(),
-        "top_intron": top["intron"].reindex(clu).to_numpy(),
+        "top_intron": top_intron,
         "psi_control": top["psi_control"].reindex(clu).to_numpy(),
         "psi_case": top["psi_case"].reindex(clu).to_numpy(),
         "chr": top["chr"].reindex(clu).to_numpy(),
         "start": groups["start"].min().reindex(clu).to_numpy(),
         "stop": groups["stop"].max().reindex(clu).to_numpy()})
     return out.sort_values("p", kind="stable").reset_index(drop=True), j
-
-
-def junctions_by_cluster(junctions, cluster_ids):
-    """Junction table -> {cluster id: [[start, stop, null, psi_control, psi_case], ...]}.
-
-    Coordinates follow the junction track: intron ids hold the
-    1-based last base of the left exon and first base of the right exon. The p slot is null
-    because the test is per cluster, and repeating the cluster's p here would present it as a
-    junction's own.
-    """
-    def psi(v):
-        return round(float(v), 4) if np.isfinite(v) else None
-
-    out = {}
-    for r in junctions.itertuples(index=False):
-        if r.cluster in cluster_ids:
-            out.setdefault(r.cluster, []).append(
-                [int(r.start) - 1, int(r.stop) - 1, None, psi(r.psi_control), psi(r.psi_case)])
-    return out
 
 
 def run_leafcutter(args):
@@ -1211,7 +1192,8 @@ def run_leafcutter(args):
         raise ValueError(f"{len(both)} sample(s) in both groups, e.g. {sorted(both)[:5]}")
     samples = g1 + g2
 
-    buf, intron_ids, cluster_ids, cluster_starts, cluster_genes = read_h5_samples(args.h5, samples)
+    buf, intron_ids, cluster_ids, cluster_starts, intron_genes, intron_events = read_h5_samples(
+        args.h5, samples)
     stages.mark("read_h5")
 
     # baseline first, so psi_0 / logef are relative to the control group
@@ -1232,19 +1214,26 @@ def run_leafcutter(args):
                if reason != "Success"}
     body = {"num_controls": len(g1), "num_cases": len(g2), "skipped": skipped}
     if cluster_table is None:
-        return {**body, "status": "no_clusters", "cluster_data": [], "junctions_by_cluster": {},
+        return {**body, "status": "no_clusters", "cluster_data": [],
                 "n_clusters_tested": 0, "n_significant_fdr05": 0, "truncated": False,
                 "timings": stages.report()}
 
-    out, junctions = portal_tables(cluster_table, junc_table, cluster_ids, cluster_genes)
+    out, junctions = portal_tables(cluster_table, junc_table, intron_ids, intron_genes, intron_events)
+    # the tested clusters, in the order of out, which names a cluster chr:<cluster id>
+    tested = [c.split(":", 1)[1] for c in out["cluster"]]
+    pos = {c: i for i, c in enumerate(cluster_ids)}
+    covered = covered_samples(buf, cluster_starts, args.min_coverage, [pos[c] for c in tested])
+    n_eff1, n_eff2 = effective_samples(covered, len(g1))
+    out["n_eff_control"] = n_eff1.astype(int)
+    out["n_eff_case"] = n_eff2.astype(int)
+    junctions = add_intron_stats(junctions, buf, intron_ids, len(g1), covered, tested)
     n_tested = len(out)
     n_sig = int((out["fdr"] < 0.05).sum())
     truncated = args.top is not None and n_tested > args.top
     if truncated:
         out = out.head(args.top)
     body = {**body,
-            "cluster_data": cluster_rows(out, "control", "case"),
-            "junctions_by_cluster": junctions_by_cluster(junctions, set(out["cluster"])),
+            "cluster_data": cluster_rows(out, "control", "case", introns_by_cluster(junctions)),
             "n_clusters_tested": n_tested,
             "n_significant_fdr05": n_sig,
             "truncated": truncated}
@@ -1273,7 +1262,7 @@ def handle(req):
         covariates=field("covariates"),
         min_coverage=field("min_coverage", 20, cast=int),
         min_samples_per_intron=field("min_samples_per_intron", 5, cast=int),
-        min_samples_per_group=field("min_samples_per_group", 3, cast=int),
+        min_samples_per_group=field("min_samples_per_group", 4, cast=int),
         max_cluster_size=float("inf") if max_cluster is None else int(max_cluster),
         num_threads=field("threads", 8, cast=int),
         top=field("top", cast=int),
@@ -1315,6 +1304,7 @@ def _noisy_chunk(*args, _fit=_batched_chunk, **kwargs):
 
 def selftest():
     """Offline run on a small synthetic store, see python/test/diffSpliceLeafcutter.unit.spec.js."""
+    import shutil
     from unittest import mock
     import h5py
 
@@ -1329,6 +1319,10 @@ def selftest():
                               rng.multinomial(200, [0.3, 0.7], size=n2)])
     # the three-intron cluster is fitted in a separate job from the two-intron ones
     flat = [counts([0.5, 0.5]) for _ in range(3)] + [counts([0.4, 0.3, 0.3])]
+    # three case samples have no reads in a cluster, so it covers 9 case samples
+    flat[0][n1:n1 + 3] = 0
+    # two control samples have reads in a cluster, but fewer than min_coverage, so it covers 10
+    flat[1][:2] = [3, 2]
     # one intron is seen in no sample, so the cluster has only one usable intron
     one_intron = counts([1.0, 0.0])
     # below the coverage threshold in every sample
@@ -1355,10 +1349,22 @@ def selftest():
             f.create_dataset("samples", data=samples, dtype=str_type)
             f.create_dataset("intron_ids", data=introns, dtype=str_type)
             f.create_dataset("cluster_ids", data=names, dtype=str_type)
-            f.create_dataset("cluster_genes", data=["GENE"] + [""] * (len(names) - 1), dtype=str_type)
+            # only the first cluster's introns are annotated
+            n0 = blocks[0].shape[1]
+            f.create_dataset("intron_genes", data=["GENE"] * n0 + [""] * (len(introns) - n0),
+                             dtype=str_type)
+            f.create_dataset("intron_events", data=["SE,A3SS"] * n0 + [""] * (len(introns) - n0),
+                             dtype=str_type)
             f["cluster_starts"] = starts
         req = {"h5": h5, "group1": samples[:n1], "group2": samples[n1:]}
         res = handle(req)
+        # an older store, with the gene of each cluster and no annotation of the introns
+        old_h5 = os.path.join(tmp, "old.h5")
+        shutil.copy(h5, old_h5)
+        with h5py.File(old_h5, "r+") as f:
+            del f["intron_genes"], f["intron_events"]
+            f.create_dataset("cluster_genes", data=["GENE"] + [""] * (len(names) - 1), dtype=str_type)
+        old_rows = {r["cluster_id"]: r for r in handle({**req, "h5": old_h5})["cluster_data"]}
         empty = handle({**req, "min_coverage": 100000})
         # one covariate differs within each group, and one has exactly the split of the groups
         with_covariate = handle({**req, "covariates": {s: {"c": i % 2} for i, s in enumerate(samples)}})
@@ -1384,12 +1390,11 @@ def selftest():
                           (100, 200, nan_clusters[0]), (100, 300, nan_clusters[0]),
                           (500, 600, nan_clusters[1]), (500, 700, nan_clusters[1])]],
                       "psi_0": [0.5, 0.5, np.nan, np.nan], "psi_case": [0.7, 0.3, np.nan, np.nan]}),
-        np.array(nan_clusters), np.array(["", ""]))
+        np.array([]), np.array([]), np.array([]))
     nan_row = {r["cluster_id"]: r for r in cluster_rows(nan_out, "control", "case")}.get("chr1:clu_b_+")
 
     rows = {r["cluster_id"]: r for r in res["cluster_data"]}
     hit = rows["chr1:clu_0_+"]
-    junctions = res["junctions_by_cluster"]["chr1:clu_0_+"]
     checks = {
         "the shifted cluster ranks first": res["cluster_data"][0]["cluster_id"] == hit["cluster_id"],
         "the shifted cluster is significant": hit["adjusted_p_value"] < 1e-6,
@@ -1397,9 +1402,24 @@ def selftest():
                                               if k != hit["cluster_id"]),
         "deltaPSI is case minus control": 0.45 < abs(hit["delta_psi"]) < 0.75
         and abs(hit["delta_psi"] - (hit["psi_case"] - hit["psi_control"])) < 1e-9,
-        "the cluster row has its gene and span": hit["genes"] == "GENE" and hit["n_junc"] == 2
+        "the cluster row has its introns, with their class, gene and events":
+        [i[:5] for i in hit["introns"]] == [[1000, 1100, "NE", "GENE", "SE,A3SS"],
+                                            [1000, 1101, "NE", "GENE", "SE,A3SS"]],
+        "the cluster row has its top intron's gene and events, and its span":
+        hit["genes"] == "GENE" and hit["events"] == "SE,A3SS" and hit["n_junc"] == 2
         and (hit["start"], hit["stop"]) == (1000, 1101),
-        "junctions are 0-based with no p": [j[:3] for j in junctions] == [[999, 1099, None], [999, 1100, None]],
+        "a store with the gene of each cluster gives it to the cluster's row and introns":
+        old_rows["chr1:clu_0_+"]["genes"] == "GENE"
+        and [i[3:5] for i in old_rows["chr1:clu_0_+"]["introns"]] == [["GENE", ""], ["GENE", ""]]
+        and old_rows["chr1:clu_1_+"]["genes"] == "",
+        "a cluster has n_eff, the samples of each group with coverage >= min_coverage":
+        (hit["n_eff_control"], hit["n_eff_case"]) == (n1, n2)
+        and (rows["chr1:clu_1_+"]["n_eff_control"], rows["chr1:clu_1_+"]["n_eff_case"]) == (n1, n2 - 3)
+        and (rows["chr1:clu_2_+"]["n_eff_control"], rows["chr1:clu_2_+"]["n_eff_case"]) == (n1 - 2, n2),
+        "an intron has n_detect, of the n_eff samples of each group":
+        [i[7:9] for i in rows["chr1:clu_1_+"]["introns"]] == [[n1, n2 - 3], [n1, n2 - 3]]
+        # the 2 control samples with 5 reads have reads in the introns, but are below min_coverage
+        and [i[7:9] for i in rows["chr1:clu_2_+"]["introns"]] == [[n1 - 2, n2], [n1 - 2, n2]],
         "only the clusters that pass the filter are tested": sorted(rows) == [
             f"chr1:clu_{i}_+" for i in range(5)],
         "skipped clusters are counted": sum(res["skipped"].values()) == 3,
@@ -1414,7 +1434,6 @@ def selftest():
         and nan_row["original_p_value"] == 0.5 and nan_row["delta_psi"] == 0.0,
         "workers are started when there are multiple jobs": get_context.called,
         "two workers give the same results as one": two_workers["cluster_data"] == res["cluster_data"]
-        and two_workers["junctions_by_cluster"] == res["junctions_by_cluster"]
         and two_workers["n_clusters_tested"] == res["n_clusters_tested"],
         "timings cover every stage": set(res["timings"]) == {
             "load_packages", "read_h5", "filter", "fit", "collect_results", "format_output", "total"},

@@ -94,7 +94,8 @@ export type ValidatedVolcanoSettings =
 	| LRVolcanoSettings
 
 export type DSVolcanoSettings = DefaultVolcanoSettings & {
-	method: 'edgeR' | 'leafcutter'
+	/** the only method; a setting so that the launch menu and the control show it */
+	method: 'leafcutter'
 	minSamplesPerIntron: number
 	minSamplesPerGroup: number
 	minCountsPerCluster: number
