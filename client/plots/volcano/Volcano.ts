@@ -222,6 +222,8 @@ export class Volcano extends PlotBase implements RxComponent {
 			/* Non-fatal notes on how to read the result. Both can apply at once, so they are collected
 			and shown together rather than one overwriting the other. */
 			const notes: string[] = []
+			// the samples that the server left out of both groups, and why: the run is of the other samples
+			if (response.sampleAlert) notes.push(response.sampleAlert)
 			if (!response.data.dots.length) notes.push('No points passed the significance thresholds.')
 			const smallestGroup = Math.min(response.sample_size1, response.sample_size2)
 			if (settings.method == 'wilcoxon' && smallestGroup < MIN_WILCOXON_GROUP_SIZE) {

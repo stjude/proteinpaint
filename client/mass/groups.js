@@ -960,6 +960,18 @@ export function renderPreAnalysisData(arg) {
 	if (preAnalysisData.alert) {
 		sayerror(alertDiv, preAnalysisData.alert)
 	}
+	// the samples that the server leaves out of both groups, and why: the analysis is still offered
+	if (preAnalysisData.sampleAlert) {
+		menuDiv
+			.append('div')
+			.attr('data-testid', 'sjpp-groups-sample-alert')
+			.style('margin', '5px')
+			.style('padding', '0 10px')
+			.style('max-width', '500px')
+			.style('font-size', '.85em')
+			.style('color', '#a6570a')
+			.text(preAnalysisData.sampleAlert)
+	}
 
 	/* methylation: which elements to test and, for the de novo scan, how much of the genome, so
 	that the first run is the wanted one. These are the volcano's own choices, labels and
