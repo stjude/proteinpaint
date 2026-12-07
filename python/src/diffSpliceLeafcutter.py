@@ -78,7 +78,7 @@ try:
 
     from diffSpliceCommon import (StageTimes, _available_cpus, _encode_covariates, _read_sample_list,
                                   cluster_rows, get_intron_meta, introns_by_cluster, main,
-                                  read_h5_samples)
+                                  read_h5_samples, add_intron_stats, covered_samples, effective_samples)
 
 except Exception as _import_error:
     json.dump({"ok": False,
@@ -1219,6 +1219,13 @@ def run_leafcutter(args):
                 "timings": stages.report()}
 
     out, junctions = portal_tables(cluster_table, junc_table, intron_ids, intron_genes, intron_events)
+    covered = covered_samples(buf, cluster_starts, args.min_coverage)
+    n_eff1, n_eff2 = effective_samples(covered, len(g1))
+    # out names a cluster chr:<cluster id>
+    pos = {c: i for i, c in enumerate(cluster_ids)}
+    out["n_eff_control"] = [int(n_eff1[pos[c.split(":", 1)[1]]]) for c in out["cluster"]]
+    out["n_eff_case"] = [int(n_eff2[pos[c.split(":", 1)[1]]]) for c in out["cluster"]]
+    junctions = add_intron_stats(junctions, buf, intron_ids, len(g1), covered, cluster_ids)
     n_tested = len(out)
     n_sig = int((out["fdr"] < 0.05).sum())
     truncated = args.top is not None and n_tested > args.top
@@ -1310,6 +1317,10 @@ def selftest():
                               rng.multinomial(200, [0.3, 0.7], size=n2)])
     # the three-intron cluster is fitted in a separate job from the two-intron ones
     flat = [counts([0.5, 0.5]) for _ in range(3)] + [counts([0.4, 0.3, 0.3])]
+    # three case samples have no reads in a cluster, so it covers 9 case samples
+    flat[0][n1:n1 + 3] = 0
+    # two control samples have reads in a cluster, but fewer than min_coverage, so it covers 10
+    flat[1][:2] = [3, 2]
     # one intron is seen in no sample, so the cluster has only one usable intron
     one_intron = counts([1.0, 0.0])
     # below the coverage threshold in every sample
@@ -1388,6 +1399,14 @@ def selftest():
         "the cluster row has its top intron's gene and events, and its span":
         hit["genes"] == "GENE" and hit["events"] == "SE,A3SS" and hit["n_junc"] == 2
         and (hit["start"], hit["stop"]) == (1000, 1101),
+        "a cluster has n_eff, the samples of each group with coverage >= min_coverage":
+        (hit["n_eff_control"], hit["n_eff_case"]) == (n1, n2)
+        and (rows["chr1:clu_1_+"]["n_eff_control"], rows["chr1:clu_1_+"]["n_eff_case"]) == (n1, n2 - 3)
+        and (rows["chr1:clu_2_+"]["n_eff_control"], rows["chr1:clu_2_+"]["n_eff_case"]) == (n1 - 2, n2),
+        "an intron has n_detect, of the n_eff samples of each group":
+        [i[7:9] for i in rows["chr1:clu_1_+"]["introns"]] == [[n1, n2 - 3], [n1, n2 - 3]]
+        # the 2 control samples with 5 reads have reads in the introns, but are below min_coverage
+        and [i[7:9] for i in rows["chr1:clu_2_+"]["introns"]] == [[n1 - 2, n2], [n1 - 2, n2]],
         "only the clusters that pass the filter are tested": sorted(rows) == [
             f"chr1:clu_{i}_+" for i in range(5)],
         "skipped clusters are counted": sum(res["skipped"].values()) == 3,

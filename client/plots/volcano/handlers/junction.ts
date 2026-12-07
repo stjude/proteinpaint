@@ -33,6 +33,12 @@ type IntronRow = {
 	/** the cluster's: the test is of the cluster, and leafcutter has no p of an intron */
 	p: number
 	fdr?: number
+	/** the cluster's, see DiffSpliceEntry */
+	n_eff_control?: number
+	n_eff_case?: number
+	/** the intron's, see DiffSpliceIntron */
+	n_detect_control?: number
+	n_detect_case?: number
 }
 
 /* The p-value table of introns: a cluster splits into its introns that shift by more than the |ΔPSI|
@@ -47,7 +53,9 @@ const intronTableRows: PValueTableRows = {
 			{ label: 'ΔPSI', value: (r: IntronRow) => (r.delta_psi == null ? '' : roundValueAuto(r.delta_psi)) },
 			{ label: 'FDR', value: (r: IntronRow) => (r.fdr == null ? '' : roundValueAuto(r.fdr)) },
 			{ label: 'p-value', value: (r: IntronRow) => roundValueAuto(r.p) },
-			{ label: 'Splicing class', value: (r: IntronRow) => r.splicing_class }
+			{ label: 'Splicing class', value: (r: IntronRow) => r.splicing_class },
+			{ label: 'n_detect/n_eff (group 1)', value: (r: IntronRow) => fraction(r.n_detect_control, r.n_eff_control) },
+			{ label: 'n_detect/n_eff (group 2)', value: (r: IntronRow) => fraction(r.n_detect_case, r.n_eff_case) }
 		],
 		effectIndex: 3
 	}),
@@ -63,12 +71,18 @@ const intronTableRows: PValueTableRows = {
 	sortedBy: '|ΔPSI|'
 }
 
+/** n_detect/n_eff as a fraction, such as 11/14: of the group's samples covered in the cluster, those with
+ * reads in the intron. Empty for a result cached before n_detect */
+function fraction(n_detect: number | undefined, n_eff: number | undefined): string {
+	return n_detect == null || n_eff == null ? '' : `${n_detect}/${n_eff}`
+}
+
 function absDeltaPsi(r: IntronRow): number {
 	return r.delta_psi == null ? -1 : Math.abs(r.delta_psi)
 }
 
 function getIntronRow(d: DiffSpliceEntry, i: DiffSpliceIntron): IntronRow {
-	const [start, stop, splicing_class, gene, events, psi_control, psi_case] = i
+	const [start, stop, splicing_class, gene, events, psi_control, psi_case, n_detect_control, n_detect_case] = i
 	return {
 		intron: `${d.chr}:${start}-${stop}`,
 		gene,
@@ -76,7 +90,11 @@ function getIntronRow(d: DiffSpliceEntry, i: DiffSpliceIntron): IntronRow {
 		splicing_class,
 		delta_psi: psi_control == null || psi_case == null ? null : psi_case - psi_control,
 		p: d.original_p_value,
-		fdr: d.adjusted_p_value
+		fdr: d.adjusted_p_value,
+		n_eff_control: d.n_eff_control,
+		n_eff_case: d.n_eff_case,
+		n_detect_control,
+		n_detect_case
 	}
 }
 
@@ -91,7 +109,9 @@ function getTopIntronRow(d: DiffSpliceEntry): IntronRow {
 		splicing_class: f[4] || '',
 		delta_psi: d.delta_psi,
 		p: d.original_p_value,
-		fdr: d.adjusted_p_value
+		fdr: d.adjusted_p_value,
+		n_eff_control: d.n_eff_control,
+		n_eff_case: d.n_eff_case
 	}
 }
 
@@ -155,6 +175,9 @@ export const junctionHandler: VolcanoHandler = {
 		underlying changes (e.g., 0.1→0.3 vs. 0.7→0.9) */
 		if (d.psi_control != null) rows.push(['PSI (group 1)', roundValueAuto(d.psi_control)])
 		if (d.psi_case != null) rows.push(['PSI (group 2)', roundValueAuto(d.psi_case)])
+		// the samples of each group with coverage >= minCountsPerCluster in the cluster
+		if (d.n_eff_control != null) rows.push(['n_eff (group 1)', d.n_eff_control])
+		if (d.n_eff_case != null) rows.push(['n_eff (group 2)', d.n_eff_case])
 		if (d.n_junc != null) rows.push(['Junctions', d.n_junc])
 		if (d.top_intron) rows.push(['Top intron', d.top_intron])
 		return [...rows, ...shared.pValues]

@@ -34,6 +34,11 @@ export type DiffSpliceEntry = DataEntry & {
 	top_intron: string
 	psi_control: number
 	psi_case: number
+	/** n_eff of each group: the number of its samples whose reads in the cluster are at least
+	 * minCountsPerCluster, the samples that the filter of minSamplesPerGroup counts. Absent from results
+	 * cached before */
+	n_eff_control?: number
+	n_eff_case?: number
 	chr: string
 	start: number
 	stop: number
@@ -43,7 +48,9 @@ export type DiffSpliceEntry = DataEntry & {
 
 /** One intron of a cluster: start and stop as in the intron id; splicing_class is the id's
  * leafcutter2 annotation (PR, UP, NE, ...), and gene and events those of the intron, each "" when
- * absent. An array rather than an object, as every tested cluster carries its introns. */
+ * absent. Of the n_eff samples of a group, n_detect is the number with reads in the intron, so
+ * n_detect <= n_eff; absent from results cached before. An array rather than an object, as every
+ * tested cluster carries its introns. */
 export type DiffSpliceIntron = [
 	start: number,
 	stop: number,
@@ -51,7 +58,9 @@ export type DiffSpliceIntron = [
 	gene: string,
 	events: string,
 	psi_control: number | null,
-	psi_case: number | null
+	psi_case: number | null,
+	n_detect_control?: number,
+	n_detect_case?: number
 ]
 
 export type DiffSplicePreAnalysisResponse = {
