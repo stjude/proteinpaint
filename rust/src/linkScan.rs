@@ -52,6 +52,7 @@ use serde_json::{Value, json};
 use statrs::distribution::{ContinuousCDF, StudentsT};
 use std::collections::HashMap;
 use std::io;
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::Instant;
 
 mod peak_rss;
@@ -319,6 +320,8 @@ fn scan(p: &Value) -> Result<Value, String> {
     let beta = file
         .dataset("regions/beta")
         .map_err(|e| format!("regions/beta: {}", e))?;
+    // pairs tested of each feature, which weigh its null pairs
+    let tested_by_feature: Vec<AtomicU32> = (0..feature_res.len()).map(|_| AtomicU32::new(0)).collect();
     let mut out = ChunkOut::default();
     for a in (0..n_regions).step_by(CHUNK) {
         let b = (a + CHUNK).min(n_regions);
@@ -344,6 +347,7 @@ fn scan(p: &Value) -> Result<Value, String> {
                         continue;
                     }
                     acc.tested += 1;
+                    tested_by_feature[f].fetch_add(1, Ordering::Relaxed);
                     if !((want_negative && rho <= candidate_rho) || (want_positive && rho >= -candidate_rho)) {
                         continue;
                     }
@@ -381,13 +385,16 @@ fn scan(p: &Value) -> Result<Value, String> {
     }
 
     // ---- pairs that cannot be links: every feature against the null regions on other chromosomes ----
-    // of the null pairs: how many, and the correlations that a candidate's would pass, as a strength on each side
-    let (null_pairs, mut null_negative, mut null_positive): (usize, Vec<f64>, Vec<f64>) = feature_res
+    /* of the null pairs: how many, and the correlations that a candidate's would pass, as a strength on each side,
+    each with the pairs that it stands for: its feature's tested pairs over its feature's null pairs. A feature tested
+    often counts as much in what is expected by chance as in what is tested */
+    type Null = Vec<(f64, f64)>;
+    let (null_pairs, mut null_negative, mut null_positive): (usize, Null, Null) = feature_res
         .par_iter()
         .enumerate()
         .map(|(f, y)| {
             let Some(y) = y else { return (0, vec![], vec![]) };
-            let (mut count, mut low, mut high) = (0, vec![], vec![]);
+            let (mut count, mut low, mut high): (usize, Vec<f64>, Vec<f64>) = (0, vec![], vec![]);
             for (r, x, xl) in &out.null_rows {
                 if region_chr[*r] == feature_chr[f] {
                     continue;
@@ -405,7 +412,9 @@ fn scan(p: &Value) -> Result<Value, String> {
                     }
                 }
             }
-            (count, low, high)
+            let weight = tested_by_feature[f].load(Ordering::Relaxed) as f64 / count.max(1) as f64;
+            let weighed = |v: Vec<f64>| -> Null { v.into_iter().map(|s| (s, weight)).collect() };
+            (count, weighed(low), weighed(high))
         })
         .reduce(
             || (0, vec![], vec![]),
@@ -425,8 +434,8 @@ fn scan(p: &Value) -> Result<Value, String> {
         out.candidates.into_iter().partition(|c| c.rho < 0.0);
     negative.sort_by(|a, b| a.rho.total_cmp(&b.rho));
     positive.sort_by(|a, b| b.rho.total_cmp(&a.rho));
-    null_negative.sort_by(|a, b| b.total_cmp(a));
-    null_positive.sort_by(|a, b| b.total_cmp(a));
+    null_negative.sort_by(|a, b| b.0.total_cmp(&a.0));
+    null_positive.sort_by(|a, b| b.0.total_cmp(&a.0));
     let strengths = |c: &[Candidate]| -> Vec<f64> { c.iter().map(|c| c.rho.abs()).collect() };
     let (called_negative, null_at, fdr_negative) =
         called_at_fdr(&strengths(&negative), &null_negative, out.tested, null_pairs, fdr);
@@ -560,23 +569,26 @@ fn scan(p: &Value) -> Result<Value, String> {
     Ok(result)
 }
 
-/// How many of the candidates of one direction are links. `strength` and `null_strength` are the sizes of the
-/// correlations of the candidates and of the null pairs that reach the candidates' cutoff, strongest first. Returns
-/// the count, the null pairs at least as strong as the weakest link, and the share of the links expected by chance.
+/// How many of the candidates of one direction are links. `strength` are the sizes of the correlations of the
+/// candidates, and `null` those of the null pairs that reach the candidates' cutoff, each with the tested pairs that
+/// it stands for, strongest first. Returns the count, the null pairs at least as strong as the weakest link, and the
+/// share of the links expected by chance.
 fn called_at_fdr(
     strength: &[f64],
-    null_strength: &[f64],
+    null: &[(f64, f64)],
     tested: usize,
     null_pairs: usize,
     fdr: f64,
 ) -> (usize, usize, f64) {
-    let (mut called, mut null_at, mut fdr_at, mut j) = (0, 0, 0.0, 0);
+    let (mut called, mut null_at, mut fdr_at, mut j, mut weight) = (0, 0, 0.0, 0, 0.0);
     for (k, s) in strength.iter().enumerate() {
-        while j < null_strength.len() && null_strength[j] >= *s {
+        while j < null.len() && null[j].0 >= *s {
+            weight += null[j].1;
             j += 1;
         }
-        // one more null pair than seen, so that no null pair past the threshold is not taken as no chance at all
-        let expected = (j + 1) as f64 / null_pairs as f64 * tested as f64;
+        // one more null pair than seen, of the mean weight, so that no null pair past the threshold is not taken as
+        // no chance at all
+        let expected = weight + tested as f64 / null_pairs as f64;
         let rate = expected / (k + 1) as f64;
         if rate <= fdr {
             called = k + 1;
@@ -911,12 +923,21 @@ mod tests {
         assert_eq!((called, null_at), (4, 0));
         assert!((rate - 0.0025).abs() < 1e-12);
         // five null pairs between the second and the third: 0.06 expected is 0.02 of three and 0.015 of four
-        let null = [0.75; 5];
+        let null = [(0.75, 0.01); 5];
         let (called, null_at, rate) = called_at_fdr(&strength, &null, 1000, 100_000, 0.012);
         assert_eq!((called, null_at), (2, 0));
         assert!((rate - 0.005).abs() < 1e-12);
         // a looser rate takes the weaker ones with the null pairs
         assert_eq!(called_at_fdr(&strength, &null, 1000, 100_000, 0.05).0, 4);
+    }
+
+    #[test]
+    fn a_null_pair_of_a_feature_tested_often_counts_for_more() {
+        // the same five null pairs, of a feature with ten times the tested pairs of the mean: 0.51 expected at the
+        // fourth is 0.17 of three and 0.1275 of four, too many at 0.05, where equal weights called all four
+        let strength = [0.9, 0.8, 0.7, 0.6];
+        let null = [(0.75, 0.1); 5];
+        assert_eq!(called_at_fdr(&strength, &null, 1000, 100_000, 0.05).0, 2);
     }
 
     #[test]
