@@ -393,7 +393,11 @@ export class SearchResultHandler implements OmnisearchHandler<GeneRow> {
 		termdb.appInit({
 			vocabApi: app.vocabApi,
 			holder: popup.tip.d.append('div'),
-			state: { nav: { header_mode: 'search_only' }, tree: { usecase: { target: 'barchart', detail: 'term' } } },
+			state: {
+				activeCohort: app.getState().activeCohort,
+				nav: { header_mode: 'search_only' },
+				tree: { usecase: { target: 'barchart', detail: 'term' } }
+			},
 			tree: {
 				click_term: (term: any) => {
 					popup.tip.hide()

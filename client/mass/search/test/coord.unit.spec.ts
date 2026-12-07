@@ -82,8 +82,8 @@ tape('renderRow() offers the buttons the dataset supports', async t => {
 		const deps: any = {
 			popup: { showError() {} },
 			launcher: {
-				launchGenomeBrowserView: (mode: string) => calls.push('gb:' + mode),
-				launchJunctionView: (c: any) => calls.push('junction:' + c.chr)
+				launchGenomeBrowserView: async (mode: string) => void calls.push('gb:' + mode),
+				launchJunctionView: async (c: any) => void calls.push('junction:' + c.chr)
 			}
 		}
 		const tr = holder.append('tr')

@@ -59,6 +59,7 @@ export class Launcher {
 			junction: { ...structuredClone(queries.junction), shown: true }
 		}
 		if (queries.snvindel) config.snvindel = { ...structuredClone(queries.snvindel), shown: false }
+		if (queries.svfusion) config.svfusion = { ...structuredClone(queries.svfusion), shown: false }
 		await this.launchPlot(config)
 	}
 }
