@@ -29,7 +29,8 @@ tk.groupTw   optional samplelst tw: a column of group colors, mean beta per grou
 tk.dmrFile   optional, with two groups: the bedj file, in the server's cache, of the DMRs that a genome-wide scan of
              those groups called (DmrScanSummary.bedjFile). A row under the lines draws each DMR at its genomic extent.
 tk.sortBy    'expression' | 'group' | 'beta' (mean beta in view) | 'share:<isoform>' (its share of the isoforms'
-             expression, high to low, within each group when there are groups); default is the first one available
+             expression, high to low, within each group when there are groups) | 'start:<pos>' (as a share, the use of
+             the start site at pos, 0-based: the isoforms starting there together); default is the first one available
 tk.violinHeight  px of a group's violin in the isoform rows, default 14 (less for a figure)
 tk.minColWidth   px, default 8: the view is cut into as many bins of equal CpG count as fit at this width, so the
              bins shrink on zooming in, down to one CpG per column
@@ -64,6 +65,8 @@ test: e.g. FBN2, under minIsoformTotal in all but 2 of 220 MMRF samples, would c
 const minGroupMakeups = 5
 // the smallest mean share in a group of an isoform that the two-group test picks by p, see twoGroupShareTest()
 const minRankedShare = 0.01
+// isoforms that start within this many bp of each other are one start site, see startSiteShares()
+const startSiteMerge = 300
 
 export async function loadTk(tk: any, block: any) {
 	block.tkcloakon(tk)
@@ -313,6 +316,7 @@ function render(tk: any, block: any): number {
 	const isoforms = isoformParts(data)
 	// each group's isoform makeup, and with two groups a test of each isoform's share between them
 	const usage = isoforms ? isoformUsage(isoforms.shares, samples, groups, isoforms.q) : undefined
+	const starts = isoforms ? startSiteShares(data) : undefined
 
 	// rows are samples[] in the order of idx; everything else stays in the order of samples[]
 	tk.sortOptions = [
@@ -324,6 +328,13 @@ function render(tk: any, block: any): number {
 		...(isoforms?.ids || []).map(id => ({
 			key: `share:${id}`,
 			label: `${groups.length ? 'Group, then share' : 'Share'} of ${id}`
+		})),
+		// a start site, the isoforms that start there together; as the start-site usage of a link scan
+		...(starts?.sites || []).map(site => ({
+			key: `start:${site.pos}`,
+			label: `${groups.length ? 'Group, then use' : 'Use'} of the start site at ${data.region.chr}:${site.pos + 1} (${
+				site.isoforms.length == 1 ? site.isoforms[0] : `${site.isoforms.length} isoforms`
+			})`
 		}))
 	]
 	if (!tk.sortOptions.some((o: any) => o.key == tk.sortBy)) tk.sortBy = tk.sortOptions[0].key
@@ -339,6 +350,12 @@ function render(tk: any, block: any): number {
 		// high to low, a sample without a makeup last; within each group, so that a switch shows as a gradient per group
 		const k = isoforms.ids.indexOf(tk.sortBy.slice(6))
 		const share = (j: number) => isoforms.shares[j][k] ?? -1
+		const gi = (j: number) => (samples[j].group === undefined ? groups.length : groups.indexOf(samples[j].group!))
+		idx.sort((a, b) => gi(a) - gi(b) || share(b) - share(a))
+	} else if (tk.sortBy.startsWith('start:') && starts) {
+		// as a share: high to low within each group, a sample without a makeup last
+		const k = starts.sites.findIndex(s => `start:${s.pos}` == tk.sortBy)
+		const share = (j: number) => starts.shares[j][k] ?? -1
 		const gi = (j: number) => (samples[j].group === undefined ? groups.length : groups.indexOf(samples[j].group!))
 		idx.sort((a, b) => gi(a) - gi(b) || share(b) - share(a))
 	} else if (tk.sortBy == 'annotation' && annotation) {
@@ -592,6 +609,43 @@ export function isoformParts(data: {
 		}),
 		// the isoforms' own unit, which a dataset sets apart from the gene's
 		unit: data.isoformUnit || 'expression'
+	}
+}
+
+/* The use of each of the gene's start sites: per sample, the share of the summed expression of the gene's isoforms
+that the isoforms starting there have. Isoforms whose starts are within startSiteMerge bp of the one before are one
+start site, as junction reads cannot tell them apart either. A sample without a makeup (see hasMakeup) has null.
+undefined with fewer than two start sites. */
+export function startSiteShares(data: {
+	expressedIsoforms?: string[]
+	gene?: { chr: string }
+	isoforms?: { isoform: string; chr?: string; start: number; stop: number; strand?: string }[]
+	samples: Pick<MethylationLocusSample, 'isoformValues'>[]
+}): { sites: { pos: number; isoforms: string[] }[]; shares: (number | null)[][] } | undefined {
+	const ids = data.expressedIsoforms || []
+	// an isoform can map to several places; its expression is of the one on the gene's chromosome
+	const models = (data.isoforms || []).filter(g => !data.gene || g.chr == data.gene.chr)
+	// 0-based; the models are end-exclusive, so a minus-strand isoform starts at stop - 1
+	const tss = new Map(models.map(g => [g.isoform, g.strand == '-' ? g.stop - 1 : g.start]))
+	const sites: { pos: number; last: number; members: number[] }[] = []
+	for (const k of ids.map((_, k) => k).sort((a, b) => (tss.get(ids[a]) ?? 0) - (tss.get(ids[b]) ?? 0))) {
+		const p = tss.get(ids[k])
+		if (p === undefined) continue
+		const site = sites[sites.length - 1]
+		if (site && p - site.last <= startSiteMerge) {
+			site.members.push(k)
+			site.last = p
+		} else sites.push({ pos: p, last: p, members: [k] })
+	}
+	if (sites.length < 2) return
+	return {
+		sites: sites.map(s => ({ pos: s.pos, isoforms: s.members.map(k => ids[k]) })),
+		shares: data.samples.map(s => {
+			const v = s.isoformValues
+			if (!hasMakeup(v, ids.length)) return sites.map(() => null)
+			const sum = v.reduce((a, b) => a + b, 0)
+			return sites.map(site => site.members.reduce((a, k) => a + v[k], 0) / sum)
+		})
 	}
 }
 

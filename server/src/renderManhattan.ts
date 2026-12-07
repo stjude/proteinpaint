@@ -147,6 +147,10 @@ export type ManhattanPointsRequest = {
 	interactive?: number | ((p: ManhattanInputPoint) => boolean)
 	/** Draw the y axis symmetric about zero and a zero line, for signed y. Default: y >= 0 only. */
 	signed?: boolean
+	/** Signed, false lets each side of the zero line reach its own farthest dot instead of the same distance: for
+	 * a plot with few values below zero, or small ones, which a symmetric axis would squeeze into its upper half.
+	 * Default true. */
+	symmetric?: boolean
 	/** Draw dots as open circles, stroke only, as the volcano draws its dots. Default filled. */
 	hollow?: boolean
 	/** Ranks points for the top-N rule. Default |y|. A plot whose y is an effect size passes the
@@ -441,9 +445,21 @@ async function renderManhattanPoints_actual(req: ManhattanPointsRequest): Promis
 	}
 	// Signed: the same reach below zero as above, so the axis reads symmetrically and a hyper and
 	// a hypo dot of equal evidence sit equally far from the line.
-	const yPadding = (edgePx * (req.signed ? 2 * top : top)) / pixelHeight
+	let bottom = req.signed ? top : 0
+	if (req.signed && req.symmetric === false) {
+		/* Each side reaches its own farthest dot (ys are already capped), with the headroom that the top has. Equal
+		values still sit equally far from the line: the scale is one, only the line is no longer in the middle. */
+		const reach = (sign: number) => ys.reduce((m, y, i) => (signs[i] == sign && y > m ? y : m), 0)
+		const [up, down] = [reach(1), reach(-1)]
+		// uncapped values have no unit to add 0.35 of: a twentieth of the farther reach keeps a dot off the plot's edge
+		const headroom = req.capping === false ? 0.05 * Math.max(up, down) : 0.35
+		bottom = down > 0 ? down + headroom : 0
+		// with no dot at all, the default top stays
+		if (up > 0 || down > 0) top = up > 0 ? up + headroom : 0
+	}
+	const yPadding = (edgePx * (top + bottom)) / pixelHeight
 	const yMax = top + yPadding
-	const yMin = req.signed ? -yMax : 0 - yPadding
+	const yMin = -bottom - yPadding
 	const plottedY = ys.map((y, i) => y * signs[i])
 
 	// 5. Canvas dims. PNG includes 2*radius of padding on each axis so dots at

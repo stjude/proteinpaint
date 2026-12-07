@@ -50,6 +50,9 @@ export async function importPlot(chartType, notFoundMessage = '') {
 		case 'Disco':
 			return await import('./disco/Disco.ts')
 
+		case 'methylationLinks':
+			return await import('./methylationLinks/MethylationLinks.ts')
+
 		case 'methylationStarburst':
 			return await import('./methylationStarburst/MethylationStarburst.ts')
 
