@@ -17,6 +17,7 @@ import { renderManhattanPoints } from '#src/renderManhattan.ts'
 import { mayLimitSamples } from '#src/mds3.filter.js'
 import { resolveSampleMapping } from '#src/termdb.matrix.ts'
 import { chiSquareLogSf } from '#src/utils/pValues.ts'
+import { createConcurrencyLimiter } from '#src/utils/concurrencyLimiter.ts'
 
 /* A dataset's links between the methylation of a region and the expression of a nearby gene, one dot per link along
 the genome, as high as the link's score. The links are found outside the portal, by a scan of the whole genome, and
@@ -296,9 +297,19 @@ async function passingSamples(q: any, ds: any): Promise<Set<number> | undefined>
 }
 
 /* The last scans, by what was asked: a plot of another size asks for the same scan again. A scan that fails is not
-kept. */
+kept, and one that is still running is not let go of, so that a request for it waits for it rather than running it
+again. */
 const scans = new Map<string, Promise<any>>()
+const finished = new WeakSet<Promise<any>>()
 const maxScans = 20
+/* A scan reads the whole file and takes a minute or more: a few at a time, the others wait, and past that a request
+is turned away (429). No time limit: a slow scan is not a hung one */
+const scanLimiter = createConcurrencyLimiter({
+	maxConcurrent: 2,
+	maxQueued: 10,
+	taskName: 'methylation link scan',
+	taskTimeoutMs: Infinity
+})
 
 async function runScan(input: any): Promise<any> {
 	const stat = await fs.promises.stat(input.file)
@@ -309,14 +320,28 @@ async function runScan(input: any): Promise<any> {
 		.digest('hex')
 	let run = scans.get(key)
 	if (!run) {
-		run = run_rust('linkScan', JSON.stringify({ ...input, fdr: scanFdr })).then((text: string) => {
-			const out = JSON.parse(text)
-			if (out.error) throw new Error(out.error)
-			return out
-		})
-		scans.set(key, run)
-		run.catch(() => scans.delete(key))
-		if (scans.size > maxScans) scans.delete(scans.keys().next().value!)
+		const scan = scanLimiter
+			.run(() => run_rust('linkScan', JSON.stringify({ ...input, fdr: scanFdr })))
+			.then((text: string) => {
+				const out = JSON.parse(text)
+				if (out.error) throw new Error(out.error)
+				return out
+			})
+		run = scan
+		scans.set(key, scan)
+		scan.then(
+			() => finished.add(scan),
+			() => scans.delete(key)
+		)
+		// the oldest finished scan makes room
+		if (scans.size > maxScans) {
+			for (const [k, p] of scans) {
+				if (finished.has(p)) {
+					scans.delete(k)
+					break
+				}
+			}
+		}
 	}
 	return await run
 }
@@ -465,6 +490,9 @@ function residual(v: number[], basis: number[][]): number[] {
  * numbers, and with them a correlation that is not one */
 function unit(v: number[]): number[] {
 	const norm = Math.sqrt(dot(v, v))
+	/* values that the covariates explain whole leave only rounding: as the scan (unit() of rust/src/linkScan.rs), no
+	correlation, which NaN gives */
+	if (!(norm > 1e-9)) return v.map(() => NaN)
 	return v.map(x => x / norm)
 }
 

@@ -11,7 +11,7 @@ import { rankSumP } from '#shared/rankSum.js'
  *   - isoformParts with two groups: the isoforms by p of their share, q over all tested, none for a share near 0, none
  *     when a group has too few samples with a makeup
  *   - startSiteShares: isoforms starting within 300 bp are one start site, on either strand; null without a makeup;
- *     none with one start site
+ *     none with one start site; an isoform mapped to several places starts on the gene's chromosome
  *   - dmrColor: light at the smallest |Δβ| to dark at the largest, blue for hypo, orange for hyper
  */
 
@@ -232,6 +232,22 @@ tape('startSiteShares', test => {
 		}),
 		undefined,
 		'should give none with one start site'
+	)
+	const mapped = startSiteShares({
+		expressedIsoforms: ['a', 'c'],
+		gene: { chr: 'chr1' },
+		// c maps to a second place, listed after its place on the gene's chromosome
+		isoforms: [
+			{ ...isoforms[0], chr: 'chr1' },
+			{ ...isoforms[2], chr: 'chr1' },
+			{ ...isoforms[2], chr: 'chr5', start: 50000 }
+		],
+		samples: [{ isoformValues: [1, 1] }]
+	})!
+	test.deepEqual(
+		mapped.sites.map(x => x.pos),
+		[1000, 6000],
+		"should take the start of an isoform on the gene's chromosome"
 	)
 	test.end()
 })

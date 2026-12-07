@@ -29,6 +29,7 @@ Tests:
 	retestLinks() tests a positive link on its own side
 	retestLinks() does not test a region with too many missing values, as the scan
 	retestLinks() keeps a perfect correlation
+	retestLinks() does not test a region whose domain the covariates explain whole, as the scan
 	parseExpressionLinks() reads a file with Windows line ends
 	mostDifferentGroup() names the group in which a link's feature differs by the most
 */
@@ -484,5 +485,16 @@ tape('retestLinks() keeps a perfect correlation', test => {
 	)
 	test.equal(holding.length, 1, 'should give the link')
 	test.true(holding[0].rho < -0.999999 && holding[0].rho > -1, `should give a rho just inside -1: ${holding[0].rho}`)
+	test.end()
+})
+
+tape('retestLinks() does not test a region whose domain the covariates explain whole, as the scan', test => {
+	// the domain ranks as the first covariate does: after the covariates, only rounding is left of it
+	const region = values.regions['chr1:100-200']
+	const domain = values.covariates[0].values.map(v => v * 2)
+	const explained = { ...values, regions: { ...values.regions, 'chr1:100-200': { ...region, domain } } }
+	const all = values.samples.map((_, i) => i)
+	test.equal(retestLinks([testLinks[0]], values, all).length, 1, 'should give the link with its own domain')
+	test.deepEqual(retestLinks([testLinks[0]], explained, all), [], 'should not give it with that domain')
 	test.end()
 })

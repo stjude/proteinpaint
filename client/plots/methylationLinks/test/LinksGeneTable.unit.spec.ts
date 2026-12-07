@@ -31,7 +31,8 @@ tape('LinksGeneTable shows a gene per row as a button, and sorts a value by numb
 		nCpg: 4
 	})
 	const genes = [
-		{ gene: 'A', links: [link('A', 0.4123), link('A', 0.1)] },
+		// two links of A are of one region, as a region linked to two start sites of the gene
+		{ gene: 'A', links: [link('A', 0.4123), link('A', 0.1), { ...link('A', 0.05), start: 5000, stop: 6000 }] },
 		{ gene: 'B', links: [link('B', 0.2)] },
 		{ gene: 'C', links: [link('C', -0.15)] }
 	]
@@ -55,7 +56,7 @@ tape('LinksGeneTable shows a gene per row as a button, and sorts a value by numb
 	test.deepEqual(
 		cells(0),
 		['A', '+0.41', '−0.50', '+0.82', '2', 'chr1:100-2,000', ''],
-		'should show the values of the strongest link, signed, the count of links, and the region 1-based'
+		'should show the values of the strongest link, signed, the count of linked regions, and the region 1-based'
 	)
 
 	// as text, "−0.15" would sort after "+0.41"

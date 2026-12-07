@@ -320,7 +320,19 @@ export class MethylationLinks extends PlotBase implements RxComponent {
 			holder: this.dom.controls,
 			inputs: [
 				...(hasViews ? [viewInput(this.layers, groups, this.subsets)] : []),
-				...(this.about.directions ? [directionInput] : []),
+				/* a scan finds links of either direction; the known links have a choice only when they are of both, and the
+				control is hidden for them otherwise */
+				...(this.about.directions
+					? [directionInput]
+					: Object.keys(this.layers).length
+					? [
+							{
+								...directionInput,
+								getDisplayStyle: (plot: any) =>
+									plot.settings.methylationLinks.view == 'known' ? 'none' : directionInput.getDisplayStyle!(plot)
+							}
+					  ]
+					: []),
 				...(this.about.geneParts ? [colorByInput] : []),
 				...controlInputs
 			]
@@ -373,8 +385,9 @@ export class MethylationLinks extends PlotBase implements RxComponent {
 		const groups: Group[] | undefined = this.state.config.groups
 		const view = this.view()
 		// two groups have each a filter of its own; the known links are tested again in the cohort, or a layer is scanned
-		// a dataset whose known links are negative only has no choice of direction: its scans look for negative links
-		const asked = this.about.directions ? s.direction : 'negative'
+		// known links that are negative only have no choice of direction; a scan finds links of either direction
+		const scanned = !!groups || (view != 'known' && view != subsetView)
+		const asked = this.about.directions || scanned ? s.direction : 'negative'
 		const direction = asked == 'both' ? {} : { direction: asked }
 		const part = s.genePart ? { genePart: s.genePart } : {}
 		const what = groups
@@ -815,10 +828,7 @@ export function aboutLinks(o: {
 					? 'Run for this chart in the samples of both groups'
 					: 'Run when asked for, in the samples of the cohort, or in all samples without a cohort filter') +
 				': each region of variable methylation against the genes nearby, with the same correlation. The links ' +
-				(o.directions
-					? 'of each direction are the pairs with the strongest correlations of that sign'
-					: 'are the pairs with the most negative correlations') +
-				', down to where the share expected by chance reaches ' +
+				'of each direction are the pairs with the strongest correlations of that sign, down to where the share expected by chance reaches ' +
 				'the false-discovery rate shown above the plot. That share is estimated from pairs that cannot be ' +
 				'links: a region with a gene on another chromosome. ' +
 				(o.groups

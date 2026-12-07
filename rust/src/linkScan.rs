@@ -332,6 +332,8 @@ fn scan(p: &Value) -> Result<Value, String> {
                     return acc;
                 };
                 let xl = dot(&x, l);
+                // the group difference is of the region alone: fitted once, for its first candidate
+                let mut meth: Option<(f64, f64)> = None;
                 for k in first[r]..first[r + 1] {
                     let f = pair_feature[k] as usize;
                     let Some(y) = feature_res[f].as_ref() else { continue };
@@ -348,7 +350,8 @@ fn scan(p: &Value) -> Result<Value, String> {
                     if !delta.is_finite() {
                         continue; // a fifth without one methylation value
                     }
-                    let (meth_diff, meth_p) = design.as_ref().map_or((f64::NAN, f64::NAN), |d| group_effect(&raw, d));
+                    let (meth_diff, meth_p) = *meth
+                        .get_or_insert_with(|| design.as_ref().map_or((f64::NAN, f64::NAN), |d| group_effect(&raw, d)));
                     acc.candidates.push(Candidate {
                         region: r,
                         feature: f,
@@ -731,6 +734,8 @@ fn group_effect(y: &[f64], design: &DMatrix<f64>) -> (f64, f64) {
     let se = (res.dot(&res) / df * inv[(1, 1)]).sqrt();
     let p = match StudentsT::new(0.0, 1.0, df) {
         Ok(t) if se > 0.0 => 2.0 * t.cdf(-(coef[1] / se).abs()),
+        // the groups are apart with no spread at all: as certain as a difference can be
+        _ if se == 0.0 && coef[1] != 0.0 => 0.0,
         _ => f64::NAN,
     };
     (coef[1], p)
@@ -837,6 +842,13 @@ mod tests {
         let design = DMatrix::from_fn(6, 3, |i, j| [1.0, group[i], cov[i]][j]);
         let y: Vec<f64> = (0..6).map(|i| 1.0 + 2.0 * group[i] + 3.0 * cov[i]).collect();
         assert!((group_effect(&y, &design).0 - 2.0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn groups_apart_without_spread_differ_with_p_0() {
+        let group: Vec<f64> = (0..32).map(|i| (i >= 16) as u8 as f64).collect();
+        let design = DMatrix::from_fn(32, 2, |i, j| [1.0, group[i]][j]);
+        assert_eq!(group_effect(&group, &design), (1.0, 0.0));
     }
 
     #[test]

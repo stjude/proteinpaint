@@ -618,12 +618,15 @@ start site, as junction reads cannot tell them apart either. A sample without a 
 undefined with fewer than two start sites. */
 export function startSiteShares(data: {
 	expressedIsoforms?: string[]
-	isoforms?: { isoform: string; start: number; stop: number; strand?: string }[]
+	gene?: { chr: string }
+	isoforms?: { isoform: string; chr?: string; start: number; stop: number; strand?: string }[]
 	samples: Pick<MethylationLocusSample, 'isoformValues'>[]
 }): { sites: { pos: number; isoforms: string[] }[]; shares: (number | null)[][] } | undefined {
 	const ids = data.expressedIsoforms || []
+	// an isoform can map to several places; its expression is of the one on the gene's chromosome
+	const models = (data.isoforms || []).filter(g => !data.gene || g.chr == data.gene.chr)
 	// 0-based; the models are end-exclusive, so a minus-strand isoform starts at stop - 1
-	const tss = new Map((data.isoforms || []).map(g => [g.isoform, g.strand == '-' ? g.stop - 1 : g.start]))
+	const tss = new Map(models.map(g => [g.isoform, g.strand == '-' ? g.stop - 1 : g.start]))
 	const sites: { pos: number; last: number; members: number[] }[] = []
 	for (const k of ids.map((_, k) => k).sort((a, b) => (tss.get(ids[a]) ?? 0) - (tss.get(ids[b]) ?? 0))) {
 		const p = tss.get(ids[k])

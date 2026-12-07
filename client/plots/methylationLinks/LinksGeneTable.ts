@@ -166,7 +166,8 @@ const baseColumns: LinkColumn[] = [
 		sortable: true,
 		filterable: true,
 		tooltip: 'Regions whose methylation follows the gene',
-		value: (_, links) => links.length
+		// a region linked to two of the gene's start sites is one region
+		value: (_, links) => new Set(links.map(l => `${l.chr}:${l.start}-${l.stop}`)).size
 	},
 	{ label: 'Strongest region', nowrap: true, filterable: true, value: top => regionText(top) },
 	{

@@ -286,8 +286,8 @@ tape('aboutLinks() explains the two directions and the gene part, for a dataset 
 	)
 	test.false(text('A link', {})!.includes('positive'), 'should not name a positive link for negative links only')
 	test.true(
-		text('New scan', { directions: true })!.includes('of each direction are the pairs with the strongest correlations'),
-		'should say that a scan finds the links of each direction'
+		text('New scan', {})!.includes('of each direction are the pairs with the strongest correlations'),
+		'should say that a scan finds the links of each direction, also when the known links are negative only'
 	)
 	test.true(
 		text('Correlation', { directions: true })!.endsWith(
