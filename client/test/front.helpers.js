@@ -267,3 +267,55 @@ class Ride {
 export function sleep(ms) {
 	return new Promise(resolve => setTimeout(resolve, ms))
 }
+
+/*
+	Some test series read component internals (api.Inner), which the client sets only when
+	the server has debugmode on. Wrap tape() in such a spec with this function:
+
+		import _tape from 'tape'
+		const tape = withServerDebugMode(_tape)
+
+	This adds a first test that asks the server whether debugmode is on. When it is off, that
+	test fails with a clear message and the other tests are skipped, instead of each test
+	waiting until it times out.
+*/
+export function withServerDebugMode(tape, host = window.testHost || 'http://localhost:3000') {
+	// undefined until the check test runs, so that a tape.only() test still runs
+	let debugMode
+
+	tape('server debugmode', async test => {
+		debugMode = await getServerDebugMode(host)
+		if (!debugMode) test.fail(`this test series needs a server with debugmode on, ${host} has it off`)
+	})
+
+	function wrap(name, ...args) {
+		const cb = args.pop()
+		return [
+			name,
+			...args,
+			test => {
+				// call cb() directly, so that tape gets its return value as is;
+				// a test with a blank name only prints the test series header
+				if (debugMode !== false || !name.trim()) return cb(test)
+				test.skip(`${name}: needs a server with debugmode on`)
+				test.end()
+			}
+		]
+	}
+
+	const wrapped = (...args) => tape(...wrap(...args))
+	wrapped.only = (...args) => tape.only(...wrap(...args))
+	wrapped.skip = tape.skip
+	return wrapped
+}
+
+async function getServerDebugMode(host) {
+	try {
+		const data = await (await fetch(`${host}/genomes`)).json()
+		return data.debugmode === true
+	} catch (e) {
+		// let the test series run and report its own errors when the server cannot be reached
+		console.warn(e)
+		return true
+	}
+}

@@ -1,8 +1,10 @@
 import * as helpers from '../../../test/front.helpers.js'
-import tape from 'tape'
+import _tape from 'tape'
 import { sleep, detectOne, detectGte, detectLst } from '../../../test/test.helpers.js'
 import { runproteinpaint } from '#src/app'
 import { select } from 'd3-selection'
+
+const tape = helpers.withServerDebugMode(_tape)
 
 /*************************
  reusable helper functions
