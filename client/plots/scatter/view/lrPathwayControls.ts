@@ -54,7 +54,9 @@ export function renderLRPathwayControls(scatter: Scatter) {
 	const plotName = config.singleCellPlot?.name
 	const termdbConfig = scatter.state.termdbConfig
 	const { terms, pathways } = plotName ? getLRPathwayTerms(termdbConfig, plotName) : { terms: [], pathways: [] }
-	if (!terms.length) {
+	// not on a plot arranged by terms (term, term2: e.g. the expression of two genes as the axes). Such a plot
+	// cannot also be colored by a term: the server rejects coordTWs together with colorTW
+	if (!terms.length || config.term || config.term2) {
 		holder.style('display', 'none')
 		return
 	}
