@@ -4,6 +4,7 @@ import {
 	getMedianLabels,
 	lrPathwayColorDomain,
 	lrPathwayColumnName,
+	loadUnits,
 	pathwayShare
 } from '../lrPathwayColumns.ts'
 
@@ -142,5 +143,33 @@ tape('lrPathwayColorDomain()', test => {
 		[0, 1],
 		'should give a valid scale when no cell has the pathway'
 	)
+	test.end()
+})
+
+tape('loadUnits()', async test => {
+	const interactions = { MIF_CD74: { pathway: 'MIF' } }
+	const groups = [{ name: 'B' }, { name: 'T' }]
+	const LR: any = {
+		sample2groups: new Map([['S1', groups], ['bad', groups], ['S2', groups]]), // prettier-ignore
+		getSample: async (sample: string) => {
+			if (sample == 'bad') throw new Error('line 2: prob is not a number')
+			return { groups, interactions, rows: [{ source: 'B', target: 'T', interaction: 'MIF_CD74', prob: 0.5 }] }
+		}
+	}
+	const warn = console.warn
+	const warnings: string[] = []
+	console.warn = (m: string) => warnings.push(m)
+	try {
+		const units = await loadUnits(LR, new Set(['B', 'T']))
+		test.deepEqual(
+			[...units.keys()].sort(),
+			['S1\tB', 'S1\tT', 'S2\tB', 'S2\tT'],
+			'should load the samples before and after a sample whose file cannot be parsed'
+		)
+		test.equal(units.get('S2\tT')!.receiveTotal, 0.5, 'should sum what a group receives')
+		test.ok(warnings.length == 1 && warnings[0].includes('bad'), 'should log the sample that is left out')
+	} finally {
+		console.warn = warn
+	}
 	test.end()
 })

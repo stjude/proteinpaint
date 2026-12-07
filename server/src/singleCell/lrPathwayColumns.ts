@@ -47,11 +47,20 @@ export function pathwayShare(u: Unit, pathway: string, role: LRRole): number {
 	return total > 0 ? (100 * (send + receive)) / total : 0
 }
 
-/** the units of every sample, keyed by sample and group. Reads the result file of every sample, once */
+/** the units of every sample, keyed by sample and group. Reads the result file of every sample, once.
+A sample whose file cannot be read or parsed is logged and left out, so that one bad file does not take the
+pathway coloring of all samples away: its cells then have no value and are not plotted, like the cells of a
+group that was not analysed */
 export async function loadUnits(LR: SingleCellLR, lineages: Set<string>): Promise<Map<string, Unit>> {
 	const units = new Map<string, Unit>()
 	for (const sample of LR.sample2groups!.keys()) {
-		const data = await LR.getSample!(sample)
+		let data
+		try {
+			data = await LR.getSample!(sample)
+		} catch (e: any) {
+			console.warn(`singleCell.LR: sample ${sample} is left out of the pathway coloring: ${e.message || e}`)
+			continue
+		}
 		// a summary over the samples (of a meta result) is not the result of a sample
 		if (!data || data.isSummary) continue
 		for (const g of data.groups) {
