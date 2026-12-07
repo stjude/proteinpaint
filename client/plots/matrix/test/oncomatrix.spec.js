@@ -301,10 +301,16 @@ tape('2 geneVariant, 2 dict terms, 1 gene exp, 1 survival', function (test) {
 	test.timeoutAfter(20000)
 	test.plan(1)
 
-	const termlst2 = [...termlst, { term: { name: 'MYC', type: 'geneExpression' } }, { id: 'Overall Survival' }]
+	const termlst2 = [
+		...termlst,
+		{ term: { gene: 'MYC', name: 'MYC', type: 'geneExpression' } },
+		{ id: 'Overall Survival' }
+	]
 	runpp({
 		state: {
 			nav: { header_mode: 'hidden' }, // must set to hidden for gdc, since it lacks termdb method to get cohort size..
+			// a cohort of under 1000 cases for test stability, since gene expression data is limited to cohorts of at most 5000 cases
+			termfilter: { filter0: { op: 'in', content: { field: 'cases.project.project_id', value: ['TCGA-LGG'] } } },
 			plots: [
 				{
 					chartType: 'matrix',
