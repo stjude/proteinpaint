@@ -18,6 +18,7 @@ import {
 import { getH5samples, getH5shape } from '#src/utils/h5samples.ts'
 import {
 	buildGroupValues,
+	droppedSamplesAlert,
 	canonicalizeSamplelst,
 	resolveDaContext,
 	resolveGroups,
@@ -127,6 +128,7 @@ export function init({ genomes }) {
 						[group2Name]: groups.group2names.length
 					},
 					...(alerts.length ? { alert: alerts.join(' | ') } : {}),
+					...(groups.sampleAlert ? { sampleAlert: groups.sampleAlert } : {}),
 					...(countsFiles ? { countsFiles } : {}),
 					...(lowMemoryMethods.length ? { lowMemoryMethods } : {})
 				})
@@ -150,6 +152,7 @@ export function init({ genomes }) {
 			}
 			if (images.length) output.images = images
 			if (result.bcv != null) output.bcv = result.bcv
+			if (result.sampleAlert) output.sampleAlert = result.sampleAlert
 			res.send(output)
 		} catch (e: any) {
 			res.status(e.status || 500).send({ status: 'error', error: e.message || e, code: e.code })
@@ -452,7 +455,8 @@ async function runDeFresh(
 				method: param.method,
 				bcv: result.bcv && result.bcv[0] != null ? result.bcv[0] : undefined,
 				...(qlImage ? { qlImage } : {}),
-				...(mdsImage ? { mdsImage } : {})
+				...(mdsImage ? { mdsImage } : {}),
+				...(groups.sampleAlert ? { sampleAlert: groups.sampleAlert } : {})
 			}
 			return cacheResult
 		}
@@ -466,7 +470,8 @@ async function runDeFresh(
 			geneRows: result,
 			sample_size1: groups.group1names.length,
 			sample_size2: groups.group2names.length,
-			method: param.method
+			method: param.method,
+			...(groups.sampleAlert ? { sampleAlert: groups.sampleAlert } : {})
 		}
 		return cacheResult
 	} finally {
@@ -652,6 +657,8 @@ export async function resolveSampleGroups(
 			`Common samples found between both groups: ${commonnames.length} sample${commonnames.length == 1 ? '' : 's'}`
 		)
 
+	// absent when no sample was dropped
+	const sampleAlert = droppedSamplesAlert([g1.dropped, g2.dropped], ds)
 	return {
 		group1names: g1.names,
 		group2names: g2.names,
@@ -659,7 +666,8 @@ export async function resolveSampleGroups(
 		conf1_group2: g2.conf1,
 		conf2_group1: g1.conf2,
 		conf2_group2: g2.conf2,
-		alerts
+		alerts,
+		...(sampleAlert ? { sampleAlert } : {})
 	}
 }
 

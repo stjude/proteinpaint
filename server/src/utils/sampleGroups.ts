@@ -6,6 +6,7 @@ import { filterSampleNamesByAccess, get_samples } from '#src/termdb.sql.js'
 import { authApi } from '#src/auth.js'
 import { generateHash } from '#src/serverconfig.js'
 import { cacheOrRecompute } from '#src/utils/cacheOrRecompute.ts'
+import { mapGroupsAcross } from '#src/utils/sampleAncestry.ts'
 
 /** Two-group sample resolution result. The conf{1,2}_group{1,2} arrays
  * carry the confounder values for samples that survived the per-confounder
@@ -21,6 +22,9 @@ export type SampleGroups = {
 	conf2_group1: (string | number)[]
 	conf2_group2: (string | number)[]
 	alerts: string[]
+	/** set when samples were dropped from the groups, see droppedSamplesAlert(). Unlike `alerts`, it does not
+	 * fail the request: the analysis runs without them, and its response carries the text for the client to show */
+	sampleAlert?: string
 }
 
 /** Resolve the dataset + confounder term data for a DE or DM request.
@@ -145,10 +149,11 @@ export async function buildGroupValues(
 	term_results: any,
 	term_results2: any,
 	__protected__?: any
-): Promise<{ names: string[]; conf1: (string | number)[]; conf2: (string | number)[] }> {
+): Promise<{ names: string[]; conf1: (string | number)[]; conf2: (string | number)[]; dropped: string[] }> {
 	const names: string[] = []
 	const conf1: (string | number)[] = []
 	const conf2: (string | number)[] = []
+	let dropped: string[] = []
 	let sampleLst = values
 	const readable = await readableSamples(allSampleSet, ds, __protected__)
 
@@ -156,14 +161,29 @@ export async function buildGroupValues(
 		// ds has sample ancestry
 		// data for DE/DM (i.e. genomic data) are assumed to be
 		// at sample-level, so map sample ids to sample-level
+		const allSamples = [...readable].map(sname => ds.cohort.termdb.q.sampleName2id(sname))
+		/* a sample of the group that is beside the samples with data, and not above them, stands for those that it
+		shares its closest ancestor with: e.g. the tumor sample of a specimen, for the data of its microenvironment
+		sample. The groups that were resolved with this one tell which group such a sample is of, and whether it is
+		dropped, see mapGroupsAcross() */
+		const together = groupsResolvedTogether.get(values) || [values]
+		const across = mapGroupsAcross(
+			together.map(g => g.map(v => v.sampleId)),
+			new Set(allSamples),
+			ds
+		)
+		const mapped = across.mapped[together.indexOf(values)]
+		dropped = across.dropped.map(id => ds.cohort.termdb.q.id2sampleName(id))
 		const arg = { filter: samplelstFilter(values), sampleMapping: 'parentToChildren' }
 		resolveSampleMapping(arg, ds)
-		const allSamples = [...readable].map(sname => ds.cohort.termdb.q.sampleName2id(sname))
 		// filtering samples by samplelst term
 		// if samples are at parent-level then will get
 		// mapped to sample-level, otherwise will be used as is
 		const samples = (await mayLimitSamples(arg, allSamples, ds)) || new Set()
-		sampleLst = [...samples].map(s => {
+		/* the mapped samples are added to those of the filter, and not listed in it: they are samples with data
+		already, and the filter reads the sample type of its list from the first sample, so it may leave out a
+		sample of another type */
+		sampleLst = [...new Set([...samples, ...mapped])].map(s => {
 			return { sampleId: s }
 		})
 	}
@@ -192,7 +212,34 @@ export async function buildGroupValues(
 		}
 		names.push(n)
 	}
-	return { names, conf1, conf2 }
+	return { names, conf1, conf2, dropped }
+}
+
+/** The alert of a response for the samples that buildGroupValues() dropped from the groups of an analysis, or
+ * undefined when it dropped none. The analysis is still run, without them.
+ * dropped[]: the dropped samples, as each group of the analysis reports them */
+export function droppedSamplesAlert(dropped: string[][], ds: any): string | undefined {
+	const names = [...new Set(dropped.flat())].sort()
+	if (!names.length) return
+	const noun = ds.cohort?.termdb?.uiLabels?.samples || 'samples'
+	const shown = names.slice(0, 5).join(', ') + (names.length > 5 ? ', ...' : '')
+	return (
+		`${names.length} ${names.length == 1 ? 'sample is' : `${noun} are`} in neither group (${shown}): ` +
+		`each is matched to samples of both groups.`
+	)
+}
+
+/* The sample lists (values[]) of the groups that resolveGroups() returned together, by each of the lists: the groups
+of one analysis are resolved in separate buildGroupValues() calls, and a sample beside the samples of the analysis
+is mapped to the group of its nearest member among all the groups. A list that is not kept here is of a group
+that is mapped by itself. */
+const groupsResolvedTogether = new WeakMap<object, { sampleId: number | string }[][]>()
+
+function keepGroupsTogether(groups: any[]): any[] {
+	// a group that is negated (in: false) takes no sample from another
+	const lists = groups.filter(g => g?.in !== false && Array.isArray(g?.values)).map(g => g.values)
+	for (const list of lists) groupsResolvedTogether.set(list, lists)
+	return groups
 }
 
 /** An id of the dataset's sample filter for this request, since buildGroupValues() resolves the
@@ -266,7 +313,7 @@ export const isFilterGroup = (g: any) => !Array.isArray(g?.values) && !!g?.filte
 export async function resolveGroups(groups: any, q: any, ds: any): Promise<any[]> {
 	if (!Array.isArray(groups)) throw new Error('sample groups are not an array')
 	const filterGroupCount = groups.filter(isFilterGroup).length
-	if (!filterGroupCount) return groups
+	if (!filterGroupCount) return keepGroupsTogether(groups)
 	if (filterGroupCount > maxFilterGroups) throw new Error('too many sample groups defined by a filter')
 	const cacheScope = sampleFilterScope(q, ds)
 	const resolved: any[] = []
@@ -298,7 +345,7 @@ export async function resolveGroups(groups: any, q: any, ds: any): Promise<any[]
 		})
 		resolved.push({ ...rest, in: true, values: result.map(sampleId => ({ sampleId })) })
 	}
-	return resolved
+	return keepGroupsTogether(resolved)
 }
 
 /** A two-group analysis request with the samples of its samplelst groups listed, for a cache key

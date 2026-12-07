@@ -32,6 +32,8 @@ export type DeCacheResult = {
 	bcv?: number
 	qlImage?: DEImage
 	mdsImage?: DEImage
+	/** the samples that were dropped from the groups, see droppedSamplesAlert() in utils/sampleGroups.ts */
+	sampleAlert?: string
 }
 
 /** dm/{cacheid}.json. Carries the promoter rows and sample sizes —
@@ -41,6 +43,8 @@ export type DmCacheResult = {
 	promoterRows: DiffMethEntry[]
 	sample_size1: number
 	sample_size2: number
+	/** the samples that were dropped from the groups, see droppedSamplesAlert() in utils/sampleGroups.ts */
+	sampleAlert?: string
 	/** only when the "element type" was a de novo DMR scan, which is served from the dmr/ cache
 	 * rather than written here */
 	scan?: DmrScanSummary
@@ -53,6 +57,8 @@ export type DiffLRCacheResult = {
 	sample_size1: number
 	sample_size2: number
 	repeatedSamples?: DiffLRSampleCounts
+	/** the samples that were dropped from the groups, see droppedSamplesAlert() in utils/sampleGroups.ts */
+	sampleAlert?: string
 	skipped: { [reason: string]: number }
 	pseudocount: number
 }
@@ -66,6 +72,8 @@ export type DsCacheResult = {
 	sample_size2: number
 	method: DiffSpliceMethod
 	// clusters dropped before testing, keyed by reason, as the engine reported them
+	/** the samples that were dropped from the groups, see droppedSamplesAlert() in utils/sampleGroups.ts */
+	sampleAlert?: string
 	skipped?: { [reason: string]: number }
 	// every tested junction of each cluster, as [start, stop, p, psi_control, psi_case]; leafcutter has no junction p
 	junctionsByCluster: { [clusterId: string]: [number, number, number | null, number | null, number | null][] }

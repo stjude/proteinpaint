@@ -21,6 +21,7 @@ import { id2sampleRef } from '#src/termdb.matrix.ts'
 import { cacheOrRecompute } from '#src/utils/cacheOrRecompute.ts'
 import {
 	buildGroupValues,
+	droppedSamplesAlert,
 	canonicalizeSamplelst,
 	resolveGroups,
 	sampleFilterScope,
@@ -135,6 +136,7 @@ export function init({ genomes }) {
 				sample_size1: result.sample_size1,
 				sample_size2: result.sample_size2,
 				...(result.repeatedSamples ? { repeatedSamples: result.repeatedSamples } : {}),
+				...(result.sampleAlert ? { sampleAlert: result.sampleAlert } : {}),
 				skipped: result.skipped,
 				pseudocount: result.pseudocount
 			} satisfies DiffLRFullResponse)
@@ -153,7 +155,8 @@ async function getPreAnalysis(q: DiffLRRequest, ds: any): Promise<DiffLRPreAnaly
 	return {
 		data: { [groups.name1]: groups.group1names.length, [groups.name2]: groups.group2names.length },
 		...(groups.repeatedSamples ? { repeatedSamples: groups.repeatedSamples } : {}),
-		...(groups.alerts.length ? { alert: groups.alerts.join(' | ') } : {})
+		...(groups.alerts.length ? { alert: groups.alerts.join(' | ') } : {}),
+		...(groups.sampleAlert ? { sampleAlert: groups.sampleAlert } : {})
 	}
 }
 
@@ -285,6 +288,7 @@ export async function runDiffLRFresh(
 		sample_size1: groups.group1names.length,
 		sample_size2: groups.group2names.length,
 		...(groups.repeatedSamples ? { repeatedSamples: groups.repeatedSamples } : {}),
+		...(groups.sampleAlert ? { sampleAlert: groups.sampleAlert } : {}),
 		skipped: out.skipped,
 		pseudocount: out.pseudocount
 	}
@@ -300,6 +304,8 @@ export type DiffLRSampleGroups = {
 	repeatedSamples?: DiffLRSampleCounts
 	/** why the groups cannot be compared; empty when they can */
 	alerts: string[]
+	/** set when samples were dropped from both groups, see droppedSamplesAlert(): the groups are compared without them */
+	sampleAlert?: string
 }
 
 /** The samples of the two groups that are tested: those with a value in the matrix (eligible) that the request
@@ -314,9 +320,12 @@ export async function resolveDiffLRSampleGroups(
 	const groups = await resolveGroups(req.samplelst.groups, req, ds)
 	const names: string[][] = []
 	const repeated: number[] = []
+	const dropped: string[][] = []
 	for (const [i, g] of groups.entries()) {
 		if (!(g.values?.length >= 1)) throw new Error(`samplelst.groups[${i}].values.length<1`)
-		const all = (await buildGroupValues(g.values, eligible, ds, null, null, null, null, req.__protected__)).names
+		const built = await buildGroupValues(g.values, eligible, ds, null, null, null, null, req.__protected__)
+		const all = built.names
+		dropped.push(built.dropped)
 		const tested = req.allSamples ? all : onePerPatient(all, ds)
 		names.push(tested)
 		repeated.push(all.length - tested.length)
@@ -337,13 +346,16 @@ export async function resolveDiffLRSampleGroups(
 	const limitAlert = sampleLimitAlert(names[0].length + names[1].length, noun)
 	if (limitAlert) alerts.push(limitAlert)
 
+	// absent when no sample was dropped
+	const sampleAlert = droppedSamplesAlert(dropped, ds)
 	return {
 		name1,
 		name2,
 		group1names: names[0],
 		group2names: names[1],
 		...(repeated[0] || repeated[1] ? { repeatedSamples: { [name1]: repeated[0], [name2]: repeated[1] } } : {}),
-		alerts
+		alerts,
+		...(sampleAlert ? { sampleAlert } : {})
 	}
 }
 

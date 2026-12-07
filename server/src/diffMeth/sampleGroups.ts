@@ -1,7 +1,7 @@
 import type { DiffMethRequest } from '#types'
 import { sampleLimitAlert } from '#shared'
 import { eligibleMethylationSamples } from '#src/utils/methylationMatrix.ts'
-import { buildGroupValues, resolveGroups, type SampleGroups } from '#src/utils/sampleGroups.ts'
+import { buildGroupValues, droppedSamplesAlert, resolveGroups, type SampleGroups } from '#src/utils/sampleGroups.ts'
 
 /** The alert for groups over the sample limit of one differential methylation run, or '' */
 export function dmSampleLimitAlert(groups: SampleGroups, ds: any): string {
@@ -62,6 +62,8 @@ export async function resolveDmSampleGroups(
 	if (commonnames.length)
 		alerts.push(`${commonnames.length} sample(s) appear in both groups. Please remove duplicates.`)
 
+	// absent when no sample was dropped
+	const sampleAlert = droppedSamplesAlert([g1.dropped, g2.dropped], ds)
 	return {
 		group1names: g1.names,
 		group2names: g2.names,
@@ -69,6 +71,7 @@ export async function resolveDmSampleGroups(
 		conf1_group2: g2.conf1,
 		conf2_group1: g1.conf2,
 		conf2_group2: g2.conf2,
-		alerts
+		alerts,
+		...(sampleAlert ? { sampleAlert } : {})
 	}
 }

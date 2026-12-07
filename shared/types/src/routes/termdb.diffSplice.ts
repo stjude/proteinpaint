@@ -46,6 +46,8 @@ export type DiffSpliceEntry = DataEntry & {
 export type DiffSplicePreAnalysisResponse = {
 	data: { [groupName: string]: number }
 	alert?: string
+	/** Set when samples are left out of both groups, with the reason. The run is offered, of the other samples */
+	sampleAlert?: string
 }
 
 export type DiffSpliceFullResponse = {
@@ -56,6 +58,9 @@ export type DiffSpliceFullResponse = {
 	method: DiffSpliceMethod
 	/** clusters that entered the test, and why the rest were dropped */
 	skipped?: { [reason: string]: number }
+	/** Set when samples were left out of both groups, with the reason: the run is of the other samples, and the
+	 * client shows the text */
+	sampleAlert?: string
 }
 
 /** One tested junction of a cluster. start/stop follow the junction track: the 0-based

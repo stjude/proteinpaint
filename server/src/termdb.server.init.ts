@@ -152,6 +152,8 @@ export function server_init_db_queries(ds) {
 		const i2descendants = new Map<number, number[]>()
 		if (ds.cohort.termdb.hasSampleAncestry && tables.has('sample_ancestry')) {
 			const rows = cn.prepare('SELECT sample_id, ancestor_id, distance FROM sample_ancestry').all()
+			// the rows as a dataset without a db gives them, for the code that reads the hierarchy of either
+			ds.cohort.termdb.sampleAncestry = rows
 			for (const { sample_id, ancestor_id, distance } of rows) {
 				if (!i2ancestors.has(sample_id)) i2ancestors.set(sample_id, [])
 				i2ancestors.get(sample_id).push({

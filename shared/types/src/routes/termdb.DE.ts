@@ -267,6 +267,8 @@ export type DEPreAnalysisResponse = {
 	data: Record<string, number>
 	/** validation message; the client hides the run button while it is present */
 	alert?: string
+	/** Set when samples are left out of both groups, with the reason. The run is offered, of the other samples */
+	sampleAlert?: string
 	/** only for datasets that build their counts matrix on demand; absent otherwise, and
 	 * absent when the preview query itself failed -- it is descriptive, so a failure there
 	 * must not fail the pre-analysis */
@@ -293,6 +295,9 @@ export type DEFullResponse = {
 	images?: DEImage[]
 	/** Biological coefficient of variation (BCV), this is only generated for edgeR*/
 	bcv?: number
+	/** Set when samples were left out of both groups, with the reason: the run is of the other samples, and the
+	 * client shows the text */
+	sampleAlert?: string
 }
 
 export type DEResponse = DEPreAnalysisResponse | DEFullResponse

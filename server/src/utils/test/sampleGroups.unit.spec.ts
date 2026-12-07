@@ -5,6 +5,7 @@ import serverconfig from '#src/serverconfig.js'
 import {
 	resolveDaContext,
 	buildGroupValues,
+	droppedSamplesAlert,
 	canonicalizeSamplelst,
 	withholdSampleNames,
 	sampleFilterScope,
@@ -33,6 +34,8 @@ buildGroupValues skips non-integer sampleId
 buildGroupValues skips when id2sampleName returns falsy
 buildGroupValues skips when name is not in allSampleSet
 buildGroupValues resolves the samples of a ds with a sample filter once per request
+buildGroupValues maps a sample to the one beside it, and drops one that both groups are matched to
+droppedSamplesAlert tells the samples that are in neither group
 sampleFilterId is empty only for no sample filter
 sampleFilterScope is empty for a dataset without a sample filter
 buildGroupValues skips when tw is configured but term_results has no row for that sample
@@ -245,6 +248,132 @@ tape('buildGroupValues resolves the samples of a ds with a sample filter once pe
 	t.equal(queries, 1, 'the two groups of a request share one db query')
 	await buildGroupValues([{ sampleId: 1 }], allSampleSet, ds, null, null, [], [], {})
 	t.equal(queries, 2, 'another request queries the db again')
+	t.end()
+})
+
+/* A dataset with sample ancestry and no db: case 100 > specimen 110 > tumor 111, tumor 112, microenvironment 117;
+case 200 > specimen 210 > tumor 211, microenvironment 217. The analysis has data of the microenvironment samples. */
+function makeAncestryDs() {
+	const types: [number, number][] = [
+		[100, 1],
+		[110, 2],
+		[111, 5],
+		[112, 5],
+		[117, 7],
+		[200, 1],
+		[210, 2],
+		[211, 5],
+		[217, 7]
+	]
+	const sampleAncestry: { sample_id: number; ancestor_id: number; distance: number }[] = []
+	for (const [specimen, samples] of [
+		[110, [111, 112, 117]],
+		[210, [211, 217]]
+	] as [number, number[]][]) {
+		const patient = specimen - 10
+		sampleAncestry.push({ sample_id: specimen, ancestor_id: patient, distance: 1 })
+		for (const id of samples) {
+			sampleAncestry.push({ sample_id: id, ancestor_id: specimen, distance: 1 })
+			sampleAncestry.push({ sample_id: id, ancestor_id: patient, distance: 2 })
+		}
+	}
+	return {
+		cohort: {
+			termdb: {
+				hasSampleAncestry: true,
+				sampleTypes: { 1: { parent_id: null }, 2: { parent_id: 1 }, 5: { parent_id: 2 }, 7: { parent_id: 2 } },
+				sampleAncestry,
+				term2SampleType: new Map(),
+				q: { id2sampleName: (id: number) => 's' + id, sampleName2id: (name: string) => Number(name.slice(1)) },
+				// the samples that the samplelst filter of a group lists
+				filterSamples: (q: any) => new Set(q.filter.lst[0].tvs.term.values[''].list.map((v: any) => v.sampleId))
+			}
+		},
+		sampleId2Type: new Map(types)
+	}
+}
+
+tape('buildGroupValues maps a sample to the one beside it, and drops one that both groups are matched to', async t => {
+	const ds = makeAncestryDs()
+	const eligible = new Set(['s117', 's217'])
+	const build = async (lists: number[][]) => {
+		const groups = await resolveGroups(
+			lists.map((ids, i) => ({ name: 'g' + i, in: true, values: ids.map(sampleId => ({ sampleId })) })),
+			{},
+			ds
+		)
+		const built: { names: string[]; dropped: string[] }[] = []
+		for (const g of groups) built.push(await buildGroupValues(g.values, eligible, ds, null, null, null, null))
+		return built.map(b => ({ names: b.names, dropped: b.dropped }))
+	}
+	t.deepEqual(
+		await build([[111], [211]]),
+		[
+			{ names: ['s117'], dropped: [] },
+			{ names: ['s217'], dropped: [] }
+		],
+		'a group of tumor samples has the microenvironment samples of their specimens'
+	)
+	t.deepEqual(
+		await build([[111], [112, 211]]),
+		[
+			{ names: [], dropped: ['s117'] },
+			{ names: ['s217'], dropped: ['s117'] }
+		],
+		'the sample of a specimen with a tumor sample in each group is in neither, and both groups tell so'
+	)
+	t.deepEqual(
+		await build([[117], [111, 211]]),
+		[
+			{ names: ['s117'], dropped: [] },
+			{ names: ['s217'], dropped: [] }
+		],
+		'a sample that a group lists is not taken by the other group'
+	)
+	const alone = await buildGroupValues([{ sampleId: 111 }], eligible, ds, null, null, null, null)
+	t.deepEqual(alone.names, ['s117'], 'a list that was not resolved with other groups is mapped by itself')
+
+	/* a filter that keeps the samples of the type of the first listed sample only, as the filter of a sample db
+	reads the type of a list: a case (100) and the tumor sample of another case (211) */
+	const firstTypeOnly: any = makeAncestryDs()
+	firstTypeOnly.cohort.termdb.filterSamples = (q: any) => {
+		const ids: number[] = q.filter.lst[0].tvs.term.values[''].list.map((v: any) => v.sampleId)
+		const type = firstTypeOnly.sampleId2Type.get(ids[0])
+		const under = (id: number) =>
+			firstTypeOnly.cohort.termdb.sampleAncestry.filter((r: any) => r.ancestor_id == id).map((r: any) => r.sample_id)
+		return new Set(ids.filter(id => firstTypeOnly.sampleId2Type.get(id) == type).flatMap(id => [id, ...under(id)]))
+	}
+	const mixed = await buildGroupValues(
+		[{ sampleId: 100 }, { sampleId: 211 }],
+		eligible,
+		firstTypeOnly,
+		null,
+		null,
+		null,
+		null
+	)
+	t.deepEqual(
+		mixed.names.sort(),
+		['s117', 's217'],
+		'a mapped sample is kept when the filter of the listed samples would leave it out'
+	)
+	t.end()
+})
+
+tape('droppedSamplesAlert tells the samples that are in neither group', t => {
+	const ds = { cohort: { termdb: {} } }
+	t.equal(droppedSamplesAlert([[], []], ds), undefined, 'no alert when no sample was dropped')
+	t.equal(
+		droppedSamplesAlert([['s2'], ['s2']], ds),
+		'1 sample is in neither group (s2): each is matched to samples of both groups.',
+		'a sample that both groups report is counted once'
+	)
+	const many = ['s7', 's1', 's3', 's2', 's6', 's5', 's4']
+	t.equal(
+		droppedSamplesAlert([many, many.slice(0, 2)], { cohort: { termdb: { uiLabels: { samples: 'visits' } } } }),
+		'7 visits are in neither group (s1, s2, s3, s4, s5, ...): each is matched to samples of both groups.',
+		'the first five are named, in order, with the label that the dataset gives its samples'
+	)
 	t.end()
 })
 
