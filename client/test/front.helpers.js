@@ -309,13 +309,64 @@ export function withServerDebugMode(tape, host = window.testHost || 'http://loca
 	return wrapped
 }
 
-async function getServerDebugMode(host) {
-	try {
-		const data = await (await fetch(`${host}/genomes`)).json()
-		return data.debugmode === true
-	} catch (e) {
-		// let the test series run and report its own errors when the server cannot be reached
-		console.warn(e)
-		return true
+/*
+	Some tests need a dataset that not every server has, such as a GDC server image, which has only
+	the GDC dataset. Wrap tape() for such tests with this function:
+
+		const clinvarTape = withServerDataset(tape, 'hg38', 'ClinVar')
+		clinvarTape('test name', test => { ... })
+
+	This adds a first test that asks the server whether it has the dataset. When it does not, the
+	wrapped tests are skipped.
+*/
+export function withServerDataset(tape, genome, dslabel, host = window.testHost || 'http://localhost:3000') {
+	// undefined until the check test runs, so that a tape.only() test still runs
+	let hasDataset
+
+	tape(`server dataset ${genome} ${dslabel}`, async test => {
+		const data = await getServerGenomes(host)
+		// when the server cannot be reached, let the tests run and report their own errors
+		hasDataset = !data || dslabel in (data.genomes?.[genome]?.datasets || {})
+		test.comment(`${host} ${hasDataset ? 'has' : 'does not have'} the ${genome} ${dslabel} dataset`)
+	})
+
+	function wrap(name, ...args) {
+		const cb = args.pop()
+		return [
+			name,
+			...args,
+			test => {
+				// call cb() directly, so that tape gets its return value as is
+				if (hasDataset !== false) return cb(test)
+				test.skip(`${name}: needs the ${genome} ${dslabel} dataset`)
+				test.end()
+			}
+		]
 	}
+
+	const wrapped = (...args) => tape(...wrap(...args))
+	wrapped.only = (...args) => tape.only(...wrap(...args))
+	wrapped.skip = tape.skip
+	return wrapped
+}
+
+async function getServerDebugMode(host) {
+	const data = await getServerGenomes(host)
+	// let the test series run and report its own errors when the server cannot be reached
+	return data ? data.debugmode === true : true
+}
+
+// one request per host, shared by the checks above
+const serverGenomes = Object.create(null)
+
+function getServerGenomes(host) {
+	if (!serverGenomes[host]) {
+		serverGenomes[host] = fetch(`${host}/genomes`)
+			.then(r => r.json())
+			.catch(e => {
+				console.warn(e)
+				return null
+			})
+	}
+	return serverGenomes[host]
 }
