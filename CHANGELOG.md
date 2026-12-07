@@ -2,6 +2,12 @@
 
 All notable changes to this project will be documented in this file.
 
+## Unreleased
+
+Fixes:
+- Clicking the Disco button in the sample table of a CNV-only mds3 track opens the disco plot, instead of doing nothing
+
+
 ## 2.224.5
 
 Fixes:
