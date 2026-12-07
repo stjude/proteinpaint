@@ -373,7 +373,7 @@ jug2.filter(function(d){return d.rimwidth>0})
 		set_all(tk)
 		renderHeatmap(tk, block)
 		tk.rows.jug.axis.selectAll('.sjpp-j2-ytitle').remove()
-		const yTitle = getYAxisTitle(tk.rows.jug.yAxisKey)
+		const yTitle = getYAxisTitle(tk.rows.jug.yAxisKey, tk)
 		/* left of the axis, as the tick labels are on the right, reading up from its bottom: centered, a title would
 		reach the track's left labels at its top, of a short axis. The axis is at the bottom of the section with tk.pointDown */
 		const axisBottom = tk.pointDown ? tk.rows.jug.height : tk.rows.jug.axisheight
@@ -616,25 +616,32 @@ function yValue(j, tk) {
 
 /* y of junctions: median read count for junctions from the server, PSI for a track with tk.diffSplice, or the
 difference of the groups' shares for junctions tested between groups (tk.groupTw)
-custom junctions are at their median read count when every junction has it, otherwise all are at the bottom
+for custom junctions, the first that every junction has of -log10 p, |ΔPSI| and median read count,
+otherwise none and all are at the bottom
 */
 function getYAxisKey(data, tk) {
 	// junctions tested between two groups, see setGroupTest() in tk.js
 	if (data.groups) return 'absDeltaPsi'
-	// a track with PSI may be at the PSI of the junctions, see tk.yAxis
-	if (!tk.custom_data) return tk.diffSplice ? tk.yAxis : 'medianReadCount'
+	/* a track with PSI may be at the PSI of the junctions, see tk.yAxis; at their read count when the PSI could not be
+	read, see tk.psiError, as every junction would be at 0 */
+	if (!tk.custom_data) return tk.diffSplice && !tk.psiError ? tk.yAxis : 'medianReadCount'
+	if (data.junctions.every(j => Number.isFinite(j.negLog10p))) return 'negLog10p'
+	if (data.junctions.every(j => Number.isFinite(j.absDeltaPsi))) return 'absDeltaPsi'
 	return Number.isFinite(data.maxReadCount) ? 'medianReadCount' : undefined
 }
 
-/* title of the y axis, to tell PSI or the difference of the groups' shares from read count; none for read count */
-function getYAxisTitle(yAxisKey) {
+/* title of the y axis, to tell PSI, significance, effect size or the difference of the groups' shares from read count,
+as junctions look the same with either; none for read count */
+function getYAxisTitle(yAxisKey, tk) {
 	if (yAxisKey == 'psi') return 'PSI'
 	// junctions tested between groups: the difference of the groups' shares of the junction's gene, see setGroupTest()
-	if (yAxisKey == 'absDeltaPsi') return '|Δ share|, points'
+	if (yAxisKey == 'absDeltaPsi' && tk.groupTw && !tk.custom_data) return '|Δ share|, points'
+	if (yAxisKey == 'negLog10p') return '-log10(p)'
+	if (yAxisKey == 'absDeltaPsi') return '|ΔPSI|'
 }
 
-/* top of the linear y axis: 1 for PSI, so that the tracks of two groups compare; the largest difference of the groups'
-shares, or 1 if all are 0; at least 1 for read count */
+/* top of the linear y axis: 1 for PSI, so that the tracks of two groups compare; the largest |ΔPSI| or difference of
+the groups' shares, or 1 if all are 0; at least 1 for other values */
 function getYDomainMax(yAxisKey, values) {
 	if (yAxisKey == 'psi') return 1
 	const max = Math.max(0, ...values)

@@ -1219,13 +1219,14 @@ def run_leafcutter(args):
                 "timings": stages.report()}
 
     out, junctions = portal_tables(cluster_table, junc_table, intron_ids, intron_genes, intron_events)
-    covered = covered_samples(buf, cluster_starts, args.min_coverage)
-    n_eff1, n_eff2 = effective_samples(covered, len(g1))
-    # out names a cluster chr:<cluster id>
+    # the tested clusters, in the order of out, which names a cluster chr:<cluster id>
+    tested = [c.split(":", 1)[1] for c in out["cluster"]]
     pos = {c: i for i, c in enumerate(cluster_ids)}
-    out["n_eff_control"] = [int(n_eff1[pos[c.split(":", 1)[1]]]) for c in out["cluster"]]
-    out["n_eff_case"] = [int(n_eff2[pos[c.split(":", 1)[1]]]) for c in out["cluster"]]
-    junctions = add_intron_stats(junctions, buf, intron_ids, len(g1), covered, cluster_ids)
+    covered = covered_samples(buf, cluster_starts, args.min_coverage, [pos[c] for c in tested])
+    n_eff1, n_eff2 = effective_samples(covered, len(g1))
+    out["n_eff_control"] = n_eff1.astype(int)
+    out["n_eff_case"] = n_eff2.astype(int)
+    junctions = add_intron_stats(junctions, buf, intron_ids, len(g1), covered, tested)
     n_tested = len(out)
     n_sig = int((out["fdr"] < 0.05).sum())
     truncated = args.top is not None and n_tested > args.top
@@ -1303,6 +1304,7 @@ def _noisy_chunk(*args, _fit=_batched_chunk, **kwargs):
 
 def selftest():
     """Offline run on a small synthetic store, see python/test/diffSpliceLeafcutter.unit.spec.js."""
+    import shutil
     from unittest import mock
     import h5py
 
@@ -1356,6 +1358,13 @@ def selftest():
             f["cluster_starts"] = starts
         req = {"h5": h5, "group1": samples[:n1], "group2": samples[n1:]}
         res = handle(req)
+        # an older store, with the gene of each cluster and no annotation of the introns
+        old_h5 = os.path.join(tmp, "old.h5")
+        shutil.copy(h5, old_h5)
+        with h5py.File(old_h5, "r+") as f:
+            del f["intron_genes"], f["intron_events"]
+            f.create_dataset("cluster_genes", data=["GENE"] + [""] * (len(names) - 1), dtype=str_type)
+        old_rows = {r["cluster_id"]: r for r in handle({**req, "h5": old_h5})["cluster_data"]}
         empty = handle({**req, "min_coverage": 100000})
         # one covariate differs within each group, and one has exactly the split of the groups
         with_covariate = handle({**req, "covariates": {s: {"c": i % 2} for i, s in enumerate(samples)}})
@@ -1399,6 +1408,10 @@ def selftest():
         "the cluster row has its top intron's gene and events, and its span":
         hit["genes"] == "GENE" and hit["events"] == "SE,A3SS" and hit["n_junc"] == 2
         and (hit["start"], hit["stop"]) == (1000, 1101),
+        "a store with the gene of each cluster gives it to the cluster's row and introns":
+        old_rows["chr1:clu_0_+"]["genes"] == "GENE"
+        and [i[3:5] for i in old_rows["chr1:clu_0_+"]["introns"]] == [["GENE", ""], ["GENE", ""]]
+        and old_rows["chr1:clu_1_+"]["genes"] == "",
         "a cluster has n_eff, the samples of each group with coverage >= min_coverage":
         (hit["n_eff_control"], hit["n_eff_case"]) == (n1, n2)
         and (rows["chr1:clu_1_+"]["n_eff_control"], rows["chr1:clu_1_+"]["n_eff_case"]) == (n1, n2 - 3)

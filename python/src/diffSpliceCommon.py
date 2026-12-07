@@ -152,13 +152,22 @@ def read_h5_samples(h5_path, sample_names, row_ranges=None, prefetch="auto"):
             return v if keep is None else v[keep]
 
         intron_ids = strings("intron_ids")
-        # per-intron annotation, written by buildGeneH5.py; absent from older stores
-        n = len(intron_ids)
-        intron_genes = strings("intron_genes") if "intron_genes" in f else np.full(n, "")
-        intron_events = strings("intron_events") if "intron_events" in f else np.full(n, "")
         cluster_ids = np.array([s.decode() if isinstance(s, bytes) else str(s)
                                 for s in f["cluster_ids"][:]])
         cluster_starts = f["cluster_starts"][:]
+        # per-intron annotation, written by buildGeneH5.py; absent from older stores
+        n = len(intron_ids)
+        if "intron_genes" in f:
+            intron_genes = strings("intron_genes")
+        elif "cluster_genes" in f:
+            # an older store names the gene(s) of each cluster instead: its introns all get them
+            cluster_genes = np.array([s.decode() if isinstance(s, bytes) else str(s)
+                                      for s in f["cluster_genes"][:]])
+            per_intron = np.repeat(cluster_genes, np.diff(cluster_starts))
+            intron_genes = per_intron if keep is None else per_intron[keep]
+        else:
+            intron_genes = np.full(n, "")
+        intron_events = strings("intron_events") if "intron_events" in f else np.full(n, "")
     return buf, intron_ids, cluster_ids, cluster_starts, intron_genes, intron_events
 
 
@@ -298,13 +307,20 @@ class _CapturedIO:
         self._buf.close()
 
 
-def covered_samples(buf, cluster_starts, min_coverage):
+def covered_samples(buf, cluster_starts, min_coverage, clusters):
     """[samples x clusters]: whether a sample's reads in the cluster, over all its introns, are at
     least min_coverage (minCountsPerCluster) and above 0, the samples that the filter of
     min_samples_per_group counts. `buf` is [samples x introns].
+
+    `clusters` are the indices, in cluster_starts, of the clusters to report, e.g. those that were
+    tested, and the columns are in their order: a store has many more clusters than a run tests,
+    and a matrix of all of them would be the size of the counts.
     """
-    tot = np.add.reduceat(buf, cluster_starts[:-1], axis=1)       # [samples x clusters]
-    return (tot > 0) & (tot >= min_coverage)
+    out = np.empty((buf.shape[0], len(clusters)), dtype=bool)
+    for k, c in enumerate(clusters):
+        tot = buf[:, int(cluster_starts[c]):int(cluster_starts[c + 1])].sum(axis=1)
+        out[:, k] = (tot > 0) & (tot >= min_coverage)
+    return out
 
 
 def effective_samples(covered, n1):

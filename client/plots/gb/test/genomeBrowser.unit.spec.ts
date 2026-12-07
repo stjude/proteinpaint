@@ -421,6 +421,44 @@ tape('a track shown again goes back to its place', async test => {
 	test.end()
 })
 
+tape('junction tracks of the groups of an analysis are apart from the junction track of the dataset', async test => {
+	const groupTk = (group: string) => ({ type: 'j2', dslabel: 'ds', name: group, diffSplice: { request: {}, group } })
+	const block = {
+		tklst: [groupTk('control'), groupTk('case')] as any[],
+		block_addtk_template(tk) {
+			const t = { ...tk }
+			this.tklst.push(t)
+			return t
+		},
+		tk_load() {},
+		tk_remove(i) {
+			this.tklst.splice(i, 1)
+		}
+	}
+	const getView = (shown: boolean) =>
+		new View(
+			{ config: { junction: { shown } }, vocab: { dslabel: 'ds' } },
+			block,
+			null,
+			{},
+			{ vocabApi: { termdbConfig: {} } },
+			{}
+		)
+	const order = () => block.tklst.map((t: any) => t.name || t.type)
+	const ownTk = { type: 'j2', dslabel: 'ds' }
+
+	await getView(true).launchBlockWithTracks([ownTk, groupTk('control'), groupTk('case')])
+	test.deepEqual(order(), ['j2', 'control', 'case'], 'should add the track of the dataset beside those of the groups')
+
+	await getView(false).launchBlockWithTracks([groupTk('control'), groupTk('case')])
+	test.deepEqual(order(), ['control', 'case'], 'should remove only the track of the dataset when it is hidden')
+
+	block.tklst = [groupTk('case')]
+	await getView(false).launchBlockWithTracks([groupTk('control'), groupTk('case')])
+	test.deepEqual(order(), ['control', 'case'], 'should tell the track of a group from that of the other group')
+	test.end()
+})
+
 tape('sample types chosen for the genome browser', test => {
 	const termdbConfig = {
 		sampleTypes: {

@@ -145,14 +145,15 @@ export class VolcanoInteractions {
 		unanswerable from it. Only reachable now when the full fetch is unavailable or fails. */
 		/* Counted in dots, not rows: a handler may split a dot into several rows, such as a splicing
 		cluster into its introns, and totalSignificantRows counts dots. */
-		const sortedBy = findVolcanoHandler(termType)?.pValueTableRows?.sortedBy || 'fold-change'
+		const tableRows = findVolcanoHandler(termType)?.pValueTableRows
+		const sortedBy = tableRows?.sortedBy || 'fold-change'
+		// the dots that the rows are of: without a split, a row is a dot
+		const dotCount = tableRows ? this.data.length : rows.length
 		const cappedNote = (reason: string) =>
-			`Top ${(
-				this.data?.length ?? rows.length
-			).toLocaleString()} of ${this.totalSignificantRows.toLocaleString()} significant results, ` +
+			`Top ${dotCount.toLocaleString()} of ${this.totalSignificantRows.toLocaleString()} significant results, ` +
 			`selected by adjusted p-value and sorted by ${sortedBy}. This file is not the complete result set (${reason}).`
 
-		if (this.totalSignificantRows > rows.length) {
+		if (this.totalSignificantRows > dotCount) {
 			if (!this.fetchAllRows) subsetNote = cappedNote('complete set unavailable')
 			else {
 				// a full table can be tens of thousands of rows; say something before the wait
@@ -473,7 +474,7 @@ export class VolcanoInteractions {
 		const track = (i: number, group: 'control' | 'case') => ({
 			type: 'j2',
 			name: `${groups[i].name}${d.genes ? ' ' + d.genes : ''} ${cluster}`,
-			filterObj: groupFilter(groups[i]),
+			...groupTrackFilters(groups[i]),
 			diffSplice: { request, group },
 			...(i == 1 ? { pointDown: true } : {})
 		})
@@ -591,8 +592,15 @@ const geneClusterTerms: ClusterTerms = {
 	}
 }
 
-/** The filter of a group of an analysis request: its own filter, or one of the samples it lists */
-function groupFilter(group: any) {
-	if (group.filter && !Array.isArray(group.values)) return structuredClone(group.filter)
-	return getSamplelstFilter(group.values.map((v: any) => v.sampleId))
+/** The samples of a group of an analysis request, as the filters of a track: the group's own filter, with the cohort
+ * filter0 that it was made with, if any (null: with none), as the analysis reads such a group; or a filter of the
+ * samples that the group lists */
+export function groupTrackFilters(group: any): { filterObj: any; filter0?: any } {
+	if (group.filter && !Array.isArray(group.values)) {
+		return {
+			filterObj: structuredClone(group.filter),
+			...(group.filter0 !== undefined ? { filter0: structuredClone(group.filter0) } : {})
+		}
+	}
+	return { filterObj: getSamplelstFilter(group.values.map((v: any) => v.sampleId)) }
 }

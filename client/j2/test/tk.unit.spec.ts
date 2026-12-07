@@ -57,17 +57,22 @@ tape('makeJunctionTerm', test => {
 
 const data: any = {
 	junctions: [
-		{ start: 100, stop: 200, strand: '+', medianReadCount: 10 },
-		{ start: 100, stop: 300, strand: '+', medianReadCount: 4 },
+		{ chr: 'chr1', start: 100, stop: 200, strand: '+', medianReadCount: 10 },
+		{ chr: 'chr1', start: 100, stop: 300, strand: '+', medianReadCount: 4 },
 		// the same coordinates on the other strand
-		{ start: 100, stop: 200, strand: '-', medianReadCount: 7 }
+		{ chr: 'chr1', start: 100, stop: 200, strand: '-', medianReadCount: 7 },
+		// and on another chromosome, as in a subpanel
+		{ chr: 'chr2', start: 100, stop: 200, strand: '+', medianReadCount: 2 },
+		// of a junction file that names a chromosome without "chr"
+		{ chr: '3', start: 500, stop: 600, strand: '+', medianReadCount: 1 }
 	],
 	maxReadCount: 10,
-	totalCount: 3
+	totalCount: 5
 }
 const psiJunctions: any[] = [
-	{ start: 100, stop: 200, strand: '+', psi: 0.7, events: 'SE', splicing_class: 'PR' },
-	{ start: 500, stop: 600, strand: '+', psi: 0.2, events: '', splicing_class: 'UP' }
+	{ chr: 'chr1', start: 100, stop: 200, strand: '+', psi: 0.7, events: 'SE', splicing_class: 'PR' },
+	{ chr: 'chr1', start: 500, stop: 600, strand: '+', psi: 0.2, events: '', splicing_class: 'UP' },
+	{ chr: 'chr3', start: 500, stop: 600, strand: '+', psi: 0.4, events: '', splicing_class: 'NE' }
 ]
 
 tape('addJunctionPsi: annotates the junctions with a PSI and keeps the others', test => {
@@ -75,14 +80,25 @@ tape('addJunctionPsi: annotates the junctions with a PSI and keeps the others', 
 	test.deepEqual(
 		out.junctions,
 		[
-			{ start: 100, stop: 200, strand: '+', medianReadCount: 10, psi: 0.7, events: 'SE', splicing_class: 'PR' },
-			{ start: 100, stop: 300, strand: '+', medianReadCount: 4 },
-			{ start: 100, stop: 200, strand: '-', medianReadCount: 7 }
+			{
+				chr: 'chr1',
+				start: 100,
+				stop: 200,
+				strand: '+',
+				medianReadCount: 10,
+				psi: 0.7,
+				events: 'SE',
+				splicing_class: 'PR'
+			},
+			{ chr: 'chr1', start: 100, stop: 300, strand: '+', medianReadCount: 4 },
+			{ chr: 'chr1', start: 100, stop: 200, strand: '-', medianReadCount: 7 },
+			{ chr: 'chr2', start: 100, stop: 200, strand: '+', medianReadCount: 2 },
+			{ chr: '3', start: 500, stop: 600, strand: '+', medianReadCount: 1, psi: 0.4, events: '', splicing_class: 'NE' }
 		],
-		'a junction matches by start, stop and strand, and every junction is kept'
+		'a junction matches by chr, with or without "chr", start, stop and strand, and every junction is kept'
 	)
 	test.equal(out.maxReadCount, 10, 'the rest of the data is kept')
-	test.equal(out.totalCount, 3, 'the total count is kept')
+	test.equal(out.totalCount, 5, 'the total count is kept')
 	test.end()
 })
 
@@ -100,11 +116,11 @@ tape('psiJunctionsFromClusters: the introns of the clusters with the PSI of a gr
 	test.deepEqual(
 		psiJunctionsFromClusters(clusters, 'control'),
 		[
-			{ start: 100, stop: 200, strand: '+', psi: 0.7, events: 'SE', splicing_class: 'PR' },
-			{ start: 100, stop: 300, strand: '+', psi: null, events: '', splicing_class: 'UP' },
-			{ start: 500, stop: 600, strand: '-', psi: 0.2, events: '', splicing_class: 'NE' }
+			{ chr: 'chr1', start: 100, stop: 200, strand: '+', psi: 0.7, events: 'SE', splicing_class: 'PR' },
+			{ chr: 'chr1', start: 100, stop: 300, strand: '+', psi: null, events: '', splicing_class: 'UP' },
+			{ chr: 'chr1', start: 500, stop: 600, strand: '-', psi: 0.2, events: '', splicing_class: 'NE' }
 		],
-		'0-based junctions, with the strand of the cluster id and the PSI of the control group'
+		'0-based junctions, with the chr and strand of the cluster id and the PSI of the control group'
 	)
 	test.deepEqual(
 		psiJunctionsFromClusters(clusters, 'case').map((p: any) => p.psi),

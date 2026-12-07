@@ -27,6 +27,9 @@ export type Tk = {
 	/ y of the junctions of a track with diffSplice: 'psi' (default), where a junction without a PSI is at 0, or
 	/ 'medianReadCount'
 	yAxis?: string
+	/ of a track with diffSplice: why the PSI of the last load could not be read, when it could not. The junctions are
+	/ then shown without a PSI, at their read count, and a left label says so, see getTkData() and makePsiErrorLabel()
+	psiError?: string
 }
 export type Junction = {
 	chr: string
@@ -130,13 +133,16 @@ async function getTkData(tk, block) {
 	} else {
 		// request data from server, either official or custom sources
 		const [body, headers] = getParameter(tk, block)
-		// the PSI of the introns in view, requested along with the junctions
-		const [junctionData, psiJunctions] = await Promise.all([
+		/* the PSI of the introns in view, requested along with the junctions. The junctions do not depend on it: when
+		it cannot be read, e.g. the analysis is no longer cached and the server is too busy to run it again, they are
+		shown without a PSI and unfiltered by it, and the track says why */
+		const [junctionData, psi] = await Promise.all([
 			dofetch3('termdb/junctions', { body, headers }),
-			tk.diffSplice ? getDiffSplicePsi(tk.diffSplice, body.rglst) : null
+			tk.diffSplice ? getDiffSplicePsi(tk.diffSplice, body.rglst).catch(e => ({ error: e.message || e })) : null
 		])
 		if (junctionData.error) throw new Error(junctionData.error)
-		data = psiJunctions ? filterByPsi(addJunctionPsi(junctionData, psiJunctions), tk.psiCutoff) : junctionData
+		tk.psiError = psi?.error
+		data = psi && !psi.error ? filterByPsi(addJunctionPsi(junctionData, psi), tk.psiCutoff) : junctionData
 	}
 	if (data.error) throw new Error(data.error)
 	if (data.groups) {
@@ -162,8 +168,10 @@ while the junction file is 0-based */
 export function psiJunctionsFromClusters(clusters, group) {
 	const psiIndex = group == 'case' ? 6 : 5
 	return clusters.flatMap(c => {
+		const chr = c.cluster_id.split(':')[0]
 		const strand = c.cluster_id.split('_').pop()
 		return c.introns.map(intron => ({
+			chr,
 			start: intron[0] - 1,
 			stop: intron[1] - 1,
 			strand,
@@ -174,15 +182,21 @@ export function psiJunctionsFromClusters(clusters, group) {
 	})
 }
 
-/* Adds psi, events and splicing_class to each junction found in psiJunctions[] by start-stop-strand, and keeps
+/* Adds psi, events and splicing_class to each junction found in psiJunctions[] by chr-start-stop-strand, and keeps
 the other junctions as they are. On the PSI y axis a junction without a PSI is at 0, see yValue() in render.js */
 export function addJunctionPsi(data, psiJunctions) {
-	const byKey = new Map(psiJunctions.map(p => [`${p.start}-${p.stop}-${p.strand}`, p]))
+	const byKey = new Map(psiJunctions.map(p => [junctionKey(p), p]))
 	const junctions = (data.junctions || []).map(j => {
-		const p = byKey.get(`${j.start}-${j.stop}-${j.strand}`)
+		const p = byKey.get(junctionKey(j))
 		return p ? { ...j, psi: p.psi, events: p.events, splicing_class: p.splicing_class } : j
 	})
 	return { ...data, junctions }
+}
+
+/* What tells a junction from the others in view, which may be of several chromosomes, as with a subpanel. The chr is
+without its "chr", as the junction file and the analysis may differ in that */
+function junctionKey(j) {
+	return `${String(j.chr).replace(/^chr/i, '')}-${j.start}-${j.stop}-${j.strand}`
 }
 
 /* Removes the junctions with a PSI lower than the cutoff; a junction without a PSI, as one that is not an intron of
@@ -194,11 +208,14 @@ export function filterByPsi(data, cutoff) {
 }
 
 /*
-tk.custom_data[] are junctions supplied on the client
+tk.custom_data[] are junctions supplied on the client, e.g. those of a differential splicing cluster in a session
+saved when the volcano opened the genome browser with them
 each junction requires chr, start and stop, and may have:
 	strand
+	p: y is -log10 p when every junction has it
 	medianReadCount, sampleCount: y is read count when every junction has medianReadCount, as junctions from the server
-	p, q, psi_control, psi_case: shown in tooltip; with tk.deltaPsiGroups, colored by the group with higher PSI
+	psi_control, psi_case: shown in tooltip; with tk.deltaPsiGroups, colored by the group with higher PSI,
+		and y is |ΔPSI| when not every junction has p, as a leafcutter cluster, which is tested as a whole
 	types[], info{}: types hidden in the legend are removed, as computeTypes() does on the server
 	IR{}: intron retention summary, removed when the IR type is hidden, as the server does not send it then
 see tk.rows.jug.yAxisKey in renderTk()
@@ -220,6 +237,10 @@ async function dataFromCustomData(tk, block) {
 		if (hidden?.has(JT_ir)) delete j2.IR
 		// rawdata2track() may swap start and mate.start of a same-chr sv
 		if (j.sv) j2.sv = { ...j.sv, mate: { ...j.sv.mate } }
+		// a p of 0 has underflowed, keep it finite on the axis
+		if (Number.isFinite(j.p)) j2.negLog10p = -Math.log10(Math.max(j.p, Number.MIN_VALUE))
+		if (tk.deltaPsiGroups && Number.isFinite(j.psi_control) && Number.isFinite(j.psi_case))
+			j2.absDeltaPsi = Math.abs(j.psi_case - j.psi_control)
 		return [j2]
 	})
 	const data = { junctions }

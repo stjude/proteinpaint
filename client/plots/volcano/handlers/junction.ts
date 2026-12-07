@@ -151,7 +151,7 @@ export const junctionHandler: VolcanoHandler = {
 	},
 
 	getRowNoun: () => 'clusters',
-	// both engines fit tw and tw2 as covariates
+	// leafcutter fits tw and tw2 as covariates
 	actions: ['confounders', 'pValueTable'],
 	// a cluster is not a gene, and may map to several genes or none
 	gsea: false,
@@ -195,6 +195,11 @@ export const junctionHandler: VolcanoHandler = {
 	Apply caps to eligible counts rather than raw groups, and enforce them in 
 	preAnalysis and at run time. */
 	validateSettings(settings, opts) {
+		/* A session saved when edgeR was also a method may carry it. The saved settings are laid over these by
+		copyMerge(config, opts), so the method is set in them too: it limits the number of confounders. */
+		settings.method = 'leafcutter'
+		if (opts.settings?.volcano?.method) opts.settings.volcano.method = 'leafcutter'
+
 		const groups = opts.samplelst?.groups || []
 
 		/* Leafcutter’s -i/-g thresholds are absolute sample counts, so their effective stringency decreases 
@@ -249,7 +254,7 @@ export const junctionHandler: VolcanoHandler = {
 			chartType: 'volcano',
 			settingsKey: 'minSamplesPerGroup',
 			title:
-				'A cluster must have sufficient coverage in at least this many samples in EACH group. Defaults to 1% of the cohort, floor 3.',
+				'A cluster must have sufficient coverage in at least this many samples in EACH group. Defaults to 1% of the cohort, floor 4.',
 			min: 1,
 			max: 10000
 		},

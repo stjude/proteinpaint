@@ -180,6 +180,18 @@ tape('validateVolcanoSettings() by data type', test => {
 		{ termType: tt.JUNCTION, samplelst: { groups: groupsOf(300, 200) }, overrides: { minSamplesPerIntron: 7 } }
 	)
 	test.deepEqual([dsOverride.minSamplesPerIntron, dsOverride.minSamplesPerGroup], [7, 5], 'an override is not scaled')
+	// of a session saved when the method was a choice
+	const dsSaved: any = { volcano: { method: 'edgeR' } }
+	const dsMethod: any = {}
+	validateVolcanoSettings(
+		{ termType: tt.JUNCTION, settings: { volcano: dsMethod } },
+		{ termType: tt.JUNCTION, samplelst: { groups: groupsOf(300, 200) }, settings: dsSaved }
+	)
+	test.deepEqual(
+		[dsMethod.method, dsSaved.volcano.method],
+		['leafcutter', 'leafcutter'],
+		'splicing replaces a saved method that is no longer offered'
+	)
 	const geVolcano: any = { minSamplesPerGroup: 1, elementType: '' }
 	validateVolcanoSettings(
 		{ termType: tt.GENE_EXPRESSION, settings: { volcano: geVolcano } },

@@ -1,5 +1,5 @@
 import { Menu } from '#dom'
-import { initLegend, updateLegend } from './legend'
+import { initLegend, updateLegend, getTkName } from './legend'
 import { loadTk, groupTestQ } from './tk'
 import { renderTk } from './render'
 import { getFilterName } from '../mds3/filterName'
@@ -126,8 +126,9 @@ export async function makeTk(tk, block) {
 		await Promise.all(rehydrateFilter(tk.filterObj, tk.vocabApi))
 		makeSampleFilterLabel(tk, block)
 	}
+	if (tk.diffSplice) makePsiErrorLabel(tk, block)
 
-	tk.tklabel.text(tk.dslabel || tk.name)
+	tk.tklabel.text(getTkName(tk) || tk.name)
 
 	tk.clear = () => {
 		// called in loadTk, when uninitialized is true
@@ -160,10 +161,13 @@ function loadTk_finish_closure(tk, block) {
 	return data => {
 		// update legend name in case filter has changed
 		// tk.legend{} is missing if tk is not initiated (wrong ds name)
+		// the dataset's name is followed by the filter; a track with a name of its own is told by that
+		const name = getTkName(tk)
 		tk.legend?.headTd.text(
-			tk.custom_data ? tk.name : tk.dslabel + (tk.filterObj ? ' - ' + getFilterName(tk.filterObj) : '')
+			name == tk.dslabel && tk.filterObj && !tk.custom_data ? name + ' - ' + getFilterName(tk.filterObj) : name
 		)
 		tk.leftlabels.doms.filterObj?.text(getFilterName(tk.filterObj))
+		tk.leftlabels.doms.psiError?.attr('display', tk.psiError ? '' : 'none')
 
 		if (data) {
 			// centralized place on indicating if tk has error or simply no data
@@ -229,6 +233,26 @@ function makeSampleFilterLabel(tk, block) {
 					tk.load()
 				}
 			}).main(tk.filterObj)
+		})
+	tk.leftlabels.laby = y + labyspace + block.labelfontsize
+}
+
+/* Of a track with tk.diffSplice, under the labels above: shown when the PSI of the junctions in view could not be
+read, see getTkData() in tk.js. The junctions are then drawn without a PSI; a click shows why, see tk.psiError */
+function makePsiErrorLabel(tk, block) {
+	const y = tk.leftlabels.laby || labyspace + block.labelfontsize
+	tk.leftlabels.doms.psiError = makelabel(tk, block, y)
+		.attr('data-testid', 'sjpp-j2-leftlabel-psierror')
+		.attr('fill', '#b00')
+		.attr('display', 'none')
+		.text('PSI unavailable')
+		.on('click', event => {
+			tk.menutip.clear().showunder(event.target)
+			tk.menutip.d
+				.append('div')
+				.style('margin', '10px')
+				.style('max-width', '400px')
+				.text(`The PSI of the junctions could not be read: ${tk.psiError}`)
 		})
 	tk.leftlabels.laby = y + labyspace + block.labelfontsize
 }

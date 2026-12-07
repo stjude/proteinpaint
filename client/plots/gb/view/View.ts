@@ -213,7 +213,8 @@ export class View {
 					dslabel: this.state.vocab.dslabel,
 					vocabApi: this.opts.vocabApi,
 					termdbConfig: this.opts.vocabApi?.termdbConfig,
-					filter0: this.state.filter0
+					// the cohort filter that its group was made with, if any (null: with none), as the analysis read the group
+					filter0: tk.filter0 !== undefined ? tk.filter0 : this.state.filter0
 				})
 			tklst.push(tk)
 		}
@@ -327,8 +328,9 @@ export class View {
 			for (const tk of tklst) {
 				let isTk // whether a block track is this tk
 				if (tk.dslabel) {
-					// Official tracks from the same dataset can have different types (e.g. mds3 and j2).
-					isTk = i => i.dslabel == tk.dslabel && i.type == tk.type
+					/* Official tracks from the same dataset can have different types (e.g. mds3 and j2). The junction track
+					of a group of an analysis is another track than the dataset's own, and than that of the other group */
+					isTk = i => i.dslabel == tk.dslabel && i.type == tk.type && i.diffSplice?.group == tk.diffSplice?.group
 				} else if (tk.name) {
 					// identify tk by name
 					isTk = i => i.name == tk.name
