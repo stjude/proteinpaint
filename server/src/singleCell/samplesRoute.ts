@@ -30,7 +30,7 @@ import { resolveSampleMapping } from '#src/termdb.matrix.js'
 import { SingleCellMetaCache } from './SingleCellMetaCache.ts'
 import { run_python } from '@sjcrh/proteinpaint-python'
 import { validatePseudobulk } from './validatePseudobulk.ts'
-import { validateLR } from './validateLR.ts'
+import { validateLR, isLRSummaryWithheld } from './validateLR.ts'
 import { addLRPathwayColumns } from './lrPathwayColumns.ts'
 import type { ReqQueryAddons } from '#routes/types.js'
 import initBinConfig from '#shared/termdb.initbinconfig.js'
@@ -542,7 +542,9 @@ async function getAvailablePlots(
 			// image doesn't exist for this sample.
 		}
 	}
-	if (ds.queries.singleCell?.LR?.sample2groups?.has(sampleId)) plots.push({ name: SINGLECELL_LR_PLOT_NAME })
+	// not offered for a meta result when termdb/singleCell/LR would refuse its summary
+	if (ds.queries.singleCell?.LR?.sample2groups?.has(sampleId) && !isLRSummaryWithheld(ds, sampleId))
+		plots.push({ name: SINGLECELL_LR_PLOT_NAME })
 	return { plots }
 }
 

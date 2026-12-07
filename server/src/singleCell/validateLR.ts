@@ -45,6 +45,26 @@ export const ITEM_SEPARATOR = '|'
 /** the most rows that readHDF5.py reads in a call */
 const MAX_ROWS_PER_READ = 1000
 
+/** the ids of the meta results of the single-cell data (e.g. the plot of the cells of all samples). A meta result is
+not a sample of the dataset; its ligand-receptor result is a summary over the samples */
+export function getMetaResultIds(ds: any): Set<string> {
+	return new Set<string>(
+		(ds.queries?.singleCell?.data?.plots || [])
+			.filter((p: any) => p.isMetaResult)
+			.map((p: any) => p.sampleId || p.name.replace(/\s/g, '_'))
+	)
+}
+
+/** whether the ligand-receptor summary of a meta result is withheld from every request of the dataset.
+The summary is made from all samples. A dataset that decides per request which samples may be read
+(termdb.canGetSingleSampleData() or getAdditionalFilter()) cannot serve it: there is no single sample to check,
+and a request that may read only some samples would get values made from the others too.
+Such a dataset does not offer the summary (the plots of a sample) and refuses a request for it (termdb/singleCell/LR) */
+export function isLRSummaryWithheld(ds: any, sample: string): boolean {
+	const tdb = ds.cohort?.termdb
+	return !!(tdb?.canGetSingleSampleData || tdb?.getAdditionalFilter) && getMetaResultIds(ds).has(sample)
+}
+
 export async function validateLR(ds: any): Promise<void> {
 	const LR: SingleCellLR = ds.queries.singleCell.LR
 	if (typeof LR != 'object' || !LR) throw new Error('singleCell.LR is not object')
@@ -60,11 +80,7 @@ export async function validateLR(ds: any): Promise<void> {
 	const { sample2groups, group2parent } = parseGroups(await readTsv(LR.groupFile, 'groupFile'))
 	// a meta result of the single-cell data (e.g. the combined UMAP of all samples) is not a sample of the
 	// dataset, and may have a summary over the samples as its result
-	const metaIds = new Set<string>(
-		(ds.queries.singleCell.data?.plots || [])
-			.filter((p: any) => p.isMetaResult)
-			.map((p: any) => p.sampleId || p.name.replace(/\s/g, '_'))
-	)
+	const metaIds = getMetaResultIds(ds)
 	for (const sample of sample2groups.keys()) {
 		if (!metaIds.has(sample) && ds.cohort.termdb.q.sampleName2id(sample) === undefined)
 			throw new Error(`singleCell.LR.groupFile: unknown sample ${sample}`)

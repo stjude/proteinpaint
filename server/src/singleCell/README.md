@@ -254,6 +254,14 @@ are added to the sample list of `termdb/singleCell/samples`, and `termdb/singleC
 `checkPlotAvailability` lists the plot `ligandReceptor` (`SINGLECELL_LR_PLOT_NAME`) for a sample
 that has a result, so a sample may have a ligand-receptor result and no plot file.
 
+A meta result (a plot with `isMetaResult`, e.g. the cells of all samples) may be in the group file
+too, with a summary over the samples as its result. It is not a sample of the dataset, so it is not
+added to the cohort samples. Its summary is served under the same sign-in rule as the result of a
+sample, except on a dataset that decides per request which samples may be read
+(`termdb.canGetSingleSampleData()` or `getAdditionalFilter()`): there is no single sample to check,
+and the summary is made from all samples, so such a dataset does not list the plot for the meta
+result and `termdb/singleCell/LR` refuses it (`isLRSummaryWithheld()`).
+
 `getSample()` looks the sample name up among the names of the group file before it is used in a
 file path.
 

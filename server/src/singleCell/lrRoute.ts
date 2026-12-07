@@ -3,6 +3,7 @@ import { validGenomeDs, validString } from '#routes/common.ts'
 import { genomes } from '#src/initGenomesDs.js'
 import { protectedRoutes } from '#src/auth/protectedRoutes.ts'
 import { canGetSampleMutations } from '#routes/termdb.singleSampleMutation.ts'
+import { isLRSummaryWithheld } from './validateLR.ts'
 
 /*
  termdb/singleCell/LR — the ligand-receptor cell-cell communication result of one sample
@@ -10,6 +11,8 @@ import { canGetSampleMutations } from '#routes/termdb.singleSampleMutation.ts'
 
  A request is served only when the dataset can display sample data to the request, for the sample, as for the
  mutations of a sample (canGetSampleMutations()).
+ The summary of a meta result is not the data of one sample: it is served under the same sign-in rule, except on a
+ dataset that decides per request which samples may be read, which withholds it (isLRSummaryWithheld()).
 */
 
 export const payload: RoutePayload = {
@@ -64,6 +67,8 @@ export function init({ genomes }, canAccess: (req: any, ds: any) => Promise<bool
 			if (!ds) throw new Error('invalid dataset name')
 			const LR = ds.queries?.singleCell?.LR
 			if (!LR?.getSample) throw new Error('no ligand-receptor data on this dataset')
+			if (isLRSummaryWithheld(ds, q.sample))
+				throw { status: 403, message: 'The summary over all samples is not available on this dataset' }
 			if (!(await canAccess(req, ds))) throw { status: 401, message: 'Requires sign in to access the sample data' }
 			result = (await LR.getSample(q.sample)) || { nodata: true }
 		} catch (e: any) {

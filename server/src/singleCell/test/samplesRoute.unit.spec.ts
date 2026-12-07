@@ -243,7 +243,6 @@ tape('validate_query_singleCell: a meta result with a ligand-receptor summary is
 				singleCell: {
 					samples: {},
 					data: {
-						get: async () => ({}),
 						plots: [
 							{
 								name: 'combined',
@@ -279,6 +278,19 @@ tape('validate_query_singleCell: a meta result with a ligand-receptor summary is
 			[...ds.queries.singleCell.samples.sampleMappingCache.sampleIntIds],
 			[1],
 			'should register only the cohort sample, and no undefined id'
+		)
+
+		// the summary is offered for the meta result, except on a dataset that decides per request which samples
+		// may be read: termdb/singleCell/LR refuses it there
+		const plotsOf = async (sID: string) =>
+			(
+				await ds.queries.singleCell.data.get({ sample: { sID }, plots: ['combined'], checkPlotAvailability: true })
+			).plots.map(p => p.name)
+		test.ok((await plotsOf('combined')).includes('ligandReceptor'), 'should offer the summary of the meta result')
+		ds.cohort.termdb.getAdditionalFilter = () => undefined
+		test.notOk(
+			(await plotsOf('combined')).includes('ligandReceptor'),
+			'should not offer the summary on a dataset that limits the samples of a request'
 		)
 	} finally {
 		serverconfig.tpmasterdir = oldTpMasterDir

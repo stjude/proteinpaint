@@ -5,6 +5,7 @@ import path from 'path'
 import serverconfig from '#src/serverconfig.js'
 import {
 	validateLR,
+	isLRSummaryWithheld,
 	parseTsv,
 	parseInteractions,
 	parseGroups,
@@ -717,6 +718,26 @@ tape('termdb/singleCell/LR request checker and handler', async test => {
 		const denied = await request(q, async () => false)
 		test.equal(denied.status, 401, 'should respond with 401 when the request may not read sample data')
 		test.notOk(denied.sent.rows, 'should not send the result then')
+		// a meta result: its summary is served as the result of a sample, except on a dataset that decides per
+		// request which samples may be read
+		ds.queries.singleCell.data.plots = [{ name: 'combined', isMetaResult: true }]
+		test.equal(
+			isLRSummaryWithheld(ds, 'combined'),
+			false,
+			'should not withhold the summary on a dataset without a sample limit'
+		)
+		test.notOk((await request({ ...q, sample: 'combined' })).sent.error, 'should serve a meta result there')
+		for (const hook of ['canGetSingleSampleData', 'getAdditionalFilter']) {
+			ds.cohort.termdb[hook] = () => true
+			test.equal(isLRSummaryWithheld(ds, 'combined'), true, `should withhold the summary on a dataset with ${hook}()`)
+			test.equal(isLRSummaryWithheld(ds, 'S1'), false, 'should not withhold the result of a sample there')
+			const refused = await request({ ...q, sample: 'combined' })
+			test.equal(refused.sent.status, 403, 'should refuse a request for the summary there, and not ask to sign in')
+			test.notOk(refused.sent.rows, 'should not send the summary then')
+			test.equal((await request(q)).sent.rows?.length, 2, 'should still send the result of a sample there')
+			delete ds.cohort.termdb[hook]
+		}
+		ds.queries.singleCell.data.plots = []
 		test.equal(
 			(await request({ ...q, dslabel: 'B' })).sent.error,
 			'no ligand-receptor data on this dataset',
