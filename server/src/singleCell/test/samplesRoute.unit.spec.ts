@@ -209,3 +209,81 @@ tape('validate_query_singleCell: native sample list includes plot and image-only
 
 	test.end()
 })
+
+tape('validate_query_singleCell: a meta result with a ligand-receptor summary is listed once', async test => {
+	const oldTpMasterDir = serverconfig.tpmasterdir
+	const tmpdir = await fs.mkdtemp(path.join(os.tmpdir(), 'pp-sc-meta-lr-'))
+	serverconfig.tpmasterdir = tmpdir
+
+	try {
+		await fs.mkdir(path.join(tmpdir, 'meta'))
+		await fs.mkdir(path.join(tmpdir, 'lr', 'samples'), { recursive: true })
+		await fs.writeFile(path.join(tmpdir, 'meta', 'combined.tsv'), 'cell\tsample\tx\ty\nc1\tS1\t1\t2\n')
+		await fs.writeFile(
+			path.join(tmpdir, 'lr', 'interactions.tsv'),
+			'interaction\tname\tligandGenes\treceptorGenes\tpathway\tannotation\tevidence\tcofactors\n' +
+				'MIF_CD74_CD44\tMIF - (CD74+CD44)\tMIF\tCD74,CD44\tMIF\tSecreted Signaling\tPMID: 1\t\n'
+		)
+		await fs.writeFile(
+			path.join(tmpdir, 'lr', 'groups.tsv'),
+			'sample\tgroup\tparent\tcells\nS1\tB\t\t50\nS1\tT\t\t40\ncombined\tB\t\t50\ncombined\tT\t\t40\n'
+		)
+		await fs.writeFile(
+			path.join(tmpdir, 'lr', 'samples', 'S1.tsv'),
+			'source\ttarget\tinteraction\tprob\tpval\nB\tT\tMIF_CD74_CD44\t0.02\t0\n'
+		)
+		// the summary of the meta result: sample counts in place of a p-value
+		await fs.writeFile(
+			path.join(tmpdir, 'lr', 'samples', 'combined.tsv'),
+			'source\ttarget\tinteraction\tprob\tsamples\tsamplesAnalysed\nB\tT\tMIF_CD74_CD44\t0.02\t1\t1\n'
+		)
+		const ds = {
+			label: 'test',
+			queries: {
+				singleCell: {
+					samples: {},
+					data: {
+						get: async () => ({}),
+						plots: [
+							{
+								name: 'combined',
+								isMetaResult: true,
+								folder: 'meta',
+								fileSuffix: '.tsv',
+								colorColumns: [{ name: 'Sample', index: 1 }],
+								coordsColumns: { x: 2, y: 3 }
+							}
+						]
+					},
+					LR: {
+						method: 'CellChat',
+						interactionFile: 'lr/interactions.tsv',
+						groupFile: 'lr/groups.tsv',
+						folder: 'lr/samples',
+						fileSuffix: '.tsv'
+					}
+				}
+			},
+			cohort: { termdb: { q: { sampleName2id: name => (name == 'S1' ? 1 : undefined) } } }
+		} as any
+
+		await validate_query_singleCell(ds, {})
+		const re = await ds.queries.singleCell.samples.get({})
+		test.deepEqual(re.samples.map(s => s.sample).sort(), ['S1', 'combined'], 'should list the meta result once')
+		test.equal(
+			re.samples.find(s => s.sample == 'combined').isMetaResult,
+			true,
+			'should keep the meta result flagged as a meta result'
+		)
+		test.deepEqual(
+			[...ds.queries.singleCell.samples.sampleMappingCache.sampleIntIds],
+			[1],
+			'should register only the cohort sample, and no undefined id'
+		)
+	} finally {
+		serverconfig.tpmasterdir = oldTpMasterDir
+		await fs.rm(tmpdir, { recursive: true, force: true })
+	}
+
+	test.end()
+})

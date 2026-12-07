@@ -285,6 +285,9 @@ async function validateSamples(q: SingleCellQuery, ds: any): Promise<void> {
 	// samples with a ligand-receptor result, which may have no plot file; validateLR() has checked their names
 	for (const sampleName of q.LR?.sample2groups?.keys() || []) {
 		const sid = ds.cohort.termdb.q.sampleName2id(sampleName)
+		// a meta result with a summary (validateLR() allows its name) is not a cohort sample: it has no id,
+		// and it is already in samples, by its name and flagged isMetaResult
+		if (sid === undefined) continue
 		if (samples.get(sid) === undefined) samples.set(sid, { sample: sampleName })
 		metaCache.registerCohortSample(sampleName, sid)
 	}
