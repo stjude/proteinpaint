@@ -4,7 +4,7 @@ export { runproteinpaint } from '#src/app'
 const serverData = Object.create(null)
 
 export function getRunPp(appname = '', defaultArgs = {}, _host = 'http://localhost:3000') {
-	const host = window.testHost || _host
+	const host = getTestHost(_host)
 	/*
 		Wrap runproteinpaint() to make repeated calls to it more
 		convenient and easier to read
@@ -38,7 +38,7 @@ export function getRunPp(appname = '', defaultArgs = {}, _host = 'http://localho
 		})
 	*/
 	const arg = {
-		host: window.testHost || _host,
+		host,
 		noheader: 1,
 		nobox: true,
 		debug: 1,
@@ -279,7 +279,7 @@ export function sleep(ms) {
 	test fails with a clear message and the other tests are skipped, instead of each test
 	waiting until it times out.
 */
-export function withServerDebugMode(tape, host = window.testHost || 'http://localhost:3000') {
+export function withServerDebugMode(tape, host = getTestHost()) {
 	// undefined until the check test runs, so that a tape.only() test still runs
 	let debugMode
 
@@ -319,13 +319,13 @@ export function withServerDebugMode(tape, host = window.testHost || 'http://loca
 	This adds a first test that asks the server whether it has the dataset. When it does not, the
 	wrapped tests are skipped.
 */
-export function withServerDataset(tape, genome, dslabel, host = window.testHost || 'http://localhost:3000') {
+export function withServerDataset(tape, genome, dslabel, host = getTestHost()) {
 	// undefined until the check test runs, so that a tape.only() test still runs
 	let hasDataset
 
 	tape(`server dataset ${genome} ${dslabel}`, async test => {
 		const data = await getServerGenomes(host)
-		// when the server cannot be reached, let the tests run and report their own errors
+		// when the server cannot be reached or returns an error, let the tests run and report their own errors
 		hasDataset = !data || dslabel in (data.genomes?.[genome]?.datasets || {})
 		test.comment(`${host} ${hasDataset ? 'has' : 'does not have'} the ${genome} ${dslabel} dataset`)
 	})
@@ -352,17 +352,36 @@ export function withServerDataset(tape, genome, dslabel, host = window.testHost 
 
 async function getServerDebugMode(host) {
 	const data = await getServerGenomes(host)
-	// let the test series run and report its own errors when the server cannot be reached
+	// let the test series run and report its own errors when the server cannot be reached or returns an error
 	return data ? data.debugmode === true : true
+}
+
+/*
+	The server that a test launches with, in the same order as setHostUrl() in src/app.js uses when
+	the runproteinpaint() argument has no host: a hosturl URL parameter of a localhost test page,
+	then window.testHost.
+*/
+export function getTestHost(_host = 'http://localhost:3000') {
+	if (window.location.hostname == 'localhost') {
+		const hosturl = new URLSearchParams(window.location.search).get('hosturl')
+		if (hosturl) return hosturl
+	}
+	return window.testHost || _host
 }
 
 // one request per host, shared by the checks above
 const serverGenomes = Object.create(null)
 
+// resolves to null when the server cannot be reached or does not return the genomes,
+// such as an { error } response
 function getServerGenomes(host) {
 	if (!serverGenomes[host]) {
 		serverGenomes[host] = fetch(`${host}/genomes`)
 			.then(r => r.json())
+			.then(data => {
+				if (data?.error || !data?.genomes) throw `${host}/genomes: ${data?.error || 'no genomes in the response'}`
+				return data
+			})
 			.catch(e => {
 				console.warn(e)
 				return null
