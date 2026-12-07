@@ -707,14 +707,20 @@ fn fifths_difference(beta: &[f64], feature: &[f64], fifth: usize) -> f64 {
 }
 
 /// The effect of the group (column 1 of the design) on y by least squares, with its two-sided P; samples without y
-/// are left out. NaN when it cannot be estimated.
+/// are left out, and so is a covariate that is the same in all the samples left. NaN when it cannot be estimated.
 fn group_effect(y: &[f64], design: &DMatrix<f64>) -> (f64, f64) {
     let rows: Vec<usize> = (0..y.len()).filter(|&i| !y[i].is_nan()).collect();
-    let k = design.ncols();
+    let Some(&r0) = rows.first() else {
+        return (f64::NAN, f64::NAN);
+    };
+    let cols: Vec<usize> = (0..design.ncols())
+        .filter(|&j| j < 2 || rows.iter().any(|&r| design[(r, j)] != design[(r0, j)]))
+        .collect();
+    let k = cols.len();
     if rows.len() <= k + 1 {
         return (f64::NAN, f64::NAN);
     }
-    let x = DMatrix::from_fn(rows.len(), k, |i, j| design[(rows[i], j)]);
+    let x = DMatrix::from_fn(rows.len(), k, |i, j| design[(rows[i], cols[j])]);
     let yv = DVector::from_fn(rows.len(), |i, _| y[rows[i]]);
     let Some(inv) = (x.transpose() * &x).try_inverse() else {
         return (f64::NAN, f64::NAN);
@@ -830,6 +836,15 @@ mod tests {
         let (group, cov) = ([0.0, 0.0, 0.0, 1.0, 1.0, 1.0], [0.1, 0.5, 0.3, 0.2, 0.9, 0.4]);
         let design = DMatrix::from_fn(6, 3, |i, j| [1.0, group[i], cov[i]][j]);
         let y: Vec<f64> = (0..6).map(|i| 1.0 + 2.0 * group[i] + 3.0 * cov[i]).collect();
+        assert!((group_effect(&y, &design).0 - 2.0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn a_covariate_the_same_in_all_samples_is_left_out() {
+        // the covariate is 1 in every sample with a value: the group effect is still estimated
+        let group = [0.0, 0.0, 0.0, 1.0, 1.0, 1.0];
+        let design = DMatrix::from_fn(6, 3, |i, j| [1.0, group[i], 1.0][j]);
+        let y: Vec<f64> = (0..6).map(|i| 1.0 + 2.0 * group[i] + 0.1 * (i % 3) as f64).collect();
         assert!((group_effect(&y, &design).0 - 2.0).abs() < 1e-9);
     }
 

@@ -27,6 +27,9 @@ Tests:
 	inDirection() gives the links of one direction
 	partCounts() counts the links at each place of a region for its gene, by direction
 	retestLinks() tests a positive link on its own side
+	retestLinks() does not test a region with too many missing values, as the scan
+	retestLinks() keeps a perfect correlation
+	parseExpressionLinks() reads a file with Windows line ends
 	mostDifferentGroup() names the group in which a link's feature differs by the most
 */
 
@@ -88,6 +91,14 @@ tape('parseExpressionLinks() takes a file without the optional columns', test =>
 		[{ chr: 'chr2', start: 100, stop: 200, gene: 'FRZB', rho: -0.7, deltaBeta: 0.5, score: 0.35, nCpg: 22 }],
 		'should read the columns by name, and leave out ccre and distance'
 	)
+	test.end()
+})
+
+tape('parseExpressionLinks() reads a file with Windows line ends', test => {
+	const links = parseExpressionLinks(
+		'gene\tchr\tstart\tstop\trho\tdelta_beta\tscore\tn_cpg\r\nFRZB\tchr2\t100\t200\t-0.7\t0.5\t0.35\t22\r\n'
+	)
+	test.equal(links[0].nCpg, 22, 'should read the last column of the header and of a row')
 	test.end()
 })
 
@@ -448,5 +459,30 @@ tape("mostDifferentGroup() names the group in which a link's feature differs by 
 	)
 	test.equal(mostDifferentGroup([diffs[2]]), undefined, 'should give nothing when no group differs')
 	test.equal(mostDifferentGroup(undefined), undefined, 'should give nothing for a link without groups')
+	test.end()
+})
+
+tape('retestLinks() does not test a region with too many missing values, as the scan', test => {
+	const all = values.samples.map((_, i) => i)
+	const region = values.regions['chr1:100-200']
+	// 7 of 30 missing is over the limit of 20%
+	const beta = region.beta.map((b, i) => (i < 7 ? null : b))
+	const missing = { ...values, regions: { ...values.regions, 'chr1:100-200': { ...region, beta } } }
+	test.deepEqual(retestLinks([testLinks[0]], values, all).length, 1, 'should give the link with one value missing')
+	test.deepEqual(retestLinks([testLinks[0]], missing, all), [], 'should not give it with 7 of 30 missing')
+	test.end()
+})
+
+tape('retestLinks() keeps a perfect correlation', test => {
+	// the expression of C is in the reverse order of the methylation of the region: rho is -1, give or take rounding
+	const beta = values.regions['chr2:10-50'].beta as number[]
+	const perfect = { ...values, expression: { ...values.expression, C: beta.map(b => -b) } }
+	const holding = retestLinks(
+		[link('chr2', 10, 50, 'C')],
+		perfect,
+		values.samples.map((_, i) => i)
+	)
+	test.equal(holding.length, 1, 'should give the link')
+	test.true(holding[0].rho < -0.999999 && holding[0].rho > -1, `should give a rho just inside -1: ${holding[0].rho}`)
 	test.end()
 })

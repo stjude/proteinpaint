@@ -609,14 +609,20 @@ export class MethylationLinks extends PlotBase implements RxComponent {
 				label: `Methylation at the region, by ${d.gene} expression`,
 				onClick: () => launchMethylationBrowser(this.app, { ...region, gene: d.gene })
 			},
-			{
-				label: 'Methylation against expression',
-				onClick: () => {
-					const link: LinkAt = { ...region, gene: d.gene, isAtomic: true }
-					this.focusLink = true
-					this.app.dispatch({ type: 'plot_edit', id: this.id, config: { link } })
-				}
-			},
+			/* the scatter is of the gene's expression: not offered for a link to another feature, such as a start site,
+			which the scatter does not show yet */
+			...(d.feature
+				? []
+				: [
+						{
+							label: 'Methylation against expression',
+							onClick: () => {
+								const link: LinkAt = { ...region, gene: d.gene, isAtomic: true }
+								this.focusLink = true
+								this.app.dispatch({ type: 'plot_edit', id: this.id, config: { link } })
+							}
+						}
+				  ]),
 			{
 				label: `Methylation track of ${d.gene}`,
 				onClick: () => launchMethylationBrowser(this.app, { gene: d.gene })

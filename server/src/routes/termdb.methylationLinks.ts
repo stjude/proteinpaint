@@ -15,6 +15,7 @@ import { genomes } from '#src/initGenomesDs.js'
 import { hasDnaMethylationDs } from '#src/diffMeth/elementQuery.ts'
 import { renderManhattanPoints } from '#src/renderManhattan.ts'
 import { mayLimitSamples } from '#src/mds3.filter.js'
+import { resolveSampleMapping } from '#src/termdb.matrix.ts'
 import { chiSquareLogSf } from '#src/utils/pValues.ts'
 
 /* A dataset's links between the methylation of a region and the expression of a nearby gene, one dot per link along
@@ -288,8 +289,10 @@ async function sampleNames(q: any, ds: any): Promise<string[] | undefined> {
 /** ids of the samples that pass the request's filter; nothing without a filter. The data are of samples: a filter
  * on a term of the patient, such as a subtype, passes the patient's samples where the dataset relates the two. */
 async function passingSamples(q: any, ds: any): Promise<Set<number> | undefined> {
-	const sampleMapping = ds.cohort.termdb.hasSampleAncestry ? 'parentToChildren' : undefined
-	return await mayLimitSamples({ ...q, sampleMapping }, null, ds)
+	const mapped = { ...q, sampleMapping: 'parentToChildren' }
+	// as getFilterSampleIdSet(): the sample types to map to, of the filter's terms; no mapping without sample ancestry
+	resolveSampleMapping(mapped, ds)
+	return await mayLimitSamples(mapped, null, ds)
 }
 
 /* The last scans, by what was asked: a plot of another size asks for the same scan again. A scan that fails is not
@@ -382,13 +385,16 @@ export function retestLinks(links: MethylationLink[], values: MethylationLinkVal
 		const regionKey = `${link.chr}:${link.start}-${link.stop}`
 		const region = values.regions[regionKey]
 		const beta = pick(region.beta)
+		// as the scan: a region with more of its values missing in these samples is not tested
+		if (beta.filter(b => b === null).length > maxMissing * n) continue
 		const expression = pick(values.expression[link.gene])
 		const x = residualRanks(`beta ${regionKey}`, () => missingAsMedian(beta))
 		const l = residualRanks(`domain ${regionKey}`, () => pick(region.domain))
 		const y = residualRanks(`expression ${link.gene}`, () => expression)
 		const xl = dot(x, l)
 		const yl = dot(y, l)
-		const rho = (dot(x, y) - xl * yl) / Math.sqrt((1 - xl * xl) * (1 - yl * yl))
+		// rounding can take a perfect correlation just past 1, where Fisher's z is not a number
+		const rho = clamp((dot(x, y) - xl * yl) / Math.sqrt((1 - xl * xl) * (1 - yl * yl)))
 		// not the link's direction; also a rho that is not a number, as with a gene that no sample here expresses
 		if (!(rho * link.rho > 0)) continue
 		const z = Math.atanh(rho) * Math.sqrt(df - 1)
@@ -401,6 +407,16 @@ export function retestLinks(links: MethylationLink[], values: MethylationLinkVal
 		holding.push({ ...link, rho, deltaBeta, score: -rho * deltaBeta })
 	}
 	return holding
+}
+
+/** the largest share of a region's methylation values that can be missing for it to be tested, as in the scan
+ * (MAX_MISSING of rust/src/linkScan.rs) */
+const maxMissing = 0.2
+
+/** a correlation inside (-1, 1), where Fisher's z is finite; NaN stays NaN */
+function clamp(rho: number): number {
+	const edge = 1 - 1e-12
+	return Math.max(-edge, Math.min(edge, rho))
 }
 
 /** ranks from 1, the mean rank for equal values */
@@ -510,7 +526,7 @@ export function checkExpressionLinkValues(
 /** The rows of a links file, see MethylationLink for its columns. Throws on a missing column or a value that is
  * not what its column holds, naming the line. */
 export function parseExpressionLinks(text: string): MethylationLink[] {
-	const lines = text.split('\n').filter(l => l.trim() != '')
+	const lines = text.split(/\r?\n/).filter(l => l.trim() != '')
 	if (lines.length < 2) throw new Error('expressionLinks file has no rows')
 	const header = lines[0].split('\t')
 	const required = ['chr', 'start', 'stop', 'gene', 'rho', 'delta_beta', 'score', 'n_cpg']

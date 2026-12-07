@@ -26,6 +26,7 @@ Tests:
 	subsetText() says what the links of a few samples are colored by
 	eitherGroup() gives a filter for the samples of either group
 	getActions() offers survival only for links without groups
+	getActions() offers the scatter only for links to the expression of the gene
 	renderLink() draws a link again when a newer dispatch cut its request short
 */
 
@@ -182,6 +183,17 @@ tape('getActions() offers survival only for links without groups', test => {
 		'should not offer survival for the links of two groups'
 	)
 	test.equal(labels([{}, {}]).length, 3, 'and should still offer the other actions')
+	test.end()
+})
+
+tape('getActions() offers the scatter only for links to the expression of the gene', test => {
+	const labels = (feature?: string) =>
+		MethylationLinks.prototype.getActions
+			.call({ state: { config: {} } }, { chr: 'chr1', start: 10, stop: 20, gene: 'A', feature } as any)
+			.map(a => a.label)
+	const scatter = 'Methylation against expression'
+	test.ok(labels().includes(scatter), 'should offer the scatter for a link to the expression of the gene')
+	test.notOk(labels('A start:100').includes(scatter), 'should not offer it for a link to a start site')
 	test.end()
 })
 
