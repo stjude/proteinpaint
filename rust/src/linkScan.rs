@@ -745,21 +745,26 @@ fn fifths_difference(beta: &[f64], feature: &[f64], fifth: usize) -> f64 {
 /// are left out, and so is a covariate that the others give in the samples left. NaN when it cannot be estimated.
 fn group_effect(y: &[f64], design: &DMatrix<f64>) -> (f64, f64) {
     let rows: Vec<usize> = (0..y.len()).filter(|&i| !y[i].is_nan()).collect();
-    // a covariate that the columns before it give in these samples is left out, as one that is the same in all or the
-    // complement of another; the group effect cannot be estimated when the group column is given by the intercept
+    /* in these samples: a covariate that the intercept and the covariates before it give is left out, as one that is
+    the same in all or the complement of another. The group comes last: when the intercept and the covariates give
+    it, its effect cannot be told from theirs. It stays column 1 of the fit */
     let mut basis: Vec<Vec<f64>> = Vec::new();
-    let mut cols: Vec<usize> = Vec::new();
-    for j in 0..design.ncols() {
+    let mut adds = |j: usize| -> bool {
         let column: Vec<f64> = rows.iter().map(|&r| design[(r, j)]).collect();
         let rest = residual(column.clone(), &basis);
         let norm = dot(&rest, &rest).sqrt();
-        if norm > 1e-8 * dot(&column, &column).sqrt() {
+        let independent = norm > 1e-8 * dot(&column, &column).sqrt();
+        if independent {
             basis.push(rest.iter().map(|x| x / norm).collect());
-            cols.push(j);
-        } else if j < 2 {
-            return (f64::NAN, f64::NAN);
         }
+        independent
+    };
+    adds(0);
+    let covariates: Vec<usize> = (2..design.ncols()).filter(|&j| adds(j)).collect();
+    if !adds(1) {
+        return (f64::NAN, f64::NAN);
     }
+    let cols: Vec<usize> = vec![0, 1].into_iter().chain(covariates).collect();
     let k = cols.len();
     if rows.len() <= k + 1 {
         return (f64::NAN, f64::NAN);
@@ -910,6 +915,9 @@ mod tests {
         // a group that is the same in every sample has no effect to estimate
         let one_group = DMatrix::from_fn(6, 2, |_, j| [1.0, 1.0][j]);
         assert!(group_effect(&y, &one_group).0.is_nan());
+        // nor one that a covariate gives: its effect cannot be told from the covariate's
+        let confounded = DMatrix::from_fn(6, 4, |i, j| [1.0, group[i], cov[i], group[i]][j]);
+        assert!(group_effect(&y, &confounded).0.is_nan());
     }
 
     #[test]
