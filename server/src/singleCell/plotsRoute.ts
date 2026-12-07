@@ -220,34 +220,40 @@ async function getSingleCellScatter(req, res, ds) {
 			result: { Default: { colorLegend, shapeLegend } }
 		}
 
+		const isContinuous = q.colorTW?.term.type == SINGLECELL_NUMERIC_VALUE && q.colorTW.q?.['mode'] == 'continuous'
+		// a pathway column has its own automatic scale; a scale the user sets (fixed, percentile) is kept
+		const lrPathwayDomain =
+			isContinuous && (q.colorTW!.term as any).lrPathway && (q.canvasSettings.colorScaleMode || 'auto') == 'auto'
+				? lrPathwayColorDomain(samples)
+				: undefined
+		// names to draw on the plot (e.g. of the cell groups, for a pathway column), when the cells
+		// are colored by a column that has them and not arranged by coordTWs. In the coordinates of the cells
+		const labels = q.coordTWs?.length ? undefined : colorData.plots?.[0]?.labels
 		if (totalCellCount >= q.canvasSettings.cutoff) {
-			const colorDomain =
-				q.colorTW?.term.type == SINGLECELL_NUMERIC_VALUE && q.colorTW.q?.['mode'] == 'continuous'
-					? // a pathway column has its own automatic scale; a scale the user sets (fixed, percentile) is kept
-					  (q.colorTW.term as any).lrPathway && (q.canvasSettings.colorScaleMode || 'auto') == 'auto'
-						? lrPathwayColorDomain(samples)
-						: getNumericColorDomain(samples, q.canvasSettings)
-					: undefined
+			const colorDomain = isContinuous ? lrPathwayDomain || getNumericColorDomain(samples, q.canvasSettings) : undefined
 			if (colorDomain) output.result.Default.colorDomain = colorDomain
-			const { src, canvasWidth, canvasHeight, labels } = await renderCellsImage(
+			const image = await renderCellsImage(
 				q,
 				samples,
 				colorMap,
 				{ xMin, xMax, yMin, yMax, geMin, geMax },
 				tw?.term.type || '',
 				colorDomain,
-				// names to draw on the plot (e.g. of the cell groups, for a pathway column), when the cells
-				// are colored by a column that has them and not arranged by coordTWs
-				q.coordTWs?.length ? undefined : colorData.plots?.[0]?.labels
+				labels
 			)
-			if (labels) output.result.Default.labels = labels
-			output.result.Default.src = src
-			output.result.Default.canvasWidth = canvasWidth
-			output.result.Default.canvasHeight = canvasHeight
+			// in the coordinates of the image
+			if (image.labels) output.result.Default.labels = image.labels
+			output.result.Default.src = image.src
+			output.result.Default.canvasWidth = image.canvasWidth
+			output.result.Default.canvasHeight = image.canvasHeight
 			/** Since the sample array is not returned, send the sample count for the legend */
 			output.result.Default.totalSampleCount = totalCellCount
 		} else {
+			// the client draws the cells. It gets the same names (in the coordinates of the cells) and the same
+			// scale of a pathway column as with an image; any other scale it works out from the cells
 			output.result.Default.samples = samples
+			if (lrPathwayDomain) output.result.Default.colorDomain = lrPathwayDomain
+			if (labels?.length) output.result.Default.labels = labels
 		}
 
 		res.send(output)

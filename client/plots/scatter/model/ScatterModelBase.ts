@@ -53,10 +53,11 @@ export abstract class ScatterModelBase {
 			chart.src = data.src
 			if ('canvasWidth' in data) chart.canvasWidth = data.canvasWidth
 			if ('canvasHeight' in data) chart.canvasHeight = data.canvasHeight
-			if ('labels' in data && data.labels) chart.labels = data.labels
 			if (data.totalSampleCount) chart.totalSampleCount = data.totalSampleCount
 			this.is2DLarge = true
 		}
+		// names to draw on the plot: in the coordinates of the image with data.src, otherwise of the cells
+		if ('labels' in data && data.labels) chart.labels = data.labels
 		this.charts.push(chart)
 	}
 
@@ -357,14 +358,16 @@ export abstract class ScatterModelBase {
 			}
 			// Canvas responses carry the domain computed from the full cell distribution.
 			// Do not estimate percentiles from the two raw extrema returned with the image.
-			if (chart.data.src && 'colorDomain' in chart.data && chart.data.colorDomain) {
-				;[min, max] = chart.data.colorDomain
-			}
+			// A response with the cells carries a domain only when the server sets the scale (a pathway column).
+			const serverDomain = 'colorDomain' in chart.data && chart.data.colorDomain
+			if (serverDomain) [min, max] = serverDomain
 			// Create the color generator using d3's linear scale
 			// This maps our numerical range to a color gradient
 
 			chart.colorGenerator = d3Linear()
 				.domain([min, max])
+				// as in the image: a value beyond a domain of the server gets the color of its end
+				.clamp(!!serverDomain)
 				.range([config.startColor[chart.id], config.stopColor[chart.id]])
 
 			// Store the current range for reference

@@ -22,6 +22,15 @@ export class ScatterViewModel extends ScatterViewModelBase {
 
 	renderSerie(chart, removePrevious) {
 		super.renderSerie(chart, removePrevious)
+		// names over the dots, when the server sent them with the cells (in the coordinates of the cells).
+		// In mainG, so that they zoom with the dots, and before its last child, the cover for hover and click
+		chart.mainG.selectAll('.sjpp-scatter-labels-g').remove()
+		if (chart.labels?.length && !chart.src)
+			this.renderPlotLabels(
+				chart.mainG.insert('g', '.sjpp-scatter-cover').attr('class', 'sjpp-scatter-labels-g'),
+				chart.labels.map(l => ({ text: l.text, x: chart.xAxisScale(l.x), y: chart.yAxisScale(l.y) })),
+				chart.xAxisScale.range().sort((a, b) => a - b)
+			)
 		if (this.scatter.settings.showContour) this.renderContours(chart)
 		// rebuild the hover quadtree against the dots just rendered
 		this.scatterTooltip.attachTo(chart)

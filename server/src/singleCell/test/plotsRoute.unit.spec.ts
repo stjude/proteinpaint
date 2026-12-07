@@ -436,3 +436,40 @@ tape('termdb/singleCell/plots: gene expression values follow the "Scale values" 
 	)
 	test.end()
 })
+
+tape(
+	'termdb/singleCell/plots: the names of a color column are returned with the cells, below the canvas cutoff',
+	async test => {
+		await ensureOpenAuth()
+		const labels = [{ text: 'B cells', x: 3, y: 4 }]
+		const ds = {
+			cohort: { termdb: {} },
+			queries: {
+				singleCell: {
+					data: {
+						get: async () => ({
+							plots: [{ expCells: [{ cellId: 'cell1', category: 'A', x: 1, y: 2 }], noExpCells: [], labels }]
+						})
+					},
+					samples: { getFilteredSingleCellSamples: async () => new Set<string>() },
+					terms: [{ name: 'cellType', values: { A: { color: '#111111' } } }]
+				}
+			}
+		}
+		const handler = init({ genomes: { hg38: { datasets: { testds: ds } } } })
+		const { response, res } = makeRes(test)
+		const query = {
+			genome: 'hg38',
+			dslabel: 'testds',
+			singleCellPlot: { name: 'plotA', sample: { sID: 'S1' } },
+			canvasSettings: { cutoff: 1000 },
+			colorTW: { term: { type: SINGLECELL_CELLTYPE, name: 'cellType', values: { A: { color: '#111111' } } }, q: {} }
+		}
+		await handler({ query } as any, res as any)
+		const re = response.payload?.result?.Default
+		test.equal(re?.samples?.length, 1, 'should return the cells below the cutoff')
+		test.deepEqual(re?.labels, labels, 'should return the names with the cells, in the coordinates of the cells')
+		test.equal(re?.colorDomain, undefined, 'should return no color scale for a column that is not a pathway')
+		test.end()
+	}
+)
