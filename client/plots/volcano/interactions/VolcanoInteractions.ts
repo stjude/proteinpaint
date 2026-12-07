@@ -434,9 +434,10 @@ export class VolcanoInteractions {
 		   The case group's junctions point down.
 	   Each track displays all junctions from the dataset's junction file,
 	   using read counts from the samples in that group.
-	   For junctions that also belong to an intron in the volcano plot,
+	   For junctions that are introns of a cluster of the analysis, anywhere the browser goes,
 	       show the group's PSI value, splicing event, and splicing class in the tooltip.
-		   The junction's line thickness is proportional to its PSI.*/
+	   A track holds the analysis request, as the volcano config holds its settings, and not the introns: it reads
+	   those in view from the server on each load, see getDiffSplicePsi() in j2/tk.js. */
 	launchSpliceGenomeBrowser(d: {
 		cluster_id: string
 		genes?: string
@@ -453,32 +454,18 @@ export class VolcanoInteractions {
 			)
 			return
 		}
-		// the introns of every cluster of the volcano on the chromosome, so that those of a nearby cluster have PSI too
-		const clusters = [
-			{ cluster_id: d.cluster_id, introns: d.introns },
-			...this.data.filter(c => c.chr == d.chr && c.cluster_id != d.cluster_id && c.introns)
-		]
 		const cluster = d.cluster_id.slice(d.cluster_id.indexOf(':') + 1)
 		const pad = Math.max(500, Math.round((d.stop - d.start) * 0.2))
+		// the analysis request without the volcano's rendering
+		const request = { ...this.daRequest }
+		delete request.volcanoRender
 		// the groups as the analysis read them, with an in:false placeholder resolved
-		const groups = this.daRequest.samplelst.groups
-		const track = (i: number, psiIndex: 5 | 6) => ({
+		const groups = request.samplelst.groups
+		const track = (i: number, group: 'control' | 'case') => ({
 			type: 'j2',
 			name: `${groups[i].name}${d.genes ? ' ' + d.genes : ''} ${cluster}`,
 			filterObj: groupFilter(groups[i]),
-			psiJunctions: clusters.flatMap(c => {
-				// a cluster id is chr:clu_<n>_<strand>
-				const strand = c.cluster_id.split('_').pop()
-				// the introns are 1-based exon boundaries, as their ids; the junction file is 0-based
-				return c.introns.map((intron: DiffSpliceIntron) => ({
-					start: intron[0] - 1,
-					stop: intron[1] - 1,
-					strand,
-					psi: intron[psiIndex],
-					events: intron[4],
-					splicing_class: intron[2]
-				}))
-			}),
+			diffSplice: { request, group },
 			...(i == 1 ? { pointDown: true } : {})
 		})
 		this.app.dispatch({
@@ -488,7 +475,7 @@ export class VolcanoInteractions {
 				blockIsProteinMode: false,
 				// cluster start/stop are the 1-based exon boundaries
 				geneSearchResult: { chr: d.chr, start: Math.max(0, d.start - 1 - pad), stop: d.stop + pad },
-				tracks: [track(0, 5), track(1, 6)]
+				tracks: [track(0, 'control'), track(1, 'case')]
 			}
 		})
 	}

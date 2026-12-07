@@ -31,11 +31,15 @@ export async function makeTk(tk, block) {
 	}
 	// junctions point down, with the discs at the bottom, see jugDirection() in render.js
 	if ('pointDown' in tk && typeof tk.pointDown != 'boolean') throw new Error('tk.pointDown not boolean')
-	if (tk.psiJunctions) {
-		if (!Array.isArray(tk.psiJunctions)) throw new Error('tk.psiJunctions not array')
-		for (const p of tk.psiJunctions) {
-			if (!Number.isInteger(p.start) || !Number.isInteger(p.stop)) throw new Error('psi junction needs start and stop')
-		}
+	if (tk.diffSplice) {
+		if (typeof tk.diffSplice.request != 'object') throw new Error('tk.diffSplice.request not object')
+		if (tk.diffSplice.group != 'control' && tk.diffSplice.group != 'case')
+			throw new Error('tk.diffSplice.group not control or case')
+		if (tk.custom_data) throw new Error('tk.diffSplice is not for custom junctions')
+		// junctions with a lower PSI are not shown, see filterByPsi() in tk.js; 0 shows all
+		if (tk.psiCutoff == undefined) tk.psiCutoff = 0
+		else if (!Number.isFinite(tk.psiCutoff) || tk.psiCutoff < 0 || tk.psiCutoff > 1)
+			throw new Error('tk.psiCutoff not a number from 0 to 1')
 		if (tk.yAxis == undefined) tk.yAxis = 'psi'
 		else if (tk.yAxis != 'psi' && tk.yAxis != 'medianReadCount') throw new Error('tk.yAxis not psi or medianReadCount')
 	}
@@ -313,6 +317,35 @@ function configPanel(tk, block) {
 			.text('For a junction, samples with read count lower than cutoff will not be shown.')
 	}
 
+	// PSI cutoff of a track with PSI
+	if (tk.diffSplice) {
+		const row = holder.append('div').style('margin-bottom', '15px')
+		row.append('span').html('PSI cutoff&nbsp;')
+		row
+			.append('input')
+			.property('value', tk.psiCutoff)
+			.attr('type', 'number')
+			.attr('min', 0)
+			.attr('max', 1)
+			.attr('step', 0.05)
+			.style('width', '50px')
+			.on('keyup', event => {
+				if (event.code != 'Enter' && event.code != 'NumpadEnter') return
+				// an invalid value cancels the cutoff, as for the read count cutoff
+				const v = Number(event.target.value)
+				const cutoff = Number.isFinite(v) && v > 0 ? Math.min(v, 1) : 0
+				event.target.value = cutoff
+				if (cutoff == tk.psiCutoff) return
+				tk.psiCutoff = cutoff
+				loadTk(tk, block)
+			})
+		row
+			.append('div')
+			.style('font-size', '.7em')
+			.style('color', '#858585')
+			.text('Junctions with PSI lower than cutoff will not be shown. A junction without PSI counts as 0.')
+	}
+
 	// heatmap of samples by the most frequent junctions; the read counts by sample are from the server
 	if (!tk.custom_data) {
 		const row = holder.append('div').style('margin-bottom', '15px')
@@ -360,7 +393,7 @@ function configPanel(tk, block) {
 	}
 
 	// y of the junctions of a track with PSI: their PSI or median read count
-	if (tk.psiJunctions) {
+	if (tk.diffSplice) {
 		const row = holder.append('div').style('margin-bottom', '15px')
 		row.append('span').text('Y axis').style('margin-right', '10px')
 		const name = Math.random().toString()

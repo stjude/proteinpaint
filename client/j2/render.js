@@ -230,7 +230,6 @@ export function renderTk(data, tk, block) {
 	jug
 		.append('line')
 		.attr('stroke', d => d.color)
-		.attr('stroke-width', d => legWidth(d))
 		.attr('x1', d => set_leg_x1(d))
 		.attr('y2', jugDirection(tk) * tk.rows.jug.legheight)
 		.attr('stroke-opacity', lineopacity)
@@ -243,7 +242,6 @@ export function renderTk(data, tk, block) {
 	jug
 		.append('line')
 		.attr('stroke', d => d.color)
-		.attr('stroke-width', d => legWidth(d))
 		.attr('x2', d => set_leg_x2(d))
 		.attr('y1', jugDirection(tk) * tk.rows.jug.legheight)
 		.attr('stroke-opacity', lineopacity)
@@ -606,19 +604,18 @@ function j2block(j, block, viewpxwidth) {
 	return false
 }
 
-/* y of a junction, see tk.rows.jug.yAxisKey in renderTk(); on the PSI axis, 0 for a junction without a PSI, one
-not in tk.psiJunctions[] */
+/* y of a junction, see tk.rows.jug.yAxisKey in renderTk(); on the PSI axis, 0 for a junction without a PSI */
 function yValue(j, tk) {
 	if (tk.rows.jug.yAxisKey == 'psi') return Number.isFinite(j.psi) ? j.psi : 0
 	return tk.rows.jug.yAxisKey ? j[tk.rows.jug.yAxisKey] : 0
 }
 
-/* y of junctions: median read count for junctions from the server, or PSI for a track with tk.psiJunctions
+/* y of junctions: median read count for junctions from the server, or PSI for a track with tk.diffSplice
 custom junctions are at their median read count when every junction has it, otherwise all are at the bottom
 */
 function getYAxisKey(data, tk) {
 	// a track with PSI may be at the PSI of the junctions, see tk.yAxis
-	if (!tk.custom_data) return tk.psiJunctions ? tk.yAxis : 'medianReadCount'
+	if (!tk.custom_data) return tk.diffSplice ? tk.yAxis : 'medianReadCount'
 	return Number.isFinite(data.maxReadCount) ? 'medianReadCount' : undefined
 }
 
@@ -652,11 +649,6 @@ function setColor(tk) {
 			if (j.color == undefined) throw new Error('unknown j.type')
 		}
 	}
-}
-
-/* the legs of a junction with a PSI are as thick as it, as in a sashimi plot: 1px for 0 to 6px for 1 */
-function legWidth(j) {
-	return Number.isFinite(j.psi) ? 1 + 5 * j.psi : 1
 }
 
 function set_jug(d) {
@@ -950,7 +942,8 @@ function showOneJunction(j, tk, holder, block, isClickMenu = false) {
 				.text(JTypes[t]?.name || '?')
 		}
 	}
-	// a junction found in tk.psiJunctions[]: its PSI in the track's samples, and its intron's annotation
+	/* a junction that is an intron tested by the analysis of tk.diffSplice, 
+	   matched by start, stop and strand: the PSI that leafcutter fitted for the track's group */
 	if ('psi' in j) {
 		table.addRow('PSI', j.psi == null ? 'NA' : roundValueAuto(j.psi))
 		if (j.events) table.addRow('Event', j.events)

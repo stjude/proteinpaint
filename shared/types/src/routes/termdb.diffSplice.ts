@@ -15,6 +15,9 @@ export type DiffSpliceRequest = {
 	tw?: any
 	tw2?: any
 	preAnalysis?: boolean
+	/** Instead of the volcano, the clusters of the analysis in these regions, with their introns, for the
+	 * junction tracks of its groups; see DiffSpliceIntronsResponse */
+	intronRegions?: { chr: string; start: number; stop: number }[]
 	volcanoRender: VolcanoRenderRequest
 	signal?: any
 	__protected__?: any
@@ -76,4 +79,9 @@ export type DiffSpliceFullResponse = {
 	skipped?: { [reason: string]: number }
 }
 
-export type DiffSpliceResponse = DiffSplicePreAnalysisResponse | DiffSpliceFullResponse
+/** the response to a request with intronRegions: the clusters in the regions that have introns */
+export type DiffSpliceIntronsResponse = {
+	clusters: { cluster_id: string; introns: DiffSpliceIntron[] }[]
+}
+
+export type DiffSpliceResponse = DiffSplicePreAnalysisResponse | DiffSpliceFullResponse | DiffSpliceIntronsResponse

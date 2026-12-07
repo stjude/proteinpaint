@@ -1,4 +1,11 @@
-import type { DiffSpliceEntry, DiffSpliceFullResponse, DiffSpliceRequest, RoutePayload, RouteApi } from '#types'
+import type {
+	DiffSpliceEntry,
+	DiffSpliceFullResponse,
+	DiffSpliceIntronsResponse,
+	DiffSpliceRequest,
+	RoutePayload,
+	RouteApi
+} from '#types'
 import { mayLog } from '#src/helpers.ts'
 import { run_python } from '@sjcrh/proteinpaint-python'
 import { formatElapsedTime, sampleLimitAlert } from '#shared'
@@ -106,6 +113,14 @@ export function init({ genomes }) {
 				return
 			}
 
+			// the introns in a region, for the junction tracks of a group, see clustersInRegions()
+			if (q.intronRegions) {
+				const { result } = await getDsCacheResult(q, genomes)
+				const output: DiffSpliceIntronsResponse = { clusters: clustersInRegions(result.clusterRows, q.intronRegions) }
+				res.send(output)
+				return
+			}
+
 			const { result, cacheId } = await getDsCacheResult(q, genomes)
 
 			const rendered = await renderVolcano<DiffSpliceEntry>(result.clusterRows, q.volcanoRender)
@@ -137,6 +152,18 @@ export function init({ genomes }) {
 			if (e instanceof Error && e.stack) console.log(e)
 		}
 	}
+}
+
+/** The clusters with introns that overlap a region, with their introns. The junction tracks of the groups of a
+ * volcano ask for those in view on each load, so the genome browser state holds the analysis request and not the
+ * introns of every cluster. */
+export function clustersInRegions(
+	rows: DiffSpliceEntry[],
+	regions: { chr: string; start: number; stop: number }[]
+): DiffSpliceIntronsResponse['clusters'] {
+	return rows
+		.filter(r => r.introns && regions.some(g => g.chr == r.chr && r.start <= g.stop + 1 && r.stop >= g.start))
+		.map(r => ({ cluster_id: r.cluster_id, introns: r.introns! }))
 }
 
 /** The subset of a DiffSpliceRequest that determines the cache identity.

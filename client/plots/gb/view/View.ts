@@ -205,7 +205,7 @@ export class View {
 					...this.trackSampleTypes
 				})
 			// a junction track of a sample group, as of a differential splicing volcano, filters its own samples
-			if (tk.type == 'j2' && tk.psiJunctions)
+			if (tk.type == 'j2' && tk.diffSplice)
 				Object.assign(tk, {
 					massApp: this.opts.app,
 					dslabel: this.state.vocab.dslabel,
@@ -366,7 +366,7 @@ export class View {
 			}
 			if (this.state.config.junction && !this.state.config.junction.shown) {
 				const i = this.blockInstance.tklst.findIndex(
-					t => t.type == 'j2' && t.dslabel == this.state.vocab.dslabel && !t.psiJunctions
+					t => t.type == 'j2' && t.dslabel == this.state.vocab.dslabel && !t.diffSplice
 				)
 				if (i != -1) this.blockInstance.tk_remove(i)
 			}

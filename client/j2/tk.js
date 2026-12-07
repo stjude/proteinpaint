@@ -18,10 +18,13 @@ export type Tk = {
 	/ junctions point down, with the feet at the top and the discs at the bottom, e.g. for the lower of two sample
 	/ groups; the heatmap columns are then not linked to the discs. see jugDirection() in render.js
 	pointDown?: boolean
-	/ PSI of the track's samples, e.g. from a differential splicing volcano, for the junctions it has. Every junction
-	/ is still shown; one that matches gets psi, events and splicing_class, see addJunctionPsi()
-	psiJunctions?: { start: number; stop: number; strand: string; psi: number | null; events?: string; splicing_class?: string }[]
-	/ y of the junctions of a track with psiJunctions[]: 'psi' (default), where a junction without a PSI is at 0, or
+	/ a track of a group of a differential splicing volcano: the analysis request, as the volcano sent it, and the
+	/ group. On each load the introns in view are read from the analysis, and the junctions that are introns get the
+	/ group's PSI, events and splicing_class; every junction is still shown. See getDiffSplicePsi()
+	diffSplice?: { request: object; group: 'control' | 'case' }
+	/ of a track with diffSplice: junctions with a lower PSI are not shown; 0 (default) shows all, see filterByPsi()
+	psiCutoff?: number
+	/ y of the junctions of a track with diffSplice: 'psi' (default), where a junction without a PSI is at 0, or
 	/ 'medianReadCount'
 	yAxis?: string
 }
@@ -121,17 +124,49 @@ async function getTkData(tk, block) {
 	} else {
 		// request data from server, either official or custom sources
 		const [body, headers] = getParameter(tk, block)
-		data = await dofetch3('termdb/junctions', { body, headers })
+		// the PSI of the introns in view, requested along with the junctions
+		const [junctionData, psiJunctions] = await Promise.all([
+			dofetch3('termdb/junctions', { body, headers }),
+			tk.diffSplice ? getDiffSplicePsi(tk.diffSplice, body.rglst) : null
+		])
+		if (junctionData.error) throw new Error(junctionData.error)
+		data = psiJunctions ? filterByPsi(addJunctionPsi(junctionData, psiJunctions), tk.psiCutoff) : junctionData
 	}
 	if (data.error) throw new Error(data.error)
-	if (tk.psiJunctions) return addJunctionPsi(data, tk)
 	return data
 }
 
-/* Adds psi, events and splicing_class to each junction found in tk.psiJunctions[] by start-stop-strand, and keeps
+/* The PSI of the group of the track in the introns of the regions in view, from the differential splicing analysis.
+The server reads the analysis from its cache, or runs it again when it is not cached, as for the volcano. */
+async function getDiffSplicePsi(diffSplice, rglst) {
+	const intronRegions = rglst.map(r => ({ chr: r.chr, start: r.start, stop: r.stop }))
+	const out = await dofetch3('termdb/diffSplice', { body: { ...diffSplice.request, intronRegions } })
+	if (out.error) throw new Error(out.error)
+	return psiJunctionsFromClusters(out.clusters, diffSplice.group)
+}
+
+/* The introns of the clusters as junctions with the PSI of a group. A cluster id is chr:clu_<n>_<strand>; an intron
+is [start, stop, splicing_class, gene, events, psi_control, psi_case, ...], with the 1-based exon boundaries of its id,
+while the junction file is 0-based */
+export function psiJunctionsFromClusters(clusters, group) {
+	const psiIndex = group == 'case' ? 6 : 5
+	return clusters.flatMap(c => {
+		const strand = c.cluster_id.split('_').pop()
+		return c.introns.map(intron => ({
+			start: intron[0] - 1,
+			stop: intron[1] - 1,
+			strand,
+			psi: intron[psiIndex],
+			events: intron[4],
+			splicing_class: intron[2]
+		}))
+	})
+}
+
+/* Adds psi, events and splicing_class to each junction found in psiJunctions[] by start-stop-strand, and keeps
 the other junctions as they are. On the PSI y axis a junction without a PSI is at 0, see yValue() in render.js */
-export function addJunctionPsi(data, tk) {
-	const byKey = new Map(tk.psiJunctions.map(p => [`${p.start}-${p.stop}-${p.strand}`, p]))
+export function addJunctionPsi(data, psiJunctions) {
+	const byKey = new Map(psiJunctions.map(p => [`${p.start}-${p.stop}-${p.strand}`, p]))
 	const junctions = (data.junctions || []).map(j => {
 		const p = byKey.get(`${j.start}-${j.stop}-${j.strand}`)
 		return p ? { ...j, psi: p.psi, events: p.events, splicing_class: p.splicing_class } : j
@@ -139,8 +174,16 @@ export function addJunctionPsi(data, tk) {
 	return { ...data, junctions }
 }
 
+/* Removes the junctions with a PSI lower than the cutoff; a junction without a PSI, as one that is not an intron of
+the analysis or one with a PSI of NA, counts as 0, as it is at 0 on the PSI y axis. A cutoff of 0 keeps every junction.
+The heatmap shows only the junctions that are kept, see renderHeatmap() in render.js */
+export function filterByPsi(data, cutoff) {
+	if (!cutoff) return data
+	return { ...data, junctions: (data.junctions || []).filter(j => (Number.isFinite(j.psi) ? j.psi : 0) >= cutoff) }
+}
+
 /*
-tk.custom_data[] are junctions supplied on the client, e.g. those of a differential splicing cluster
+tk.custom_data[] are junctions supplied on the client
 each junction requires chr, start and stop, and may have:
 	strand
 	medianReadCount, sampleCount: y is read count when every junction has medianReadCount, as junctions from the server

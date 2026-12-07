@@ -1,11 +1,12 @@
 import tape from 'tape'
-import { resolveDsSampleGroups } from '../termdb.diffSplice.ts'
+import { resolveDsSampleGroups, clustersInRegions } from '../termdb.diffSplice.ts'
 import { getAuthApi, authApi } from '#src/auth.js'
 
 /*
 test sections:
 
 resolveDsSampleGroups lists the samples of a group that is defined by a filter
+clustersInRegions keeps the clusters with introns that overlap a region
 */
 
 const names: Record<number, string> = { 1: 's1', 2: 's2', 3: 's3', 4: 's4' }
@@ -134,4 +135,38 @@ tape('resolveDsSampleGroups lists the samples of a group that is defined by a fi
 		'and in the plural for more than one shared sample'
 	)
 	t.end()
+})
+
+tape('clustersInRegions keeps the clusters with introns that overlap a region', test => {
+	const intron = [101, 201, 'PR', 'G', '', 0.5, 0.4] as any
+	const row = (cluster_id: string, chr: string, start: number, stop: number, introns?: any[]) =>
+		({ cluster_id, chr, start, stop, ...(introns ? { introns } : {}) } as any)
+	const rows = [
+		row('chr1:clu_1_+', 'chr1', 101, 201, [intron]),
+		// past the region
+		row('chr1:clu_2_+', 'chr1', 5000, 6000, [intron]),
+		// in the region, on another chromosome
+		row('chr2:clu_3_-', 'chr2', 101, 201, [intron]),
+		// in the region, without introns, as in a result cached before them
+		row('chr1:clu_4_-', 'chr1', 150, 180),
+		// its 1-based start is one past the region's 0-based stop
+		row('chr1:clu_5_+', 'chr1', 1001, 1100, [intron])
+	]
+	test.deepEqual(
+		clustersInRegions(rows, [{ chr: 'chr1', start: 0, stop: 1000 }]),
+		[
+			{ cluster_id: 'chr1:clu_1_+', introns: [intron] },
+			{ cluster_id: 'chr1:clu_5_+', introns: [intron] }
+		],
+		'keeps the clusters with introns on the chromosome of the region that overlap it'
+	)
+	test.deepEqual(
+		clustersInRegions(rows, [
+			{ chr: 'chr1', start: 4000, stop: 4500 },
+			{ chr: 'chr2', start: 0, stop: 300 }
+		]).map(c => c.cluster_id),
+		['chr2:clu_3_-'],
+		'a cluster in any of the regions'
+	)
+	test.end()
 })
