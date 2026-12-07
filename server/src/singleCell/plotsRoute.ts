@@ -24,6 +24,7 @@ import { getColors, plotColor, getContinuousValueTransform, type ContinuousValue
 import { isSingleCellTerm } from '#shared/terms.js'
 import { get_bin_label } from '#shared/termdb.bins.js'
 import { getNumericColorDomain } from './colorDomain.ts'
+import { lrPathwayColorDomain } from './lrPathwayColumns.ts'
 import { renderCellsImage } from './canvasRendering.ts'
 import { hasSingleCellDs } from './dataRoute.ts'
 import { getData } from '../termdb.matrix.js'
@@ -222,7 +223,10 @@ async function getSingleCellScatter(req, res, ds) {
 		if (totalCellCount >= q.canvasSettings.cutoff) {
 			const colorDomain =
 				q.colorTW?.term.type == SINGLECELL_NUMERIC_VALUE && q.colorTW.q?.['mode'] == 'continuous'
-					? getNumericColorDomain(samples, q.canvasSettings)
+					? // a pathway column has its own automatic scale; a scale the user sets (fixed, percentile) is kept
+					  (q.colorTW.term as any).lrPathway && (q.canvasSettings.colorScaleMode || 'auto') == 'auto'
+						? lrPathwayColorDomain(samples)
+						: getNumericColorDomain(samples, q.canvasSettings)
 					: undefined
 			if (colorDomain) output.result.Default.colorDomain = colorDomain
 			const { src, canvasWidth, canvasHeight, labels } = await renderCellsImage(

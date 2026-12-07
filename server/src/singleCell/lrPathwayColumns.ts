@@ -73,6 +73,16 @@ export async function loadUnits(LR: SingleCellLR, lineages: Set<string>): Promis
 	return units
 }
 
+/** color scale of a pathway column: from 0 to the 95th percentile of the cells that have the pathway (value > 0).
+The highest value is not used as the end of the scale: one cell group with a very high share in a few samples
+(e.g. plasma cells receiving APRIL) would leave every other group that has the pathway nearly as pale as the
+cells without it. Cells above the end of the scale get the darkest color. */
+export function lrPathwayColorDomain(samples: { category?: any }[]): [number, number] {
+	const values = Float64Array.from(samples.map(s => Number(s.category)).filter(v => v > 0)).sort()
+	// no cell has the pathway: any scale will do, every cell gets the color of 0
+	return [0, values.length ? values[Math.floor(values.length * 0.95)] : 1]
+}
+
 function unitKey(sample: string, group: string): string {
 	return sample + '\t' + group
 }

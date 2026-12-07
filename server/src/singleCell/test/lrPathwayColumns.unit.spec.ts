@@ -1,5 +1,11 @@
 import tape from 'tape'
-import { addLRPathwayColumns, getMedianLabels, lrPathwayColumnName, pathwayShare } from '../lrPathwayColumns.ts'
+import {
+	addLRPathwayColumns,
+	getMedianLabels,
+	lrPathwayColorDomain,
+	lrPathwayColumnName,
+	pathwayShare
+} from '../lrPathwayColumns.ts'
 
 /**
  * Tests
@@ -127,5 +133,18 @@ tape('addLRPathwayColumns()', async test => {
 	const before = plot.colorColumns.length
 	addLRPathwayColumns(ds)
 	test.equal(plot.colorColumns.length, before, 'should add no columns without getCellGroup()')
+	test.end()
+})
+
+tape('lrPathwayColorDomain()', test => {
+	// 100 cells with the pathway (values 1..100) and many without it (0, or no value)
+	const samples = [...Array(100).keys()].map(i => ({ category: i + 1 }))
+	for (let i = 0; i < 1000; i++) samples.push({ category: i % 2 ? 0 : ('' as any) })
+	test.deepEqual(lrPathwayColorDomain(samples), [0, 96], 'should end at the 95th percentile of the values above 0')
+	test.deepEqual(
+		lrPathwayColorDomain([{ category: 0 }]),
+		[0, 1],
+		'should give a valid scale when no cell has the pathway'
+	)
 	test.end()
 })
