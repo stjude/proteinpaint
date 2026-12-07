@@ -39,6 +39,34 @@ export async function getImagingSampleNames(ref: { samples: string }): Promise<s
 	return files.map(name => name.split('.nii')[0])
 }
 
+/** term values of imaging samples from getData(), keyed by sample id.
+an image belongs to a sample that may be the child of the sample a term annotates, e.g. a
+patient-level term on primary-sample images. the parent values are mapped onto the sample types
+of the images: without that, getData() infers the mapping from the terms alone, and a request with
+only patient-level terms returns rows keyed by patient id, which match none of the images */
+export async function getImagingSampleData(
+	query: { __protected__?: any },
+	ds: any,
+	terms: any[],
+	sampleNames: string[]
+): Promise<any> {
+	const q: any = { terms, __protected__: query.__protected__ }
+	if (ds.cohort?.termdb?.hasSampleAncestry) {
+		const sampleTypes = new Set<number>()
+		for (const name of sampleNames) {
+			const type = ds.sampleId2Type?.get(ds.cohort.termdb.q.sampleName2id(name))
+			if (Number.isInteger(type)) sampleTypes.add(type)
+		}
+		if (sampleTypes.size) {
+			q.sampleMapping = 'parentToChildren'
+			q.sampleTypes = [...sampleTypes]
+		}
+	}
+	const data = await getData(q, ds)
+	if (data.error) throw data.error
+	return data
+}
+
 async function getBrainImageSamples(query: BrainImagingSamplesRequest, genomes: any): Promise<BrainSample[]> {
 	const ds = genomes[query.genome].datasets[query.dslabel]
 	const q = ds.queries.NIdata
@@ -71,8 +99,7 @@ async function getBrainImageSamples(query: BrainImagingSamplesRequest, genomes: 
 			})
 
 			// Get data for all terms at once
-			const data = await getData({ terms, __protected__: query.__protected__ }, ds)
-			if (data.error) throw data.error
+			const data = await getImagingSampleData(query, ds, terms, sampleNames)
 
 			const samples = {}
 			for (const s of sampleNames) {
