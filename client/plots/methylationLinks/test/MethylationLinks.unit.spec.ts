@@ -108,6 +108,12 @@ tape('scanText() says what a new scan found, and with two groups the links that 
 		'New scan in 154 samples: 2 links to gene expression, at a false-discovery rate of 5% (8,228,200 pairs tested).',
 		'should give the samples, the links and the pairs of a scan of one cohort'
 	)
+	test.true(
+		scanText({ ...scan, screenReached: true }, [{}, {}], 'gene expression').endsWith(
+			'(8,228,200 pairs tested); every pair with P < 0.001 is one, and weaker pairs might be links too.'
+		),
+		'should say when the threshold stopped at the first screen'
+	)
 	const groups = [
 		{ name: 'D1', samples: 104 },
 		{ name: 'D2', samples: 50 }

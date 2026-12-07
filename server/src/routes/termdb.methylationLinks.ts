@@ -83,6 +83,8 @@ function init({ genomes }) {
 		try {
 			res.send(await getLinks(req.query as MethylationLinksRequest, genomes))
 		} catch (e: any) {
+			// a scan turned away when too many are waiting is a 429, for the client to try again later
+			if (e?.statusCode) res.status(e.statusCode)
 			res.send({ error: e?.message || String(e) })
 			if (e instanceof Error && e.stack) console.log(e)
 		}
@@ -271,6 +273,7 @@ async function scanLinks(q: MethylationLinksRequest, ds: any, scan?: { file: str
 		links,
 		scan: {
 			...{ layer, samples: out.samples as number, pairs: out.pairs as number, fdr: out.fdr as number },
+			...(out.screen_reached ? { screenReached: true } : {}),
 			...(out.feature_class_column ? { featureClass: out.feature_class_column } : {}),
 			...(q.groups ? { groups: q.groups.map((g, i) => ({ name: g.name, samples: out.group_sizes[i] as number })) } : {})
 		}
@@ -416,10 +419,8 @@ export function retestLinks(links: MethylationLink[], values: MethylationLinkVal
 		const x = residualRanks(`beta ${regionKey}`, () => missingAsMedian(beta))
 		const l = residualRanks(`domain ${regionKey}`, () => pick(region.domain))
 		const y = residualRanks(`expression ${link.gene}`, () => expression)
-		const xl = dot(x, l)
-		const yl = dot(y, l)
 		// rounding can take a perfect correlation just past 1, where Fisher's z is not a number
-		const rho = clamp((dot(x, y) - xl * yl) / Math.sqrt((1 - xl * xl) * (1 - yl * yl)))
+		const rho = clamp(partialCorrelation(dot(x, y), dot(x, l), dot(y, l)))
 		// not the link's direction; also a rho that is not a number, as with a gene that no sample here expresses
 		if (!(rho * link.rho > 0)) continue
 		const z = Math.atanh(rho) * Math.sqrt(df - 1)
@@ -437,6 +438,16 @@ export function retestLinks(links: MethylationLink[], values: MethylationLinkVal
 /** the largest share of a region's methylation values that can be missing for it to be tested, as in the scan
  * (MAX_MISSING of rust/src/linkScan.rs) */
 const maxMissing = 0.2
+
+/** The correlation of x and y, unit vectors, beside the domain l, from their dot products: NaN when the domain
+ * explains either of them whole, where only rounding would be left to correlate. As partial_correlation() of
+ * rust/src/linkScan.rs */
+function partialCorrelation(xy: number, xl: number, yl: number): number {
+	const vx = 1 - xl * xl
+	const vy = 1 - yl * yl
+	if (!(vx > 1e-9 && vy > 1e-9)) return NaN
+	return (xy - xl * yl) / Math.sqrt(vx * vy)
+}
 
 /** a correlation inside (-1, 1), where Fisher's z is finite; NaN stays NaN */
 function clamp(rho: number): number {

@@ -41,6 +41,7 @@
 // Output, JSON on stdout: {samples, df, pairs, null_pairs, rho_threshold, null_at_threshold, fdr, links: [...],
 // seconds, peak_memory_mb}, or {error}. rho_threshold and null_at_threshold are of the negative links, with
 // rho_threshold_positive and null_at_threshold_positive for the positive ones; fdr is the larger of the two reached.
+// screen_reached: every pair of a direction that passed CANDIDATE_P is a link, so weaker pairs might be links too.
 // The negative links come first, strongest first, then the positive ones.
 
 use hdf5::File;
@@ -338,7 +339,7 @@ fn scan(p: &Value) -> Result<Value, String> {
                     let f = pair_feature[k] as usize;
                     let Some(y) = feature_res[f].as_ref() else { continue };
                     let yl = dot(y, l);
-                    let rho = (dot(&x, y) - xl * yl) / ((1.0 - xl * xl) * (1.0 - yl * yl)).sqrt();
+                    let rho = partial_correlation(dot(&x, y), xl, yl);
                     if !rho.is_finite() {
                         continue;
                     }
@@ -393,7 +394,7 @@ fn scan(p: &Value) -> Result<Value, String> {
                 }
                 let l = bin_res[bin[*r] as usize].as_ref().unwrap();
                 let yl = dot(y, l);
-                let rho = (dot(x, y) - xl * yl) / ((1.0 - xl * xl) * (1.0 - yl * yl)).sqrt();
+                let rho = partial_correlation(dot(x, y), *xl, yl);
                 if rho.is_finite() {
                     count += 1;
                     if want_negative && rho <= candidate_rho {
@@ -431,6 +432,10 @@ fn scan(p: &Value) -> Result<Value, String> {
         called_at_fdr(&strengths(&negative), &null_negative, out.tested, null_pairs, fdr);
     let (called_positive, null_at_positive, fdr_positive) =
         called_at_fdr(&strengths(&positive), &null_positive, out.tested, null_pairs, fdr);
+    /* every candidate of a direction is a link: its threshold stopped at the candidates' P, and weaker pairs might be
+    links too. ponytail: the screen keeps memory to the candidates; keep every correlation if this is reached */
+    let screen_reached = (called_negative > 0 && called_negative == negative.len())
+        || (called_positive > 0 && called_positive == positive.len());
     negative.truncate(called_negative);
     positive.truncate(called_positive);
     let (rho_threshold, rho_threshold_positive) = (negative.last().map(|c| c.rho), positive.last().map(|c| c.rho));
@@ -536,7 +541,8 @@ fn scan(p: &Value) -> Result<Value, String> {
         .collect();
     let mut result = json!({
         "samples": n, "df": df, "pairs": out.tested, "null_pairs": null_pairs,
-        "rho_threshold": rho_threshold, "null_at_threshold": null_at, "fdr": fdr_at, "links": links
+        "rho_threshold": rho_threshold, "null_at_threshold": null_at, "fdr": fdr_at, "links": links,
+        "screen_reached": screen_reached
     });
     if let Some(column) = class_column {
         result["feature_class_column"] = json!({"label": column[0], "tooltip": column[1]});
@@ -676,6 +682,16 @@ fn unit(mut v: Vec<f64>) -> Option<Vec<f64>> {
         *x /= norm;
     }
     Some(v)
+}
+
+/// The correlation of x and y, unit vectors, beside the domain l, from their dot products: NaN when the domain
+/// explains either of them whole, where only rounding would be left to correlate
+fn partial_correlation(xy: f64, xl: f64, yl: f64) -> f64 {
+    let (vx, vy) = (1.0 - xl * xl, 1.0 - yl * yl);
+    if !(vx > 1e-9 && vy > 1e-9) {
+        return f64::NAN;
+    }
+    (xy - xl * yl) / (vx * vy).sqrt()
 }
 
 /// four sums side by side, which the compiler turns into vector instructions; a single running sum it may not reorder
@@ -842,6 +858,13 @@ mod tests {
         let design = DMatrix::from_fn(6, 3, |i, j| [1.0, group[i], cov[i]][j]);
         let y: Vec<f64> = (0..6).map(|i| 1.0 + 2.0 * group[i] + 3.0 * cov[i]).collect();
         assert!((group_effect(&y, &design).0 - 2.0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn no_correlation_beside_a_domain_that_explains_a_value_whole() {
+        assert!(partial_correlation(0.3, 1.0 - 1e-15, 0.2).is_nan());
+        assert!(partial_correlation(0.3, 0.2, -1.0).is_nan());
+        assert!((partial_correlation(0.5, 0.0, 0.0) - 0.5).abs() < 1e-12);
     }
 
     #[test]

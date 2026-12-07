@@ -951,7 +951,8 @@ export function scanText(
 ): string {
 	const found =
 		`${all.toLocaleString()} links to ${linkedTo}, at a false-discovery rate of ` +
-		`${Math.round(scan.fdr * 100)}% (${scan.pairs.toLocaleString()} pairs tested)`
+		`${Math.round(scan.fdr * 100)}% (${scan.pairs.toLocaleString()} pairs tested)` +
+		(scan.screenReached ? '; every pair with P < 0.001 is one, and weaker pairs might be links too' : '')
 	if (!scan.groups) return `New scan in ${scan.samples} samples: ${found}.`
 	const [a, b] = scan.groups
 	const carry = links.filter(l => l.higherIn).length

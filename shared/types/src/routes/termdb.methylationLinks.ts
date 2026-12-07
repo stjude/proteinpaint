@@ -124,6 +124,9 @@ export type MethylationLinksResponse =
 				pairs: number
 				/** the share of the links expected by chance, estimated from pairs that cannot be links */
 				fdr: number
+				/** set when every pair of a direction that passed the scan's first screen (P < 0.001) is a link: the
+				 * threshold stopped at the screen, and weaker pairs might be links too */
+				screenReached?: boolean
 				/** set when the links say what their feature is (featureClass): the column that shows it */
 				featureClass?: { label: string; tooltip: string }
 				/** with two groups: each with its samples among those scanned */

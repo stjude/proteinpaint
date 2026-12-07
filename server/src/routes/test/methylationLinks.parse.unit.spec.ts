@@ -30,6 +30,7 @@ Tests:
 	retestLinks() does not test a region with too many missing values, as the scan
 	retestLinks() keeps a perfect correlation
 	retestLinks() does not test a region whose domain the covariates explain whole, as the scan
+	retestLinks() gives no link for a methylation and an expression that the domain explains whole
 	parseExpressionLinks() reads a file with Windows line ends
 	mostDifferentGroup() names the group in which a link's feature differs by the most
 */
@@ -496,5 +497,28 @@ tape('retestLinks() does not test a region whose domain the covariates explain w
 	const all = values.samples.map((_, i) => i)
 	test.equal(retestLinks([testLinks[0]], values, all).length, 1, 'should give the link with its own domain')
 	test.deepEqual(retestLinks([testLinks[0]], explained, all), [], 'should not give it with that domain')
+	test.end()
+})
+
+tape('retestLinks() gives no link for a methylation and an expression that the domain explains whole', test => {
+	// both rank as the domain: beside it only rounding is left, which once gave a link of rho -0.79 here
+	let seed = 2
+	const random = () => (seed = (seed * 16807) % 2147483647) / 2147483647
+	const domain = Array.from({ length: 30 }, random)
+	const explained = {
+		samples: domain.map((_, i) => `s${i}`),
+		covariates: [{ name: 'c', values: domain.map(random) }],
+		regions: { 'chr1:1-2': { beta: domain.map(d => d / 2), domain } },
+		expression: { G: domain.map(d => -d * 3) }
+	}
+	test.deepEqual(
+		retestLinks(
+			[link('chr1', 1, 2, 'G'), { ...link('chr1', 1, 2, 'G'), rho: 0.5 }],
+			explained,
+			domain.map((_, i) => i)
+		),
+		[],
+		'should give neither a negative nor a positive link'
+	)
 	test.end()
 })
