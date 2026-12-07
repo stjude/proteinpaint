@@ -1,7 +1,7 @@
 import tape from 'tape'
 import * as d3s from 'd3-selection'
 import { detectLst, detectOne, detectZero, whenHidden, whenVisible, detectGte } from '../../test/test.helpers'
-import { runproteinpaint } from '../../test/front.helpers.js'
+import { runproteinpaint, withServerDataset } from '../../test/front.helpers.js'
 import {
 	getHolder,
 	findSingletonMutationTestClick,
@@ -12,6 +12,9 @@ import {
 	testSubtkSampleSummaryIsSmaller,
 	testLegend
 } from './mds3.helpers.js'
+
+// the ClinVar tests are skipped against a server without that dataset, such as a GDC server image
+const clinvarTape = withServerDataset(tape, 'hg38', 'ClinVar')
 
 /**************
  tests both GDC and clinvar
@@ -285,7 +288,7 @@ tape('geneSearch4GDCmds3 hardcodeCnvOnly', async test => {
 	}
 })
 
-tape('Clinvar - gene kras', test => {
+clinvarTape('Clinvar - gene kras', test => {
 	test.timeoutAfter(3000)
 	const holder = getHolder()
 
@@ -383,7 +386,7 @@ tape('GDC - mclass filtering', test => {
 		await testMclassFiltering(test, tk, bb, holder)
 	}
 })
-tape('Clinvar - mclass filtering', test => {
+clinvarTape('Clinvar - mclass filtering', test => {
 	const holder = getHolder()
 	runproteinpaint({
 		holder,
