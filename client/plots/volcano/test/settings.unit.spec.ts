@@ -339,14 +339,13 @@ tape('control inputs by data type', test => {
 tape('getPlotConfig() by data type', async test => {
 	const app: any = { vocabApi: { termdbConfig: { queries: { singleCell: { DEgenes: { termId: 'cluster' } } } } } }
 	const samplelst = { groups: groupsOf(3, 3) }
-	for (const termType of [tt.GENE_EXPRESSION, tt.DNA_METHYLATION]) {
+	// splicing too, as its leafcutter test adjusts for the confounders
+	for (const termType of [tt.GENE_EXPRESSION, tt.DNA_METHYLATION, tt.JUNCTION]) {
 		const c: any = await getPlotConfig({ termType, samplelst }, app)
 		test.deepEqual(c.confounderTws, [], `${termType} starts with no confounder`)
 		test.deepEqual(c.samplelst, samplelst, `${termType} keeps its groups`)
 		test.equal(c.sample, undefined, `${termType} names no single-cell sample`)
 	}
-	const ds: any = await getPlotConfig({ termType: tt.JUNCTION, samplelst }, app)
-	test.equal(ds.confounderTws, undefined, 'splicing has no confounder list')
 	const scct: any = await getPlotConfig({ termType: tt.SINGLECELL_CELLTYPE, sample: 's1' }, app)
 	test.deepEqual(
 		[scct.sample, scct.termId, scct.categoryName, scct.confounderTws],

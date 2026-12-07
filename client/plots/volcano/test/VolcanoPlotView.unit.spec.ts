@@ -141,8 +141,8 @@ tape('renderUserActions(): dna methylation', test => {
 tape('renderUserActions(): splicing, single-cell cell type and proteome', test => {
 	test.deepEqual(
 		renderActions(getView(tt.JUNCTION), {}, { statsData: sigStats('clusters', 4) }),
-		[{ caption: '4 significant clusters:' }, 'Show p-value table'],
-		'should offer splicing the p-value table'
+		['Confounding factors', { caption: '4 significant clusters:' }, 'Show p-value table'],
+		'should offer splicing the confounders and the p-value table'
 	)
 	test.deepEqual(
 		renderActions(
