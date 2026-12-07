@@ -1,9 +1,11 @@
 import tape from 'tape'
+import { select } from 'd3-selection'
 import {
 	SearchResultHandler as GeneHandler,
 	getDatasetFlags,
 	hasAnyGeneAction,
 	includeResult,
+	summaryWithTerm2Config,
 	variantCategoryLabel,
 	variantDtCandidates,
 	type GeneRow
@@ -129,6 +131,60 @@ tape('splice junction button launches the junction view at the gene coordinate',
 	let launched: any
 	await action.run(h, { launcher: { launchJunctionView: c => (launched = c) } } as any, geneRow({ junction: true }))
 	t.deepEqual(launched, coord)
+	t.end()
+})
+
+tape('Summary on the variant row opens a menu; other rows launch at once', async t => {
+	const h = makeHandler({ allowedTermTypes: ['geneVariant', 'geneExpression'] })
+	const row = geneRow({ snvindel: true, geneExpression: true })
+	const run = async (label: string) => {
+		const cat = h.categoriesFor(row).find(c => c.label == label)!
+		const calls: string[] = []
+		const hh: any = Object.create(h)
+		hh.openSummaryMenu = async () => void calls.push('menu')
+		hh.getGeneVariantTw = async () => ({ term: {} })
+		const deps: any = { launcher: { launchPlot: async () => void calls.push('plot') } }
+		await cat.actions.find(a => a.label == 'Summary')!.run(hh, deps, row)
+		return calls
+	}
+	t.deepEqual(await run('SNV/indel'), ['menu'], 'variant summary opens the menu')
+	t.deepEqual(await run('Gene Expression'), ['plot'], 'expression summary launches directly')
+	t.end()
+})
+
+tape('openSummaryMenu() offers both options; Summarize launches the gene summary', async t => {
+	const h = makeHandler({ allowedTermTypes: ['geneVariant'] })
+	const holder = select(document.body).append('div')
+	const launched: any[] = []
+	const deps: any = {
+		popup: { openPicker: () => holder, showError: (e: any) => t.fail(String(e)) },
+		launcher: { launchPlot: async (c: any) => void launched.push(c) }
+	}
+	const tw = { term: { gene: 'TP53' } }
+	await h.openSummaryMenu(deps, tw)
+	t.deepEqual(
+		holder
+			.selectAll('.sja_menuoption')
+			.nodes()
+			.map((n: any) => n.textContent),
+		['Summarize this gene', 'Compare with another variable']
+	)
+	;(holder.select('[data-testid="sjpp-mass-search-summary-gene"]').node() as HTMLElement).click()
+	await Promise.resolve()
+	t.deepEqual(launched, [{ chartType: 'summary', term: tw }])
+	if (t['_ok']) holder.remove()
+	t.end()
+})
+
+tape('summaryWithTerm2Config() makes the picked term term1 and the gene term2', t => {
+	const tw = { term: { gene: 'TP53' } }
+	t.deepEqual(summaryWithTerm2Config({ id: 'sex' }, tw), {
+		chartType: 'summary',
+		term: { term: { id: 'sex' } },
+		term2: tw
+	})
+	const wrapped = { term: { id: 'sex' }, q: {} }
+	t.deepEqual(summaryWithTerm2Config(wrapped, tw).term, wrapped, 'a term wrapper is kept as is')
 	t.end()
 })
 
@@ -272,6 +328,7 @@ tape(
 		h.getGeneVariantTw = (async () => variantTw) as any
 		h.pickMethylationTerm = (async (_d: any, _g: string, _c: any, onTerm: any) => onTerm(regionTerm)) as any
 		h.launchSurvivalWithTerm2 = record('launchSurvivalWithTerm2') as any
+		h.openSummaryMenu = record('openSummaryMenu') as any
 
 		const button: any = { clicked: true }
 		const row = geneRow({ geneExpression: true, snvindel: true, dnaMethylation: true })
@@ -282,7 +339,7 @@ tape(
 		const expTw = { term: { gene: 'TP53', name: 'TP53', type: 'geneExpression' } }
 		t.deepEqual(calls[0], ['launchPlot', { chartType: 'summary', term: expTw }], 'expression summary')
 		t.deepEqual(calls[1], ['launchSurvivalWithTerm2', deps, expTw, button], 'expression survival')
-		t.deepEqual(calls[2], ['launchPlot', { chartType: 'summary', term: variantTw }], 'variant summary')
+		t.deepEqual(calls[2], ['openSummaryMenu', deps, variantTw, button], 'variant summary opens the menu')
 		t.deepEqual(calls[3], ['launchSurvivalWithTerm2', deps, variantTw, button], 'variant survival')
 		t.deepEqual(calls[4], ['launchGenomeBrowserView', 'protein', { gene: 'TP53' }], 'protein view')
 		t.deepEqual(calls[5], ['launchGenomeBrowserView', 'genomic', { coord }], 'genome view')

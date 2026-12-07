@@ -68,6 +68,9 @@ export type GeneTermTypeDef = {
 		onTerm: (tw: any) => Promise<void>,
 		button?: HTMLElement
 	) => Promise<void>
+	/** the Summary button opens a menu (summarize this gene, or compare it with another variable) instead of
+	 * launching at once. Only for a term type with a meaningful overlay of a dictionary variable. */
+	summaryMenu?: boolean
 	/** buttons that are not plots of the term, e.g. genome browser views */
 	extraActions?: Array<GeneActionDef & { enabled: (flags: DatasetFlags) => boolean }>
 }
@@ -77,8 +80,15 @@ export type GenePlotTypeDef = {
 	id: 'summary' | 'survival'
 	label: string
 	enabled: (flags: DatasetFlags) => boolean
-	/** `tw` is the gene's term wrapper from a GeneTermTypeDef */
-	launch: (handler: SearchResultHandler, deps: HandlerDeps, tw: any, button?: HTMLElement) => Promise<void>
+	/** `tw` is the gene's term wrapper from a GeneTermTypeDef. `opts.menu`: the term type asks for a menu of
+	 * ways to launch the plot (see GeneTermTypeDef.summaryMenu); only the summary plot has one. */
+	launch: (
+		handler: SearchResultHandler,
+		deps: HandlerDeps,
+		tw: any,
+		button?: HTMLElement,
+		opts?: { menu?: boolean }
+	) => Promise<void>
 }
 
 /** The row of buttons of one term type after the dataset gates are applied */
@@ -101,7 +111,8 @@ const PLOT_TYPES: GenePlotTypeDef[] = [
 		id: 'summary',
 		label: 'Summary',
 		enabled: () => true,
-		launch: (_h, d, tw) => d.launcher.launchPlot({ chartType: 'summary', term: tw })
+		launch: (h, d, tw, button, opts) =>
+			opts?.menu ? h.openSummaryMenu(d, tw, button) : d.launcher.launchPlot({ chartType: 'summary', term: tw })
 	},
 	{
 		id: 'survival',
@@ -128,6 +139,7 @@ const TERM_TYPES: GeneTermTypeDef[] = [
 		available: row => presentVariantTypes(row).length > 0,
 		// the variant term is a geneVariant term, which the dataset must allow
 		enabled: flags => flags.hasGeneVariant,
+		summaryMenu: true,
 		withTerm: async (h, d, row, onTerm) => onTerm(await h.getGeneVariantTw(d, row.gene, variantDtCandidates(row))),
 		extraActions: [
 			{
@@ -237,7 +249,8 @@ export class SearchResultHandler implements OmnisearchHandler<GeneRow> {
 					testid: gene =>
 						`sjpp-mass-search-gene-${termType.testidKey}-${plot.id == 'summary' ? '' : plot.id + '-'}${gene}`,
 					available: () => true,
-					run: (h, d, r, button) => termType.withTerm(h, d, r, tw => plot.launch(h, d, tw, button), button)
+					run: (h, d, r, button) =>
+						termType.withTerm(h, d, r, tw => plot.launch(h, d, tw, button, { menu: termType.summaryMenu }), button)
 				}))
 				return {
 					category: termType,
@@ -348,6 +361,48 @@ export class SearchResultHandler implements OmnisearchHandler<GeneRow> {
 		})
 	}
 
+	/** Summary menu under the clicked button: "Summarize this gene" launches the summary of the gene's term;
+	 * "Compare with another variable" opens the termdb tree and, once a term is picked, launches the summary with
+	 * that term as term1 and the gene's term as term2 (the overlay). */
+	async openSummaryMenu(deps: HandlerDeps, geneTw: any, button?: HTMLElement) {
+		// no extra spacing: the menu is just its two options (openPicker's default margin is for wider pickers)
+		const holder = deps.popup.openPicker(undefined, button).style('margin', '0px')
+		const option = (label: string, testid: string, onClick: () => Promise<void>) =>
+			holder
+				.append('div')
+				.attr('class', 'sja_menuoption')
+				.attr('data-testid', testid)
+				.style('cursor', 'pointer')
+				.text(label)
+				.on('click', () => onClick().catch(e => deps.popup.showError(e, button)))
+		option('Summarize this gene', 'sjpp-mass-search-summary-gene', () =>
+			deps.launcher.launchPlot({ chartType: 'summary', term: geneTw })
+		)
+		option('Compare with another variable', 'sjpp-mass-search-summary-compare', () =>
+			this.launchSummaryWithTerm2(deps, geneTw, button)
+		)
+	}
+
+	/** Summary with `term2` (the gene's term) as the overlay. The user picks term1 in the termdb tree, which opens
+	 * under the clicked `button` (same pattern as launchSurvivalWithTerm2). */
+	async launchSummaryWithTerm2(deps: HandlerDeps, term2: any, button?: HTMLElement) {
+		const { app, popup } = deps
+		popup.tip.clear()
+		popup.tip.showunder(button || popup.inputNode)
+		const termdb = await import('../../../termdb/app')
+		termdb.appInit({
+			vocabApi: app.vocabApi,
+			holder: popup.tip.d.append('div'),
+			state: { nav: { header_mode: 'search_only' }, tree: { usecase: { target: 'barchart', detail: 'term' } } },
+			tree: {
+				click_term: (term: any) => {
+					popup.tip.hide()
+					deps.launcher.launchPlot(summaryWithTerm2Config(term, term2))
+				}
+			}
+		})
+	}
+
 	/** The dataset's only survival term for the active cohort, or undefined when it has none or several
 	 * (termdbConfig.loneTermByType, computed by the server; the same lookup the cox regression uses). */
 	async getLoneSurvivalTerm(deps: HandlerDeps) {
@@ -429,6 +484,12 @@ export function hasAnyGeneAction(dt: Partial<GeneDataTypeAvailability> | undefin
 	return Boolean(
 		dt.geneExpression || dt.snvindel || dt.cnv || dt.svfusion || dt.genomeBrowser || dt.dnaMethylation || dt.junction
 	)
+}
+
+/** Plot config of the compare flow: the term picked in the tree (a bare term or a term wrapper) is term1, the
+ * gene's term wrapper is term2, the overlay. */
+export function summaryWithTerm2Config(picked: any, term2: any) {
+	return { chartType: 'summary', term: picked.term ? picked : { term: picked }, term2 }
 }
 
 /** Row label for the variant category, e.g. "SNV/indel/CNV/SV/fusion" or just "CNV" when that is all this
