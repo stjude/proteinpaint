@@ -5,6 +5,7 @@ import path from 'path'
 import serverconfig from '#src/serverconfig.js'
 import {
 	validateLR,
+	checkMatrixSamples,
 	isLRSummaryWithheld,
 	parseTsv,
 	parseInteractions,
@@ -382,6 +383,28 @@ const lrTerm = (source, target, featureType, feature, more = {}) => ({
 	featureType,
 	feature,
 	...more
+})
+
+tape('checkMatrixSamples(): the sample columns of a matrix file', test => {
+	const sample2groups = new Map([['S1', []], ['S2', []], ['combined', []]]) // prettier-ignore
+	const metaIds = new Set(['combined'])
+	test.doesNotThrow(
+		() => checkMatrixSamples('pathway', ['S1', 'S2'], sample2groups, metaIds),
+		'should accept the samples of the group file'
+	)
+	throwsWith(
+		test,
+		() => checkMatrixSamples('pathway', ['S1', 'S3'], sample2groups, metaIds),
+		'singleCell.LR.matrix.pathway: sample S3 is not in the group file',
+		'should reject a sample that is not in the group file'
+	)
+	throwsWith(
+		test,
+		() => checkMatrixSamples('pathway', ['S1', 'combined'], sample2groups, metaIds),
+		'singleCell.LR.matrix.pathway: sample combined is a meta result',
+		'should reject a meta result, which has no sample id'
+	)
+	test.end()
 })
 
 tape('termMatrixItem(): the row that a term names', test => {

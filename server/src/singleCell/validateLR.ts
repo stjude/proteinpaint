@@ -45,6 +45,25 @@ export const ITEM_SEPARATOR = '|'
 /** the most rows that readHDF5.py reads in a call */
 const MAX_ROWS_PER_READ = 1000
 
+/** checks the sample columns of a matrix file: each is a sample of the group file, and none is a meta result.
+A meta result has no sample id, so the terms of the matrix would give its values under the id undefined; its
+result is a summary without matrix values */
+export function checkMatrixSamples(
+	featureType: string,
+	samples: string[],
+	sample2groups: Map<string, unknown>,
+	metaIds: Set<string>
+): void {
+	for (const sample of samples) {
+		if (!sample2groups.has(sample))
+			throw new Error(`singleCell.LR.matrix.${featureType}: sample ${sample} is not in the group file`)
+		if (metaIds.has(sample))
+			throw new Error(
+				`singleCell.LR.matrix.${featureType}: sample ${sample} is a meta result, which has no matrix values`
+			)
+	}
+}
+
 /** the ids of the meta results of the single-cell data (e.g. the plot of the cells of all samples). A meta result is
 not a sample of the dataset; its ligand-receptor result is a summary over the samples */
 export function getMetaResultIds(ds: any): Set<string> {
@@ -105,11 +124,8 @@ export async function validateLR(ds: any): Promise<void> {
 			throw new Error(`singleCell.LR.matrix.${featureType}: file is not readable: ${file}`)
 		}
 		const samples = await getH5samples(fullpath)
-		for (const sample of samples) {
-			if (!sample2groups.has(sample))
-				throw new Error(`singleCell.LR.matrix.${featureType}: sample ${sample} is not in the group file`)
-			matrixSampleIds.add(ds.cohort.termdb.q.sampleName2id(sample))
-		}
+		checkMatrixSamples(featureType, samples, sample2groups, metaIds)
+		for (const sample of samples) matrixSampleIds.add(ds.cohort.termdb.q.sampleName2id(sample))
 		const items = await getH5samples(fullpath, 'item')
 		checkMatrixItems(featureType as LRFeatureType, items, group2parent, LR.interactions!)
 		LR.matrixInfo[featureType as LRFeatureType] = {
