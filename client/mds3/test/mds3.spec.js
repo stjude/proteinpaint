@@ -1,6 +1,7 @@
 import tape from 'tape'
 import * as d3s from 'd3-selection'
 import { detectLst, detectOne, detectZero, whenHidden, whenVisible, detectGte } from '../../test/test.helpers'
+import { runproteinpaint } from '../../test/front.helpers.js'
 import {
 	getHolder,
 	findSingletonMutationTestClick,
@@ -10,7 +11,7 @@ import {
 	testAllow2selectSamples,
 	testSubtkSampleSummaryIsSmaller,
 	testLegend
-} from './mds3.integration.spec'
+} from './mds3.helpers.js'
 
 /**************
  tests both GDC and clinvar
@@ -129,7 +130,7 @@ tape('GDC - RefSeq NM_005163', test => {
 		tracks: [{ type: 'mds3', dslabel: 'GDC', callbackOnRender }]
 	})
 	function callbackOnRender(tk, block) {
-		test.equal(bb.usegm.isoform, 'NM_005163', 'block.usegm.isoform="NM_005163"')
+		test.equal(block.usegm.isoform, 'NM_005163', 'block.usegm.isoform="NM_005163"')
 		test.ok(tk.skewer.rawmlst.length > 0, 'mds3 tk should have loaded many data points')
 		if (test._ok) holder.remove()
 		test.end()
