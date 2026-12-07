@@ -30,23 +30,19 @@ tape('pathwayShare()', test => {
 })
 
 tape('getMedianLabels()', test => {
-	const rows = [
-		['c1', 'B', '1', '10'],
-		['c2', 'B', '3', '30'],
-		['c3', 'B', '100', '20'],
-		['c4', 'T', '5', '6'],
-		['c5', 'T', '7', '8'],
-		['c6', 'LQ', '0', '0'],
-		['c7', 'B', 'x', '1']
-	]
+	const name2coords = new Map([
+		['B', { xs: [1, 3, 100], ys: [10, 30, 20] }],
+		['T', { xs: [5, 7], ys: [6, 8] }]
+	])
 	test.deepEqual(
-		getMedianLabels(rows, r => (r[1] == 'LQ' ? undefined : r[1]), 2, 3),
+		getMedianLabels(name2coords),
 		[
 			{ text: 'B', x: 3, y: 20 },
 			{ text: 'T', x: 6, y: 7 }
 		],
-		'should give each name at the median position of its cells, leaving out cells without a name or position'
+		'should give each name at the median position of its cells'
 	)
+	test.deepEqual(getMedianLabels(new Map()), [], 'should give no names without cells that have one')
 	test.end()
 })
 

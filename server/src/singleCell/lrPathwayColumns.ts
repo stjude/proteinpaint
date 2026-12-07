@@ -87,32 +87,17 @@ function unitKey(sample: string, group: string): string {
 	return sample + '\t' + group
 }
 
-/** the names of a color column with labelOf(), each at the median x and y of the cells that have it.
-rows: the rows of the plot file; xIndex, yIndex: the columns of the coordinates */
+/** the names to draw on a plot, each at the median x and y of the cells that have it.
+name2coords: the coordinates of the plotted cells of each name */
 export function getMedianLabels(
-	rows: string[][],
-	labelOf: (row: string[]) => string | undefined,
-	xIndex: number,
-	yIndex: number
+	name2coords: Map<string, { xs: number[]; ys: number[] }>
 ): { text: string; x: number; y: number }[] {
-	const byText = new Map<string, { xs: number[]; ys: number[] }>()
-	for (const row of rows) {
-		const text = labelOf(row)
-		if (text === undefined) continue
-		const x = Number(row[xIndex])
-		const y = Number(row[yIndex])
-		if (!Number.isFinite(x) || !Number.isFinite(y)) continue
-		let c = byText.get(text)
-		if (!c) byText.set(text, (c = { xs: [], ys: [] }))
-		c.xs.push(x)
-		c.ys.push(y)
-	}
 	const median = (values: number[]) => {
 		const v = Float64Array.from(values).sort()
 		const mid = v.length >> 1
 		return v.length % 2 ? v[mid] : (v[mid - 1] + v[mid]) / 2
 	}
-	return [...byText].map(([text, c]) => ({ text, x: median(c.xs), y: median(c.ys) }))
+	return [...name2coords].map(([text, c]) => ({ text, x: median(c.xs), y: median(c.ys) }))
 }
 
 /** adds the pathway color columns to the meta result plots. Call after validateLR() and before

@@ -31,7 +31,7 @@ import { SingleCellMetaCache } from './SingleCellMetaCache.ts'
 import { run_python } from '@sjcrh/proteinpaint-python'
 import { validatePseudobulk } from './validatePseudobulk.ts'
 import { validateLR } from './validateLR.ts'
-import { addLRPathwayColumns, getMedianLabels } from './lrPathwayColumns.ts'
+import { addLRPathwayColumns } from './lrPathwayColumns.ts'
 import type { ReqQueryAddons } from '#routes/types.js'
 import initBinConfig from '#shared/termdb.initbinconfig.js'
 
@@ -400,9 +400,6 @@ function validSampleId(sample: any): string {
 function validateDataNative(D: SingleCellData, ds: any): void {
 	// caches files contents between requests so each file is only loaded once
 	const file2Lines = {} // key: file path, value: string[]
-	// the names drawn on a plot (colorColumn.labelOf()), computed once per file: the columns of a plot that
-	// have labelOf() give the same names. key: file path
-	const file2labels = {}
 
 	D.get = async (q: TermdbSingleCellDataRequest & ReqQueryAddons) => {
 		const sampleId = validSampleId(q.sample)
@@ -457,6 +454,10 @@ function validateDataNative(D: SingleCellData, ds: any): void {
 				if (!cellId) throw new Error('cell id missing')
 				if (!Number.isFinite(x) || !Number.isFinite(y)) throw new Error('x/y not number')
 				const cell: Cell = { cellId, x, y, category }
+				// the name of the cell's group, to draw on the plot (e.g. for a pathway column). The plots route
+				// places each name at the median of the cells it plots
+				const label = colorColumn?.labelOf?.(l)
+				if (label !== undefined) cell.label = label
 
 				if (checkGeneExpMap) {
 					if (geneExpMap[cellId] !== undefined) {
@@ -468,23 +469,13 @@ function validateDataNative(D: SingleCellData, ds: any): void {
 				} else noExpCells.push(cell)
 			}
 
-			if (colorColumn?.labelOf && !file2labels[tsvfile]) {
-				file2labels[tsvfile] = getMedianLabels(
-					file2Lines[tsvfile],
-					colorColumn.labelOf,
-					plot.coordsColumns.x,
-					plot.coordsColumns.y
-				)
-			}
-
 			plots.push({
 				name: plot.name,
 				expCells,
 				noExpCells,
 				colorColumns: plot.colorColumns.map(c => c.name),
 				colorBy: colorColumn?.name,
-				colorMap: colorColumn?.colorMap,
-				...(colorColumn?.labelOf ? { labels: file2labels[tsvfile] } : {})
+				colorMap: colorColumn?.colorMap
 			})
 		}
 		if (plots.length == 0) {

@@ -438,38 +438,64 @@ tape('termdb/singleCell/plots: gene expression values follow the "Scale values" 
 })
 
 tape(
-	'termdb/singleCell/plots: the names of a color column are returned with the cells, below the canvas cutoff',
+	'termdb/singleCell/plots: names are at the median of the plotted cells, and returned with the cells',
 	async test => {
 		await ensureOpenAuth()
-		const labels = [{ text: 'B cells', x: 3, y: 4 }]
-		const ds = {
+		// B cells of two samples, T cells of S2 only, and a cell without a name
+		const expCells = [
+			{ cellId: 'c1', category: 'A', x: 1, y: 10, label: 'B cells' },
+			{ cellId: 'c2', category: 'A', x: 3, y: 30, label: 'B cells' },
+			{ cellId: 'c3', category: 'A', x: 100, y: 20, label: 'B cells' },
+			{ cellId: 'c4', category: 'A', x: 5, y: 6, label: 'T cells' },
+			{ cellId: 'c5', category: 'A', x: 50, y: 50 }
+		]
+		const cell2sample = new Map([['c1', 'S1'], ['c2', 'S1'], ['c3', 'S2'], ['c4', 'S2'], ['c5', 'S1']]) // prettier-ignore
+		const ds = (filtered: string[]) => ({
 			cohort: { termdb: {} },
 			queries: {
 				singleCell: {
 					data: {
-						get: async () => ({
-							plots: [{ expCells: [{ cellId: 'cell1', category: 'A', x: 1, y: 2 }], noExpCells: [], labels }]
-						})
+						get: async () => ({ plots: [{ expCells, noExpCells: [] }] }),
+						metaIdMap: new Map([['combined', cell2sample]])
 					},
-					samples: { getFilteredSingleCellSamples: async () => new Set<string>() },
+					samples: { getFilteredSingleCellSamples: async () => new Set<string>(filtered) },
 					terms: [{ name: 'cellType', values: { A: { color: '#111111' } } }]
 				}
 			}
+		})
+		const run = async (filtered: string[]) => {
+			const handler = init({ genomes: { hg38: { datasets: { testds: ds(filtered) } } } })
+			const { response, res } = makeRes(test)
+			const query = {
+				genome: 'hg38',
+				dslabel: 'testds',
+				singleCellPlot: { name: 'plotA', sample: { sID: 'combined', isMetaResult: true } },
+				canvasSettings: { cutoff: 1000 },
+				...(filtered.length ? { filter: { type: 'tvslst', in: true, join: '', lst: [{}] } } : {}),
+				colorTW: { term: { type: SINGLECELL_CELLTYPE, name: 'cellType', values: { A: { color: '#111111' } } }, q: {} }
+			}
+			await handler({ query } as any, res as any)
+			return response.payload?.result?.Default
 		}
-		const handler = init({ genomes: { hg38: { datasets: { testds: ds } } } })
-		const { response, res } = makeRes(test)
-		const query = {
-			genome: 'hg38',
-			dslabel: 'testds',
-			singleCellPlot: { name: 'plotA', sample: { sID: 'S1' } },
-			canvasSettings: { cutoff: 1000 },
-			colorTW: { term: { type: SINGLECELL_CELLTYPE, name: 'cellType', values: { A: { color: '#111111' } } }, q: {} }
-		}
-		await handler({ query } as any, res as any)
-		const re = response.payload?.result?.Default
-		test.equal(re?.samples?.length, 1, 'should return the cells below the cutoff')
-		test.deepEqual(re?.labels, labels, 'should return the names with the cells, in the coordinates of the cells')
-		test.equal(re?.colorDomain, undefined, 'should return no color scale for a column that is not a pathway')
+		const all = await run([])
+		test.equal(all?.samples?.length, 5, 'should return the cells below the cutoff')
+		test.deepEqual(
+			all?.labels,
+			[
+				{ text: 'B cells', x: 3, y: 20 },
+				{ text: 'T cells', x: 5, y: 6 }
+			],
+			'should return each name at the median of its cells, in the coordinates of the cells'
+		)
+		test.equal(all?.colorDomain, undefined, 'should return no color scale for a column that is not a pathway')
+
+		const s1 = await run(['S1'])
+		test.equal(s1?.samples?.length, 3, 'should plot only the cells of the samples of the cohort filter')
+		test.deepEqual(
+			s1?.labels,
+			[{ text: 'B cells', x: 2, y: 20 }],
+			'should place a name at the median of the plotted cells only, and give no name to a group without a plotted cell'
+		)
 		test.end()
 	}
 )
