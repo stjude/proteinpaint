@@ -1,7 +1,9 @@
-import tape from 'tape'
-import { getRunPp } from '../../test/front.helpers.js'
+import _tape from 'tape'
+import { getRunPp, withServerDebugMode } from '../../test/front.helpers.js'
 import { getCnv_categorical, getGdcDiseaseGroupsetting, getGenesetMutTw } from '../../test/testdata/data.ts'
 import { testViolinByCount, testSurvivalByCount, testScatter } from './helpers.spec'
+
+const tape = withServerDebugMode(_tape)
 
 /**********************
 Tests for summary plots (barchart, violin, boxplot) in GDC
