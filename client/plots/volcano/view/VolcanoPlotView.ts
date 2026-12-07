@@ -580,7 +580,7 @@ export class VolcanoPlotView {
 	/** The hover table of several dots: the columns that name a row, the plotted effect size, and the
 	 * p-value that the y axis plots */
 	private buildMultiHitTable(dots: DataPointEntry[]): { columns: any[]; rows: any[] } {
-		const idColumns = this.handler.getIdColumns(this.settings)
+		const idColumns = this.handler.getIdColumns(this.settings, this.interactions.app.vocabApi.termdbConfig)
 		// must match the column header, or the header names one number and the cell holds another
 		const effect = getPlottedEffect(this.handler, this.settings)
 		// a single p (DAP's FDR, a scan's p) lives in original_p_value whatever the p-value type says
@@ -635,7 +635,11 @@ export class VolcanoPlotView {
 							: [])
 				  ]
 		}
-		const run = { settings: this.settings, scan: this.viewData.scan }
+		const run = {
+			settings: this.settings,
+			scan: this.viewData.scan,
+			termdbConfig: this.interactions.app.vocabApi.termdbConfig
+		}
 		for (const [label, value] of this.handler.getTooltipRows(d, run, shared)) addTooltipRow(table, label, value)
 	}
 }

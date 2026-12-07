@@ -4,6 +4,45 @@ All notable changes to this project will be documented in this file.
 
 ## Unreleased
 
+Features:
+- Differential cell-cell communication: two sample groups of the groups tab can be compared by a rank-sum test of each ligand-receptor feature (an interaction, a pathway, or the totals) between the cell groups of a sample, on a dataset with ligand-receptor matrices (ds.queries.singleCell.LR). The volcano has controls for the feature type, the level of the cell groups, the sender and the receiver, and a dot opens the violin or box plot of its feature by the two groups
+- Cell-cell communication variables: the variable search has a "Cell-Cell Communication" tab on a dataset with ligand-receptor matrices (ds.queries.singleCell.LR). A sender, a receiver and a feature type list the pathways, interactions or totals between the two cell groups, with the number of samples in which each is detected, and choosing one makes a variable for summary, scatter and survival plots, the sample matrix, the facet table, regression, data download and filters
+- Sample view shows a tile for each term collection of a dataset, numeric or categorical, in place of the mutation signature tile
+- Mass nav: the user tab of a dataset that requires authorization is labeled ACCESS/SESSION, so that it names the session options, and its middle row shows the access of the user: the phrase from the dataset, or the sign-in status. A dataset no longer sets the rows of this tab
+
+
+## 2.233.0
+
+General:
+- Server: updated the token signing and verification options
+
+Features:
+- New ligandReceptor term type: a cell-cell communication value of each sample for a pair of cell groups (an interaction, a pathway, or the number or sum over all interactions), read from the matrix files of ds.queries.singleCell.LR. It works in summary, scatter and survival plots and in filters when set in the plot state; it is not in the term search yet
+- DMR scan: the confounding factors of the differential methylation volcano now apply to the scan, for a dataset with a CpG matrix of read counts; the model, the Δβ and the region view are adjusted for them, and a sample with no value of a factor is left out
+- Methylation and expression by isoform: the isoform differential expression now runs the Wilcoxon test, which is faster than edgeR on large groups; a dataset's preferred method for transcripts still applies
+
+Fixes:
+- Differential expression: the Wilcoxon method now applies the CPM cutoff, as edgeR and limma do, so it no longer reports genes or transcripts below it
+- Groups tab: on a dataset with patients and samples, a group whose filter joins a patient-level variable and a sample-level one, such as a translocation and gene expression, showed 0 samples and was left out of a new variable; its samples are now counted
+
+DevOps:
+- Run the Merge Change Log workflow on a push that changes release.txt
+
+
+## 2.232.0
+
+General:
+- The serverconfig.jwt option and the runpp({jwt}) argument are no longer supported: the server stops at startup when serverconfig.jwt is set, and runpp() throws for a jwt argument
+- A dsCredentials '*' entry is no longer the default credential of the datasets that do not match another key, and must have only a '*' route with jwt, forbidden, or open credentials that use the default header key, otherwise the server stops at startup
+
+Features:
+- Cell-cell communication: for a dataset with ligand-receptor results of single-cell RNA-seq samples (queries.singleCell.LR, e.g. from CellChat), a chord plot of a sample shows the significant interactions between its cell groups, by lineage or by subtype, with pathway and signaling filters and a table of the interactions of each sender and receiver pair. It opens from the "Cell-cell communication" button of the single-cell app and from a tile of the same name in sample view
+- Sunburst: allow to adjust the number of rings shown on sunburst
+- Server: a dsCredentials '*' entry is a server-wide credential that every request except the login routes must meet, with the embedder token from runpp({getDatasetAccessToken}) or an active dataset session, see server/src/auth/README.md; it replaces the serverconfig.jwt option
+
+
+## 2.231.0
+
 General:
 - GRIN2: the grin2 binary also writes the table of every gene beside the cached result; cached GRIN2 results recompute once
 
@@ -13,12 +52,24 @@ Features:
 - The methylation track shows each sample's isoform share of the gene (its top 5 isoforms and the rest) next to its expression
 - The methylation track's statistics are two rows: mean β of each group with the gap between them shaded by direction, and the correlation with the gene's expression, within the groups when there are groups (each group's ρ pooled), faded where not significant
 - The methylation track draws the DMRs of a two-group scan at their genomic length in a row under the heatmap, colored by direction, and cuts long column labels to fit with the whole label on hover
+- Sunburst: selected wedges can be explored together or compared as groups of one or more wedges, regrouped by dragging, and saved as a custom variable,
+- Sunburst and custome variable share the same menu of available data and analyses
+- Methylation track: with two groups, the isoforms shown are those whose share of the gene differs the most between the groups, each with a Wilcoxon q (BH across the isoforms), and each has a gene-model row with a violin of its share per group
+- Methylation track: a variable chosen in the track's menu annotates the samples as a column beside the heatmap and can sort them
+- Methylation track: DMRs are shaded by the size of their Δβ, and the legend shows only the directions of the DMRs in view
+- Methylation track: a group with fewer than 5 samples whose isoforms reach 1 TPM shows no isoform shares, and the legend says why; a sample under 1 TPM is a pale row of the share column
+- Methylation track: an isoform's name can be selected and copied
+- Splice junction track: with two groups, its own or those of the methylation track, each junction's share of its gene's junction reads is compared by a Wilcoxon test, BH-adjusted over the junctions of the locus the browser was opened on, and the legend explains the test in plain language
+- Splice junction track: Details of a tested junction opens a violin of its share of the gene's junction reads beside the one of its read count
+- Genome browser: "Export SVG with legend" in the More menu draws the block's legend under the tracks as SVG text and shapes
+- Sample view: a Mutation signature tile, for a dataset with a mutation signature term collection such as ASH, shows the signature values of the sample as horizontal bars, the most abundant on top; expanded, it lists every signature with its full name left of its bar, its share of the sum, and those of value 0
 
 Fixes:
 - GRIN2: the top-genes table no longer shows a "GRIN2 top genes" label wherever the mouse hovers over it
 - GRIN2: the top-genes table's "Restore row order" button is now "Reset table"; it appears when the table is sorted or filtered and clears both
 - Barchart: hiding an overlay value from the bar click menu no longer shows an error, including for a term collection overlay
 - do not call renderGSEA() when the subtab is hidden
+- Custom variable menu: a row of the available data that only one group has data for no longer opens a plot; the samples with DNA methylation data of each group are counted in every element class, not only in the default one, so a group whose samples have methylation data in another class no longer shows 0; Differential DNA Methylation Analysis" is offered only when both groups have samples with methylation data
 
 
 ## 2.230.0

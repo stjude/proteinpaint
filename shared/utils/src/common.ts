@@ -24,6 +24,7 @@ export class TermTypeGroups {
 	static GENE_DEPENDENCY = 'Gene Dependency'
 	static GENE_EXPRESSION = 'Gene Expression'
 	static ISOFORM_EXPRESSION = 'Isoform Expression'
+	static LIGAND_RECEPTOR = 'Cell-Cell Communication'
 	static GSEA = 'GSEA'
 	static METABOLITE_INTENSITY = 'Metabolite Intensity'
 	static PROTEOME_ABUNDANCE = 'Proteome Abundance'
@@ -683,6 +684,22 @@ morigin[morigingermlinenonpathogenic] = {
 	desc: 'A constitutional variant with non-pathogenic allele.',
 	legend: germlinelegend,
 	hidden: true
+}
+
+/** the codes and the texts of a germline variant origin, as bulk.ts reads the origin of an event */
+const germlineOrigins = new Set([
+	'g',
+	'germline',
+	'gp',
+	'germline pathogenic',
+	'gnp',
+	'germline nonpathogenic',
+	'germline non-pathogenic'
+])
+
+/** whether the origin of a variant, a code of morigin (G, GP, GNP) or its text, such as germline, is germline */
+export function isGermlineOrigin(origin: unknown): boolean {
+	return typeof origin == 'string' && germlineOrigins.has(origin.trim().toLowerCase())
 }
 
 export const tkt = {
@@ -1518,6 +1535,29 @@ export function string2pos(s, genome, donotextend) {
 	return null
 }
 
+/* the coordinate typed for the allowCoord option of addGeneSearchbox() in client/dom/genesearch.ts,
+chr:start-stop or chr:pos, as {chr, start, stop} that are 1-based and inclusive as typed, so
+chr:pos gives start = stop = pos. Whitespace may stand in for the colon or the dash, and commas
+in a position are ignored. Returns undefined for anything else, including a bare chromosome
+name, or a position with a sign or a doubled dash.
+
+Not string2pos() above, which is for the genome browser: it widens a single position to 400bp, and
+maps a bare chromosome name to its middle, neither of which is the region typed. */
+export function string2exactCoord(v: string, genome: { chrlookup: { [name: string]: { name: string; len: number } } }) {
+	/* matched whole, so that a stray character fails the input rather than being skipped. The
+	chromosome name is lazy, so that one with a colon of its own still leaves the last one as
+	the separator */
+	const match = /^(\S+?)(?:\s*:\s*|\s+)(\d+)(?:(?:\s*-\s*|\s+)(\d+))?$/.exec(v.replace(/,/g, '').trim())
+	if (!match) return
+	const [, chrName, startStr, stopStr] = match
+	const start = Number(startStr)
+	const stop = stopStr === undefined ? start : Number(stopStr)
+	// invalidcoord() takes a 0-based start, so the start typed is moved back by one, which leaves a
+	// start just past the stop to be rejected here
+	if (start < 1 || start > stop || invalidcoord(genome, chrName, start - 1, stop)) return
+	return { chr: genome.chrlookup[chrName.toUpperCase()].name, start, stop }
+}
+
 /////////////// splice junction event types
 export const JT_na = 'na'
 export const JT_canonical = 'canonical'
@@ -1527,6 +1567,8 @@ export const JT_a5ss = 'a5ss'
 export const JT_a3ss = 'a3ss'
 export const JT_mxe = 'mxe' // mutually exclusive exon
 export const JT_ir = 'IR' // intron retention, of the intron between the two ends of the junction
+/** the measure of a junction term whose value is the junction's share of its gene's junction reads (JunctionTerm.measure) */
+export const junctionShareMeasure = 'share'
 /* name: a single word, so that a type label does not wrap
 desc: the definition, shown on clicking the type in the junction track legend */
 export const JTypes = {

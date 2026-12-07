@@ -1,7 +1,7 @@
 import { getBin, dictionaryNumericTypes, dtTermTypes, isNonDictionaryType } from '#shared/terms.js'
 import { TermTypes } from '#types'
 import { validateTermCollectionTvs, getTvsDenominators } from '#shared/filter.js'
-import { getSnpData, getData, getAnnotationSampleMapping } from './termdb.matrix.js'
+import { getSnpData, getData, getAnnotationSampleMapping, getSqlAnnotationSampleMapping } from './termdb.matrix.js'
 import { filterByItem, tvsUsesMafFilter } from './mds3.init.js'
 import { sql } from './sql.ts'
 
@@ -90,6 +90,8 @@ export async function getFilterCTEs(filter, ds, sampleMapping, sampleTypes, CTEn
 			f = await get_junction(item.tvs, CTEname_i, ds, sampleMapping, sampleTypes)
 		} else if (item.tvs.term.type == TermTypes.PSEUDOBULK) {
 			f = await get_pseudobulk(item.tvs, CTEname_i, ds, sampleMapping, sampleTypes)
+		} else if (item.tvs.term.type == TermTypes.LIGAND_RECEPTOR) {
+			f = await get_ligandReceptor(item.tvs, CTEname_i, ds, sampleMapping, sampleTypes)
 		} else if (dtTermTypes.has(item.tvs.term.type)) {
 			f = await get_dtTerm(item.tvs, CTEname_i, ds, sampleMapping, sampleTypes)
 		} else if (item.tvs.term.type == 'categorical') {
@@ -176,7 +178,8 @@ function get_categorical(tvs, CTEname, ds, sampleMapping, sampleTypes) {
 		tvs.values.map(i => i.key),
 		{ allowEmpty: true }
 	)})`
-	query = mayMapSamples(query, { term: tvs.term }, ds, sampleMapping, sampleTypes)
+	const annotated = () => sql`SELECT sample FROM anno_categorical WHERE term_id = ${tvs.term.id}`
+	query = mayMapSamples(query, { term: tvs.term }, ds, sampleMapping, sampleTypes, annotated)
 	return { CTEs: [toCTE(CTEname, query)], CTEname }
 }
 
@@ -190,7 +193,8 @@ function get_survival(tvs, CTEname, ds, sampleMapping, sampleTypes) {
 		{ allowEmpty: true }
 	)})`
 
-	query = mayMapSamples(query, { term: tvs.term }, ds, sampleMapping, sampleTypes)
+	const annotated = () => sql`SELECT sample FROM survival WHERE term_id = ${tvs.term.id}`
+	query = mayMapSamples(query, { term: tvs.term }, ds, sampleMapping, sampleTypes, annotated)
 	return { CTEs: [toCTE(CTEname, query)], CTEname }
 }
 
@@ -379,7 +383,8 @@ async function get_termCollection_nonDict_fraction(tvs, CTEname, ds, sampleMappi
 
 	if (!samplenames.length) return emptyFilterResult(CTEname, sampleMapping, ds, sampleTypes)
 	let query = sampleIdsQuery(samplenames)
-	query = mayMapSamples(query, { term: tvs.term }, ds, sampleMapping, sampleTypes)
+	const annotated = () => sampleIdsQuery(Object.keys(sampleValues))
+	query = mayMapSamples(query, { term: tvs.term }, ds, sampleMapping, sampleTypes, annotated)
 	return { CTEs: [toCTE(CTEname, query)], CTEname }
 }
 
@@ -400,10 +405,12 @@ async function get_termCollection(tvs, CTEname, ds, sampleMapping, sampleTypes) 
 	const tw = { $id, term: tvs.term, q: {} }
 	const data = await getData({ terms: [tw] }, ds)
 	const samplenames = []
+	const annotatedSamples = [] // the samples that have values of the collection
 	if (!data.samples) return emptyFilterResult(CTEname, sampleMapping, ds, sampleTypes)
 	for (const [key, value] of Object.entries(data.samples)) {
 		const sampleEntry = value[$id]
 		if (!sampleEntry) continue
+		annotatedSamples.push(key)
 		const sampleValues = sampleEntry.value
 		if (!sampleValues || typeof sampleValues !== 'object') continue
 
@@ -440,7 +447,8 @@ async function get_termCollection(tvs, CTEname, ds, sampleMapping, sampleTypes) 
 	// no matching sample, e.g. none has a computable value: an empty IN () is invalid sql
 	if (!samplenames.length) return emptyFilterResult(CTEname, sampleMapping, ds, sampleTypes)
 	let query = sampleIdsQuery(samplenames)
-	query = mayMapSamples(query, { term: tvs.term }, ds, sampleMapping, sampleTypes)
+	const annotated = () => sampleIdsQuery(annotatedSamples)
+	query = mayMapSamples(query, { term: tvs.term }, ds, sampleMapping, sampleTypes, annotated)
 	return { CTEs: [toCTE(CTEname, query)], CTEname }
 }
 
@@ -451,7 +459,8 @@ async function get_snp(tvs, CTEname, ds, sampleMapping, sampleTypes) {
 	const filterGTs = tvs.values.map(v => v.key)
 	// filter for samples with genotypes in filter
 	const samples = sampleGTs.filter(s => filterGTs.includes(s.gt)).map(s => s.sample_id)
-	const query = mayMapSamples(sampleIdsQuery(samples), { term: tvs.term }, ds, sampleMapping, sampleTypes)
+	const annotated = () => sampleIdsQuery(sampleGTs.map(s => s.sample_id))
+	const query = mayMapSamples(sampleIdsQuery(samples), { term: tvs.term }, ds, sampleMapping, sampleTypes, annotated)
 	return { CTEs: [toCTE(CTEname, query)], CTEname }
 }
 
@@ -521,9 +530,15 @@ async function get_pseudobulk(tvs, CTEname, ds, sampleMapping, sampleTypes) {
 	)
 	return numericSampleData2tvs(tvs, CTEname, data.term2sample2value.get($id))
 }
+async function get_ligandReceptor(tvs, CTEname, ds, sampleMapping, sampleTypes) {
+	const q = ds.queries?.singleCell?.LR
+	if (!q?.get) throw 'ligandReceptor not supported'
+	const data = await q.get({ terms: [{ $id, term: tvs.term }], sampleMapping, sampleTypes })
+	return numericSampleData2tvs(tvs, CTEname, data.term2sample2value.get($id))
+}
 
 /* Shared by every non-dictionary numeric term type (geneExpression, isoformExpression,
-metaboliteIntensity, proteomeAbundance, ssGSEA, dnaMethylation, junction, pseudobulk).
+metaboliteIntensity, proteomeAbundance, ssGSEA, dnaMethylation, junction, pseudobulk, ligandReceptor).
 
 tvs.isnot inverts the membership test, exactly as isInRange() does for the paths above. Without
 it a negated filter matched the SAME samples as the un-negated one, so an auto-generated
@@ -620,7 +635,8 @@ so here need to allow both string and number as range.value
 					${rangeclauses.length ? sql`AND (${sql.join(rangeclauses, sql` OR `)})` : sql``}
 					${excludevalues?.length ? sql`AND value NOT IN (${sql.list(excludevalues)})` : sql``}`
 
-	query = mayMapSamples(query, { term: tvs.term }, ds, sampleMapping, sampleTypes)
+	const annotated = () => sql`SELECT sample FROM ${sql.id(annoTable)} WHERE term_id = ${tvs.term.id}`
+	query = mayMapSamples(query, { term: tvs.term }, ds, sampleMapping, sampleTypes, annotated)
 
 	return { CTEs: [toCTE(CTEname, query)], CTEname }
 }
@@ -711,13 +727,32 @@ function get_multivalue(tvs, CTEname, ds, sampleMapping, sampleTypes) {
 	return { CTEs: [toCTE(CTEname, query)], CTEname }
 }
 
-function mayMapSamples(query, tw, ds, sampleMapping, sampleTypes) {
-	const mapping = getAnnotationSampleMapping({ ds, sampleMapping, sampleTypes }, tw)
-	if (!mapping) return query
+/* Map the samples that a tvs keeps (query) to the queried sample types, when the term is of other sample types.
 
-	return sql`SELECT DISTINCT ${mapping.target} as sample
+annotated(): optional, gives the query of all samples that have a value of the term, and is called only when it is
+needed. A term may have values of the queried sample types and also of the types above or under them
+(keepTargetSamples). A sample of a queried type then keeps its own value over one that is mapped to it
+(getAnnotationRows() in termdb.matrix.ts), so it is kept by its own value only: a sample whose own value does not
+match is not kept for the matching value of a sample above or under it. Not given for a term whose samples have no
+single value (a sample list, a multivalue term). */
+function mayMapSamples(query, tw, ds, sampleMapping, sampleTypes, annotated) {
+	const sampleMappingInfo = getAnnotationSampleMapping({ ds, sampleMapping, sampleTypes }, tw)
+	if (!sampleMappingInfo) return query
+	const mapping = getSqlAnnotationSampleMapping(sampleMappingInfo)
+	const keepOwn = sampleMappingInfo.keepTargetSamples
+
+	const mapped = sql`SELECT DISTINCT ${mapping.target} as sample
 	FROM sample_ancestry sa
 	JOIN sampleidmap sm ON ${mapping.target} = sm.id
 	WHERE ${mapping.source} in (${query})
-	AND sm.sample_type IN (${mapping.targetTypes})`
+	AND sm.sample_type IN (${mapping.targetTypes})
+	${keepOwn && annotated ? sql`AND ${mapping.target} NOT IN (${annotated()})` : sql``}`
+	if (!keepOwn) return mapped
+	// the term also has samples of the target types, which are not their own ancestors
+	return sql`SELECT sm.id as sample
+	FROM sampleidmap sm
+	WHERE sm.id in (${query})
+	AND sm.sample_type IN (${mapping.targetTypes})
+	UNION
+	${mapped}`
 }

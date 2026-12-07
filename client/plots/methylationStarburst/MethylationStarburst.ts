@@ -9,6 +9,7 @@ import { getDefaultVolcanoSettings } from '../volcano/settings/defaults'
 import type { MethylationStarburstResponse } from '#types'
 import { stripAccessionVersion } from '#shared'
 import { getIsoformTerm, sampleLevelGroups } from '../volcano/handlers/isoformExpression'
+import { sendsConfounders } from '../volcano/handlers/dnaMethylation'
 import { DMR_SCAN_ELEMENT_TYPE } from '#types'
 import { drawStarburst, type Cutoffs, type StarburstData } from './view'
 
@@ -56,6 +57,9 @@ class MethylationStarburst extends PlotBase implements RxComponent {
 			show:
 				!embedded || (volcano.elementType == DMR_SCAN_ELEMENT_TYPE && !!config.settings?.methylationStarburst?.open),
 			groups: config.tw.q.groups,
+			// embedded, the confounding factors that the scan sent: its samples with no value of one are left out here too
+			matchConfounders:
+				embedded && sendsConfounders(volcano, this.app.vocabApi.termdbConfig) ? config.confounderTws : undefined,
 			term: config.tw.term,
 			filter: config.filter,
 			excludeSexChr: !!(embedded ? volcano.excludeSexChr : config.excludeSexChr),
@@ -81,18 +85,20 @@ class MethylationStarburst extends PlotBase implements RxComponent {
 		const names = groups.map(g => g.name) as [string, string]
 		const title = `Methylation and expression by isoform: ${names[1]} vs ${names[0]}`
 		if (this.dom.header) this.dom.header.text(title)
-		// the isoform volcano's settings, with the dataset's preferred method for transcripts, as the isoform volcano
-		// takes it (volcano/handlers/isoformExpression.ts getPreferredMethod)
+		/* The isoform volcano's count filters, and the Wilcoxon test: the methylation groups are large, where edgeR is the
+		slower of the two. A dataset's preferred method for transcripts wins, as the isoform volcano takes it
+		(volcano/handlers/isoformExpression.ts getPreferredMethod). The server runs edgeR in place of Wilcoxon when
+		neither group has more than 8 samples. */
 		const de = getDefaultVolcanoSettings({}, { termType: 'isoformExpression' }) as any
-		const preferred = this.app.vocabApi.termdbConfig?.queries?.isoformExpressionCount?.defaultMethod
-		if (preferred) de.method = preferred
+		de.method = this.app.vocabApi.termdbConfig?.queries?.isoformExpressionCount?.defaultMethod || 'wilcoxon'
 		const { genome, dslabel } = this.app.vocabApi.vocab
 		const body = {
 			genome,
 			dslabel,
-			samplelst: { groups },
+			// only to select samples, as the scan did: not factors of the DE run
+			samplelst: { groups, ...(state.matchConfounders?.length ? { matchConfounders: state.matchConfounders } : {}) },
 			excludeSexChr: state.excludeSexChr,
-			// the isoform volcano's settings, so the two share one cached run
+			// an isoform volcano run with this method and these filters is the same cached run
 			method: de.method,
 			min_count: de.minCount,
 			min_total_count: de.minTotalCount,
@@ -296,14 +302,15 @@ class MethylationStarburst extends PlotBase implements RxComponent {
 		]
 	}
 
-	/* the gene's per-patient methylation and expression, with this plot's groups as the strip */
+	/* the gene's per-patient methylation and expression, with this plot's groups as the strip; in a volcano of a DMR
+	scan, with the scan's DMRs */
 	launchLocus(gene: string, groups: any[]) {
 		const { filter, term } = this.state
 		return launchMethylationBrowser(
 			this.app,
 			{ gene },
 			{ q: { groups, type: 'custom-samplelst' }, term },
-			undefined,
+			this.opts.volcanoPlot?.()?.dmrFile,
 			filter
 		)
 	}

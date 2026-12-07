@@ -43,32 +43,66 @@ object, so that other code that imports serverconfig cannot read them.
 ```
 
 - `dslabelPattern`, `embedderPattern`: an exact value or a glob pattern; list the catch-all `'*'` last.
-  A loaded dataset must match only one `dslabelPattern` key, including a `'*'` key, otherwise the server
-  will not start.
+  A loaded dataset must match only one `dslabelPattern` key, not counting the `'*'` key, otherwise the server
+  will not start. The `'*'` dslabel key is the server-wide credential, see below, and is not a default for
+  datasets that do not match another key.
   An embedder that does not match any `embedderPattern` key of a route is forbidden, so a catch-all
   `'*': { type: 'forbidden' }` entry is not required. To allow other embedders, add `'*': { type: 'open' }`.
   A key that starts with `#` is treated as a comment and ignored.
 - `routePattern`: `'termdb'` allows a public view of aggregated data, `'*'` or `'/**'` protects all routes,
   `'burden'` is for the cumulative burden app.
-- `type: 'jwt'`: `secret`, and optionally `dsnames`, `headerKey`, `processor`, `demoToken`.
+- `type: 'jwt'`: `secret`, and optionally `dsnames`, `headerKey`, `processor`, `demoToken`, `jwtAlgorithms`.
 - `type: 'basic'`: `secret`, or the legacy `password`.
+
+### JWT signing algorithms
+
+The server signs its session tokens with HS512, and accepts a token only when it is signed with HS384 or
+HS512, see `auth.jwtOptions.ts`. An embedder portal that cannot switch yet from HS256 can be given a
+temporary exception in its own `jwt` credential, which is read once at startup:
+`{ "type": "jwt", "secret": "...", "jwtAlgorithms": ["HS256", "HS384", "HS512"] }`.
+
+- Only `HS256`, `HS384`, and `HS512` may be listed, and `HS512` must be included, since the server signs
+  its own session and demo tokens with it. Otherwise the server will not start.
+- The exception applies only to that credential: other embedders, even of the same dataset, still need
+  HS384 or HS512.
+- The server logs each credential that accepts HS256 at startup. Remove `jwtAlgorithms` once the portal
+  has switched.
+
+### Server-wide credential
+
+The `'*'` dslabel entry applies to every request, except the login routes such as `/jwt-status` and
+`/dslogin`, and replaces the legacy `serverconfig.jwt` option, which now stops the server at startup.
+For example, `{ "*": { "*": { "portal.example.org": { "type": "jwt", "secret": "..." } } } }`.
+
+- It must have only a `'*'` route, and only `jwt`, `forbidden`, or `open` credentials that use the default
+  `x-ds-access-token` header, otherwise the server will not start. The client sends this header on its first
+  request, before it could learn another header name, and the CORS preflight allows a fixed list of headers.
+- A request passes with a valid embedder token in the `x-ds-access-token` header, or with an active session
+  that was established with the requested dataset's own credential.
+- The token's `datasets` list is not matched against the requested dataset. A `dsnames` list in the `'*'`
+  credential still requires each listed name in the token's `datasets`. A dataset's own credential, if any,
+  still decides access to that dataset.
+- The client gets the embedder token from the `getDatasetAccessToken('/**')` argument of `runpp()`. The
+  legacy `runpp({ jwt })` argument is no longer supported.
+- A dataset with `requiresAuthCred: true` in its dataset file is loaded when any `dslabelPattern` key matches
+  it, including the `'*'` key.
 
 See `ServerConfigDsCredentials` and the examples in `auth.dsCredentials.ts`. Older formats are converted by
 `mayReshapeDsCredentials()` in the same file.
 
 ## Files
 
-| File | Purpose |
-| --- | --- |
-| `../auth.ts` | `extractValidatedCreds()` and `getAuthApi()`, which app.ts calls once at launch |
-| `auth.dsCredentials.ts` | validates and normalizes the loaded credentials |
-| `auth.demoToken.ts` | validates a credential's `demoToken` option |
-| `Auth.ts` | the private `Auth` class: sessions, credential matching, token checks |
-| `AuthApi.ts` | wraps a private `Auth` instance and exposes only the methods that other server code needs |
-| `AuthApiOpen.ts` | the `AuthApi` replacement when there are no credentials |
-| `AuthMiddleWare.ts` | the app-level auth middleware and the route-level middleware implementations |
-| `AuthRoutes.ts` | `/dslogin`, `/dslogout`, `/jwt-status`, `/authorizedActions`, `/demoToken` |
-| `protectedRoutes.ts` | the route-level middlewares to list in a data route's `RouteApi.middlewares[]` |
+| File                    | Purpose                                                                                   |
+| ----------------------- | ----------------------------------------------------------------------------------------- |
+| `../auth.ts`            | `extractValidatedCreds()` and `getAuthApi()`, which app.ts calls once at launch           |
+| `auth.dsCredentials.ts` | validates and normalizes the loaded credentials                                           |
+| `auth.demoToken.ts`     | validates a credential's `demoToken` option                                               |
+| `Auth.ts`               | the private `Auth` class: sessions, credential matching, token checks                     |
+| `AuthApi.ts`            | wraps a private `Auth` instance and exposes only the methods that other server code needs |
+| `AuthApiOpen.ts`        | the `AuthApi` replacement when there are no credentials                                   |
+| `AuthMiddleWare.ts`     | the app-level auth middleware and the route-level middleware implementations              |
+| `AuthRoutes.ts`         | `/dslogin`, `/dslogout`, `/jwt-status`, `/authorizedActions`, `/demoToken`                |
+| `protectedRoutes.ts`    | the route-level middlewares to list in a data route's `RouteApi.middlewares[]`            |
 
 ## Tests
 

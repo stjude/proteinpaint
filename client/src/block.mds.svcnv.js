@@ -265,7 +265,6 @@ function loadTk_mayinitiatecustomvcf(tk, block) {
 
 function loadTk_do(tk, block) {
 	const par = {
-		//jwt:block.jwt,
 		genome: block.genome.name,
 		rglst: block.tkarg_maygm(tk)
 	}

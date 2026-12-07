@@ -1,8 +1,13 @@
-import { SINGLECELL_GENE_EXPRESSION, SINGLECELL_NUMERIC_VALUE, PROTEOME_ABUNDANCE, PSEUDOBULK } from '#types'
+import {
+	SINGLECELL_GENE_EXPRESSION,
+	SINGLECELL_NUMERIC_VALUE,
+	PROTEOME_ABUNDANCE,
+	PSEUDOBULK,
+	LIGAND_RECEPTOR
+} from '#types'
 import initBinConfig from '#shared/termdb.initbinconfig.js'
-import { resolveSampleMapping } from './termdb.matrix.js'
+import { resolveSampleMapping, getCachedTermValues } from './termdb.matrix.js'
 import { getSingleCellCellValues } from './singleCell/matrixData.ts'
-import { mayLimitSamples } from './mds3.filter.js'
 import { resolveTermId } from './termdb.termCollection.ts'
 
 // TODO convert to route
@@ -28,11 +33,8 @@ export async function trigger_getDefaultBins(q, ds, res) {
 		tw.$id = resolveTermId(tw.$id)
 		if (ds.termid2sample2value?.has(tw.term.id)) {
 			// term data is cached
-			// use the cached data to compute bins
-			const sample2value = ds.termid2sample2value.get(tw.term.id)
-			const limitSamples = await mayLimitSamples(q, [...sample2value.keys()], ds)
-			for (const [sample, value] of sample2value) {
-				if (limitSamples && !limitSamples.has(sample)) continue
+			// use the cached data to compute bins: the values that the query returns, mapped to its sample types
+			for (const value of (await getCachedTermValues(q, tw, ds)).values()) {
 				lst.push(value)
 				if (value < min) min = value
 				if (value > max) max = value
@@ -83,8 +85,10 @@ export async function trigger_getDefaultBins(q, ds, res) {
 					? ds.queries?.proteome
 					: tw.term.type == PSEUDOBULK
 					? ds.queries?.singleCell?.pseudobulk
+					: tw.term.type == LIGAND_RECEPTOR
+					? ds.queries?.singleCell?.LR
 					: ds.queries?.[tw.term.type]
-			if (!queryHandler) throw `term type ${tw.term.type} not supported by this dataset`
+			if (!queryHandler?.get) throw `term type ${tw.term.type} not supported by this dataset`
 			// this cache ignores filter, can lead to misleading result caused by different filter usage; also assumes that filter is infinite and impossible to cache
 			//binsCache = ds.queries[tw.term.type][`${tw.term.type}2bins`]
 			//if (binsCache[tw.term.name]) return res.send(binsCache[tw.term.name])

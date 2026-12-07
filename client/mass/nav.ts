@@ -4,7 +4,7 @@ import { chartsInit } from './charts'
 import { groupsInit } from './groups'
 import { aboutInit } from './about.ts'
 import { searchInit } from './search/search.ts'
-import { userInit, getDaysLeft } from './user'
+import { userInit, getDaysLeft, datasetRequiresAuth, getUserTabContent } from './user'
 import { Menu, icons as icon_functions } from '#dom'
 import { getFilterItemByTag, filterRxCompInit } from '#filter/filter'
 import type { NavTab, NavTabCell } from './types/nav'
@@ -42,16 +42,33 @@ const searchTab = { top: 'SEARCH', mid: '', btm: '', subheader: 'search' }
 const userTab = { top: 'SESSION', mid: '', btm: '', subheader: 'user' }
 
 /**
- * The role of the user, for the middle row of the user tab. Only for a dataset that requires authorization.
- * Without a role for the dataset, the role is for the active cohort, keyed by a key of the cohort in
- * selectCohort.values[].keys, such as clientAuthResult.a.role for a cohort with keys ['a']
+ * The access phrase of the user, for the middle row of the user tab. Only for a dataset that requires authorization.
+ * In this order:
+ * - for a sign-in that was rejected for missing access, the phrase of the ds for the missing datasets, from
+ *   termdbConfig.massNav.tabs.user.missingAccessLabels. the server has no session for this user, so the ds hook
+ *   below gets the same auth as for a user that has not signed in
+ * - tabLabel from the optional ds hook massNav.tabs.user.getContent(), for the active cohort
+ * - a default by the sign-in status
+ * signedIn: vocabApi.hasVerifiedToken()
+ * rejection: vocabApi.tokenVerificationPayload, the response to a rejected sign-in, such as
+ *   {error: 'Missing access', linkKey: 'a,b'}. not used for a signed-in user, who may be in an earlier session
  */
-export function getUserTabMid(termdbConfig: any, activeCohort = -1): string {
-	if (!termdbConfig?.requiredAuth?.length) return ''
-	const auth = termdbConfig.clientAuthResult
-	const keys: string[] = termdbConfig.selectCohort?.values?.[activeCohort]?.keys || []
-	const role = [auth?.role, ...keys.map(k => auth?.[k]?.role)].find(r => typeof r === 'string' && r)
-	return role ? role.toUpperCase() : ''
+export function getUserTabLabel(
+	termdbConfig: any,
+	activeCohort: number | undefined,
+	signedIn: boolean,
+	rejection?: { error?: string; linkKey?: string }
+): string {
+	if (!datasetRequiresAuth(termdbConfig)) return ''
+	const entry = termdbConfig.massNav?.tabs?.user
+	if (!signedIn && rejection?.error == 'Missing access') {
+		const label = entry?.missingAccessLabels?.[rejection.linkKey || '']
+		if (label) return label
+	}
+	const content = getUserTabContent(entry, activeCohort)
+	if (content?.tabLabel) return content.tabLabel
+	if (!signedIn) return 'Not signed in'
+	return content?.isPublic === true ? 'Public' : 'Signed in'
 }
 
 export function getId(): string {
@@ -380,10 +397,11 @@ function setRenderers(self: any): void {
 			self.tabs.push(Object.assign({}, searchTab, massNav.tabs?.search))
 		}
 		if (!massNav.tabs?.user?.hide) {
-			//User tab is not hidden
-			const override = Object.assign({}, massNav.tabs?.user)
-			if (!override.mid) override.mid = getUserTabMid(appState.termdbConfig, appState.activeCohort)
-			self.tabs.push(Object.assign({}, userTab, override))
+			// user tab is not hidden. the ds does not set its rows: the top row names the session controls for any
+			// ds, and updateUI() sets the middle and bottom rows
+			const { disabled, disabledMessage } = massNav.tabs?.user || {}
+			const top = datasetRequiresAuth(appState.termdbConfig) ? 'ACCESS/SESSION' : userTab.top
+			self.tabs.push({ ...userTab, top, disabled, disabledMessage })
 		}
 
 		const table = self.dom.tabDiv
@@ -524,13 +542,21 @@ function setRenderers(self: any): void {
 					}
 				} else if (d.subheader === 'user' && d.key == 'btm') {
 					return getDaysLeft(self.app.opts.sessionDaysLeft)?.text || '&nbsp;'
-				} else if (d.subheader === 'user' && d.key == 'mid' && !massNav?.tabs?.user?.mid) {
-					// the role can differ by cohort, so it follows the active cohort
-					return getUserTabMid(self.state.termdbConfig, self.activeCohort)
 				} else {
 					return d.key === 'mid' ? this.innerHTML : '&nbsp;'
 				}
 			})
+		// the access phrase can differ by cohort, so it follows the active cohort. as text, since it may be from the ds
+		self.dom.tds
+			.filter((d: NavTabCell) => d.subheader == 'user' && d.key == 'mid')
+			.text(
+				getUserTabLabel(
+					self.state.termdbConfig,
+					self.activeCohort,
+					!!self.app.vocabApi.hasVerifiedToken(),
+					self.app.vocabApi.tokenVerificationPayload
+				)
+			)
 
 		// const visibleSubheaders = []
 		for (const key in self.dom.subheader) {

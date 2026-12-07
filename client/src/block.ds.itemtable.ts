@@ -1,6 +1,5 @@
 import * as client from './client'
 import * as common from '#shared/common.js'
-import * as vcf from '#shared/vcf.js'
 import { escapeHtml } from '#dom'
 // import { stratify } from 'd3-hierarchy'
 
@@ -15,7 +14,6 @@ runtimeattr_itd()
 runtimeattr_del()
 runtimeattr_trunc()
 
-query_vcfcohorttrack()
 
 
 ********************** INTERNAL
@@ -772,27 +770,8 @@ function vcfmdetail(m: any, vcfobj: any, holder: any, tk: any, block: any) {
 		// boxplot shown
 		div.style('margin-top', '10px')
 	} else if (m.sampledata) {
-		const wait = div.append('div')
-
 		Promise.resolve()
 			.then(() => {
-				if (m.sampledata.length == 0 && tk.ds.vcfcohorttrack) {
-					// query cohort vcfobj file for sample info about this variant
-					wait.text('Loading ...')
-
-					return query_vcfcohorttrack(m, tk, block).then(m2 => {
-						if (!m2) {
-							// no hit
-							return
-						}
-						m.sampledata = m2.sampledata
-						return
-					})
-				}
-				return
-			})
-			.then(() => {
-				wait.remove()
 				if (m.sampledata.length == 0) {
 					// no sample
 					return
@@ -820,7 +799,7 @@ function vcfmdetail(m: any, vcfobj: any, holder: any, tk: any, block: any) {
 				}
 			})
 			.catch(err => {
-				wait.text(err)
+				div.append('div').text(err)
 			})
 	}
 
@@ -1198,7 +1177,6 @@ function tosvgraph(pairlst: any[], block: any, holder: any) {
 		}
 	}
 	const svarg = {
-		jwt: block.jwt,
 		hostURL: block.hostURL,
 		pairlst: pairlst,
 		genome: block.genome,
@@ -2443,100 +2421,6 @@ function mayshowcovmafplot(m: any, tk: any, holder: any): boolean {
 		}
 	})
 	return true
-}
-
-export function query_vcfcohorttrack(m: any, tk: any, block: any): Promise<any> {
-	/*
-	query shadow track to get sample data for cov-vaf plot
-	*/
-
-	const vobj = tk.ds.vcfcohorttrack
-
-	return Promise.resolve()
-		.then(() => {
-			if (vobj.info) {
-				// info already loaded for cohort vcf file, next
-				return null
-			}
-
-			const par = {
-				jwt: block.jwt,
-				file: vobj.file,
-				url: vobj.url,
-				indexURL: vobj.indexURL,
-				header: 1
-			}
-
-			// info not loaded for cohort vcf
-			return fetch(
-				new Request(block.hostURL + '/vcf', {
-					method: 'POST',
-					headers: { 'content-type': 'application/json' },
-					body: JSON.stringify(par)
-				})
-			).then(data => {
-				return data.json()
-			})
-		})
-		.then(data => {
-			if (data == null) return
-			// parse meta lines
-			if (!data.metastr) throw { message: 'no meta lines for the cohort vcf file ' }
-			if (!data.chrstr) throw { message: 'no chromosome names found for the cohort vcf file' }
-			const [info, format, samples, errs] = vcf.vcfparsemeta(data.metastr.split('\n'))
-			if (errs) throw { message: 'vcf meta error for the cohort vcf file: ' + errs.join('; ') }
-			vobj.info = info
-			vobj.format = format
-
-			if (vobj.samplenamemap) {
-				vobj.samples = (samples || []).map(vobj.samplenamemap)
-			} else {
-				vobj.samples = samples || []
-			}
-
-			vobj.nochr = common.contigNameNoChr(block.genome, data.chrstr.split('\n'))
-
-			return
-		})
-		.then(() => {
-			// fetch sample data from cohort vcf
-			const par = {
-				jwt: block.jwt,
-				file: vobj.file,
-				url: vobj.url,
-				indexURL: vobj.indexURL,
-				rglst: [
-					{
-						chr: vobj.nochr ? m.chr.replace('chr', '') : m.chr,
-						start: m.pos + 1,
-						stop: m.pos + 1
-					}
-				]
-			}
-			return fetch(
-				new Request(block.hostURL + '/vcf', {
-					method: 'POST',
-					headers: { 'content-type': 'application/json' },
-					body: JSON.stringify(par)
-				})
-			)
-				.then(data => {
-					return data.json()
-				})
-				.then(data => {
-					if (data.error) throw { message: 'Error querying vcf file: ' + data.error }
-					const lines = data.linestr ? data.linestr.trim().split('\n') : []
-					for (const line of lines) {
-						const [, mlst] = vcf.vcfparseline(line, vobj)
-						for (const m2 of mlst || []) {
-							if (m2.pos == m.pos && m2.ref == m.ref && m2.alt == m.alt) {
-								return m2
-							}
-						}
-					}
-					return null
-				})
-		})
 }
 
 function make_url4variant(holder: any, m: any, items: any[]) {

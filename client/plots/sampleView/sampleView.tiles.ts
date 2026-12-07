@@ -2,6 +2,8 @@ import { Menu } from '#dom'
 import { getOutlierTool } from './sampleView.outliers.ts'
 import { getBrainImagingSampleSet } from '../getBrainImagingSampleSet.ts'
 import { dofetch3 } from '#common/dofetch'
+import { getCombinedTermFilter, getNormalRoot } from '#filter'
+import { fetchFacetData } from '../gb/trackLst.ts'
 import {
 	renderDiscoFace,
 	renderSwimmerFace,
@@ -10,14 +12,18 @@ import {
 	renderScatterFace,
 	renderTrackFace,
 	renderSingleCellFace,
+	renderLRFace,
 	renderWsiFace
 } from './sampleView.faces.ts'
+import { SINGLECELL_LR_PLOT_NAME, type SingleCellLRSampleData } from '#types'
+import { renderDriverFace, renderDriverTable } from './sampleView.drivers.ts'
+import { getTermCollectionTool } from './sampleView.termCollection.ts'
 
 /*********************************************************************
  * sampleView tool tiles
  *
  * One tile per tool that can show a sample's data, enabled by the
- * dataset's termdbConfig (.queries, .sampleView, .scatterplots). A tool loads its data once (null: no
+ * dataset's termdbConfig (.queries, .sampleView, .scatterplots, .termCollections). A tool loads its data once (null: no
  * data), then draws a cover of the tool on the card and, when the tile is
  * expanded, the full tool from the same data (faces: sampleView.faces.ts)
  *********************************************************************/
@@ -75,14 +81,8 @@ export function getSampleTools(termdbConfig: any): SampleTool[] {
 			title: 'Disco plot',
 			scope: 'sample',
 			load: async ([sample], ctx) => {
-				const { getSingleSampleMutation } = await import('../plot.disco.js')
 				try {
-					const data = await getSingleSampleMutation(
-						ctx.termdbConfig,
-						ctx.vocab.dslabel,
-						toDiscoSample(sample),
-						ctx.genome
-					)
+					const data = await getSampleMutations(sample, ctx)
 					return data.mlst.length ? data : null
 				} catch (e) {
 					// as before the tiles, a sample without a mutation file is reported as an error by the route
@@ -115,6 +115,26 @@ export function getSampleTools(termdbConfig: any): SampleTool[] {
 			}
 		})
 	}
+	if (q.singleSampleMutation?.driverRank) {
+		tools.push({
+			key: 'drivers',
+			title: 'Driver alterations',
+			scope: 'sample',
+			// the events of the disco plot, of which the server ranks the driver events first
+			load: async ([sample], ctx) => {
+				try {
+					const data = await getSampleMutations(sample, ctx)
+					return data.mlst.length && data.driverRank ? data : null
+				} catch (_e) {
+					// reported by the disco tool, which loads the same data
+					return null
+				}
+			},
+			renderFace: (face, data) => renderDriverFace(face, data),
+			renderExpanded: (holder, data) => renderDriverTable(holder, data)
+		})
+	}
+	for (const collection of termdbConfig?.termCollections || []) tools.push(getTermCollectionTool(collection))
 	for (const k in q.singleSampleGenomeQuantification || {}) {
 		tools.push({
 			key: 'ssgq:' + k,
@@ -244,6 +264,7 @@ export function getSampleTools(termdbConfig: any): SampleTool[] {
 	}
 	if (q.trackLst?.facets?.length) tools.push(getTrackTool())
 	if (q.singleCell) tools.push(getSingleCellTool())
+	if (q.singleCell?.LR) tools.push(getLRTool())
 	if (q.w2) tools.push(getWsiTool())
 	// genes and gene sets outlying in the sample; termdb.config sets each flag only with its data file
 	const outliers = termdbConfig?.sampleView?.outliers
@@ -259,37 +280,50 @@ export function getSampleTools(termdbConfig: any): SampleTool[] {
 }
 
 /** the sample's tracks in the genome browser's track table (queries.trackLst), e.g. its DNA methylation
- * array signal. The face is a static cover; expanded is the genome browser as when launched from the charts,
+ * array signal. The face lists the track names; expanded is the genome browser as when launched from the charts,
  * as a child plot of sample view with a fixed, hidden local filter of the sample. Left out when the sample has no track */
 function getTrackTool(): SampleTool<{ tracks: any[] }> {
 	return {
 		key: 'genomeBrowser',
 		title: 'Genome browser',
 		scope: 'sample',
+		/* the tracks of the expanded browser's track table, requested as the browser requests them: with its filter,
+		which the server resolves (e.g. a patient's tracks are those of its samples). A new browser has no chosen
+		sample types */
 		load: async ([sample], ctx) => {
-			const tracks = (await getFacetTracks(ctx)).filter(t => t.sample == sample.sampleName)
+			const { filter } = await getGbConfig(sample)
+			// joined with the global filter, as the browser joins them (GB.getState())
+			const termfilter = getCombinedTermFilter(ctx.app.getState(), filter)
+			const facets = await fetchFacetData(ctx.app.vocabApi, ctx.termdbConfig.queries.trackLst.facets, {
+				filter: getNormalRoot(termfilter.filter)
+			})
+			const tracks = facets.flatMap(f => f.tracks)
 			return tracks.length ? { tracks } : null
 		},
 		renderFace: (face, data) => renderTrackFace(face, data.tracks),
-		renderExpanded: async (holder, _data, [sample], ctx) => {
-			const { getSampleFilter } = await import('#mass/groups')
-			// as a child plot keyed by the sample, each sample keeps its own browser; its local filter of only the
-			// sample is not shown, so the plot cannot be widened beyond it
-			return ctx.mountChildPlot(holder, 'genomeBrowser:' + sample.sampleName, {
-				chartType: 'genomeBrowser',
-				hidePlotFilter: true,
-				filter: getSampleFilter(sample.sampleId),
-				// the cohort methylation track, of the samples of the filter, does not start on after a gene search
-				noDefaultMethylationTrack: true
-			})
-		}
+		// as a child plot keyed by the sample, each sample keeps its own browser
+		renderExpanded: async (holder, _data, [sample], ctx) =>
+			ctx.mountChildPlot(holder, 'genomeBrowser:' + sample.sampleName, await getGbConfig(sample))
+	}
+}
+
+/** the config of the genome browser of a sample, whose filter also chooses the tracks of the tile face */
+async function getGbConfig(sample: Sample) {
+	const { getSampleFilter } = await import('#mass/groups')
+	return {
+		chartType: 'genomeBrowser',
+		// its local filter of only the sample is not shown, so the plot cannot be widened beyond it
+		hidePlotFilter: true,
+		filter: getSampleFilter(sample.sampleId),
+		// the cohort methylation track, of the samples of the filter, does not start on after a gene search
+		noDefaultMethylationTrack: true
 	}
 }
 
 /** the sample's single-cell data (queries.singleCell). The face is a static cover; expanded is the single-cell
  * app opened on the sample, as from the omnisearch "Single cell" button, as a child plot of sample view with a
  * fixed local filter of the sample, so its sample table lists only the sample. Left out when the sample has
- * no single-cell data */
+ * no single-cell data, or when its only single-cell data is a ligand-receptor result, which has its own tile */
 function getSingleCellTool(): SampleTool<{ item: { sID: string; eID?: string } }> {
 	return {
 		key: 'singleCell',
@@ -297,7 +331,9 @@ function getSingleCellTool(): SampleTool<{ item: { sID: string; eID?: string } }
 		scope: 'sample',
 		load: async ([sample], ctx) => {
 			const item = (await getSingleCellItems(ctx)).get(sample.sampleName)
-			return item ? { item } : null
+			if (!item) return null
+			if (ctx.termdbConfig.queries.singleCell.LR && (await hasOnlyLRPlot(item, ctx))) return null
+			return { item }
 		},
 		renderFace: face => renderSingleCellFace(face),
 		renderExpanded: async (holder, data, [sample], ctx) => {
@@ -315,6 +351,53 @@ function getSingleCellTool(): SampleTool<{ item: { sID: string; eID?: string } }
 	}
 }
 
+/** whether the ligand-receptor result is the only single-cell data of a sample: the single-cell app would then
+ * only offer the plot of the "Cell-cell communication" tile. Asked as the app asks which plots a sample has */
+async function hasOnlyLRPlot(item: { sID: string; eID?: string }, ctx: ToolContext): Promise<boolean> {
+	const data = await dofetch3('termdb/singleCell/data', {
+		body: {
+			genome: ctx.vocab.genome,
+			dslabel: ctx.vocab.dslabel,
+			checkPlotAvailability: true,
+			plots: (ctx.termdbConfig.queries.singleCell.data?.plots || []).map(p => p.name),
+			sample: item
+		}
+	})
+	if (data.error) throw data.error
+	return isOnlyLRPlot(data.plots || [])
+}
+
+/** whether the plots that a sample has (termdb/singleCell/data with checkPlotAvailability) are the
+ * ligand-receptor plot alone */
+export function isOnlyLRPlot(plots: { name: string }[]): boolean {
+	return plots.length > 0 && plots.every(p => p.name == SINGLECELL_LR_PLOT_NAME)
+}
+
+/** the ligand-receptor cell-cell communication of the sample (queries.singleCell.LR). The face is the chord of
+ * its lineage-level cell groups; expanded is the chord plot, as from the "Cell-cell communication" button of the
+ * single-cell app, as a child plot of sample view. Left out when the sample has no result */
+function getLRTool(): SampleTool<SingleCellLRSampleData> {
+	return {
+		key: 'ligandReceptor',
+		title: 'Cell-cell communication',
+		scope: 'sample',
+		load: async ([sample], ctx) => {
+			const body = { genome: ctx.vocab.genome, dslabel: ctx.vocab.dslabel, sample: sample.sampleName }
+			const data = await dofetch3('termdb/singleCell/LR', { body })
+			if (data.error) throw data.error
+			return data.nodata ? null : data
+		},
+		renderFace: (face, data, _samples, ctx) => renderLRFace(face, data, ctx.termdbConfig.queries.singleCell.LR.groups),
+		// as a child plot keyed by the sample, each sample keeps its own plot and settings
+		renderExpanded: (holder, _data, [sample], ctx) =>
+			ctx.mountChildPlot(holder, 'lrChord:' + sample.sampleName, {
+				chartType: 'lrChord',
+				sample: { sID: sample.sampleName },
+				hidePlotFilter: true
+			})
+	}
+}
+
 /** the single-cell selection of each sample by its name, by app, requested once for all samples */
 const singleCellItems = new WeakMap<object, Promise<Map<string, { sID: string; eID?: string }>>>()
 
@@ -328,7 +411,7 @@ function getSingleCellItems(ctx: ToolContext): Promise<Map<string, { sID: string
 		items = (async () => {
 			// no user filter: the samples are already chosen
 			const body = { genome: ctx.vocab.genome, dslabel: ctx.vocab.dslabel }
-			const data = await dofetch3('termdb/singlecellSamples', { body })
+			const data = await dofetch3('termdb/singleCell/samples', { body })
 			if (data.error) throw data.error
 			return getSingleCellItemMap(data.samples || [])
 		})()
@@ -339,7 +422,7 @@ function getSingleCellItems(ctx: ToolContext): Promise<Map<string, { sID: string
 	return items
 }
 
-/** the single-cell app selection by sample name from the termdb/singlecellSamples response, see
+/** the single-cell app selection by sample name from the termdb/singleCell/samples response, see
  * getSingleCellItems() */
 export function getSingleCellItemMap(samples: any[]): Map<string, { sID: string; eID?: string }> {
 	const map = new Map<string, { sID: string; eID?: string }>()
@@ -404,34 +487,6 @@ function getWsiSamples(ctx: ToolContext): Promise<Set<string>> {
 		wsiSamples.set(ctx.app, samples)
 	}
 	return samples
-}
-
-/** the tracks of all facets of queries.trackLst by app, requested once for all samples */
-const facetTracks = new WeakMap<object, Promise<any[]>>()
-
-/** the tracks of all facets, as the genome browser requests them for its track table; no user filter, the
- * samples are already chosen */
-function getFacetTracks(ctx: ToolContext): Promise<any[]> {
-	let tracks = facetTracks.get(ctx.app)
-	if (!tracks) {
-		tracks = (async () => {
-			const vocabApi = ctx.app.vocabApi
-			const headers = await vocabApi.mayGetAuthHeaders('termdb')
-			const lst = await Promise.all(
-				ctx.termdbConfig.queries.trackLst.facets.map(async facet => {
-					const body = { genome: ctx.vocab.genome, dslabel: ctx.vocab.dslabel, facetname: facet.name }
-					const data = await vocabApi.dofetch3('termdb/facet', { headers, body }, vocabApi.opts.fetchOpts)
-					if (data.error) throw data.error
-					return data.tracks || []
-				})
-			)
-			return lst.flat()
-		})()
-		// a failed request is made again for the next sample
-		tracks.catch(() => facetTracks.delete(ctx.app))
-		facetTracks.set(ctx.app, tracks)
-	}
-	return tracks
 }
 
 /** data of a scatter tile: the plot and its sampleScatter response */
@@ -542,6 +597,30 @@ function toSsgqSample(sample: Sample) {
 }
 
 /** the sample argument of plot.disco.js */
+/** the pending termdb/singleSampleMutation requests of sample view, by app and sample, which the tools that show the
+ * mutations of a sample (disco, drivers) share: their loads start in the same render, and each keeps the data */
+const mutationRequests = new WeakMap<object, Map<string, Promise<any>>>()
+
+function getSampleMutations(sample: Sample, ctx: ToolContext): Promise<any> {
+	let requests = mutationRequests.get(ctx.app)
+	if (!requests) {
+		requests = new Map()
+		mutationRequests.set(ctx.app, requests)
+	}
+	const key = ctx.vocab.dslabel + '\t' + sample.sampleName
+	let request = requests.get(key)
+	if (!request) {
+		request = import('../plot.disco.js').then(({ getSingleSampleMutation }) =>
+			getSingleSampleMutation(ctx.termdbConfig, ctx.vocab.dslabel, toDiscoSample(sample), ctx.genome)
+		)
+		// a later load, e.g. after the filter changes, makes a new request
+		const pending = requests
+		request.finally(() => pending.delete(key)).catch(() => {})
+		requests.set(key, request)
+	}
+	return request
+}
+
 function toDiscoSample(sample: Sample) {
 	return { sample_id: sample.sampleName }
 }

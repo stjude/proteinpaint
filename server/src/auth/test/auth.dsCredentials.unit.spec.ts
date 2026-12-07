@@ -93,6 +93,22 @@ tape(
 	}
 )
 
+tape('validateDsCredentials: rejects a * dslabel entry without embedders', async function (test) {
+	const genomes = { hg38: { datasets: { ds0: {} } } }
+	for (const creds of [{ '*': {} }, { '*': { '*': {} } }, { '*': { '/**': {} } }]) {
+		try {
+			await validateDsCredentials(structuredClone(creds) as any, genomes)
+			test.fail(`should throw for ${JSON.stringify(creds)}`)
+		} catch (e: any) {
+			test.match(String(e), /at least one embedder entry/, `should throw for ${JSON.stringify(creds)}`)
+		}
+	}
+	// an empty entry of a dataset only means that the dataset has no credentials
+	const credEmbedders = await validateDsCredentials({ ds0: { termdb: {} } } as any, genomes)
+	test.equal(credEmbedders.size, 0, 'should not throw for an empty dataset entry')
+	test.end()
+})
+
 tape('validateDsCredentials: basic type gets expected defaults', async function (test) {
 	test.timeoutAfter(500)
 	test.plan(6)
@@ -139,6 +155,57 @@ tape('validateDsCredentials: jwt type gets expected defaults', async function (t
 	test.equal(cred.dslabel, 'jwtDs', 'should set dslabel on cred')
 	test.equal(cred.route, 'termdb', 'should set route on cred')
 	test.ok(credEmbedders.has('jwt.example.com'), 'should include the embedder host in credEmbedders')
+	test.end()
+})
+
+tape('validateDsCredentials: a jwt entry with jwtAlgorithms gets its own verify options', async function (test) {
+	test.timeoutAfter(500)
+
+	const creds: any = {
+		jwtDs: {
+			termdb: {
+				'old.example.com': { type: 'jwt', secret, jwtAlgorithms: ['HS256', 'HS384', 'HS512', 'HS256'] },
+				'new.example.com': { type: 'jwt', secret }
+			}
+		}
+	}
+	await validateDsCredentials(creds, { hg38: { datasets: { jwtDs: {} } } })
+	const oldCred = creds.jwtDs.termdb['old.example.com']
+	test.deepEqual(
+		oldCred.jwtVerifyOpts,
+		{ algorithms: ['HS256', 'HS384', 'HS512'] },
+		'should set the unique jwtAlgorithms as verify options'
+	)
+	test.ok(Object.isFrozen(oldCred.jwtVerifyOpts), 'should freeze the verify options')
+	test.equal(
+		creds.jwtDs.termdb['new.example.com'].jwtVerifyOpts,
+		undefined,
+		'should not set verify options for an entry without jwtAlgorithms'
+	)
+	test.end()
+})
+
+tape('validateDsCredentials: rejects an invalid jwtAlgorithms or a jwtVerifyOpts', async function (test) {
+	test.timeoutAfter(500)
+
+	const cases: [string, any, RegExp][] = [
+		['an empty array', { type: 'jwt', secret, jwtAlgorithms: [] }, /must be a non-empty array/],
+		['a string', { type: 'jwt', secret, jwtAlgorithms: 'HS256' }, /must be a non-empty array/],
+		['none', { type: 'jwt', secret, jwtAlgorithms: ['none'] }, /unsupported 'none'/],
+		['RS256', { type: 'jwt', secret, jwtAlgorithms: ['RS256', 'HS512'] }, /unsupported 'RS256'/],
+		['a list without HS512', { type: 'jwt', secret, jwtAlgorithms: ['HS256', 'HS384'] }, /must include 'HS512'/],
+		['a basic entry', { type: 'basic', secret, jwtAlgorithms: ['HS256'] }, /only supported for type: 'jwt'/],
+		['a jwtVerifyOpts', { type: 'jwt', secret, jwtVerifyOpts: { algorithms: ['none'] } }, /use jwtAlgorithms/]
+	]
+	for (const [label, cred, expected] of cases) {
+		const creds: any = { jwtDs: { termdb: { 'jwt.example.com': cred } } }
+		try {
+			await validateDsCredentials(creds, { hg38: { datasets: { jwtDs: {} } } })
+			test.fail(`should throw for ${label}`)
+		} catch (e) {
+			test.ok(expected.test(String(e)), `should throw for ${label}`)
+		}
+	}
 	test.end()
 })
 
@@ -190,7 +257,6 @@ tape('validateDsCredentials: rejects a dataset that matches more than one dslabe
 	const route = () => ({ termdb: { 'viz.example.org': { type: 'jwt', secret } } })
 	const genomes = { hg38: { datasets: { realDs1: {}, otherDs: {} } } }
 	for (const [label, keys] of [
-		[`an exact and a '*' key`, ['realDs1', '*']],
 		['an exact and a glob key', ['realDs1', 'realD*']],
 		['two glob keys', ['real*', '*Ds1']],
 		['exact keys that differ only by case', ['realDs1', 'REALDS1']]

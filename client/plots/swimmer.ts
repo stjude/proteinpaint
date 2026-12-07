@@ -1359,7 +1359,13 @@ export class SwimmerRenderer {
 		let pr = this.pointSampleAnno.get(cacheKey)
 		if (!pr) {
 			pr = (async () => {
-				const data = await this.app.vocabApi.getSingleSampleData({ sampleId, term_ids: termIds })
+				// the global filter has the subcohort selection, if any, that the server uses as the cohort of the request;
+				// the renderer is also used by the sample view, so the filter is not from the swimmer plot state
+				const data = await this.app.vocabApi.getSingleSampleData({
+					sampleId,
+					term_ids: termIds,
+					filter: this.app.getState?.()?.termfilter?.filter
+				})
 				if ('error' in data) throw data.error
 				const rows: { label: string; value: string }[] = []
 				// configured order; a term without a value for this sample is skipped

@@ -71,7 +71,12 @@ export function mayAddJwtToRequest(init, body, url) {
 }
 
 const dsAuthOk = new Set()
-let dsAuth, authUi, authUiHolder
+let dsAuth, authUi, authUiHolder, getDatasetAccessToken
+export function setDatasetAccessToken(fn) {
+	getDatasetAccessToken = fn
+	// the server selects the embedder credential by the embedding page's hostname
+	includeEmbedder = !!fn
+}
 
 export let includeEmbedder = false
 
@@ -83,6 +88,7 @@ export let includeEmbedder = false
 */
 export async function setDsAuthOk(opts) {
 	dsAuth = opts.dsAuth
+	getDatasetAccessToken = opts.getDatasetAccessToken
 	authUi = opts.ui || defaultAuthUi
 	authUiHolder = opts.holder || select('body')
 	for (const auth of dsAuth) {
@@ -94,7 +100,7 @@ export async function setDsAuthOk(opts) {
 		// in the Network requests tab in simulated demoToken usage
 		// which is only one dslabel at a time
 	}
-	includeEmbedder = opts.dsAuth?.length > 0 || false
+	includeEmbedder = opts.dsAuth?.length > 0 || !!getDatasetAccessToken
 }
 
 export function getRequiredAuth(dslabel, route) {
@@ -149,6 +155,19 @@ export async function isInSession(dslabel, route) {
 	return false
 }
 
+// adds the embedder token for the server-wide credential, see the dsCredentials '*' entry in the server code.
+// This replaces a dataset token that a caller such as Vocab.mayGetAuthHeaders() may have set in the same header,
+// since the server-wide check verifies this header with the '*' entry secret, which may differ from the dataset
+// secret; the dataset checks use the session jwt in the authorization header instead, except to renew
+// a session that is older than the server's maxSessionAge, where a user may need to log in again
+async function mayAddEmbedderToken(init, path) {
+	if (!getDatasetAccessToken || path.endsWith('jwt-status')) return
+	const token = await getDatasetAccessToken('/**')
+	if (!token) return
+	if (!init.headers) init.headers = {}
+	init.headers['x-ds-access-token'] = token
+}
+
 /* 
 	mayShowAuthUi() is the client-side "gatekeeper"
 	method to check if a dataset requires credentials
@@ -156,6 +175,7 @@ export async function isInSession(dslabel, route) {
 
 export async function mayShowAuthUi(init, path, opts = {}) {
 	const ok = { status: 'ok' }
+	await mayAddEmbedderToken(init, path)
 	if (!dsAuth || path.endsWith('jwt-status')) return ok
 
 	const body = JSON.parse(init.body || `{}`)
@@ -176,8 +196,12 @@ export async function mayShowAuthUi(init, path, opts = {}) {
 			else if (a.route != '/**') return ok
 			else if (a.type == 'basic') return await authUi(a.dslabel, a, opts)
 			else if (a.type == 'jwt') {
-				// assume the embedder/portal provides the login UI
-				// so no need to do anything here
+				// the embedder provides the login UI; if it supplied getDatasetAccessToken(),
+				// exchange its token for a session token. Share one in-flight login across concurrent requests
+				if (getDatasetAccessToken) {
+					a.login ||= loginWithEmbedderToken(a).finally(() => delete a.login)
+					await a.login
+				}
 			} else if (a.type == 'forbidden') {
 				alert('Forbidden access')
 				// don't do anything
@@ -187,6 +211,20 @@ export async function mayShowAuthUi(init, path, opts = {}) {
 	return ok
 }
 
+// mirrors the /jwt-status exchange in Vocab.js
+async function loginWithEmbedderToken(a) {
+	const token = await getDatasetAccessToken(a.route)
+	if (!token) return
+	const { dofetch2 } = await import('./dofetch')
+	const data = await dofetch2('/jwt-status', {
+		method: 'POST',
+		headers: { [a.headerKey]: token, authorization: `Bearer ${btoa(token)}` },
+		body: { dslabel: a.dslabel, route: a.route, embedder: location.hostname }
+	})
+	if (data.error) throw data.error
+	if (data.jwt) setTokenByDsRoute(a.dslabel, data.route, data.jwt)
+	dsAuthOk.add(a)
+}
 /*
 	this is the default login UI, may be overriden
 	by an optional different form, for example if PP 

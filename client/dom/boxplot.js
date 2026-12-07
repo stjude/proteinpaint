@@ -24,10 +24,11 @@ labColor:
 rectFill:
 	str, fill color of the box. Default is white
 */
-export function drawBoxplot({ bp, g, color, scale, rowheight, labpad, labColor = color }) {
+export function drawBoxplot({ bp, g, color, scale, rowheight, labpad, labColor = color, testId = '' }) {
 	if (bp.label) {
 		bp.labelG = g
 			.append('text')
+			.attr('data-testid', testId)
 			.attr('font-family', 'Arial')
 			.attr('text-anchor', 'end')
 			.attr('dominant-baseline', 'central')

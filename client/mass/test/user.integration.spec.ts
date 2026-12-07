@@ -10,6 +10,7 @@ import { stubDownloads } from './user.helpers.ts'
  *  - Share creates a session on the server
  *  - Save to the browser, Open, and Delete a session
  *  - user tab for a dataset that requires authorization
+ *  - user tab rows are not set by the dataset
  *  - launch when the lookup of the sessions on the server fails
  *  - user tab when no cohort is selected
  *  - Download and days left tab text for a session opened from a url
@@ -35,6 +36,11 @@ const runpp = helpers.getRunPp('mass', {
 /** The tab cells in the nav, with the text of each column */
 function getTabLabels(nav: any): string[] {
 	return nav.Inner.tabs.map((t: any) => t.top)
+}
+
+/** The text of a row of the user tab cell in the nav */
+function getUserTabRow(nav: any, key: 'top' | 'mid' | 'btm'): string {
+	return nav.Inner.dom.tds.filter((d: any) => d.subheader == 'user' && d.key == key).text()
 }
 
 /** The MassUser instance of the nav */
@@ -84,9 +90,10 @@ const jwtAuth = { route: 'termdb', type: 'jwt', headerKey: 'x-ds-access-token' }
  * a dataset that does, this adds a jwt credential to the termdb/config response, and replies to the
  * request for the server sessions of the user, with no request to the server.
  * signedIn: also reports an active session for the dataset, so that the user is signed in.
+ * userTab: the termdbConfig.massNav.tabs.user entry to respond with, if any
  * Returns a function that restores fetch().
  */
-function mockRequiredAuth(serverSessionIds: string[] = [], failSessionIds = false, signedIn = false) {
+function mockRequiredAuth(serverSessionIds: string[] = [], failSessionIds = false, signedIn = false, userTab?: any) {
 	// the responses are cached across tests, so that the mocked one is not reused by other tests
 	const clearCache = () => clearServerDataCache({ serverData: (dofetch as any).serverData })
 	clearCache()
@@ -112,6 +119,10 @@ function mockRequiredAuth(serverSessionIds: string[] = [], failSessionIds = fals
 		if (path.includes('termdb/config')) {
 			const data = await res.clone().json()
 			data.termdbConfig.requiredAuth = [jwtAuth]
+			if (userTab) {
+				const massNav = data.termdbConfig.massNav
+				data.termdbConfig.massNav = { ...massNav, tabs: { ...massNav?.tabs, user: userTab } }
+			}
 			return new Response(JSON.stringify(data), { status: 200, headers: { 'content-type': 'application/json' } })
 		}
 		return res
@@ -145,6 +156,8 @@ tape('user tab for a public dataset', test => {
 		nav.on('postRender.test', null)
 		const labels = getTabLabels(nav)
 		test.true(labels.includes('SESSION'), 'should label the tab SESSION')
+		test.equal(getUserTabRow(nav, 'top'), 'SESSION', 'should show SESSION in the top row of the tab')
+		test.equal(getUserTabRow(nav, 'mid'), '', 'should not show an access phrase in the middle row of the tab')
 
 		const user = getUser(nav)
 		test.equal(user.requiredAuth, undefined, 'should not require authorization')
@@ -376,7 +389,10 @@ tape('user tab for a dataset that requires authorization', test => {
 	async function runTests(nav: any) {
 		nav.on('postRender.test', null)
 		const labels = getTabLabels(nav)
-		test.true(labels.includes('SESSION'), 'should label the tab SESSION when authorization is required')
+		test.true(labels.includes('ACCESS/SESSION'), 'should label the tab ACCESS/SESSION when authorization is required')
+		test.false(labels.includes('SESSION'), 'should not also show a SESSION tab')
+		test.equal(getUserTabRow(nav, 'top'), 'ACCESS/SESSION', 'should show ACCESS/SESSION in the top row of the tab')
+		test.equal(getUserTabRow(nav, 'mid'), 'Not signed in', 'should show the sign-in status in the middle row')
 
 		const user = getUser(nav)
 		test.deepEqual(user.requiredAuth, jwtAuth, 'should find the jwt credential from the termdb config')
@@ -432,6 +448,32 @@ tape('user tab for a dataset that requires authorization', test => {
 	}
 })
 
+tape('user tab rows are not set by the dataset', test => {
+	test.timeoutAfter(8000)
+	// as sent by the server for a ds hook that returns a tabLabel, with rows that the ds may not set
+	const tabLabel = '<b>Full access</b>'
+	const restoreFetch = mockRequiredAuth([], false, false, { top: 'TOP', mid: 'MID', btm: 'BTM', tabLabel })
+	runpp({
+		nav: {
+			callbacks: {
+				'postRender.test': runTests
+			}
+		}
+	})
+
+	async function runTests(nav: any) {
+		nav.on('postRender.test', null)
+		restoreFetch()
+		test.equal(getUserTabRow(nav, 'top'), 'ACCESS/SESSION', 'should not show the top row of the dataset')
+		test.equal(getUserTabRow(nav, 'mid'), tabLabel, 'should show the tabLabel in the middle row, as text')
+		const mid = nav.Inner.dom.tds.filter((d: any) => d.subheader == 'user' && d.key == 'mid').node()
+		test.equal(mid.children.length, 0, 'should not render the tabLabel as html')
+		test.equal(getUserTabRow(nav, 'btm').trim(), '', 'should not show the bottom row of the dataset')
+		if ((test as any)._ok) nav.Inner.app.destroy()
+		test.end()
+	}
+})
+
 tape('launch when the lookup of the sessions on the server fails', test => {
 	test.timeoutAfter(8000)
 	const restoreFetch = mockRequiredAuth(['unused'], true, true)
@@ -450,7 +492,8 @@ tape('launch when the lookup of the sessions on the server fails', test => {
 		console.warn = warn
 		restoreFetch()
 		test.true(nav.Inner.dom.subheader.user, 'should launch the nav, since the sessions on the server are optional')
-		test.true(getTabLabels(nav).includes('SESSION'), 'should show the user tab')
+		test.true(getTabLabels(nav).includes('ACCESS/SESSION'), 'should show the user tab')
+		test.equal(getUserTabRow(nav, 'mid'), 'Signed in', 'should show that the user is signed in, in the tab')
 		for (const label of ['Open', 'Save', 'Share']) {
 			test.true(await detectOptionBtn(nav, label), `should show the ${label} button`)
 		}

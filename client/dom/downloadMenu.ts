@@ -1,10 +1,15 @@
 import { Menu, to_textfile } from '#dom'
-import { downloadSingleSVG, downloadAggregatedSVG } from '../common/svg.download.js'
+import { downloadSingleSVG, downloadAggregatedSVG, appendChartTable } from '../common/svg.download.js'
 
 /* if a callback is provided for the 3rd argument, 
 it displays "Text" option, call callback to generate text data and save to text file
 as the svg/pdf download only relies on <svg> element and no way to access text data
  */
+/*
+each chartImages[] entry is { name, svg, parent?, footnote?, table? }:
+	footnote   optional text, such as a copyright notice, drawn right-aligned below the chart
+	table      optional { columns, rows, note? } data table drawn below the chart, see appendChartTable()
+*/
 export class DownloadMenu {
 	menu: Menu
 	chartImages: any[]
@@ -64,7 +69,14 @@ export class DownloadMenu {
 				.text('Multiple SVG')
 				.on('click', () => {
 					for (const chart of this.chartImages)
-						downloadSingleSVG(chart.svg, chart.name.replace(/[^a-zA-Z0-9]/g, '_'), chart.svg.node(), chart.name)
+						downloadSingleSVG(
+							chart.svg,
+							chart.name.replace(/[^a-zA-Z0-9]/g, '_'),
+							chart.svg.node(),
+							chart.name,
+							chart.footnote,
+							chart.table
+						)
 					this.menu.hide()
 				})
 		}
@@ -98,8 +110,10 @@ export async function downloadSVGsAsPdf(chartImages, filename, orientation, filt
 	doc.setFontSize(12)
 	const pageWidth = doc.internal.pageSize.getWidth()
 	const pageHeight = doc.internal.pageSize.getHeight()
+	const top = 50 // y of the first chart on a page, below its name
+	const bottomMargin = 20
 
-	let y = 50
+	let y = top
 	const x = 0.05 * pageWidth
 
 	for (const filterImgUrl of filterImgs) {
@@ -118,21 +132,30 @@ export async function downloadSVGsAsPdf(chartImages, filename, orientation, filt
 			if (prop.startsWith('font')) svg.style[prop] = value
 		}
 		parent.appendChild(svg) //Added otherwise does not print, will remove later
+		setRemFontSizesInPx(svg)
+		if (chartImage.table) appendChartTable(svg, chartImage.table)
 		const svgWidth = svg.getAttribute('width')
 		const svgHeight = svg.getAttribute('height')
-		const scale = getPdfScale(pageWidth, pageHeight, svgWidth, svgHeight)
+		const footnoteHeight = chartImage.footnote ? 15 : 0
+		const scale = getPdfScale(pageWidth, pageHeight, svgWidth, svgHeight, top + footnoteHeight + bottomMargin)
 		const width = svgWidth * scale //convert to pt and fit to page size
 		const height = svgHeight * scale //convert to pt and fit to page size
 
-		if (y != 50 && y + height > pageHeight - 20) {
+		if (y != top && y + height + footnoteHeight > pageHeight - bottomMargin) {
 			doc.addPage()
-			y = 50
+			y = top
 		}
 		if (name.trim()) doc.text(name.length > 90 ? name.slice(0, 90) + '...' : name, x + 10, y - 20)
 		else y -= 20
 		svg.setAttribute('viewBox', `0 0 ${svgWidth} ${svgHeight}`)
 
 		await doc.svg(svg, { x, y, width, height })
+		if (chartImage.footnote) {
+			// optional text, such as a copyright notice, right-aligned below the chart
+			doc.setFontSize(8)
+			doc.text(chartImage.footnote, x + width, y + height + 12, { align: 'right' })
+			doc.setFontSize(12)
+		}
 		y = y + height + 50
 
 		parent.removeChild(svg)
@@ -140,7 +163,23 @@ export async function downloadSVGsAsPdf(chartImages, filename, orientation, filt
 	doc.save(filename + '.pdf')
 }
 
-export function getPdfScale(pageWidth, pageHeight, svgWidth, svgHeight) {
+/*
+svg2pdf.js does not resolve rem font sizes and leaves that text out of the pdf, such as chart
+titles and axis labels, so rewrite them in px, from the page's root font size as on screen
+*/
+function setRemFontSizesInPx(svg: SVGSVGElement) {
+	const rootPx = parseFloat(window.getComputedStyle(document.documentElement).fontSize)
+	const toPx = (size: string | null) => (size?.trim().endsWith('rem') ? `${parseFloat(size) * rootPx}px` : null)
+	for (const el of [svg, ...svg.querySelectorAll<SVGElement>('*')]) {
+		const attr = toPx(el.getAttribute('font-size'))
+		if (attr) el.setAttribute('font-size', attr)
+		const style = toPx(el.style.fontSize)
+		if (style) el.style.fontSize = style
+	}
+}
+
+/* reservedHeight   page height in pt that the chart may not use, such as for margins and a footnote */
+export function getPdfScale(pageWidth, pageHeight, svgWidth, svgHeight, reservedHeight = 0) {
 	const ratio = 72 / 96 //convert px to pt
 	const width = svgWidth * ratio //convert to pt
 	const height = svgHeight * ratio //convert to pt
@@ -153,5 +192,5 @@ export function getPdfScale(pageWidth, pageHeight, svgWidth, svgHeight) {
 		scaleHeight = pageHeight / height
 	}
 	const scale = Math.min(scaleWidth, scaleHeight) * 0.9 //leave padding
-	return scale * ratio
+	return Math.min(scale * ratio, (pageHeight - reservedHeight) / svgHeight)
 }

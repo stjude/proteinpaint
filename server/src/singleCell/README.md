@@ -37,7 +37,7 @@ In short: route handlers are thin wrappers around runtime-injected dataset gette
 
 ## Route index
 
-### 1) `termdb/singlecellSamples`
+### 1) `termdb/singleCell/samples`
 
 - File: `samplesRoute.ts`
 - Request checker: `validTermdbSingleCellSamplesRequest()`
@@ -101,6 +101,12 @@ backends declare plot metadata without local data folders.
 - `images`: validates `folder` and `fileName`, and defaults `label` to `Images`. Image metadata is
   forwarded through termdb configuration; this directory does not define a separate image route.
 
+- `LR`: ligand-receptor cell-cell communication of each sample (e.g. CellChat), from files built
+  by `utils/cellchat/` of the sjpp repo. `validateLR()` in `validateLR.ts` reads the interaction
+  and group files, requires every sample of the group file to be a sample of the dataset with its
+  result file, and installs `LR.getSample()`. It throws on any disagreement between the files, so
+  that a bad build stops the dataset from loading. See "Ligand-receptor data" below.
+
 `colorColumn2terms()` adds terms for plot color columns. Numeric columns become
 `SINGLECELL_NUMERIC_VALUE` terms, and categorical columns become `SINGLECELL_CELLTYPE` terms.
 Gene expression terms are available only when `geneExpression` is configured. These terms are
@@ -109,14 +115,14 @@ workflows.
 
 ## Routes
 
-### `termdb/singlecellSamples`
+### `termdb/singleCell/samples`
 
 Implemented in `samplesRoute.ts`. Calls `singleCell.samples.get(q)` and returns samples with
 single-cell data, optional metadata, and optional cohort-level filtering. Native validation derives
 the inventory from plot files. Meta-analysis plots are represented as pseudo-samples; their cell
 to cohort-sample mappings are cached for filtering and matrix annotation.
 
-### `termdb/singlecellData`
+### `termdb/singleCell/data`
 
 Implemented in `dataRoute.ts`. Calls `singleCell.data.get(q)` for plot data, or
 `geneExpression.listGenes(sample)` when `listGenes` is requested. A native data getter:
@@ -130,7 +136,7 @@ Implemented in `dataRoute.ts`. Calls `singleCell.data.get(q)` for plot data, or
 The route accepts `sample`, `plots`, `gene`, `listGenes`, `colorBy`, and color-map options. API
 backends may supply a different `data.get()` implementation.
 
-### `termdb/singleCellPlots`
+### `termdb/singleCell/plots`
 
 Implemented in `plotsRoute.ts`. This route builds a scatter response from `data.get()` and returns
 either raw cell points or a server-rendered canvas image, selected by `canvasSettings.cutoff`.
@@ -148,12 +154,108 @@ support `auto`, `fixed`, and `percentile` modes. Legend/category formatting is p
 route because it does not reuse the full termdb matrix formatting path.
 
 
-### `termdb/singlecellDEgenes`
+### `termdb/singleCell/DEgenes`
 
 Implemented in `DEgenesRoute.ts`. Calls the dataset-supplied `DEgenes.get(q)` for a selected
 sample and cluster/category. The result may be a plain gene list or volcano-plot data. Empty
 results are returned as a 404-shaped response. Datasets without `DEgenes.get()` fail validation
 and do not support this route.
+
+### `termdb/singleCell/LR`
+
+Implemented in `lrRoute.ts`, and set up only when a dataset has `singleCell.LR`. Takes `sample`
+(a sample name) and returns `LR.getSample(sample)`: the cell groups analysed in the sample with
+their cell counts, the significant sender, receiver, interaction entries with probability and
+p-value, and the interactions that these entries name. A sample without a result gives
+`{ nodata: true }`. The route is protected as the other per-sample routes are (`samples` in
+`server/test/protectedRoutes.json`) and answers 401 when the dataset does not let the user see
+the sample.
+
+### `termdb/singleCell/LRfeatures`
+
+Implemented in `lrFeaturesRoute.ts`, and set up only when a dataset has a ligand-receptor matrix
+(`singleCell.LR.matrix`). Takes `featureType`, `source` and `target`, and returns
+`LR.listFeatures()`: the rows of the matrix of the feature type between the two cell groups, each
+with the number of samples in which both groups were analysed (`samples`) and the number in which
+the value is above 0 (`detected`), the most detected first. An interaction also has its `name`
+and `pathway`. A pair without a row gives an empty list, and a name that is not a cell group an
+error. The numbers are of all the samples of the matrix; no value of a sample is returned.
+
+The term search uses it to offer the features that a `ligandReceptor` term can be made of
+(`client/termdb/handlers/ligandReceptor.ts`, the "Cell-Cell Communication" tab). The term type is
+among the allowed term types of a dataset (`getDsAllowedTermTypes()`) when it has a matrix.
+
+### `termdb/singleCell/diffLR`
+
+Implemented in `diffLRRoute.ts`, and set up only when a dataset has a ligand-receptor matrix
+(`singleCell.LR.matrix`). It compares two groups of samples: each row of the matrix of the
+request's `featureType` (`interaction`, `pathway` or `aggregate`) is tested for a difference of
+its per-sample value between the groups, by `rust/src/diffLR.rs`, and the result is returned
+for a volcano plot, as the other two-group analyses return theirs.
+
+- The rows tested are those between the cell groups of the request's `level`: the lineage-level
+  groups (default), or at the `subtype` level the subtypes and the lineages that have none.
+  `source` and `target` limit them to a sender and a receiver; at the subtype level a lineage
+  stands for its subtypes.
+- The samples of a group are those in the matrix that the request may read. A group of patients
+  stands for their samples. A patient with several samples in a group has one of them tested, the
+  first by name, unless the request sets `allSamples`; the response counts the samples left out
+  (`repeatedSamples`).
+- A row is tested when each group has at least 3 samples in which both cell groups were analysed,
+  the value is above 0 in at least `minDetected` samples (default 10) of the two groups together,
+  and the values are not all equal. The response counts the rows not tested, by reason
+  (`skipped`).
+- The test is the two-sided Wilcoxon rank-sum test, as `wilcox.test()` of R: the exact p-value
+  when both groups have fewer than 50 values and no value is tied, or else the normal
+  approximation with tie and continuity correction. The p-values are adjusted by
+  Benjamini-Hochberg over the tested rows. There are no covariates. The matrix is read a block of
+  rows at a time, so the memory of a run does not grow with the number of rows.
+- A row reports the mean and the fraction of samples above 0 of each group, the difference of the
+  means (`delta_mean`), and `fold_change`, the log2 ratio of the means after adding the smallest
+  value above 0 of the matrix to both (`pseudocount`), so that a feature absent from one group has
+  a fold change.
+- `preAnalysis` gives only the number of samples of each group that would be tested, with an
+  `alert` when a run would be refused.
+- Results are kept in the `diffLR` cache, by the settings, the samples of the groups, and the
+  size and time of the matrix file.
+- On the client, the analysis is the `ligandReceptor` data type of the differential analysis plot
+  (`client/plots/volcano/handlers/ligandReceptor.ts`), launched from two groups of the groups
+  tab. Such a dataset has the `DA` chart type (`termdb.server.init.ts`), and
+  `termdb/dataAvailability` counts the samples of a group that are in a matrix.
+
+## Ligand-receptor data
+
+`ds.queries.singleCell.LR` (type `SingleCellLR` in `shared/types/src/dataset.ts`) names:
+
+- `interactionFile`: tsv, one row per interaction: `interaction`, `name`, `ligandGenes`,
+  `receptorGenes`, `pathway`, and optionally `annotation`, `evidence`;
+- `groupFile`: tsv with `sample`, `group`, `parent`, `cells`: the cell groups analysed in each
+  sample. `parent` is the lineage of a subtype and blank for a lineage-level group. It defines
+  which samples have a result;
+- `folder` and `fileSuffix`: the result of a sample is `<folder>/<sample><fileSuffix>`, a tsv with
+  `source`, `target`, `interaction`, `prob`, `pval` of its significant entries;
+- `groups`: optional label and color by group name. The order of its keys is the order in which
+  the groups are shown;
+- `matrix`: optional HDF5 files of every sample by `source|target|feature`, one per feature type
+  (`interaction`, `pathway`, `aggregate`). With them the dataset has `ligandReceptor` terms: a
+  term names a sender, a receiver, a feature type and a feature, which is one row of a matrix, and
+  `LR.get()` gives its values by sample as the getters of the other numeric non-dictionary terms
+  do. A term that names a row the matrix does not have is rejected. `LR.listFeatures()` lists the
+  rows between two cell groups, for the term search. At startup the samples and the row names of
+  each file are checked against the group and interaction files.
+
+The groups have two levels. A sample has a subtype only together with its lineage, and a lineage
+is analysed on all of its cells pooled: its values are not a sum of the values of its subtypes. A
+lineage that has subtypes has no entry with a subtype of any lineage.
+
+Validation adds `LR.interactions`, `LR.sample2groups` (by sample name) and `LR.groupLst` (every
+group in display order, sent to the client by `termdb.config.ts`). The samples of the group file
+are added to the sample list of `termdb/singleCell/samples`, and `termdb/singleCell/data` with
+`checkPlotAvailability` lists the plot `ligandReceptor` (`SINGLECELL_LR_PLOT_NAME`) for a sample
+that has a result, so a sample may have a ligand-receptor result and no plot file.
+
+`getSample()` looks the sample name up among the names of the group file before it is used in a
+file path.
 
 ## Matrix integration
 
@@ -200,3 +302,11 @@ Focused tests for this directory are under `test/`:
 - `matrixData.unit.spec.ts` covers cell annotation, numeric/categorical values, gene expression,
   and meta-result mappings.
 - `colorDomain.unit.spec.ts` covers automatic, fixed, and percentile numeric domains.
+- `validateLR.unit.spec.ts` covers the parsing and cross-checks of the ligand-receptor files,
+  the sample list and plot availability with `LR`, the values of terms, the features between two
+  cell groups, and the request checkers and handlers of `termdb/singleCell/LR` and
+  `termdb/singleCell/LRfeatures`.
+- `diffLRRoute.unit.spec.ts` covers the request checker of `termdb/singleCell/diffLR`, the rows it tests, the
+  samples of its groups, the input of the program and the rows of the result. The program has its
+  own tests in `rust/src/diffLR.rs`, run by `cargo test`.
+- `routes.mount.unit.spec.ts` covers which routes are set up for which datasets.

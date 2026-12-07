@@ -8,13 +8,14 @@ import { run_rust } from '@sjcrh/proteinpaint-rust'
 import { mayLog } from '#src/helpers.ts'
 import { formatElapsedTime } from '#shared'
 import { getDeCacheResult } from './termdb.DE.ts'
-import { getDmCacheResult, scanChromosomes } from '../../routes/termdb.diffMeth.ts'
+import { getDmCacheResult } from '#src/diffMeth/dmCache.ts'
+import { scanChromosomes } from '#src/diffMeth/dmrScan.ts'
 import { getGeneBodyDeltas } from './termdb.geneBodyMeth.ts'
 import { DMR_SCAN_ELEMENT_TYPE } from '#types'
 import { cacheOrRecompute } from '#src/utils/cacheOrRecompute.ts'
 import { validGeneSetGroup, validMsigdbRelease, validNumPermutations } from '#src/utils/genesetGroups.ts'
 import { get_ds_tdb } from '#src/termdb.js'
-import type { GseaCacheResult } from '../../routes/types.ts'
+import type { GseaCacheResult } from './types.ts'
 
 // a module-local copy, since serverconfig.cachedir is deleted before the server starts listening
 const cachedir = serverconfig.cachedir

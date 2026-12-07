@@ -1,14 +1,6 @@
 import { first_genetrack_tolist } from '#common/1stGenetk'
 import { filterJoin } from '#filter'
-import {
-	getChosenSampleTypes,
-	getSampleTypeLabel,
-	mayRenderSampleTypeRow,
-	getTermSampleTypes,
-	getSampleTypeSelectValues,
-	getSampleTypesOfTermValues
-} from '#dom'
-import { getQuerySampleTypesByTerms } from '#shared/terms.js'
+import { getChosenSampleTypes, getSampleTypeLabel, mayRenderSampleTypeRow, getTermSampleTypes } from '#dom'
 import { TabsRenderer } from './TabsRenderer.ts'
 import { GeneSearchRenderer } from './GeneSearchRenderer.ts'
 import { renderSampleTracksButton } from './facetTrackMenu.ts'
@@ -35,7 +27,7 @@ export class View {
 		this.trackSampleTypes = state.sampleTypes
 			? {
 					sampleTypes: state.sampleTypes,
-					sampleTypeLabel: getSampleTypeLabel(getGbSampleTypeQuery(termdbConfig), state.sampleTypes, termdbConfig)
+					sampleTypeLabel: getSampleTypeLabel(state.sampleTypes, termdbConfig)
 			  }
 			: {}
 	}
@@ -173,6 +165,16 @@ export class View {
 				hiddentypes: this.state.config.junction.hiddentypes,
 				readcountCutoff: this.state.config.junction.readcountCutoff,
 				sampleHeatmap: this.state.config.junction.sampleHeatmap,
+				// px of the y axis, e.g. shorter for a figure; absent, the track's default
+				...(this.state.config.junction.axisheight ? { axisheight: this.state.config.junction.axisheight } : {}),
+				/* two groups to test each junction between: its own, else those of the methylation track, e.g. of the DMR scan
+				that opened the locus, so that both tracks compare the same groups */
+				groupTw:
+					this.state.config.junction.groupTw ||
+					this.state.config.tracks?.find(t => t.type == 'dnameth' && t.groupTw?.q?.groups?.length == 2)?.groupTw,
+				/* the locus the browser was opened or last searched on, as the region of the tested shares, so they stay as the
+				view moves: geneSearchResult follows panning and zooming, junction.groupRegion does not */
+				groupRegion: this.state.config.junction.groupRegion || locusOf(this.state.config.geneSearchResult),
 				// keeps the heatmap choice of the track's menu in the state
 				callbackOnRender: () => this.interactions.maySaveTrackUpdatesToState(this.blockInstance)
 			}
@@ -406,6 +408,8 @@ export class View {
 			},
 			filter0: this.state.filter0
 		}
+		// a fixed block width in px, e.g. for a figure exported at print size; else the block takes it from the page
+		if (this.state.config.blockWidth) arg.width = this.state.config.blockWidth
 
 		const interactions = this.interactions
 		arg.onCoordinateChange = function (rglst) {
@@ -498,22 +502,20 @@ export function getGbSampleTypeQuery(termdbConfig: any) {
 			)
 		)
 	]
-	return {
-		sampleTypes,
-		sampleTypesByTerms: getQuerySampleTypesByTerms(termdbConfig?.sampleTypesByTerms, sampleTypes)
-	}
+	return { sampleTypes }
 }
 
-/** the sample types chosen for the genome browser, undefined for none or every one. With sample-types-by-terms
- * dropdowns, those the dropdowns show, as they can show only some sets of sample types: one set by a launcher
- * (e.g. the junction term picker, whose dropdowns hold only the junction file's types) or a saved session is read
- * as the row draws it, so that the row and the tracks agree */
+/** the sample types chosen for the genome browser, undefined for none or every one. A kept choice (e.g. of a saved
+ * session or a launcher) is not applied when the dataset hides the sample type row, which would show and change it */
 export function getGbSampleTypes(config: any, termdbConfig: any): number[] | undefined {
-	const query = getGbSampleTypeQuery(termdbConfig)
-	const chosen = getChosenSampleTypes(query, config.sampleTypes)
-	if (!chosen || !query.sampleTypesByTerms) return chosen
-	// by term, the dropdown values, as the query has sampleTypesByTerms
-	const values = getSampleTypeSelectValues(query, chosen) as { [term: string]: string }
-	const shown = getSampleTypesOfTermValues(query.sampleTypesByTerms, values)
-	return getChosenSampleTypes(query, shown)
+	if (termdbConfig?.hideSampleTypeSelect) return
+	return getChosenSampleTypes(getGbSampleTypeQuery(termdbConfig), config.sampleTypes)
+}
+
+/* the coordinates of a gene search result, which a launcher such as the volcano or the methylation track sets; undefined
+for a result of a gene symbol only */
+export function locusOf(r: any): { chr: string; start: number; stop: number } | undefined {
+	return r && typeof r.chr == 'string' && Number.isInteger(r.start) && Number.isInteger(r.stop)
+		? { chr: r.chr, start: r.start, stop: r.stop }
+		: undefined
 }

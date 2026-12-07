@@ -17,7 +17,6 @@ b: boxplot
 
 ************ mavb object **********
 - hostURL
-- jwt
 - filename
 - genome {}
 - tracks []
@@ -37,7 +36,7 @@ const hlcolor = '#ffa200'
 
 const tip = new client.Menu()
 
-export function mavbparseinput(mavb, sayerror, holder, jwt) {
+export function mavbparseinput(mavb, sayerror, holder) {
 	/*
 	called by embedding api
 	*/
@@ -53,8 +52,7 @@ export function mavbparseinput(mavb, sayerror, holder, jwt) {
 				filename: mavb.dataname,
 				holder: holder,
 				tracks: mavb.tracks,
-				hostURL: mavb.hostURL,
-				jwt: jwt
+				hostURL: mavb.hostURL
 			},
 			textinput.trim().split('\n')
 		)
@@ -63,25 +61,12 @@ export function mavbparseinput(mavb, sayerror, holder, jwt) {
 		}
 		return
 	}
-	let request
-	if (mavb.url) {
-		request = new Request(mavb.hostURL + '/urltextfile', {
-			method: 'POST',
-			headers: { 'content-type': 'application/json' },
-			body: JSON.stringify({ url: mavb.url, jwt: jwt })
-		})
-		delete mavb.url
-	} else if (mavb.file) {
-		request = new Request(mavb.hostURL + '/textfile', {
-			method: 'POST',
-			headers: { 'content-type': 'application/json' },
-			body: JSON.stringify({ file: mavb.file, jwt: jwt })
-		})
-		delete mavb.file
-	} else {
-		sayerror('neither .input nor .url given for MA-Volcano plot')
+	if (!mavb.file) {
+		sayerror('neither .input nor .file given for MA-Volcano plot')
 		return
 	}
+	const body = { file: mavb.file }
+	delete mavb.file
 	const wait = holder
 		.append('div')
 		.style('margin', '20px')
@@ -89,10 +74,9 @@ export function mavbparseinput(mavb, sayerror, holder, jwt) {
 		.style('font-size', '1.5em')
 		.text('Loading differential gene expression data ...')
 
-	fetch(request)
-		.then(data => {
-			return data.json()
-		})
+	// not cached, since a data file may be large
+	client
+		.dofetch2('textfile', { method: 'POST', body })
 		.then(data => {
 			if (data.error) throw { message: data.error }
 			if (!data.text) throw { message: 'no data loaded' }
@@ -103,8 +87,7 @@ export function mavbparseinput(mavb, sayerror, holder, jwt) {
 					filename: mavb.dataname,
 					holder: holder,
 					tracks: mavb.tracks,
-					hostURL: mavb.hostURL,
-					jwt: jwt
+					hostURL: mavb.hostURL
 				},
 				data.text.trim().split('\n')
 			)
@@ -119,7 +102,7 @@ export function mavbparseinput(mavb, sayerror, holder, jwt) {
 		})
 }
 
-export function mavbui(genomes, hostURL, jwt, holder, sandbox_header) {
+export function mavbui(genomes, hostURL, holder, sandbox_header) {
 	/*
 	create GUI to collect user input
 	*/
@@ -162,7 +145,6 @@ export function mavbui(genomes, hostURL, jwt, holder, sandbox_header) {
 							genome: genomes[usegenome],
 							filename: file.name,
 							hostURL: hostURL,
-							jwt: jwt,
 							holder,
 							sandbox_header
 						},
@@ -1002,16 +984,8 @@ function circleclick(d, mavb, mousex, mousey) {
 }
 
 function showTracks(mavb, gene, holder) {
-	fetch(
-		new Request(mavb.hostURL + '/genelookup', {
-			method: 'POST',
-			headers: { 'content-type': 'application/json' },
-			body: JSON.stringify({ deep: 1, input: gene, genome: mavb.genome.name, jwt: mavb.jwt })
-		})
-	)
-		.then(data => {
-			return data.json()
-		})
+	client
+		.dofetch3('genelookup', { method: 'POST', body: { deep: 1, input: gene, genome: mavb.genome.name } })
 		.then(data => {
 			if (data.error) throw { message: data.error }
 			if (!data.gmlst || data.gmlst.length == 0) throw { message: 'No genes can be found for ' + gene }
@@ -1034,7 +1008,6 @@ function showTracks(mavb, gene, holder) {
 			blocklazyload({
 				holder: holder,
 				hostURL: mavb.hostURL,
-				jwt: mavb.jwt,
 				genome: mavb.genome,
 				chr: coord.chr,
 				start: coord.start,

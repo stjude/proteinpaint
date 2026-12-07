@@ -10,6 +10,9 @@ export type TermdbDmrRequest = {
 	group1: Sample[] | SampleFilterGroup
 	group2: Sample[] | SampleFilterGroup
 	filter0?: any
+	/** The confounding factors of the DMRcate run this view is a window on, as in TermdbDmrBatchRequest */
+	tw?: any
+	tw2?: any
 	/** query region */
 	chr: string
 	start: number

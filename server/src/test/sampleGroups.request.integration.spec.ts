@@ -18,6 +18,7 @@
 
 import tape from 'tape'
 import jsonwebtoken from 'jsonwebtoken'
+import { jwtSignOpts } from '../auth/auth.jwtOptions.ts'
 import { startTestServer, type TestServer } from '../../test/testServer.ts'
 
 const secret = 'request-test-secret' // pragma: allowlist secret
@@ -428,6 +429,143 @@ tape('termdb/dataAvailability invalid groups', async test => {
 	test.end()
 })
 
+/* The dataset's sample filter has a tag when it is added to the filter of a request. A filter with the
+same tag in a request is not the added filter, whatever its place in the request filter: it selects
+samples as the same filter without the tag. */
+tape('getsamplelist of a request filter with a tagged filter, by role', async test => {
+	test.timeoutAfter(30000)
+	const tag = 'termLevelAuthFilter'
+	const tagged = { type: 'tvslst', tag, in: true, join: '', lst: [] }
+	const noSample = {
+		type: 'tvs',
+		tvs: { term: { id: 'sex', type: 'categorical' }, values: [{ key: 'no such value' }] }
+	}
+	const filters = {
+		'an entry of a root filter with in=false': { type: 'tvslst', in: false, join: 'and', lst: [tagged, noSample] },
+		"an entry of an 'or' root filter": { type: 'tvslst', in: true, join: 'or', lst: [tagged, sexFilter('1')] },
+		'the root filter': { ...sexFilter('1'), tag },
+		'a root filter with two entries': {
+			type: 'tvslst',
+			tag,
+			in: true,
+			join: 'and',
+			lst: [
+				sexFilter('1').lst[0],
+				{ type: 'tvslst', tag, in: true, join: 'or', lst: [noSample, sexFilter('1').lst[0]] }
+			]
+		},
+		'a nested entry': {
+			type: 'tvslst',
+			in: true,
+			join: 'and',
+			lst: [sexFilter('1').lst[0], { type: 'tvslst', in: false, join: 'and', lst: [tagged, noSample] }]
+		}
+	}
+	// a copy of the filter without the tags
+	const untag = (filter: any) =>
+		JSON.parse(JSON.stringify(filter), (key, value) => (key == 'tag' && value == tag ? undefined : value))
+	const getIds = async (jwt: string, filter?: any) => {
+		const res = await post('/termdb', { genome, dslabel, embedder, getsamplelist: 1, filter }, bearer(jwt))
+		if (Array.isArray(res.body)) return res.body.map(s => s.id).sort((a, b) => a - b)
+		test.fail(`no sample list: ${JSON.stringify(res.body).slice(0, 200)}`)
+	}
+	for (const role of ['admin', 'user']) {
+		const jwt = await getSessionJwt(test, role)
+		if (!jwt) return test.end()
+		// the samples that the role lists without a request filter
+		const all = await getIds(jwt)
+		if (!all) return test.end()
+		if (role == 'admin') test.ok(Math.max(...all) > 50, `should list samples with an id above 50 for role='admin'`)
+		else test.ok(all.length && Math.max(...all) <= 50, `should list only samples with an id up to 50 for role='user'`)
+		for (const [label, filter] of Object.entries(filters)) {
+			const ids = await getIds(jwt, filter)
+			if (!ids) return test.end()
+			test.ok(ids.length, `should list samples for a tagged filter as ${label}, for role='${role}'`)
+			test.deepEqual(
+				ids,
+				await getIds(jwt, untag(filter)),
+				`should list the samples of the filter without the tag, for a tagged filter as ${label}, for role='${role}'`
+			)
+			test.deepEqual(
+				ids.filter(id => !all.includes(id)),
+				[],
+				`should list no other samples than without a request filter, for a tagged filter as ${label}, for role='${role}'`
+			)
+		}
+	}
+	test.end()
+})
+
+/* The mutations of a sample (termdb/singleSampleMutation) are for a sample that the dataset's sample filter lists
+for the role. TermdbTest has the mutations of the sample '3304', with the id 88, and none of the sample '1', with
+the id 1: the role with the filter reads the samples with an id up to 50. */
+tape('termdb/singleSampleMutation of a sample, by role', async test => {
+	test.timeoutAfter(30000)
+	const get = async (role: string, sample: string) => {
+		const jwt = await getSessionJwt(test, role)
+		if (!jwt) return
+		const query = new URLSearchParams({ genome, dslabel, embedder, sample })
+		const res = await fetch(`${server.url}/termdb/singleSampleMutation?${query}`, { headers: bearer(jwt) })
+		return { status: res.status, body: await res.json() }
+	}
+	const admin = await get('admin', '3304')
+	const user = await get('user', '3304')
+	const userListed = await get('user', '1')
+	const adminListed = await get('admin', '1')
+	if (!admin || !user || !userListed || !adminListed) return test.end()
+
+	test.ok(admin.body.mlst?.length, `should return the mutations of the sample for role='admin'`)
+	test.equal(user.status, 401, `should respond with 401 for a sample that role='user' does not list`)
+	test.equal(user.body.mlst, undefined, `should not return the mutations of a sample that role='user' does not list`)
+	// the control: a sample that the role lists is not denied, and has no mutation data for either role
+	test.deepEqual(
+		[userListed.status, userListed.body.error],
+		[200, 'no mutation data for this sample'],
+		`should not deny a sample that role='user' lists`
+	)
+	test.deepEqual(adminListed.body, userListed.body, `should respond the same for that sample for role='admin'`)
+	test.end()
+})
+
+/* The dictionary values of a sample (termdb/singleSampleData) are for a sample that the dataset's sample filter lists
+for the role, as termdb/relatedSamples lists it. The samples with the ids 41, 60 and 88 are in the ABC subcohort,
+which a request must select: the role with the filter reads the samples with an id up to 50. */
+tape('termdb/singleSampleData of a sample, by role', async test => {
+	test.timeoutAfter(30000)
+	const filter = {
+		type: 'tvslst',
+		in: true,
+		join: '',
+		lst: [{ type: 'tvs', tvs: { term: { id: 'subcohort', type: 'multivalue' }, values: [{ key: 'ABC' }] } }]
+	}
+	const get = async (jwt: string, sampleId: number) => {
+		const body = { genome, dslabel, embedder, sampleId, filter }
+		const values = await post('/termdb/singleSampleData', { ...body, term_ids: ['diaggrp'] }, bearer(jwt))
+		const related = await post('/termdb/relatedSamples', body, bearer(jwt))
+		return { values, isRelated: !!related.body.samples?.length }
+	}
+	for (const role of ['admin', 'user']) {
+		const jwt = await getSessionJwt(test, role)
+		if (!jwt) return test.end()
+		for (const sampleId of [41, 60, 88]) {
+			const { values, isRelated } = await get(jwt, sampleId)
+			const isListed = role == 'admin' || sampleId <= 50
+			test.equal(isRelated, isListed, `should ${isListed ? '' : 'not '}list sample ${sampleId} for role='${role}'`)
+			if (isListed) {
+				test.deepEqual(
+					Array.isArray(values.body) && values.body.map(r => r.term_id),
+					['diaggrp'],
+					`should return the values of sample ${sampleId} for role='${role}'`
+				)
+			} else {
+				test.equal(values.status, 401, `should respond with 401 for sample ${sampleId} for role='${role}'`)
+				test.notOk(Array.isArray(values.body), `should not return the values of sample ${sampleId} for role='${role}'`)
+			}
+		}
+	}
+	test.end()
+})
+
 tape('stop server', async test => {
 	test.timeoutAfter(10000)
 	await server?.stop()
@@ -459,7 +597,7 @@ async function getSessionJwt(test, role: string): Promise<string | undefined> {
 function loginHeaders(role: string) {
 	const iat = Math.floor(Date.now() / 1000)
 	const payload = { iat, exp: iat + 3600, email: 'user@test.tld', ip: '127.0.0.1', clientAuthResult: { role } }
-	return { [headerKey]: jsonwebtoken.sign(payload, secret) }
+	return { [headerKey]: jsonwebtoken.sign(payload, secret, jwtSignOpts) }
 }
 
 function bearer(jwt: string) {

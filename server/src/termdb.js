@@ -54,9 +54,7 @@ export function handle_request_closure(genomes) {
 			if (q.for == 'validateToken') {
 			}
 			if (q.for == 'convertSampleId') return get_convertSampleId(q, req, res, ds, tdb)
-			if (q.for == 'singleSampleData') return get_singleSampleData(q, req, res, ds, tdb)
 			if (q.for == 'getProfileFacilities') return get_ProfileFacilities(q, req, res, ds, tdb)
-			if (q.for == 'getAllSamples') return get_AllSamples(q, req, res, ds)
 			if (q.for == 'getDefaultBins') return trigger_getDefaultBins(q, ds, res)
 
 			throw "termdb: doesn't know what to do"
@@ -134,6 +132,10 @@ async function getSampleCount(q, ds) {
 		// anyway so the next one does not inherit the gap. empty routeTwLst: the response is an
 		// aggregate count, so no term is protected
 		authApi.mayAdjustFilter(q, ds, [])
+		/* as getSampleList() below and termdbsql.get_samplecount() do: a filter that joins a patient-level term and a
+		sample-level term counts samples, the patients mapped to theirs. Without it the two sets of ids share none,
+		and the count is 0 */
+		resolveSampleMapping(q, ds)
 		// dataset supplied method. returnAllSamples: with no filter the answer is the whole cohort,
 		// not "unknown" -- unlike getSampleList(), a count has no way to express undefined
 		const samples = await ds.cohort.termdb.filterSamples(q, ds, true)
@@ -305,25 +307,4 @@ async function get_ProfileFacilities(q, req, res, ds, tdb) {
 			res.send({ error: e.message || e })
 		}
 	} else res.send({ error: 'Requires sign in to access the sample data' })
-}
-
-async function get_singleSampleData(q, req, res, ds, tdb) {
-	const canDisplay = authApi.canDisplaySampleIds(req, ds)
-	let result = []
-	if (canDisplay) {
-		try {
-			// TODO: pass q.filter to apply user filter
-			result = await tdb.q.getSingleSampleData(q, ds)
-			res.send(result)
-		} catch (e) {
-			res.send({ error: e.message || e })
-		}
-	} else res.send({ error: 'Requires sign in to access the sample data' })
-}
-
-async function get_AllSamples(q, req, res, ds) {
-	const canDisplay = authApi.canDisplaySampleIds(req, ds)
-	let result = []
-	if (canDisplay) result = Object.fromEntries(ds.sampleId2Name)
-	res.send(result)
 }

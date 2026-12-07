@@ -1,7 +1,7 @@
 import tape from 'tape'
 import fs from 'fs'
 import path from 'path'
-import serverconfig from '../serverconfig.js'
+import serverconfig, { lockServerconfig } from '../serverconfig.js'
 import * as utils from '../utils.js'
 
 /* test sections
@@ -346,6 +346,19 @@ tape('doUpdateAttr', test => {
 		test.equal(obj.key4[1].key6, 'zzz', 'key4[1].key6 updated to "zzz"')
 		utils.doUpdateAttr(obj, [['key1', 'key2', 'xxx']]) // truncation
 		test.equal(obj.key1.key2, 'xxx', 'key1.key2 updated to "xxx" replacing {key3:value}')
+	}
+	{
+		// an object value is copied, so that what dataset code adds to it is not in the serverconfig updateAttr
+		const updateAttr = [['cohort', 'db', { file: '/path/to/db' }]]
+		const sc = { features: {}, genomes: [{ datasets: [{ name: 'ds', updateAttr }] }] }
+		const ds = { cohort: { db: { file: 'files/db' } } }
+		utils.doUpdateAttr(ds, updateAttr)
+		test.deepEqual(ds.cohort.db, { file: '/path/to/db' }, 'should set the object value')
+		test.notEqual(ds.cohort.db, updateAttr[0][2], 'should not share the object value with updates[]')
+		// a non-plain object, like the db connection that dataset init adds
+		ds.cohort.db.connection = new Map()
+		test.equal(updateAttr[0][2].connection, undefined, 'should not add the connection to updates[]')
+		test.doesNotThrow(() => lockServerconfig(sc), 'should lock a serverconfig whose updateAttr object value was used')
 	}
 
 	test.end()

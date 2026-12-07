@@ -1,6 +1,6 @@
-import { resolveElementQuery } from '../../routes/termdb.diffMeth.ts'
+import { resolveElementQuery } from '#src/diffMeth/elementQuery.ts'
 import { DMR_SCAN_ELEMENT_TYPE } from '#types'
-import { buildGroupValues, isFilterGroup } from '#src/utils/sampleGroups.ts'
+import { buildGroupValues, isFilterGroup, resolveDaContext } from '#src/utils/sampleGroups.ts'
 import serverconfig from '#src/serverconfig.js'
 import { run_rust } from '@sjcrh/proteinpaint-rust'
 import { getAvailableMemoryMB, admitRun, estimatePeakMB, type MemoryCost } from '#src/utils/memory.ts'
@@ -109,6 +109,32 @@ export function eligibleMethylationSamples(ds: any, elementType: string | undefi
 	return eligible
 }
 
+/* The samples with methylation data of any element class: the union of eligibleMethylationSamples() of the
+default class and each configured class, as the differential methylation pre-analysis counts each class it
+offers. The de novo scan is not listed: eligibleMethylationSamples() gives it the samples of the default class,
+which are already counted. For a count of the samples that have any methylation data, where a count of the
+default class alone would say 0 for a group whose samples are in another class only. A class that does not
+resolve is skipped; throws when none does, as eligibleMethylationSamples() does. */
+export function anyMethylationSamples(ds: any): Set<string> {
+	const dm = ds.queries?.dnaMethylation
+	if (!dm) throw new Error('This dataset does not support DNA methylation region analysis.')
+	const classes = new Set<string | undefined>([undefined, ...(dm.scanOnly ? [] : Object.keys(dm.elements ?? {}))])
+	if (!dm.scanOnly && dm.promoter) classes.add('promoter')
+	const samples = new Set<string>()
+	let error: unknown
+	let resolved = false
+	for (const elementType of classes) {
+		try {
+			for (const name of eligibleMethylationSamples(ds, elementType)) samples.add(name)
+			resolved = true
+		} catch (e) {
+			error = e
+		}
+	}
+	if (!resolved) throw error
+	return samples
+}
+
 export function resolveMethylationMatrix(ds: any, chr: string, elementType: string | undefined): ResolvedMatrix {
 	const dm = ds.queries?.dnaMethylation
 	if (!dm) throw new Error('This dataset does not support DNA methylation region analysis.')
@@ -137,6 +163,18 @@ export function resolveMethylationMatrix(ds: any, chr: string, elementType: stri
 	is intersected, which is what eligibleMethylationSamples does. */
 	const eligible = useElement ? elementEntry.allSampleSet : eligibleMethylationSamples(ds, elementType)
 	return { matrixFile, mvalues, useElement, hasDepth: !useElement && dm.platform == 'wgbs', eligible }
+}
+
+/** Whether the DMR scan of this dataset can take confounding factors: dmrcate fits them only on a matrix with read
+ * depth, so this is hasDepth of the matrix that the scan reads, resolved as the scan resolves it (a CpG shard on a
+ * dataset with shards). False when the dataset has no matrix for the scan. */
+export function dmrScanTakesCovariates(ds: any): boolean {
+	const chr = ds.queries?.dnaMethylation?.cpgChroms?.values().next().value ?? ''
+	try {
+		return resolveMethylationMatrix(ds, chr, DMR_SCAN_ELEMENT_TYPE).hasDepth
+	} catch {
+		return false
+	}
 }
 
 /* Which of these chromosomes a genome-wide analysis may fan out over, on a dataset whose CpG matrix
@@ -220,16 +258,41 @@ export async function matchedSamplelst(
 	samplelst: { groups: { name: string; values: any[]; [k: string]: any }[] },
 	eligible: Set<string>,
 	ds: any,
-	__protected__?: any
+	__protected__?: any,
+	confounders?: MatchConfounders
 ): Promise<{ groups: { name: string; values: { sampleId: number | string }[]; [k: string]: any }[] }> {
 	const groups: { name: string; values: { sampleId: number | string }[] }[] = []
+	const c = confounders
 	for (const g of samplelst.groups) {
-		const { names } = await buildGroupValues(g.values, eligible, ds, null, null, null, null, __protected__)
+		const { names } = await buildGroupValues(
+			g.values,
+			eligible,
+			ds,
+			c?.tw,
+			c?.tw2,
+			c?.term_results,
+			c?.term_results2,
+			__protected__
+		)
 		/* Everything but the values is kept as it came, `in: true` included: the volcano treats a
 		group without `in` as the "all other samples" group and rebuilds its membership. */
 		groups.push({ ...g, values: names.map(n => ({ sampleId: ds.cohort?.termdb?.q?.sampleName2id?.(n) ?? n })) })
 	}
 	return { groups }
+}
+
+/** The confounding factors that a methylation analysis left samples out for, with their values, for matchedSamplelst()
+ * to leave out the same samples. They only select samples: they are not factors of the analysis that follows. */
+type MatchConfounders = { tw?: any; tw2?: any; term_results?: any; term_results2?: any }
+
+/** The confounding factors of a request's samplelst.matchConfounders, that a methylation analysis left out the samples
+ * with no value of, with their values for the request's filter, as the analysis read them (resolveDaContext).
+ * Undefined when there are none. */
+export async function matchConfounders(q: any, genomes: any): Promise<MatchConfounders | undefined> {
+	const [tw, tw2] = q.samplelst?.matchConfounders || []
+	if (!tw && !tw2) return
+	const { term_results, term_results2 } = await resolveDaContext({ ...q, tw, tw2 }, genomes)
+	return { tw, tw2, term_results, term_results2 }
 }
 
 /* The matched groups as a response gives them. The samples of a group that the request defined by a
@@ -238,14 +301,21 @@ that have methylation data, and `matchMethylation` asks the differential express
 to keep to those samples itself (see getDeCacheResult() in routes/termdb.DE.ts). A group that the
 request listed goes back as its matched list.
 
-requestGroups[]: the groups of the request; matched: matchedSamplelst() of those groups, resolved */
+A request with confounding factors left out the samples with no value of one: `matchConfounders` then holds them, so
+that the differential expression leaves out the same samples of a filter group.
+
+requestGroups[]: the groups of the request; matched: matchedSamplelst() of those groups, resolved; confounders: the
+request's tw and tw2 */
 export function matchedSamplelstForResponse(
 	requestGroups: any[],
-	matched: { groups: { name: string; values: { sampleId: number | string }[]; [k: string]: any }[] }
-): { groups: any[]; matchMethylation?: boolean } {
+	matched: { groups: { name: string; values: { sampleId: number | string }[]; [k: string]: any }[] },
+	confounders: any[] = []
+): { groups: any[]; matchMethylation?: boolean; matchConfounders?: any[] } {
 	if (!requestGroups.some(isFilterGroup)) return matched
+	const tws = confounders.filter(Boolean)
 	return {
 		matchMethylation: true,
+		...(tws.length ? { matchConfounders: tws } : {}),
 		groups: requestGroups.map((g, i) =>
 			isFilterGroup(g) ? { ...g, sampleCount: matched.groups[i].values.length } : matched.groups[i]
 		)
@@ -264,6 +334,47 @@ export async function resolveGroupNames(
 		buildGroupValues(group2, eligible, ds, null, null, null, null, __protected__)
 	])
 	return { group1: g1.names, group2: g2.names }
+}
+
+/* The cohort of a DMRcate run: resolveGroupNames() of the request's two groups. When the request has confounding
+factors (q.tw, q.tw2), a sample with no value of one is left out, and `covariates` holds the columns they add to
+dmrcate's model, each with a value per sample: those of group 2 (dmrcate's cases), then those of group 1.
+
+list1, list2: the request's groups, resolved to sample lists */
+export async function resolveDmrCohort(
+	q: { genome: string; dslabel: string; tw?: any; tw2?: any; __protected__?: any; [k: string]: any },
+	list1: any[],
+	list2: any[],
+	eligible: Set<string>,
+	ds: any,
+	genomes: any
+): Promise<{ group1: string[]; group2: string[]; covariates?: number[][] }> {
+	if (!q.tw && !q.tw2) return resolveGroupNames(list1, list2, eligible, ds, q.__protected__)
+	const { term_results, term_results2 } = await resolveDaContext(q as any, genomes)
+	const [g1, g2] = await Promise.all(
+		[list1, list2].map(l =>
+			buildGroupValues(l, eligible, ds, q.tw, q.tw2, term_results, term_results2, q.__protected__)
+		)
+	)
+	return {
+		group1: g1.names,
+		group2: g2.names,
+		covariates: [
+			...covariateColumns([...g2.conf1, ...g1.conf1], q.tw),
+			...covariateColumns([...g2.conf2, ...g1.conf2], q.tw2)
+		]
+	}
+}
+
+/** The columns that a confounding factor adds to a linear model: the values of a continuous one; for a categorical
+ * one, a 0/1 column for each category but the first. */
+export function covariateColumns(values: (string | number)[], tw: any): number[][] {
+	if (!tw) return []
+	const categories = [...new Set(values)].sort()
+	if (categories.length < 2)
+		throw new Error(`The confounding factor "${tw.term?.name}" has the same value in every sample compared.`)
+	if (tw.q.mode == 'continuous') return [values.map(Number)]
+	return categories.slice(1).map(c => values.map(v => (v == c ? 1 : 0)))
 }
 
 /** Peak memory of one rust dmrcate run (the DMR scan, termdb/dmr, geneBodyMeth), by the rows of the matrix files it

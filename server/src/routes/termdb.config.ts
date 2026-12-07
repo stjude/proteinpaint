@@ -6,6 +6,10 @@ import { get_ds_tdb } from '#src/termdb.js'
 import { filterTerms } from '#src/termdb.server.init.ts'
 import { typeGroup } from '#shared/terms.js'
 import { getUnavailableAnalysesOnce } from '#src/utils/unavailableAnalyses.ts'
+import { getDriverKb } from '#src/driverRank/kb.ts'
+import { isAllowedByDsHook } from '#routes/termdb.getSamplesByName.ts'
+import { getGvQueryMethods } from '#src/mds3.gvQueryMethods.ts'
+import { dmrScanTakesCovariates } from '#src/utils/methylationMatrix.ts'
 import {
 	SINGLECELL_CELLTYPE,
 	GENE_EXPRESSION,
@@ -16,6 +20,7 @@ import {
 	DNA_METHYLATION,
 	SSGSEA,
 	PSEUDOBULK,
+	LIGAND_RECEPTOR,
 	JUNCTION,
 	TERM_COLLECTION,
 	SINGLECELL_NUMERIC_VALUE
@@ -47,7 +52,7 @@ export function init({ genomes }) {
 			if (mds3?.isMds3 && !mds3.cohort?.termdb) return makeWithoutTermdb(q, req, res, mds3, genome)
 
 			const [ds] = get_ds_tdb(genome, q)
-			return make(q, req, res, ds, genome)
+			return await make(q, req, res, ds, genome)
 		} catch (e: any) {
 			res.send({ error: e.message || e })
 			if (e.stack) console.log(e.stack)
@@ -87,7 +92,7 @@ returns:
 	a json object
 */
 
-function make(q, req, res, ds: Mds3WithCohort, genome) {
+async function make(q, req, res, ds: Mds3WithCohort, genome) {
 	const tdb = ds.cohort.termdb
 	// add attributes to this object to reveal to client
 
@@ -166,10 +171,10 @@ function make(q, req, res, ds: Mds3WithCohort, genome) {
 	if (tdb.maxAnnoTermsPerClientRequest) c.maxAnnoTermsPerClientRequest = tdb.maxAnnoTermsPerClientRequest
 	if (tdb.limitDictTermSamplesToMutated) c.limitDictTermSamplesToMutated = tdb.limitDictTermSamplesToMutated
 	if (tdb.hidePlotDocumentation) c.hidePlotDocumentation = tdb.hidePlotDocumentation
+	if (tdb.hiddenSummaryCharts) c.hiddenSummaryCharts = tdb.hiddenSummaryCharts
 	if (tdb.plotFilter) c.plotFilter = tdb.plotFilter
 	if (tdb.sunburst) c.sunburst = tdb.sunburst
-	if (tdb.sampleTypeTerms) c.sampleTypeTerms = tdb.sampleTypeTerms
-	if (tdb.sampleTypesByTerms) c.sampleTypesByTerms = tdb.sampleTypesByTerms
+	if (tdb.hideSampleTypeSelect) c.hideSampleTypeSelect = tdb.hideSampleTypeSelect
 	if (tdb.allowCaseDetails) c.allowCaseDetails = { sample_id_key: tdb.allowCaseDetails.sample_id_key }
 	addMds3TrackSettings(c, ds)
 	addRestrictAncestries(c, tdb)
@@ -182,6 +187,9 @@ function make(q, req, res, ds: Mds3WithCohort, genome) {
 	const info: any = authApi.getNonsensitiveInfo(req) // type any to avoid tsc err
 	c.clientAuthResult = info?.clientAuthResult || {}
 	if (tdb.displaySampleIds) c.displaySampleIds = tdb.displaySampleIds(c.clientAuthResult)
+	// the sample view requests sample data without a login when this is true
+	if (tdb.canGetSingleSampleData)
+		c.canGetSingleSampleData = await isAllowedByDsHook(req, tdb.canGetSingleSampleData, info)
 	const userTab = getUserTab(ds, c.clientAuthResult, req.query.__protected__)
 	c.massNav = getClientMassNav(ds.cohort.massNav, userTab)
 	// app.middleware.js would have used authApi.mayAdjustFilter() to create an auth-related filter,
@@ -281,10 +289,9 @@ function addMatrixplots(c, ds) {
  * @param genome Genome obj.
  */
 /** What term pickers and the genome browser read from a query for sample type selection:
- * the sample types of its data, set at init by setQuerySampleTypes() in #shared/terms.js,
- * and the sample types by terms when the dataset groups them that way */
-function getSampleTypesPayload(q: { sampleTypes?: number[]; sampleTypesByTerms?: any }) {
-	return { sampleTypes: q.sampleTypes, ...(q.sampleTypesByTerms && { sampleTypesByTerms: q.sampleTypesByTerms }) }
+ * the sample types of its data, set at init by setQuerySampleTypes() in #shared/terms.js */
+function getSampleTypesPayload(q: { sampleTypes?: number[] }) {
+	return { sampleTypes: q.sampleTypes }
 }
 
 export function addNonDictionaryQueries(c, ds: Mds3, genome): void {
@@ -348,6 +355,13 @@ export function addNonDictionaryQueries(c, ds: Mds3, genome): void {
 		// if it won't work, change to q2.geneCnv{} instead
 		//if (!q2.cnv) q2.cnv = {} // do not expose geneCnv to client, this causes blank cnv legend to show for gdc mds3 tk
 	}
+	/* the kinds of entry, gene or region, that a geneVariant term can query each of these by, which
+	decide whether the term's search box takes a region for a mutation type, see allowCoord() in
+	client/termdb/handlers/geneVariant.ts. Describes the geneVariant term's query, which is not
+	always the one the track uses: for gdc it is geneCnv, while .cnv{} above is segment cnv */
+	for (const [query, methods] of Object.entries(getGvQueryMethods(q))) {
+		if (q2[query]) q2[query].methods = methods
+	}
 
 	if (q.topMutatedGenes) q2.topMutatedGenes = q.topMutatedGenes
 	if (q.topVariablyExpressedGenes) q2.topVariablyExpressedGenes = q.topVariablyExpressedGenes
@@ -356,6 +370,8 @@ export function addNonDictionaryQueries(c, ds: Mds3, genome): void {
 			sample_id_key: q.singleSampleMutation.sample_id_key,
 			discoPlot: q.singleSampleMutation.discoPlot
 		}
+		// the route ranks the driver events of a sample, see driverRank/; e.g. sample view then shows a driver table
+		if (getDriverKb(ds, genome)) q2.singleSampleMutation.driverRank = true
 		// supported cnv file types (e.g. GDC masked vs allele-specific). GRIN2 renders these as radios.
 		if (Array.isArray(q.singleSampleMutation.cnvTypes) && q.singleSampleMutation.cnvTypes.length) {
 			q2.singleSampleMutation.cnvTypes = q.singleSampleMutation.cnvTypes.map(t => ({
@@ -554,6 +570,8 @@ export function addNonDictionaryQueries(c, ds: Mds3, genome): void {
 		region analysis can run. It is not a matrix: the server recognises the key and runs
 		termdb/dmrBatch across the genome instead of testing pre-annotated elements. */
 		if (q2.dnaMethylation.regionAnalysis) {
+			// whether the scan can take the volcano's confounding factors; where it cannot, the client does not send them
+			q2.dnaMethylation.scanCovariates = dmrScanTakesCovariates(ds)
 			const scanEntry = { key: DMR_SCAN_ELEMENT_TYPE, label: 'DMRs called de novo (genome scan)' }
 			/* scanOnly: the matrices stay configured for terms and the region view, but the picker
 			offers nothing else, so the client shows no class control at all and opens on the scan. */
@@ -580,7 +598,7 @@ export function addNonDictionaryQueries(c, ds: Mds3, genome): void {
 				}) || undefined
 		}
 	}
-	if (q.NIdata && serverconfig.features.showBrainImaging) {
+	if (q.NIdata) {
 		q2.NIdata = { references: {} }
 		for (const [refKey, ref] of Object.entries(q.NIdata.references)) {
 			q2.NIdata.references[refKey] = JSON.parse(
@@ -661,6 +679,21 @@ export function addNonDictionaryQueries(c, ds: Mds3, genome): void {
 		if (q.singleCell.DEgenes) {
 			q2.singleCell.DEgenes = { termId: q.singleCell.DEgenes.termId }
 		}
+		if (q.singleCell.LR) {
+			// what the plots need to label the results; no file paths
+			const LR = q.singleCell.LR
+			q2.singleCell.LR = {
+				method: LR.method,
+				valueLabel: LR.valueLabel || 'Communication probability',
+				pvalueCutoff: LR.pvalueCutoff,
+				minCellsPerGroup: LR.minCellsPerGroup,
+				sampleCount: LR.sample2groups?.size || 0,
+				groups: LR.groupLst || [],
+				// the feature types that ligandReceptor terms can be made of; none without a matrix
+				featureTypes: Object.keys(LR.matrixInfo || {}),
+				...(LR.get && getSampleTypesPayload(LR))
+			}
+		}
 		if (q.singleCell?.terms?.length) {
 			/** This vocab needs to be accessible to other plots, filter, etc.
 			 * Add directly to the termdbConfig obj for broader use. */
@@ -673,6 +706,11 @@ export function addNonDictionaryQueries(c, ds: Mds3, genome): void {
 				if (!c.termType2terms[ttGroup]) c.termType2terms[ttGroup] = []
 				c.termType2terms[ttGroup].push(t)
 			})
+		}
+		if (q.singleCell.pseudobulk) {
+			q2.singleCell.pseudobulk = {
+				sampleTypes: q.singleCell.pseudobulk.sampleTypes
+			}
 		}
 	}
 	if (q.images) {
@@ -718,6 +756,8 @@ export function getDsAllowedTermTypes(ds) {
 			typeSet.add(SINGLECELL_NUMERIC_VALUE)
 		if (ds.queries.singleCell?.geneExpression) typeSet.add(SINGLECELL_GENE_EXPRESSION)
 		if (ds.queries.singleCell?.pseudobulk) typeSet.add(PSEUDOBULK)
+		// set with a matrix, which the values of a ligandReceptor term are read from
+		if (ds.queries.singleCell?.LR?.get) typeSet.add(LIGAND_RECEPTOR)
 	}
 	if (ds.cohort.termdb.termCollections?.length) typeSet.add(TERM_COLLECTION)
 	return [...typeSet]
@@ -762,6 +802,7 @@ type UserTabContent = {
 	msgs?: UserTabMsg[]
 	list?: { label: string; items: string[] }
 	isPublic?: boolean
+	tabLabel?: string
 }
 type UserTab = UserTabContent & { byCohort?: { [index: number]: UserTabContent } }
 
@@ -805,6 +846,7 @@ function sanitizeUserTabContent(content): UserTabContent | undefined {
 		if (items.length) userTab.list = { label: list.label, items }
 	}
 	if (content.isPublic === true) userTab.isPublic = true
+	if (isNonEmptyString(content.tabLabel)) userTab.tabLabel = content.tabLabel
 	return Object.keys(userTab).length ? userTab : undefined
 }
 

@@ -10,7 +10,7 @@ import { validGenome, validString, validStringArr, validBoolean } from './common
 
 // Note that snpPayload has the RoutePayload type, and should really have
 // checker validation functions even though they are currently optional.
-// See validTermdbSampleScatterRequest() in server/routes/checkers/termdb.sampleScatter.ts
+// See validTermdbSampleScatterRequest() in server/src/routes/termdb.sampleScatter.ts
 // for an example.
 
 const payload: RoutePayload = {

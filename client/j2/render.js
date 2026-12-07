@@ -1,5 +1,5 @@
 import { scaleLinear, scaleLog, scaleOrdinal } from 'd3-scale'
-import { select as d3select } from 'd3-selection'
+import { select as d3select, selectAll as d3selectAll } from 'd3-selection'
 import { axisRight } from 'd3-axis'
 import * as d3force from 'd3-force'
 import { axisstyle, table2col } from '#dom'
@@ -12,9 +12,12 @@ import {
 	JT_exonaltuse,
 	JT_a5ss,
 	JT_a3ss,
-	JT_ir
+	JT_mxe,
+	JT_ir,
+	junctionShareMeasure
 } from '#shared/common.js'
 import { getParameter } from './tk'
+import { getMxeLayout, junctionKey, mergeMxeEvents, renderMxeDiagram, setExonNumbers } from './mxeDiagram'
 import { dofetch3 } from '#common/dofetch'
 import { TermTypes } from '#types'
 import { makeJunctionCustomTerm, withSampleTypes } from '#termdb/handlers/junction.customTerm'
@@ -371,14 +374,15 @@ jug2.filter(function(d){return d.rimwidth>0})
 		renderHeatmap(tk, block)
 		tk.rows.jug.axis.selectAll('.sjpp-j2-ytitle').remove()
 		const yTitle = getYAxisTitle(tk.rows.jug.yAxisKey)
-		// left of the axis, as the tick labels are on the right; the axis is at the bottom of the section with tk.pointDown
-		const axisMiddle = tk.pointDown ? tk.rows.jug.height - tk.rows.jug.axisheight / 2 : tk.rows.jug.axisheight / 2
+		/* left of the axis, as the tick labels are on the right, reading up from its bottom: centered, a title would
+		reach the track's left labels at its top, of a short axis. The axis is at the bottom of the section with tk.pointDown */
+		const axisBottom = tk.pointDown ? tk.rows.jug.height : tk.rows.jug.axisheight
 		if (yTitle)
 			tk.rows.jug.axis
 				.append('text')
 				.attr('class', 'sjpp-j2-ytitle')
-				.attr('text-anchor', 'middle')
-				.attr('transform', `translate(-8, ${axisMiddle}) rotate(-90)`)
+				.attr('text-anchor', 'start')
+				.attr('transform', `translate(-8, ${axisBottom}) rotate(-90)`)
 				.text(yTitle)
 		const tickCount = tk.rows.jug.yAxisKey ? Math.floor(tk.rows.jug.axisheight / 20) : 0
 		const yAxis = axisRight()
@@ -610,24 +614,31 @@ function yValue(j, tk) {
 	return tk.rows.jug.yAxisKey ? j[tk.rows.jug.yAxisKey] : 0
 }
 
-/* y of junctions: median read count for junctions from the server, or PSI for a track with tk.diffSplice
+/* y of junctions: median read count for junctions from the server, PSI for a track with tk.diffSplice, or the
+difference of the groups' shares for junctions tested between groups (tk.groupTw)
 custom junctions are at their median read count when every junction has it, otherwise all are at the bottom
 */
 function getYAxisKey(data, tk) {
+	// junctions tested between two groups, see setGroupTest() in tk.js
+	if (data.groups) return 'absDeltaPsi'
 	// a track with PSI may be at the PSI of the junctions, see tk.yAxis
 	if (!tk.custom_data) return tk.diffSplice ? tk.yAxis : 'medianReadCount'
 	return Number.isFinite(data.maxReadCount) ? 'medianReadCount' : undefined
 }
 
-/* title of the y axis, to tell PSI from read count; none for read count */
+/* title of the y axis, to tell PSI or the difference of the groups' shares from read count; none for read count */
 function getYAxisTitle(yAxisKey) {
 	if (yAxisKey == 'psi') return 'PSI'
+	// junctions tested between groups: the difference of the groups' shares of the junction's gene, see setGroupTest()
+	if (yAxisKey == 'absDeltaPsi') return '|Δ share|, points'
 }
 
-/* top of the linear y axis: 1 for PSI, so that the tracks of two groups compare; at least 1 for read count */
+/* top of the linear y axis: 1 for PSI, so that the tracks of two groups compare; the largest difference of the groups'
+shares, or 1 if all are 0; at least 1 for read count */
 function getYDomainMax(yAxisKey, values) {
 	if (yAxisKey == 'psi') return 1
-	return Math.max(1, ...values)
+	const max = Math.max(0, ...values)
+	return yAxisKey == 'absDeltaPsi' ? max || 1 : Math.max(1, max)
 }
 
 /* top of the y range: a disc is centered at its value, so a disc less than its radius from the top of the axis
@@ -642,8 +653,13 @@ function setColor(tk) {
 	for (const j of tk.data) {
 		// remove prior color, as color may be reassigned by switching infoFilter and then calling renderTk()
 		delete j.color
-		if (tk.custom_data && !j.types.length) {
-			j.color = '#858585'
+		// with tk.deltaPsiGroups, a junction with PSI of both groups is colored by the group with higher PSI
+		const d = tk.deltaPsiGroups && j.psi_case != null && j.psi_control != null ? j.psi_case - j.psi_control : 0
+		j.higherPsiIn = d > 0 ? 'case' : d < 0 ? 'control' : undefined
+		if (j.higherPsiIn) {
+			j.color = tk.deltaPsiGroups[j.higherPsiIn].color
+		} else if (tk.deltaPsiGroups || (tk.custom_data && !j.types.length)) {
+			j.color = tk.deltaPsiGroups?.noneColor || '#858585'
 		} else {
 			j.color = JTypes[j.types[0]]?.color
 			if (j.color == undefined) throw new Error('unknown j.type')
@@ -826,8 +842,9 @@ function mouseoverSpanBackground(j, tk, block, viewpxwidth) {
 }
 
 function mouseoverBoxplot(j, tk) {
-	// mouse over disc show boxplot for read count
-	if (!j.readcountBoxplot) return
+	// mouse over disc show boxplot for read count, only on a read count axis: on another, e.g. the Δ share of a group test,
+	// read counts placed by its scale land outside the track
+	if (!j.readcountBoxplot || tk.rows.jug.yAxisKey != 'medianReadCount') return
 	const color = 'black'
 	// p95 is below p5 with tk.pointDown
 	const yscale = sectionYscale(tk)
@@ -942,6 +959,26 @@ function showOneJunction(j, tk, holder, block, isClickMenu = false) {
 				.text(JTypes[t]?.name || '?')
 		}
 	}
+	// optional fields of a custom junction
+	if (Number.isFinite(j.p)) table.addRow('p-value', roundValueAuto(j.p))
+	if (Number.isFinite(j.q)) table.addRow('q-value', roundValueAuto(j.q))
+	// PSI, or with junctions tested between groups, each group's mean share of the junction reads of its gene, which
+	// a junction has whether or not the difference is significant
+	const [psiControl, psiCase] = j.groupShares || [j.psi_control, j.psi_case]
+	if (j.groupShares || 'psi_control' in j || 'psi_case' in j) {
+		// the shares of a gene's junction reads as percentages, PSI as it is
+		const psi = v => (v == null ? 'NA' : j.groupShares ? `${roundValueAuto(v * 100)}%` : roundValueAuto(v))
+		const label = j.gene ? `Share of ${j.gene} junction reads` : tk.deltaPsiGroups?.label || 'PSI'
+		table.addRow(`${label}, ${tk.deltaPsiGroups?.control.name || 'control'}`, psi(psiControl))
+		table.addRow(`${label}, ${tk.deltaPsiGroups?.case.name || 'case'}`, psi(psiCase))
+		if (psiControl != null && psiCase != null)
+			table.addRow(
+				j.groupShares ? 'Difference' : 'ΔPSI',
+				j.groupShares
+					? `${roundValueAuto((psiCase - psiControl) * 100)} percentage points`
+					: roundValueAuto(psiCase - psiControl)
+			)
+	}
 	/* a junction that is an intron tested by the analysis of tk.diffSplice, 
 	   matched by start, stop and strand: the PSI that leafcutter fitted for the track's group */
 	if ('psi' in j) {
@@ -966,7 +1003,10 @@ function showOneJunction(j, tk, holder, block, isClickMenu = false) {
 	}
 	if (isClickMenu && tk.massApp) {
 		const buttonCell = samplesCell ? samplesCell.append('div') : table.addRow()[1]
-		addTermButtons(buttonCell, tk, makeJunctionTerm(j), 'sjpp-junction')
+		// with the group test, Details also shows the share of the gene's junction reads that was tested
+		const share =
+			tk.groupTw && j.gene && tk.groupRegion ? makeJunctionTerm(j, junctionShareMeasure, tk.groupRegion) : null
+		addTermButtons(buttonCell, tk, makeJunctionTerm(j), 'sjpp-junction', share)
 	}
 	if (j.IR) {
 		// of the samples above, those retaining the intron between the two ends of this junction
@@ -1002,7 +1042,8 @@ function showOneJunction(j, tk, holder, block, isClickMenu = false) {
 		return
 	}
 	for (const [type, elst] of type2elst) {
-		listAllEvents(elst, table, j, tk, block)
+		if (type == JT_mxe) listMxeEvents(elst, table, j, tk, block)
+		else listAllEvents(elst, table, j, tk, block)
 	}
 	if (type2elst.size == 0 && j.info && Object.keys(j.info).length) {
 		// no events. it's either canonical or not annotated, show free diagram
@@ -1012,9 +1053,10 @@ function showOneJunction(j, tk, holder, block, isClickMenu = false) {
 	}
 }
 
-/* measure: optional, JT_ir for a term of the IR ratio of each sample, see JunctionTerm.measure; absent for its read count.
-The id and name tell the two terms of a junction apart */
-export function makeJunctionTerm(j, measure) {
+/* measure: optional, JT_ir for a term of the IR ratio of each sample, or junctionShareMeasure for its share of the reads of
+its gene's junctions in region (j.gene, as the group test takes it), see JunctionTerm.measure; absent for its read count.
+The id and name tell the terms of a junction apart */
+export function makeJunctionTerm(j, measure, region) {
 	const position = `${j.chr}:${j.start + 1}-${j.stop + 1}`
 	const term = {
 		type: TermTypes.JUNCTION,
@@ -1030,29 +1072,45 @@ export function makeJunctionTerm(j, measure) {
 		term.measure = JT_ir
 		term.id += `:${JT_ir}`
 		term.name += ' IR ratio'
+	} else if (measure == junctionShareMeasure) {
+		if (!j.gene || !region) throw new Error('a junction share term needs the gene and region')
+		term.measure = junctionShareMeasure
+		term.gene = j.gene
+		term.region = { chr: region.chr, start: region.start, stop: region.stop }
+		term.id += `:${junctionShareMeasure}`
+		term.name += `, % of ${j.gene} junction reads`
 	} else if (measure) {
 		throw new Error(`invalid junction term measure='${measure}'`)
 	}
 	return term
 }
 
-/* Details opens a summary plot of the term; Select adds it as a custom term, to be found in the term picker.
-testidPrefix: of the data-testid of the buttons */
-function addTermButtons(holder, tk, term, testidPrefix) {
+/* Details opens a summary plot of the term, and before it one of shareTerm when given; Select adds the term as a custom
+term, to be found in the term picker. testidPrefix: of the data-testid of the buttons */
+function addTermButtons(holder, tk, term, testidPrefix, shareTerm = null) {
 	holder
 		.append('button')
 		.attr('data-testid', `${testidPrefix}-details`)
 		.text('Details')
 		.on('click', async () => {
 			tk.itemtip.hide()
-			await tk.massApp.dispatch({
-				type: 'plot_create',
-				config: {
-					chartType: 'summary',
-					// read for the sample types the track shows, chosen in the genome browser's sample type row
-					term: { term: tk.sampleTypes ? withSampleTypes(term, tk) : term, q: { mode: 'continuous' } }
-				}
-			})
+			/* with the groups the junctions are tested between: the junction's read count per group, and over it, as the
+			newest plot shows first, its share of the gene's junction reads, the value the track tests. They can differ, e.g.
+			a start whose reads do not change while the rest of the gene's rise */
+			// beside the share, the read count says what it is
+			const counts = shareTerm ? { ...term, name: `${term.name}, read count` } : term
+			for (const t of [counts, shareTerm]) {
+				if (!t) continue
+				await tk.massApp.dispatch({
+					type: 'plot_create',
+					config: {
+						chartType: 'summary',
+						// read for the sample types the track shows, chosen in the genome browser's sample type row
+						term: { term: tk.sampleTypes ? withSampleTypes(t, tk) : t, q: { mode: 'continuous' } },
+						...(tk.groupTw ? { term2: structuredClone(tk.groupTw) } : {})
+					}
+				})
+			}
 		})
 	holder
 		.append('button')
@@ -1375,6 +1433,74 @@ function listAllEvents(lst, table, j, tk, block) {
 					.style('font-size', s + 'em')
 		}
 		showEvent(j, eo, tk, t2, block)
+	}
+}
+
+/* the mxe events of a junction, one row each. An event lists the isoforms of each of its paths, shown in its diagram,
+so the events are not grouped by isoform as in listAllEvents(), but merged when their paths are the same. The read
+counts of the other junctions of all the events are requested once, as a junction can be in more than one path and
+event; and so are the gene models that number the exons */
+function listMxeEvents(lst, table, j, tk, block) {
+	const key2texts = new Map() // k: junctionKey() of a junction other than j, v: its read count <text> of all diagrams
+	const otherJs = new Map() // same keys, v: [start, stop, strand]
+	const exonBoxes = [] // of all diagrams
+	const genes = new Set()
+	for (const e of mergeMxeEvents(lst)) {
+		const [t1, t2] = table.addRow()
+		t1.append('div').text(e.gene)
+		t1.append('div')
+			.style('font-size', '.8em')
+			.text(`${e.paths?.length || 0} alternative exons`)
+		let layout
+		try {
+			layout = getMxeLayout(e, j)
+		} catch (err) {
+			t2.text(err.message || err)
+			continue
+		}
+		// the isoform of the junction's own path tells the events of a junction apart
+		mayGroupSelect(
+			tk,
+			block,
+			j,
+			layout.others.map(o => ({ ...o })),
+			[e.gene, layout.rows[0].isoforms[0], e.type].filter(Boolean).join(' '),
+			t2
+		)
+		const diagram = renderMxeDiagram(layout, j, t2)
+		exonBoxes.push(...diagram.exonBoxes)
+		genes.add(e.gene)
+		for (const o of layout.others) otherJs.set(junctionKey(o), [o.start, o.stop, o.strand])
+		for (const [key, texts] of diagram.countTexts) {
+			if (!key2texts.has(key)) key2texts.set(key, [])
+			key2texts.get(key).push(...texts)
+		}
+	}
+	if (exonBoxes.length) showMxeExonNumbers(exonBoxes, genes, block)
+	if (!otherJs.size) return
+	setTimeout(() => {
+		// if the diagrams already disappear, don't make query
+		const junction2readcounttext = new Map()
+		for (const [key, texts] of key2texts) {
+			if (texts[0].getBoundingClientRect().top == 0) return
+			// one selection of all the <text> of a junction, so that its read count shows in each
+			junction2readcounttext.set(key, d3selectAll(texts))
+		}
+		fetchReadcount4junctionAbyjunctionBsamples(tk, block, j, junction2readcounttext, [...otherJs.values()])
+	}, 1000)
+}
+
+/* a mxe event has the position of its exons but not their number in an isoform: that is from the gene models of the
+isoforms of its gene. exonBoxes: of the diagrams, see setExonNumbers(). A diagram is left without numbers on error */
+async function showMxeExonNumbers(exonBoxes, genes, block) {
+	try {
+		for (const gene of genes) {
+			const data = await dofetch3('genelookup', { body: { genome: block.genome.name, input: gene, deep: 1 } })
+			if (data.error) throw new Error(data.error)
+			if (Array.isArray(data.gmlst)) setExonNumbers(exonBoxes, data.gmlst)
+		}
+	} catch (e) {
+		console.error(e.message || e)
 	}
 }
 

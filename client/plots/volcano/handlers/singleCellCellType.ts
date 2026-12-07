@@ -9,7 +9,7 @@ import { geneIdColumns, geneTooltipRows } from './shared'
 /** Differential gene expression of a cell category in one single-cell sample */
 export const singleCellCellTypeHandler: VolcanoHandler = {
 	termType: tt.SINGLECELL_CELLTYPE,
-	route: 'termdb/singlecellDEgenes',
+	route: 'termdb/singleCell/DEgenes',
 	comparesGroups: false,
 
 	getRequestBody(ctx): TermdbSingleCellDEgenesRequest {

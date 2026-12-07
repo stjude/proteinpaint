@@ -1,6 +1,16 @@
 import type { AppApi } from '#rx'
 import { TermTypeGroups, termType2label } from '#shared/terms.js'
-import { Tabs, type TabsInputEntry, make_radios, type OptionEntry, Menu, addGeneSearchbox, make_one_checkbox } from '#dom'
+import {
+	Tabs,
+	type TabsInputEntry,
+	make_radios,
+	type OptionEntry,
+	Menu,
+	addGeneSearchbox,
+	make_one_checkbox,
+	mayRenderSampleTypeRow,
+	getTermSampleTypes
+} from '#dom'
 import type { ClientGenome } from 'types/clientGenome'
 import type { PseudobulkTerm } from '#types'
 
@@ -18,6 +28,7 @@ export class SearchHandler {
 	map?: Map<string, Map<string, any[]>>
 	selectedTerm?: PseudobulkSelection
 	multiSelect!: boolean
+	sampleTypeSelect?: any
 
 	async init(opts) {
 		const pseudobulkTerms = this.validateOpts(opts)
@@ -25,8 +36,9 @@ export class SearchHandler {
 		this.app = opts.app
 		this.genome = opts.genomeObj
 		const holder = opts.holder.append('div').style('padding', '10px 0px')
-		this.multiSelect = opts?.usecase?.target == "aggregateMatrix"
+		this.multiSelect = opts?.usecase?.target == 'aggregateMatrix'
 		this.selectedTerm = undefined
+		this.sampleTypeSelect = mayRenderSampleTypeRow(holder.append('div'), this.query, this.app.vocabApi.termdbConfig)
 
 		this.map = this.buildRenderingDataMap(pseudobulkTerms)
 		this.renderPseudobulkSearch(holder)
@@ -45,6 +57,19 @@ export class SearchHandler {
 			)
 		}
 		return pseudobulkTerms
+	}
+
+	get query() {
+		return this.app.vocabApi.termdbConfig?.queries?.singleCell?.pseudobulk
+	}
+
+	async runCallback(term: PseudobulkSelection | PseudobulkSelection[]) {
+		const termSampleTypes = getTermSampleTypes(this.sampleTypeSelect, this.query, this.app.vocabApi.termdbConfig)
+		if (!termSampleTypes) return
+		const selectedTerms = Array.isArray(term)
+			? term.map(t => ({ ...t, ...termSampleTypes }))
+			: { ...term, ...termSampleTypes }
+		await this.callback(selectedTerms)
 	}
 
 	/** Builds a map from assay to memberId to terms */
@@ -67,7 +92,10 @@ export class SearchHandler {
 		if (this.map.size === 1) {
 			// only one assay
 			const label = termType2label(this.map.keys().next().value!)
-			holder.append('div').style('padding-bottom', '10px').text('Single-cell pseudobulk ' + label)
+			holder
+				.append('div')
+				.style('padding-bottom', '10px')
+				.text('Single-cell pseudobulk ' + label)
 			this.renderMemberIdsByAssay(holder.append('div'), this.map)
 			return
 		}
@@ -108,8 +136,7 @@ export class SearchHandler {
 			const [memberId, terms] = memberIdMap.entries().next().value
 			if (this.multiSelect) {
 				this.renderCategoriesAsTerms(holder, terms)
-			}
-			else this.renderCategoryRadios(holder, memberId, terms, geneSearchHolder)
+			} else this.renderCategoryRadios(holder, memberId, terms, geneSearchHolder)
 			return
 		}
 
@@ -161,7 +188,7 @@ export class SearchHandler {
 			callback: () => {
 				if (!geneSearch.geneSymbol) throw new Error('No gene selected')
 				if (!this.selectedTerm) throw new Error('No pseudobulk cell type selected')
-				this.callback(createPseudobulkTerm(this.selectedTerm, geneSearch.geneSymbol))
+				this.runCallback(createPseudobulkTerm(this.selectedTerm, geneSearch.geneSymbol))
 			}
 		})
 	}
@@ -176,7 +203,7 @@ export class SearchHandler {
 			holder,
 			labeltext: 'Select all',
 			divstyle: { opacity: '0.7' },
-			callback: () => this.callback(terms)
+			callback: () => this.runCallback(terms)
 		})
 
 		const wrapper = holder.append('div').style('display', 'block').style('padding', '10px 15px 0px')
@@ -194,7 +221,9 @@ export class SearchHandler {
 					.style('margin', '1px 0px')
 					.style('border-radius', '6px')
 					.text(term => term.name)
-					.on('click', async (_, term) => { await this.callback(term) })
+					.on('click', async (_, term) => {
+						await this.runCallback(term)
+					})
 
 				return row
 			})

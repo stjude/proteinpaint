@@ -49,6 +49,7 @@ export const routeFiles = [
 	import('./routes/ntseq.ts'),
 	import('./routes/pdomain.ts'),
 	import('./routes/profile.barchart2.ts'),
+	import('./routes/profile.impressionDistribution.ts'),
 	import('./routes/profile.polar2.ts'),
 	import('./routes/profile.radar2.ts'),
 	import('./routes/profile.radarFacility2.ts'),
@@ -111,6 +112,7 @@ export const routeFiles = [
 	import('./routes/termdb.sampleScatter.ts'),
 	import('./routes/termdb.survival.ts'),
 	import('./routes/termdb.sampleOutliers.ts'),
+	import('./routes/termdb.singleSampleData.ts'),
 	import('./routes/termdb.singleSampleMutation.ts'),
 	import('./routes/termdb.termchildren.ts'),
 	import('./routes/termdb.termsbyids.ts'),
@@ -128,9 +130,11 @@ export const routeFiles = [
 	import('./routes/vcfheader.ts'),
 	import('./routes/visium.ts'),
 	import('./routes/wsitiles.ts'),
-	import('../routes/profile.impressionDistribution.ts'),
 	import('./singleCell/dataRoute.ts'),
 	import('./singleCell/DEgenesRoute.ts'),
+	import('./singleCell/diffLRRoute.ts'),
+	import('./singleCell/lrFeaturesRoute.ts'),
+	import('./singleCell/lrRoute.ts'),
 	import('./singleCell/plotsRoute.ts'),
 	import('./singleCell/samplesRoute.ts')
 ]

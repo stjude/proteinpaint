@@ -1,4 +1,3 @@
-import { json as d3json } from 'd3-fetch'
 import * as d3axis from 'd3-axis'
 import { scaleLinear } from 'd3-scale'
 import { interpolatePlasma } from 'd3-scale-chromatic'
@@ -14,13 +13,13 @@ then color the dots by relative expression level of a given gene across all cell
 
 e2pca_inputui()
 e2pca_plot()
-e2pca_genesearchui()
 
 */
 
 const dullcolor = '#ccc'
 
-export function e2pca_inputui(hostURL, jwt) {
+// DEAD-FEATURE(e2pca-inputui): no code calls e2pca_inputui()
+export function e2pca_inputui(hostURL) {
 	const pane = client.newpane({ x: 100, y: 100 })
 	pane.header.text('PCA - expression plot')
 	const butrow = pane.body.append('div').style('margin', '20px')
@@ -31,12 +30,6 @@ export function e2pca_inputui(hostURL, jwt) {
 		.attr('placeholder', 'PCA/SNE matrix file path')
 		.style('margin', '10px')
 		.property('value', 'xiang/sep20/set1')
-	const ta_db = butrow
-		.append('input')
-		.attr('size', 30)
-		.attr('placeholder', 'numerical db file path')
-		.style('margin', '10px')
-		.property('value', 'xiang/sep20/set1.db')
 	//const ta_gene=butrow.append('input').attr('size',10).attr('placeholder','gene').style('margin','10px').property('value','UMI')
 	butrow
 		.append('button')
@@ -48,18 +41,14 @@ export function e2pca_inputui(hostURL, jwt) {
 				div.text('No PCA file')
 				return
 			}
-			const filedb = ta_db.property('value')
-			if (filedb == '') {
-				div.text('No db file')
-				return
-			}
-			d3json(hostURL + '/textfile').post(JSON.stringify({ file: filepca, jwt: jwt }), data => {
+			// not cached, since a data file may be large
+			client.dofetch2('textfile', { method: 'POST', body: { file: filepca } }).then(data => {
 				if (data.error) {
 					div.text('Error getting file: ' + data.error)
 					return
 				}
 
-				const [err, numdata2plot] = e2pca_plot({
+				const [err] = e2pca_plot({
 					holder: div,
 					text: data.text
 				})
@@ -67,16 +56,6 @@ export function e2pca_inputui(hostURL, jwt) {
 					client.sayerror(div, err)
 					return
 				}
-
-				e2pca_genesearchui({
-					holder: div.append('div'),
-					numdata2plot: numdata2plot,
-					hostURL: hostURL,
-					jwt: jwt,
-					obj: {
-						dbfile: filedb
-					}
-				})
 			})
 		})
 	butrow
@@ -84,7 +63,6 @@ export function e2pca_inputui(hostURL, jwt) {
 		.text('Clear')
 		.on('click', () => {
 			ta_pca.property('value', '')
-			ta_db.property('value', '')
 		})
 	butrow
 		.append('span')
@@ -222,11 +200,7 @@ where numdata2plot scopes sample circles for coloring by gene numeric value
 	const xaxisg = svg.append('g')
 	const yaxisg = svg.append('g')
 	const dotg = svg.append('g')
-	const dots = dotg
-		.selectAll()
-		.data(samples)
-		.enter()
-		.append('g')
+	const dots = dotg.selectAll().data(samples).enter().append('g')
 	const circles = dots
 		.append('circle')
 		.attr('fill', '#aaa')
@@ -333,6 +307,7 @@ where numdata2plot scopes sample circles for coloring by gene numeric value
 
 	let usezscore = false
 
+	// DEAD-FEATURE(e2pca-gene-coloring): the gene search that supplied the expression data was removed, so nothing calls numdata2plot() except its own z-score toggle
 	const numdata2plot = (data, genename) => {
 		/*
 	accepts numeric data for samples, fill circle color and legend
@@ -385,7 +360,7 @@ where numdata2plot scopes sample circles for coloring by gene numeric value
 		})
 
 		// move colored dots to foreground
-		dots.each(function(d) {
+		dots.each(function (d) {
 			if (d.value != undefined) {
 				this.parentNode.appendChild(this)
 			}
@@ -420,68 +395,7 @@ where numdata2plot scopes sample circles for coloring by gene numeric value
 				usezscore = !usezscore
 				numdata2plot(data, genename)
 			})
-		row
-			.append('label')
-			.attr('for', id)
-			.text('apply Z-score')
+		row.append('label').attr('for', id).text('apply Z-score')
 	}
 	return [null, numdata2plot]
-}
-
-export function e2pca_genesearchui(arg) {
-	/*
-	.holder
-	.hostURL
-	.numdata2plot
-	.callback
-	.obj
-		.dbfile
-
-	resulting gene expression data will be attached to .obj
-	*/
-
-	const geneta = arg.holder
-		.append('input')
-		.attr('placeholder', 'search gene')
-		.attr('padding-right', '20px')
-	const genesearchsays = arg.holder.append('span')
-
-	geneta.on('keyup', event => {
-		genesearchsays.text('')
-		if (event.code != 'Enter') return
-		const gene = geneta.property('value')
-		if (!gene) return
-		geneta.property('value', '')
-
-		d3json(arg.hostURL + '/dbdata').post(
-			JSON.stringify({ db: arg.obj.dbfile, tablename: 'data', keyname: 'gene', key: gene.toLowerCase(), jwt: arg.jwt }),
-			data => {
-				if (data.error) {
-					genesearchsays.text('error getting data: ' + data.error)
-					return
-				}
-				if (!data.rows) {
-					genesearchsays.text('.rows missing')
-					return
-				}
-				if (data.rows.length == 0) {
-					genesearchsays.text('no match for ' + gene)
-					return
-				}
-
-				/*
-			register search term & results to the e2pca object
-			for use by boxploting in cohort
-			*/
-				arg.obj.expressiondata = data.rows
-				arg.obj.searchedgene = gene
-
-				arg.numdata2plot(data.rows, gene)
-
-				if (arg.callback) {
-					arg.callback()
-				}
-			}
-		)
-	})
 }

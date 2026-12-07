@@ -1,5 +1,5 @@
 {
-	"version": "2.230.0",
+	"version": "2.233.0",
 	"name": "@sjcrh/proteinpaint-rust",
 	"type": "module",
 	"description": "Rust-based utilities for proteinpaint",
@@ -11,7 +11,8 @@
 		"dev": "cargo build --release",
 		"build": "cargo build --release",
 		"build:wasm": "./buildWasm.sh",
-		"postinstall": "if [ ! -d ./test ] & [ ! -d ./target/release ]; then node ./downloadBinariesOrCompileSource.js; fi",
+		"postinstall": "if [ ! -d ./test ] && [ ! -d ./target/release ]; then node ./downloadBinariesOrCompileSource.js; fi",
+		"download": "if [ -z \"$(ls target/release 2>/dev/null)\" ]; then node ./downloadBinariesOrCompileSource.js; fi",
 		"test": "tape **/test/*.spec.js",
 		"test:unit": "tape **/test/*.unit.spec.js",
 		"test:integration": "echo 'TODO: rust integration tests'"
@@ -40,7 +41,7 @@
 	},
 	"homepage": "https://github.com/stjude/proteinpaint#readme",
 	"dependencies": {
-		"tar": "^7.1.0"
+		"tar": "^8.0.5"
 	},
 	"devDependencies": {
 		"tape": "^5.2.2"

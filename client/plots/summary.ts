@@ -11,7 +11,6 @@ import { isNumericTw } from '#shared/terms.js'
 import { getDefaultFractionBins, getT0T2defaultQ } from './summaryQ.ts'
 import { importPlot } from './importPlot.js'
 import { filterRxCompInit } from '#filter'
-import { getCurrentCohortChartTypes } from '#mass/charts'
 
 class SummaryPlot extends PlotBase implements RxComponent {
 	static type = 'summary'
@@ -122,7 +121,7 @@ class SummaryPlot extends PlotBase implements RxComponent {
 				childType: 'violin',
 				label: 'Violin',
 				disabled: () => false,
-				isVisible: () => isNumericTw(this.config?.term) || isNumericTw(this.config?.term2),
+				isVisible: () => isViolinToggleVisible(this.config?.term, this.config?.term2, this.app.vocabApi.termdbConfig),
 				getConfig: async () => {
 					const term = this.config?.term
 					const term2 = this.config.term2
@@ -214,7 +213,7 @@ class SummaryPlot extends PlotBase implements RxComponent {
 				childType: 'sampleScatter',
 				label: 'Scatter',
 				disabled: () => false,
-				isVisible: () => isScatterToggleVisible(this.app.getState(), this.config?.term, this.config?.term2),
+				isVisible: () => isScatterToggleVisible(this.config?.term, this.config?.term2),
 				getConfig: async () => {
 					const _term = await this.getWrappedTermCopy(this.config?.term, 'continuous')
 					const _term2 = await this.getWrappedTermCopy(this.config?.term2, 'continuous')
@@ -502,7 +501,10 @@ export async function getPlotConfig(opts, app) {
 			sampleScatter: getDefaultScatterSettings(opts)
 		},
 		mayAdjustConfig(config, edits: { childType?: string } = {}) {
-			return mayAdjustConfig(config, opts, edits)
+			mayAdjustConfig(config, opts, edits)
+			// also covers an explicit childType, such as from a saved session
+			if (config.childType == 'violin' && app.vocabApi.termdbConfig.hiddenSummaryCharts?.includes('violin'))
+				config.childType = 'boxplot'
 		}
 	}
 	//config.mayAdjustConfig(config)
@@ -519,19 +521,21 @@ export async function getPlotConfig(opts, app) {
 }
 
 /**
- * Whether the summary "Scatter" toggle should be shown for the current cohort and terms.
+ * Whether the summary "Scatter" toggle should be shown for the current terms.
  *
- * The toggle builds a DYNAMIC two-term scatter (term + term2), so it must require the `dynamicScatter`
- * capability — NOT `sampleScatter`, which the server also reports for a cohort that only has a premade
- * plot (see server/src/termdb.server.init.ts). supportedChartTypes is keyed by the sorted cohort keys
- * joined with commas (getActiveCohortStr), not by the cohort's shortLabel; getCurrentCohortChartTypes()
- * resolves that key from the active cohort, so combined cohorts (e.g. keys "ABC,XYZ") are handled.
+ * The toggle plots term against term2, so it is shown whenever both terms are numeric,
+ * regardless of whether the dynamicScatter chart type is enabled for the cohort.
  *
  * Exported so it can be tested directly.
  */
-export function isScatterToggleVisible(appState, term, term2): boolean {
-	const isSupportedChart = getCurrentCohortChartTypes(appState).includes('dynamicScatter')
-	return isSupportedChart && isNumericTw(term) && isNumericTw(term2)
+export function isScatterToggleVisible(term, term2): boolean {
+	return isNumericTw(term) && isNumericTw(term2)
+}
+
+/** Whether the summary "Violin" toggle should be shown for the current terms. Exported so it can be tested directly. */
+export function isViolinToggleVisible(term, term2, termdbConfig): boolean {
+	if (termdbConfig?.hiddenSummaryCharts?.includes('violin')) return false
+	return isNumericTw(term) || isNumericTw(term2)
 }
 
 const discreteByContinuousPlots = new Set(['violin', 'boxplot'])

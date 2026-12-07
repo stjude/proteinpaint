@@ -28,13 +28,15 @@ export type DataAvailabilityRequest = {
 /** a kind of data that a group's samples may have; a key of DataAvailabilityGroupCounts.data.
  *  geneExpression: the samples of expression plots (queries.geneExpression); rnaseqGeneCount: the samples
  *  of differential expression (queries.rnaseqGeneCount); isoformExpressionCount: the samples of differential
- *  isoform expression (queries.isoformExpressionCount) */
+ *  isoform expression (queries.isoformExpressionCount); ligandReceptor: the samples of differential cell-cell
+ *  communication (the matrices of queries.singleCell.LR) */
 export type DataAvailabilityType =
 	| 'geneExpression'
 	| 'rnaseqGeneCount'
 	| 'isoformExpressionCount'
 	| 'dnaMethylation'
 	| 'junction'
+	| 'ligandReceptor'
 	| 'NIdata'
 	/** patients, of the group's samples, with longitudinal data: the lanes of the swimmer plot */
 	| 'longitudinal'

@@ -1,7 +1,7 @@
 import * as common from '#shared/common.js'
 import * as client from './client'
 import { escapeHtml } from '#dom'
-import { string2pos, invalidcoord } from './coord'
+import { string2pos, invalidcoord } from '#shared/common.js'
 import { getsjcharts } from './getsjcharts'
 
 /*
@@ -243,7 +243,6 @@ export async function createnewmatrix_withafeature(_p) {
 		hostURL: block.hostURL,
 		limitsamplebyeitherannotation,
 		limitbysamplesetgroup,
-		jwt: block.jwt,
 		holder: pane.body.append('div').style('margin', '20px')
 	}
 

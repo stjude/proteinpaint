@@ -8,6 +8,7 @@ import { init, processSamples } from '../plotsRoute.ts'
  * Tests
  *  - singleCell color legend/category counting behavior
  *  - unsupported coordTWs + colorTW combination guard
+ *  - gene expression values follow the "Scale values" option of the colorTW
  */
 
 function makeRes(test) {
@@ -41,7 +42,7 @@ tape('\n', function (test) {
 	test.end()
 })
 
-tape('singleCellPlots: categoryCounts from colorData generates color legend entries', async test => {
+tape('termdb/singleCell/plots: categoryCounts from colorData generates color legend entries', async test => {
 	await ensureOpenAuth()
 	const ds = {
 		cohort: { termdb: {} },
@@ -114,7 +115,7 @@ tape('singleCellPlots: categoryCounts from colorData generates color legend entr
 	test.end()
 })
 
-tape('singleCellPlots: no colorTW or coordTWs emits Ref samples and legend', async test => {
+tape('termdb/singleCell/plots: no colorTW or coordTWs emits Ref samples and legend', async test => {
 	await ensureOpenAuth()
 	let receivedArg: any
 	const ds = {
@@ -167,13 +168,24 @@ tape('singleCellPlots: no colorTW or coordTWs emits Ref samples and legend', asy
 	const legendByCategory = new Map<string, any>(colorLegend as [string, any][])
 	test.equal(legendByCategory.get('Ref')?.sampleCount, 3, 'Ref legend counts all cells')
 	test.equal(legendByCategory.get('Ref')?.color, refColor, 'Ref legend uses reference color')
-	test.deepEqual(result.samples?.map(sample => sample.sampleId), ['cell1', 'cell2', 'cell3'], 'returns all cells')
-	test.deepEqual(result.samples?.map(sample => sample.category), ['Ref', 'Ref', 'Ref'], 'emits all cells as Ref')
-	test.ok(result.samples?.every(sample => sample.shape == 'Ref'), 'emits all cells with Ref shape')
+	test.deepEqual(
+		result.samples?.map(sample => sample.sampleId),
+		['cell1', 'cell2', 'cell3'],
+		'returns all cells'
+	)
+	test.deepEqual(
+		result.samples?.map(sample => sample.category),
+		['Ref', 'Ref', 'Ref'],
+		'emits all cells as Ref'
+	)
+	test.ok(
+		result.samples?.every(sample => sample.shape == 'Ref'),
+		'emits all cells with Ref shape'
+	)
 	test.end()
 })
 
-tape('singleCellPlots: no-term reference rendering uses canvas cutoff path', async test => {
+tape('termdb/singleCell/plots: no-term reference rendering uses canvas cutoff path', async test => {
 	await ensureOpenAuth()
 	const ds = {
 		cohort: { termdb: {} },
@@ -230,7 +242,7 @@ tape('singleCellPlots: no-term reference rendering uses canvas cutoff path', asy
 	test.end()
 })
 
-tape('singleCellPlots: coordTWs + colorTW returns explicit not-implemented error', async test => {
+tape('termdb/singleCell/plots: coordTWs + colorTW returns explicit not-implemented error', async test => {
 	const ds = {
 		cohort: { termdb: {} },
 		queries: {
@@ -281,15 +293,15 @@ tape('singleCellPlots: coordTWs + colorTW returns explicit not-implemented error
 	test.end()
 })
 
-tape('singleCellPlots: gene-expression colorTW populates gene range', async test => {
+tape('termdb/singleCell/plots: gene-expression colorTW populates gene range', async test => {
 	await ensureOpenAuth()
 	const ds = {
 		cohort: { termdb: {} },
 		queries: {
 			singleCell: {
-			geneExpression: {
-				get: async () => ({ cell1: 0.1, cell2: 0.9 })
-			},
+				geneExpression: {
+					get: async () => ({ cell1: 0.1, cell2: 0.9 })
+				},
 				data: {
 					get: async arg => {
 						test.equal(arg.terms[0].term.gene, 'TP53', 'passes colorTW gene to singleCell data query')
@@ -338,20 +350,28 @@ tape('singleCellPlots: gene-expression colorTW populates gene range', async test
 	test.end()
 })
 
-
-tape('singleCellPlots: numeric colors reuse validated matrix values and bins', test => {
+tape('termdb/singleCell/plots: numeric colors reuse validated matrix values and bins', test => {
 	const cells = ['missing', 'zero', 'negative', 'positive'].map((cellId, i) => ({
-		cellId, x: i, y: i, category: 'wrong column'
+		cellId,
+		x: i,
+		y: i,
+		category: 'wrong column'
 	}))
 	const colorData: any = { plots: [{ expCells: [], noExpCells: cells }] }
-	const data: any = { samples: {
-		zero: { score: { value: 0, key: 0 } },
-		negative: { score: { value: -2, key: -2 } },
-		positive: { score: { value: 3, key: 3 } }
-	} }
+	const data: any = {
+		samples: {
+			zero: { score: { value: 0, key: 0 } },
+			negative: { score: { value: -2, key: -2 } },
+			positive: { score: { value: 3, key: 3 } }
+		}
+	}
 	const tw: any = { $id: 'score', term: { type: SINGLECELL_NUMERIC_VALUE }, q: { mode: 'continuous' } }
 	const result = processSamples([], colorData, new Set(), tw, {}, {}, data)
-	test.deepEqual(result.samples.map(s => s.category), ['0', '-2', '3'], 'uses matrix values and omits missing cells')
+	test.deepEqual(
+		result.samples.map(s => s.category),
+		['0', '-2', '3'],
+		'uses matrix values and omits missing cells'
+	)
 	test.equal(result.geMin, -2, 'negative minimum')
 	test.equal(result.geMax, 3, 'positive maximum')
 	test.equal(result.totalCellCount, 3, 'counts valid cells, including zero')
@@ -362,7 +382,57 @@ tape('singleCellPlots: numeric colors reuse validated matrix values and bins', t
 	data.samples.negative.score.key = 'low'
 	data.samples.positive.score.key = 'high'
 	const binned = processSamples([], colorData, new Set(), tw, {}, {}, data)
-	test.deepEqual([...binned.categoryCounts], [['low', 2], ['high', 1]], 'counts matrix bins')
-	test.deepEqual(binned.samples.map(s => s.sampleId), ['positive'], 'omits hidden bins from rendering')
+	test.deepEqual(
+		[...binned.categoryCounts],
+		[
+			['low', 2],
+			['high', 1]
+		],
+		'counts matrix bins'
+	)
+	test.deepEqual(
+		binned.samples.map(s => s.sampleId),
+		['positive'],
+		'omits hidden bins from rendering'
+	)
+	test.end()
+})
+
+tape('termdb/singleCell/plots: gene expression values follow the "Scale values" option of the colorTW', test => {
+	const expCells = [
+		{ cellId: 'c1', x: 0, y: 0, geneExp: 9 },
+		{ cellId: 'c2', x: 1, y: 1, geneExp: 999 },
+		{ cellId: 'c3', x: 2, y: 2, geneExp: -1 }
+	]
+	const noExpCells = [{ cellId: 'c4', x: 3, y: 3 }]
+	const colorData: any = { plots: [{ expCells, noExpCells }] }
+	const getResult = (q: any) => {
+		const tw: any = { $id: 'ge', term: { type: SINGLECELL_GENE_EXPRESSION, gene: 'TP53' }, q }
+		return processSamples([], colorData, new Set(), tw, {}, {}, { samples: {} } as any)
+	}
+	const getValues = result => result.samples.map(s => s.geneExp)
+
+	const plain = getResult({ mode: 'continuous' })
+	test.deepEqual(getValues(plain), [9, 999, -1, undefined], 'should keep the values without a "Scale values" option')
+	test.deepEqual([plain.geMin, plain.geMax], [-1, 999], 'should give the range of the values')
+
+	const logged = getResult({ mode: 'continuous', transform: 'log10p1' })
+	test.deepEqual(
+		getValues(logged),
+		[1, 3, undefined, undefined],
+		"should give log10(value+1) for q.transform='log10p1', and no value for a cell whose value has no log"
+	)
+	test.deepEqual([logged.geMin, logged.geMax], [1, 3], 'should give the range of the log values')
+	test.equal(logged.totalCellCount, 4, 'should still count and plot a cell whose value has no log')
+
+	const scaled = getResult({ mode: 'continuous', scale: 10 })
+	test.deepEqual(getValues(scaled), [0.9, 99.9, -0.1, undefined], 'should divide the values by q.scale')
+	test.deepEqual([scaled.geMin, scaled.geMax], [-0.1, 99.9], 'should give the range of the scaled values')
+
+	test.deepEqual(
+		expCells.map(c => c.geneExp),
+		[9, 999, -1],
+		'should not edit the cells of the plot data, which a dataset may cache'
+	)
 	test.end()
 })

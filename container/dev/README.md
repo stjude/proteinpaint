@@ -30,6 +30,8 @@ To use VSCode with the Docker container, you can use the Dev Containers extensio
 ```bash
 npm install
 npm run build
+# download the rust binaries and wasm modules, when rust/target/release is empty
+npm run download -w rust
 cp container/dev/serverconfig.json .
 npm run dev1
 ```

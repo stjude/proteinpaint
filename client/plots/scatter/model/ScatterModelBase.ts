@@ -1,10 +1,10 @@
 import { shapesArray } from '#dom'
-import { rgb } from 'd3-color'
 import { scaleLinear as d3Linear, scaleTime } from 'd3-scale'
 import { axisLeft, axisBottom } from 'd3-axis'
 import { regressionPoly } from 'd3-regression'
 import { lowess } from './lowess'
 import type { Scatter } from '../scatter'
+import { defaultGradientStartColor, defaultGradientStopColor } from '../settings/defaults'
 import { getDateFromNumber } from '#shared/terms.js'
 import type { ColorLegendItem, ScatterChart, ScatterDataResult, ScatterRanges, ShapeLegendItem } from '../scatterTypes'
 import { type SingleCellPlotDataResult, SINGLECELL_GENE_EXPRESSION, SINGLECELL_NUMERIC_VALUE } from '#types'
@@ -284,7 +284,6 @@ export abstract class ScatterModelBase {
 		const config = this.scatter.config
 		const settings = this.scatter.settings
 
-		const gradientColor = rgb(settings.defaultColor)
 		config.startColor ||= {}
 		config.stopColor ||= {}
 		// supply start and stop color, if term has hardcoded colors, use; otherwise use default
@@ -292,14 +291,14 @@ export abstract class ScatterModelBase {
 			config.startColor[chartId] =
 				config.colorTW?.term.type == SINGLECELL_GENE_EXPRESSION
 					? settings.noExpColor
-					: config.colorTW?.term.continuousColorScale?.minColor || gradientColor.brighter().brighter().toString()
+					: config.colorTW?.term.continuousColorScale?.minColor || defaultGradientStartColor
 		}
 
 		if (!config.stopColor[chartId]) {
 			config.stopColor[chartId] =
 				config.colorTW?.term.type == SINGLECELL_GENE_EXPRESSION
 					? settings.expColor
-					: config.colorTW?.term.continuousColorScale?.maxColor || gradientColor.darker().toString()
+					: config.colorTW?.term.continuousColorScale?.maxColor || defaultGradientStopColor
 		}
 	}
 

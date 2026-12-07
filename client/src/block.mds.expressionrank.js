@@ -65,7 +65,6 @@ export async function loadTk(tk, block) {
 
 	for (const r of regions) {
 		const arg = {
-			jwt: block.jwt,
 			genome: block.genome.name,
 			rglst: [{ chr: r.chr, start: r.start, stop: r.stop }],
 			sample: tk.sample
@@ -228,7 +227,6 @@ function renderTk(tk, block) {
 						stop: i.stop,
 						holder: pane.body,
 						genome: block.genome,
-						jwt: block.jwt,
 						hostURL: block.hostURL,
 						sample: { name: tk.sample, value: i.thisvalue }
 					}

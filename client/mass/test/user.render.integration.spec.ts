@@ -133,6 +133,28 @@ tape('MassUser renderAuthInfo()', test => {
 		holder.remove()
 	}
 
+	// requires auth, sign-in rejected for missing access
+	{
+		const { user, holder } = getUser({
+			termdbConfig: { requiredAuth: [jwtAuth] },
+			verified: false,
+			tokenMessage: 'Missing access',
+			tokenPayload: { error: 'Missing access', linkKey: 'a' }
+		})
+		user.renderAuthInfo()
+		test.equal(
+			holder.select('[data-testid="sjpp-massnav-user-auth-status"]').text(),
+			'Missing access',
+			'should show the reason as the status, and not prompt to sign in'
+		)
+		test.equal(
+			(holder.select('[data-testid="sjpp-massnav-user-auth-status"]').node() as HTMLElement).parentNode!.textContent,
+			'ACCESSMissing access',
+			'should not repeat the reason after the status'
+		)
+		holder.remove()
+	}
+
 	// requires auth, signed in
 	{
 		const { user, holder } = getUser({

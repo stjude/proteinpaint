@@ -21,6 +21,7 @@
 
 import tape from 'tape'
 import jsonwebtoken from 'jsonwebtoken'
+import { jwtSignOpts } from '../auth/auth.jwtOptions.ts'
 import { startTestServer, type TestServer } from '../../test/testServer.ts'
 
 const secret = 'request-test-secret' // pragma: allowlist secret
@@ -149,16 +150,17 @@ function runScenario(sc: Scenario) {
 			}
 			const byName = await get(server, '/termdb/getSamplesByName', base)
 			test.equal(byName.status, 401, `should respond with 401 for termdb/getSamplesByName`)
+			const single = await get(server, '/termdb/singleSampleData', singleSampleDataQuery(base))
+			test.equal(single.status, 401, `should respond with 401 for termdb/singleSampleData`)
+			const mutations = await get(server, '/termdb/singleSampleMutation', singleSampleMutationQuery(base))
+			test.equal(mutations.status, 401, `should respond with 401 for termdb/singleSampleMutation`)
 			const chat = await post(server, '/termdb/chat', omnisearchBody(embedder))
 			test.equal(chat.status, 401, `should respond with 401 for omnisearch`)
 			test.end()
 			return
 		}
 
-		const allSamples = await get(server, '/termdb', reqs.getAllSamples)
-		test.deepEqual(sampleKeys(allSamples.body), [], `should not return sample names for for=getAllSamples`)
-
-		const forArray = await get(server, '/termdb', reqs['for[]=getAllSamples'])
+		const forArray = await get(server, '/termdb', reqs['for[]=convertSampleId'])
 		test.equal(forArray.body.error, 'invalid q.for', `should reject an array q.for`)
 
 		const byName = await get(server, '/termdb/getSamplesByName', base)
@@ -168,10 +170,19 @@ function runScenario(sc: Scenario) {
 		test.ok(Array.isArray(list.body) && list.body.length, `should still return the sample list for getsamplelist=1`)
 		test.equal(list.body.filter?.(s => 'name' in s).length, 0, `should not include sample names in getsamplelist=1`)
 
-		for (const label of ['getsamples', 'convertSampleId', 'singleSampleData']) {
+		for (const label of ['getsamples', 'convertSampleId']) {
 			const res = await get(server, '/termdb', reqs[label])
 			test.match(String(res.body.error), signInError, `should require sign in for ${label}`)
 		}
+
+		const single = await get(server, '/termdb/singleSampleData', singleSampleDataQuery(base))
+		test.equal(single.status, 401, `should respond with 401 for termdb/singleSampleData`)
+		test.notOk(Array.isArray(single.body), `should not return term values for termdb/singleSampleData`)
+
+		const mutations = await get(server, '/termdb/singleSampleMutation', singleSampleMutationQuery(base))
+		test.equal(mutations.status, 401, `should respond with 401 for termdb/singleSampleMutation`)
+		test.equal(mutations.body.mlst, undefined, `should not return mutations for termdb/singleSampleMutation`)
+		test.match(String(mutations.body.error), signInError, `should require sign in for termdb/singleSampleMutation`)
 
 		const chat = await post(server, '/termdb/chat', omnisearchBody(embedder))
 		test.equal(chat.status, 200, `should respond to omnisearch`)
@@ -197,6 +208,25 @@ function runScenario(sc: Scenario) {
 				0,
 				`should not include sample names for embedder='${sc.unlistedEmbedder}' that does not match the glob embedder key`
 			)
+			const unlistedSingle = await get(
+				server,
+				'/termdb/singleSampleData',
+				singleSampleDataQuery(baseFor(sc.unlistedEmbedder))
+			)
+			test.notOk(
+				Array.isArray(unlistedSingle.body),
+				`should not return term values from termdb/singleSampleData for embedder='${sc.unlistedEmbedder}'`
+			)
+			const unlistedMutations = await get(
+				server,
+				'/termdb/singleSampleMutation',
+				singleSampleMutationQuery(baseFor(sc.unlistedEmbedder))
+			)
+			test.equal(
+				unlistedMutations.body.mlst,
+				undefined,
+				`should not return mutations from termdb/singleSampleMutation for embedder='${sc.unlistedEmbedder}'`
+			)
 		}
 		if (sc.openEmbedder) {
 			// a '*': {type: 'open'} key does not require a login, so sample names are displayed without a session
@@ -204,6 +234,21 @@ function runScenario(sc: Scenario) {
 			test.ok(
 				list.body.length && list.body.every(s => 'name' in s),
 				`should include sample names for embedder='${sc.openEmbedder}' that matches an open wildcard embedder key`
+			)
+			const openSingle = await get(server, '/termdb/singleSampleData', singleSampleDataQuery(baseFor(sc.openEmbedder)))
+			test.deepEqual(
+				termValues(openSingle.body),
+				expectedTermValues,
+				`should return term values from termdb/singleSampleData for embedder='${sc.openEmbedder}'`
+			)
+			const openMutations = await get(
+				server,
+				'/termdb/singleSampleMutation',
+				singleSampleMutationQuery(baseFor(sc.openEmbedder))
+			)
+			test.ok(
+				openMutations.body.mlst?.length,
+				`should return mutations from termdb/singleSampleMutation for embedder='${sc.openEmbedder}'`
 			)
 		}
 		test.end()
@@ -213,9 +258,17 @@ function runScenario(sc: Scenario) {
 		test.timeoutAfter(10000)
 		const iat = Math.floor(Date.now() / 1000)
 		const loginTokens = {
-			'a login token with an invalid signature': jsonwebtoken.sign(loginPayload(), 'wrong-secret'),
-			'an expired login token': jsonwebtoken.sign(loginPayload({ iat: iat - 7200, exp: iat - 3600 }), secret),
-			'a login token for a different IP address': jsonwebtoken.sign(loginPayload({ ip: '10.1.2.3' }), secret)
+			'a login token with an invalid signature': jsonwebtoken.sign(loginPayload(), 'wrong-secret', jwtSignOpts),
+			'an expired login token': jsonwebtoken.sign(
+				loginPayload({ iat: iat - 7200, exp: iat - 3600 }),
+				secret,
+				jwtSignOpts
+			),
+			'a login token for a different IP address': jsonwebtoken.sign(
+				loginPayload({ ip: '10.1.2.3' }),
+				secret,
+				jwtSignOpts
+			)
 		}
 		for (const [label, token] of Object.entries(loginTokens)) {
 			const res = await post(server, '/jwt-status', { genome, dslabel, embedder }, { [headerKey]: token })
@@ -226,17 +279,18 @@ function runScenario(sc: Scenario) {
 		// session-shaped jwts, as if they were issued by /jwt-status
 		const sessionPayload = { iat, exp: iat + 3600, time: Date.now(), ip: '127.0.0.1', route: 'termdb', embedder }
 		const bearerTokens = {
-			'a forged session jwt': jsonwebtoken.sign({ ...sessionPayload, dslabel }, 'wrong-secret'),
+			'a forged session jwt': jsonwebtoken.sign({ ...sessionPayload, dslabel }, 'wrong-secret', jwtSignOpts),
 			'a session jwt for a different dataset': jsonwebtoken.sign(
 				{ ...sessionPayload, dslabel: 'ProtectedTest' },
-				secret
+				secret,
+				jwtSignOpts
 			)
 		}
 		for (const [label, token] of Object.entries(bearerTokens)) {
 			const headers = bearer(token)
 			const matrix = await get(server, '/termdb/matrix', base, headers)
 			test.equal(matrix.status, 401, `should respond with 401 for /termdb/matrix with ${label}`)
-			const samples = await get(server, '/termdb', sampleRequests(base).getAllSamples, headers)
+			const samples = await get(server, '/termdb/getSamplesByName', base, headers)
 			test.deepEqual(sampleKeys(samples.body), [], `should not return sample names with ${label}`)
 		}
 		test.end()
@@ -259,9 +313,6 @@ function runScenario(sc: Scenario) {
 			const res = await get(server, path, base, headers)
 			test.notEqual(res.status, 401, `should pass the auth middleware for ${path}`)
 		}
-
-		const allSamples = await get(server, '/termdb', reqs.getAllSamples, headers)
-		test.ok(sampleKeys(allSamples.body).length, `should return sample names for for=getAllSamples`)
 
 		const byName = await get(server, '/termdb/getSamplesByName', base, headers)
 		test.ok(sampleKeys(byName.body).length, `should return a sample name map for termdb/getSamplesByName`)
@@ -287,12 +338,32 @@ function runScenario(sc: Scenario) {
 		}
 
 		// the TermdbTest dataset does not fully support these handlers, so only verify that the sign-in check passes
-		for (const label of ['getsamples', 'convertSampleId', 'singleSampleData']) {
+		for (const label of ['getsamples', 'convertSampleId']) {
 			const res = await get(server, '/termdb', reqs[label], headers)
 			test.doesNotMatch(String(res.body.error || ''), signInError, `should not require sign in for ${label}`)
 		}
 
-		const forArray = await get(server, '/termdb', reqs['for[]=getAllSamples'], headers)
+		const single = await get(server, '/termdb/singleSampleData', singleSampleDataQuery(base), headers)
+		test.deepEqual(termValues(single.body), expectedTermValues, `should return term values for termdb/singleSampleData`)
+		// TermdbTest has subcohorts, so a request must select one, as the mass app filter does
+		const noCohort = await get(server, '/termdb/singleSampleData', singleSampleDataQuery(base, false), headers)
+		test.equal(
+			noCohort.body.status,
+			403,
+			`should not return term values for termdb/singleSampleData without a subcohort selection`
+		)
+
+		const mutations = await get(server, '/termdb/singleSampleMutation', singleSampleMutationQuery(base), headers)
+		test.ok(mutations.body.mlst?.length, `should return mutations for termdb/singleSampleMutation`)
+		const noFile = await get(server, '/termdb/singleSampleMutation', singleSampleMutationQuery(base, '2646'), headers)
+		test.equal(
+			noFile.body.error,
+			'no mutation data for this sample',
+			`should respond with an error for a sample without mutation data`
+		)
+		test.equal(noFile.status, 200, `should not respond with 401 for a sample without mutation data`)
+
+		const forArray = await get(server, '/termdb', reqs['for[]=convertSampleId'], headers)
 		test.equal(forArray.body.error, 'invalid q.for', `should still reject an array q.for`)
 
 		// TODO: userCanAccessDsData() in chat/search.ts only looks for a 'termdb' dsAuth entry, so an all-routes
@@ -325,13 +396,37 @@ function runScenario(sc: Scenario) {
 // the termdb requests that return sample-level data, keyed by a label for test messages
 function sampleRequests(base: string) {
 	return {
-		getAllSamples: `${base}&for=getAllSamples`,
-		'for[]=getAllSamples': `${base}&for[]=getAllSamples`,
+		'for[]=convertSampleId': `${base}&for[]=convertSampleId&inputs[]=2646`,
 		getsamplelist: `${base}&getsamplelist=1`,
 		getsamples: `${base}&getsamples=1`,
-		convertSampleId: `${base}&for=convertSampleId&inputs[]=2646`,
-		singleSampleData: `${base}&for=singleSampleData&sampleId=2646&term_ids[]=sex`
+		convertSampleId: `${base}&for=convertSampleId&inputs[]=2646`
 	}
+}
+
+// the TermdbTest sample '2646' has id=41
+const expectedTermValues = [['diaggrp', 'Acute lymphoblastic leukemia']]
+
+// the termdb/singleSampleData request for a sample, optionally with a filter that selects a TermdbTest subcohort
+function singleSampleDataQuery(base: string, selectCohort = true) {
+	const query = `${base}&sampleId=41&term_ids[]=diaggrp`
+	if (!selectCohort) return query
+	const filter = {
+		type: 'tvslst',
+		in: true,
+		join: '',
+		lst: [{ type: 'tvs', tvs: { term: { id: 'subcohort', type: 'multivalue' }, values: [{ key: 'ABC' }] } }]
+	}
+	return `${query}&filter=${encodeURIComponent(JSON.stringify(filter))}`
+}
+
+// the termdb/singleSampleMutation request for a sample name; TermdbTest has the mutations of the sample '3304'
+function singleSampleMutationQuery(base: string, sample = '3304') {
+	return `${base}&sample=${sample}`
+}
+
+// returns the [term_id, value] pairs of a termdb/singleSampleData response, or undefined if it is not a list of rows
+function termValues(body: any) {
+	return Array.isArray(body) ? body.map(r => [r.term_id, r.value]) : undefined
 }
 
 function baseFor(embedder: string) {
@@ -351,7 +446,7 @@ function loginPayload(overrides: any = {}) {
 }
 
 function loginHeaders(overrides: any = {}) {
-	return { [headerKey]: jsonwebtoken.sign(loginPayload(overrides), secret) }
+	return { [headerKey]: jsonwebtoken.sign(loginPayload(overrides), secret, jwtSignOpts) }
 }
 
 function bearer(jwt: string) {

@@ -8,13 +8,15 @@ export type DERequest = {
 	/** dataset label */
 	dslabel: string
 	/* Object containing two arrays of RNA seq count for DE analysis.
-	`matchMethylation: true` on it keeps each group to its samples that have methylation data */
+	`matchMethylation: true` on it keeps each group to its samples that have methylation data, and its `matchConfounders`
+	to the samples with a value of each of these factors; they only select samples, unlike tw and tw2 */
 	samplelst: any //{number[]; number[];}
 	/** Minimum count per sample for edgeR's filterByExpr */
 	min_count: number
 	/** Minimum total count across samples for edgeR's filterByExpr */
 	min_total_count: number
-	/** Minimum normalized expression threshold to retain only genes with sufficient expression */
+	/** Minimum normalized expression threshold to retain only genes with sufficient expression: after filterByExpr, a
+	 * gene stays when its CPM is above this in at least as many samples as the smaller group has. For every method. */
 	cpm_cutoff: number
 	/** Method of DE used wilcoxon/edgeR */
 	method?: string
@@ -44,7 +46,7 @@ export type DERequest = {
 }
 
 /** Thresholds used to classify a data point as "significant" on the volcano plot.
- * Shared across DE, diffMeth, and singlecellDEgenes routes. */
+ * Shared across DE, diffMeth, and singleCell/DEgenes routes. */
 export type SignificanceThresholds = {
 	/** Cutoff on the -log10 scale; rows with -log10(p) > pValueCutoff pass. */
 	pValueCutoff: number
@@ -62,11 +64,12 @@ export type VolcanoRenderRequest = {
 	 * Differential methylation can plot 'delta_beta' instead: fold_change there is a difference
 	 * of M-values, a logit, so it orders elements correctly but its magnitude does not say how
 	 * much methylation changed. Delta-beta does, on the 0-1 scale the biology is discussed in.
+	 * Differential cell-cell communication can plot 'delta_mean', the difference of the group means.
 	 *
 	 * Whichever field is chosen, significanceThresholds.foldChangeCutoff is interpreted in THAT
 	 * field's units -- the caller sends the cutoff matching the axis it asked for. Otherwise the
 	 * threshold lines would sit at coordinates unrelated to what is classified significant. */
-	xField?: 'fold_change' | 'delta_beta' | 'delta_psi'
+	xField?: 'fold_change' | 'delta_beta' | 'delta_psi' | 'delta_mean'
 	/** Recentre the x axis on the median effect size across all tested rows, so the origin is the
 	 * typical row rather than zero. Off by default.
 	 *

@@ -12,7 +12,7 @@ import type {
 	GeneExpressionQuery,
 	IsoformExpressionQuery
 } from '#types'
-import type { ReqQueryAddons } from '../../routes/types.ts'
+import type { ReqQueryAddons } from './types.ts'
 import * as utils from '#src/utils.js'
 import { getH5samples } from '../utils/h5samples.ts'
 import serverconfig from '#src/serverconfig.js'
@@ -485,6 +485,7 @@ async function validateNativeIsoform(q: IsoformExpressionQuery, ds: any) {
 			}
 			q.samples.push(si)
 		}
+		setQuerySampleTypes(q, q.samples, ds)
 		// store available isoform IDs so the client can filter the list
 		q.availableItems = await getH5samples(q.file, 'item')
 		if (!Array.isArray(q.availableItems)) throw new Error('availableItems not array')

@@ -8,6 +8,7 @@ import { makeCanvas, canvasToURL } from './canvas.ts'
 import { maxPixelRatio } from './bw.js'
 import { validate_variant2samples } from './mds3.variant2samples.js'
 import { toBreakpointPos, isSelfBreakpointInRange, isPartnerBreakpointInRange } from './svfusion.breakpoint.ts'
+import { getGvQueryMethods } from './mds3.gvQueryMethods.ts'
 import { validate_query_svfusionEventImages } from '#routes/termdb.mds3.eventImage.ts'
 import { ssmIdFieldsSeparator } from '#shared/mds3tk.js'
 import * as utils from './utils.js'
@@ -45,6 +46,7 @@ import { initAggregateMethods } from './aggregateMatrix/aggregateMethods.ts'
 import { validate_query_proteome } from './routes/termdb.proteome.ts'
 import { validate_query_TopVariablyExpressedGenes } from '#routes/termdb.topVariablyExpressedGenes.ts'
 import { validate_query_singleSampleMutation } from '#routes/termdb.singleSampleMutation.ts'
+import { initDsDriverKb } from './driverRank/kb.ts'
 import { validate_query_geneExpression, validateQueryIsoformExpression } from './routes/termdb.cluster.ts'
 import { validateSkipGeneNameValidation } from './geneRefValidation.ts'
 import { validateCheckAccessToSampleData } from './termdb.sampleAccess.ts'
@@ -61,6 +63,7 @@ import {
 	dtTermTypes,
 	getGvQueryRegion,
 	getGvQueryKey,
+	getDtQueryKey,
 	matchesGvQueryEntry,
 	setQuerySampleTypes
 } from '#shared/terms.js'
@@ -68,6 +71,7 @@ import { TermTypes } from '#types'
 import { isNumeric } from '#shared/helpers.js'
 import { validate_query_junction } from './j2/validate.ts'
 import { runToolOutput } from './tools/index.ts'
+import { setHostpathOptions } from './xfetch.hostpath.ts'
 
 /*
 init
@@ -135,6 +139,9 @@ const unannotatedKey = 'Unannotated'
 export async function init(ds, genome, totalDsLst = 0) {
 	// optional features/settings supplied by ds, when missing from serverconfig.features{}, are centralized here.
 	mergeDsFeatures(serverconfig, ds)
+	// before the dataset's first request, so that every xfetch() call to a hostpath uses its options; a dataset
+	// label is unique only within a genome, so the owner of the options has both
+	if (ds.fetchOptionsByHostpath) setHostpathOptions(ds.fetchOptionsByHostpath, `${ds.genomename}/${ds.label}`)
 
 	if (ds.preInit?.getStatus) {
 		const response = await ds.preInit.getStatus(ds).catch(e => {
@@ -175,6 +182,8 @@ export async function init(ds, genome, totalDsLst = 0) {
 			await validate_query_rnaseqGeneCount(ds, genome)
 			await validate_query_isoformExpressionCount(ds)
 			await validate_query_singleSampleMutation(ds, genome)
+			// the driver kb of the ds, by which the singleSampleMutation route ranks the driver events of a sample
+			if (ds.queries.singleSampleMutation) initDsDriverKb(ds, genome)
 			await validate_query_singleSampleGenomeQuantification(ds, genome)
 			await validate_query_singleSampleGbtk(ds, genome)
 			await validate_query_singleCell(ds, genome)
@@ -295,6 +304,10 @@ export async function validate_termdb(ds) {
 	if (tdb.isTermVisible) {
 		if (typeof tdb.isTermVisible != 'function') throw 'tdb.isTermVisible not function'
 	}
+	if (tdb.canGetSamplesByName && typeof tdb.canGetSamplesByName != 'function')
+		throw 'tdb.canGetSamplesByName not function'
+	if (tdb.canGetSingleSampleData && typeof tdb.canGetSingleSampleData != 'function')
+		throw 'tdb.canGetSingleSampleData not function'
 
 	// after the init above, since it may need the db connection and tables
 	validateCheckAccessToSampleData(ds)
@@ -1929,6 +1942,7 @@ export async function validate_query_ssGSEA(ds, genome) {
 			if (si == undefined) throw `unknown sample ${sn} from HDF5 ${q.file}`
 			q.samples.push(si)
 		}
+		setQuerySampleTypes(q, q.samples, ds)
 		console.log(`${ds.label}: ssGSEA HDF5 file validated. Samples:`, samples.length)
 	} catch (error) {
 		throw `${ds.label}: Failed to validate ssGSEA HDF5 file: ${error}`
@@ -3226,6 +3240,8 @@ export function mayAdd_mayGetGeneVariantData(ds, genome) {
 
 		// collect dts to query
 		const dts = getDtsToQuery(tw, ds)
+		// kinds of term.genes[] entry, gene or region, that each query of those dts takes
+		const gvQueryMethods = getGvQueryMethods(ds.queries)
 
 		// retrieve mutation data for each gene
 		// query genes concurrently to speed up geneset query
@@ -3250,18 +3266,24 @@ export function mayAdd_mayGetGeneVariantData(ds, genome) {
 		async function getGeneMlst(gene) {
 			if (!gene.gene && !(gene.chr && Number.isInteger(gene.start) && Number.isInteger(gene.stop)))
 				throw 'no gene or position specified'
+			/* a region has no gene symbol, so a dt whose query takes no region is skipped for it.
+			Queried, it would find no data, and mayAddDataAvailability() would then mark every
+			sample assayed for the dt as wildtype. See getGvQueryMethods(). A region that none of
+			the dts can be queried by says so, rather than returning nothing */
+			const geneDts = gene.gene ? dts : dts.filter(dt => gvQueryMethods[getDtQueryKey(dt)]?.includes('coord'))
+			if (dts.length && !geneDts.length) throw `${dts.map(dt => dt2label[dt]).join(', ')} cannot be queried by a region`
 			const mlst = []
-			if (ds.queries.snvindel && dts.includes(dtsnvindel)) {
+			if (ds.queries.snvindel && geneDts.includes(dtsnvindel)) {
 				const snvIndelMlst = await getSnvindelByTerm(ds, gene, genome, q, { addReadDepth })
 				mlst.push(...snvIndelMlst)
 			}
-			if (ds.queries.svfusion && (dts.includes(dtfusionrna) || dts.includes(dtsv))) {
+			if (ds.queries.svfusion && (geneDts.includes(dtfusionrna) || geneDts.includes(dtsv))) {
 				// important to query getSvfusionByTerm() once and not multiple times
 				// for each svfusion dt, otherwise mutations will get duplicated for samples
 				const svFusionMlst = await getSvfusionByTerm(ds, gene, genome, q)
 				mlst.push(...svFusionMlst)
 			}
-			if ((ds.queries.geneCnv || ds.queries.cnv) && dts.includes(dtcnv)) {
+			if ((ds.queries.geneCnv || ds.queries.cnv) && geneDts.includes(dtcnv)) {
 				/******************
 					 tricky!!
 				*******************
@@ -3278,7 +3300,7 @@ export function mayAdd_mayGetGeneVariantData(ds, genome) {
 					: await getCnvByTw(ds, { term: gene, q: tw.q }, genome, q)
 				mlst.push(...cnvMlst)
 			}
-			if (ds.queries.itd && dts.includes(dtitd)) {
+			if (ds.queries.itd && geneDts.includes(dtitd)) {
 				const itdMlst = await getItdByTerm(ds, gene, genome, q)
 				mlst.push(...itdMlst)
 			}
@@ -3322,6 +3344,13 @@ export function mayAdd_mayGetGeneVariantData(ds, genome) {
 					is absent for a queried region, which has none; .region carries the query
 					either way. See getGvQueryRegion() in shared/utils/src/terms.ts */
 					if (gene.gene) m2.gene = gene.gene
+					else if (m.gene) {
+						/* a region names no gene, so the gene that the variant is annotated to, e.g.
+						by the csq that vcfcopymclass() picks, is the one to show for it. Kept apart
+						from .gene, which names the query entry. Not added for a gene entry, where it
+						would mostly repeat .gene in every value of a request */
+						m2.annotatedGene = m.gene
+					}
 					const queryRegion = getGvQueryRegion(gene)
 					if (queryRegion) m2.region = queryRegion
 					if (m.start) m2.start = m.start
@@ -3377,7 +3406,7 @@ export function mayAdd_mayGetGeneVariantData(ds, genome) {
 
 			if (!q.disableAssayAvailability) {
 				// add data availability for each dt
-				for (const dt of dts) {
+				for (const dt of geneDts) {
 					mayAddDataAvailability(sample2mlst, dt, ds, gene, tw)
 				}
 			}
@@ -3902,7 +3931,11 @@ async function getSnvindelByTerm(ds, term, genome, q, opts = {}) {
 		{ skipSampleFiltering: true }
 	)
 
-	if (ds.queries.snvindel.byisoform) {
+	/* byisoform needs an isoform, given or mapped from the gene, so an entry over a region, which
+	has neither, is queried by range instead. Same as the mds3 track, which only uses byisoform
+	when the request has an isoform, see query_snvindel() in mds3.load.js */
+	const isRegion = !term.gene && !term.isoform
+	if (ds.queries.snvindel.byisoform && !isRegion) {
 		await mayMapGeneName2isoform(term, genome)
 		if (!term.isoform) {
 			// isoform missing, could be unknown gene name
@@ -3919,6 +3952,7 @@ async function getSnvindelByTerm(ds, term, genome, q, opts = {}) {
 		arg.rglst = [term]
 		return await ds.queries.snvindel.byrange.get(arg)
 	}
+	if (isRegion) throw 'queries.snvindel.byrange is missing, which a region is queried by'
 	throw 'unknown queries.snvindel method'
 }
 async function getSvfusionByTerm(ds, term, genome, q) {
@@ -3936,7 +3970,12 @@ async function getSvfusionByTerm(ds, term, genome, q) {
 		sampleTypes: q.sampleTypes,
 		sessionid: q.sessionid
 	}
-	if (ds.queries.svfusion.byrange && ds.queries.svfusion.byname) {
+	/* byname matches events by the gene name of the entry, which an entry over a region has none
+	of, so a region is queried by range alone. Its events have no breakpoint positions to place in
+	the region either, see svfusionByNameGetter_file(), so getGeneMlst() does not query a region
+	here at all when byname is present, see getGvQueryMethods() */
+	const isRegion = !term.gene
+	if (ds.queries.svfusion.byrange && ds.queries.svfusion.byname && !isRegion) {
 		await mayMapGeneName2coord(term, genome)
 		// tw.term.chr/start/stop are set
 		arg.rglst = [term]
@@ -3951,6 +3990,7 @@ async function getSvfusionByTerm(ds, term, genome, q) {
 		arg.rglst = [term]
 		return await ds.queries.svfusion.byrange.get(arg)
 	}
+	if (isRegion) throw 'queries.svfusion.byrange is missing, which a region is queried by'
 	if (ds.queries.svfusion.byname) {
 		// tw.term.chr/start/stop are set
 		arg.rglst = [term]

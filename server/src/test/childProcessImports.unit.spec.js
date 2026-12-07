@@ -11,7 +11,7 @@ import child_process must only shrink. A file that is no longer on the list must
 
 Scanned:
 - server/src, except the test dirs and the bundled app.js
-- server/routes, server/genome, server/dataset
+- server/genome, server/dataset
 - the R, python and rust wrapper modules, which the server imports to run scripts and binaries
 
 A .js file next to a .ts file of the same name is generated from it, and is not scanned.
@@ -21,7 +21,7 @@ test sections:
 */
 
 const repoDir = path.join(path.dirname(fileURLToPath(import.meta.url)), '../../..')
-const scanDirs = ['server/src', 'server/routes', 'server/genome', 'server/dataset']
+const scanDirs = ['server/src', 'server/genome', 'server/dataset']
 const scanFiles = ['R/index.js', 'python/index.js', 'rust/index.js']
 
 // files that still import child_process, with what each one starts

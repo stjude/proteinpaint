@@ -105,7 +105,7 @@ class ProfileRadarFacility2 extends profilePlot {
 	Two layouts. Normally the legend column sits to the right of the radar inside the svg and
 	the score table sits to its right again. In comparison mode two charts share the row, so
 	the legend and filter blocks stack under the radar and the table moves below the svg. The
-	filter legend grows a row per active filter, hence the derived height.
+	filter legend grows a row per active filter and site, hence the derived height.
 	*/
 	private createSvgAndGrid(hasFacilityData: boolean) {
 		const isComparison = this.isComparison
@@ -115,7 +115,7 @@ class ProfileRadarFacility2 extends profilePlot {
 		const legendY = 600,
 			filterY = 700
 		const width = isComparison ? 660 : 1100
-		const height = isComparison ? filterY + this.getFilterLegendRowCount() * 22 + 20 : 630
+		const height = isComparison ? this.getHeightForFilterLegend(filterY) : this.getHeightForFilterLegend(y - 50, 630)
 		this.dom.svg = this.dom.plotDiv
 			.append('div')
 			.style('display', 'inline-block')
@@ -273,15 +273,15 @@ class ProfileRadarFacility2 extends profilePlot {
 			showLines: true,
 			resize: true
 		})
-		this.addDifferenceNote(
-			`* Difference between site and aggregated scores. If bigger than 20 and positive shown in blue, if negative shown in red.`
-		)
+		const note = `* Difference between site and aggregated scores. If bigger than 20 and positive shown in blue, if negative shown in red.`
+		this.addDifferenceNote(note)
+		this.downloadTable = { columns, rows, note }
 		this.addFilterLegend()
 
 		this.legendG.append('text').attr('text-anchor', 'left').style('font-weight', 'bold').text('Legend')
 		if (hasFacilityData) {
 			const site = this.sampleData.site
-			this.addFacilityLegendItem(`${site.label} / ${site.value}`, 'blue', 0, 'none')
+			this.addFacilityLegendItem(site.label, 'blue', 0, 'none')
 			this.addFacilityLegendItem(this.config.score, 'gray', 1, '5, 5')
 		} else {
 			// Empty-state note — no single-site row available for the current filter.
@@ -447,7 +447,7 @@ export async function getPlotConfig(opts, app, _activeCohort) {
 		const settings = getDefaultProfilePlotSettings()
 		config.settings = {
 			profileRadarFacility2: settings,
-			controls: { isOpen: false }
+			controls: { isOpen: true }
 		}
 		const twlst: any[] = []
 		for (const row of config.terms) {

@@ -1,4 +1,4 @@
-import type { DmrScanYAxis } from '#types'
+import type { DiffLRLevel, DmrScanYAxis, LRFeatureType } from '#types'
 
 export type DefaultVolcanoSettings = {
 	/** Default color for significant data points. */
@@ -91,6 +91,7 @@ export type ValidatedVolcanoSettings =
 	| SCCTVolcanoSettings
 	| SCGEVolcanoSettings
 	| DSVolcanoSettings
+	| LRVolcanoSettings
 
 export type DSVolcanoSettings = DefaultVolcanoSettings & {
 	/** the only method; a setting so that the launch menu and the control show it */
@@ -101,4 +102,20 @@ export type DSVolcanoSettings = DefaultVolcanoSettings & {
 	/** |ΔPSI| threshold. The cutoff the plot is thresholded on — foldChangeCutoff
 	 * is not used for this term type, and no log2FC control is offered. */
 	deltaPsiCutoff: number
+}
+
+/** differential cell-cell communication */
+export type LRVolcanoSettings = DefaultVolcanoSettings & {
+	/** what is tested between a sender and a receiver: each interaction, each pathway, or the totals */
+	featureType: LRFeatureType
+	/** the cell groups that the features are between: lineages, or subtypes in place of the lineages that have them */
+	cellGroupLevel: DiffLRLevel
+	/** only the features sent by this cell group; '' for any */
+	senderGroup: string
+	/** only the features received by this cell group; '' for any */
+	receiverGroup: string
+	/** a feature is tested when it is significant in at least this many samples of the two groups together */
+	minDetected: number
+	/** a patient with several samples in a group has one of them tested */
+	onePerPatient: boolean
 }

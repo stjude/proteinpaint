@@ -26,7 +26,7 @@ export class SCModel {
 			filter: getNormalRoot(state.termfilter.filter),
 			filter0: state.termfilter.filter0
 		}
-		return await dofetch3('termdb/singlecellSamples', { body, signal: this.sc.api?.getAbortSignal() })
+		return await dofetch3('termdb/singleCell/samples', { body, signal: this.sc.api?.getAbortSignal() })
 	}
 
 	//Fetches optional name for ds defined columns
@@ -57,7 +57,7 @@ export class SCModel {
 	async getSampleData() {
 		const body = this.getDataRequestOpts()
 		if (!body) return
-		return await dofetch3('termdb/singlecellData', { body, signal: this.sc.api?.getAbortSignal() })
+		return await dofetch3('termdb/singleCell/data', { body, signal: this.sc.api?.getAbortSignal() })
 	}
 
 	/** May provide active plots to the request and return plot data when
@@ -135,7 +135,7 @@ export class SCModel {
 
 		let res
 		try {
-			res = await dofetch3('termdb/singlecellData', { body, signal: this.sc.api?.getAbortSignal() })
+			res = await dofetch3('termdb/singleCell/data', { body, signal: this.sc.api?.getAbortSignal() })
 		} catch (e: any) {
 			if (e instanceof Error) console.error(`${e.message || e}`)
 		}

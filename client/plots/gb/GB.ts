@@ -5,9 +5,9 @@ import { getCombinedTermFilter, getNormalRoot, filterJoin } from '#filter'
 import { fillTermWrapper } from '#termsetting'
 import { controlsInit } from '#plots/controls.js'
 import { Model } from './model/Model.ts'
-import { View, getGbSampleTypes } from './view/View.ts'
+import { View, getGbSampleTypes, locusOf } from './view/View.ts'
 import { Interactions, mayUpdateGroupTestMethodsIdx } from './interactions/Interactions.ts'
-import { sanitizeTrackLstConfig } from './trackLst.ts'
+import { sanitizeTrackLstConfig, fetchFacetData } from './trackLst.ts'
 
 class TdbGenomeBrowser extends PlotBase implements RxComponent {
 	static type = 'genomeBrowser'
@@ -188,31 +188,11 @@ class TdbGenomeBrowser extends PlotBase implements RxComponent {
 
 	async getFacetData(state) {
 		if (!state.config.trackLst?.facets?.length) return []
-
-		const headers = await this.app.vocabApi.mayGetAuthHeaders('termdb')
-		return await Promise.all(
-			state.config.trackLst.facets.map(async facet => {
-				const body: any = {
-					genome: this.app.vocabApi.vocab.genome,
-					dslabel: this.app.vocabApi.vocab.dslabel,
-					facetname: facet.name,
-					twLst: getFacetTwLst(state.config)
-				}
-				if (state.filter?.lst?.length) body.filter = state.filter
-				if (state.sampleTypes) body.sampleTypes = state.sampleTypes
-				const data = await this.app.vocabApi.dofetch3(
-					'termdb/facet',
-					{ headers, body },
-					this.app.vocabApi.opts.fetchOpts
-				)
-				if (data.error) throw data.error
-				return {
-					...facet,
-					tracks: data.tracks || [],
-					samples: data.samples
-				}
-			})
-		)
+		return fetchFacetData(this.app.vocabApi, state.config.trackLst.facets, {
+			filter: state.filter,
+			sampleTypes: state.sampleTypes,
+			twLst: getFacetTwLst(state.config)
+		})
 	}
 
 	// get options for view instance
@@ -309,6 +289,11 @@ async function getDefaultConfig(vocabApi, override, activeCohort) {
 	}
 
 	if (config.junction && typeof config.junction.shown != 'boolean') config.junction.shown = true
+	// the region of the junction track's tested shares, kept apart from geneSearchResult, which follows navigation
+	if (config.junction && !config.junction.groupRegion) {
+		const r = locusOf(config.geneSearchResult)
+		if (r) config.junction.groupRegion = r
+	}
 
 	if (config.trackLst) {
 		if (!config.trackLst.facets) throw 'trackLst.facets[] missing'

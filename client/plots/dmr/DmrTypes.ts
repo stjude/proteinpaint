@@ -15,6 +15,11 @@ export type DmrConfig = {
 	settings: { dmr: DMRSettings }
 	/** The chromosomes of the scan this view was opened from; see TermdbDmrRequest.scanChromosomes */
 	scanChromosomes?: string[]
+	/** That scan's confounding factors; see TermdbDmrRequest */
+	tw?: any
+	tw2?: any
+	/** That scan's app filter, which drops the samples with no value of a confounding factor in it */
+	filter?: any
 	/** That scan's CpG floor; see TermdbDmrRequest */
 	minCpgs?: number
 	yAxis?: DmrScanYAxis

@@ -143,10 +143,12 @@ export type DmrScanSummary = {
 	 * expression step after a scan should run on, so both readings come from the same patients.
 	 * A group that the request defined by a filter comes back as that filter, with `sampleCount`
 	 * for the number of its samples with methylation data and no sample listed; `matchMethylation`
-	 * then asks the differential expression route to keep to those samples. */
+	 * then asks the differential expression route to keep to those samples, and `matchConfounders`, the scan's
+	 * confounding factors, to leave out the samples with no value of one, as the scan left them out. */
 	matchedSamplelst?: {
 		groups: { name: string; values?: { sampleId: number | string }[]; [k: string]: any }[]
 		matchMethylation?: boolean
+		matchConfounders?: any[]
 	}
 	/** what the scan cost when it was computed; see DmrRunResources */
 	resources?: DmrRunResources

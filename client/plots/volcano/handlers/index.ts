@@ -7,6 +7,7 @@ import { junctionHandler } from './junction'
 import { singleCellCellTypeHandler } from './singleCellCellType'
 import { proteomeDAPHandler } from './proteomeDAP'
 import { isoformExpressionHandler } from './isoformExpression'
+import { ligandReceptorHandler } from './ligandReceptor'
 
 export type {
 	VolcanoHandler,
@@ -34,7 +35,8 @@ const handlers = new Map<string, VolcanoHandler>(
 		dnaMethylationHandler,
 		junctionHandler,
 		singleCellCellTypeHandler,
-		proteomeDAPHandler
+		proteomeDAPHandler,
+		ligandReceptorHandler
 	].map(h => [h.termType, h])
 )
 

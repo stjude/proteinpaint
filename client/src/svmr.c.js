@@ -1,6 +1,6 @@
 import { select as d3select } from 'd3-selection'
 import * as client from './client'
-import { genomic2gm } from './coord'
+import { genomic2gm } from '#shared/gmcoord.js'
 import { bplen as bplength } from '#shared/common.js'
 import * as unload from './svmr.unload'
 import { scaleLinear } from 'd3-scale'
@@ -84,11 +84,10 @@ function getBucket(prod) {
 }
 
 export default class {
-	constructor(genome, atlst, items, filename, holder, hostURL, jwt) {
+	constructor(genome, atlst, items, filename, holder, hostURL) {
 		window.svmr = this
 
 		this.hostURL = hostURL
-		this.jwt = jwt
 		this.id = Math.random()
 		this.items = items
 		this.genome = genome
@@ -480,16 +479,8 @@ for(const i of atlst) {
 
 		// FIXME query small amount of isoforms at a time
 
-		fetch(
-			new Request(this.hostURL + '/isoformlst', {
-				method: 'POST',
-				headers: { 'content-type': 'application/json' },
-				body: JSON.stringify({ genome: this.genome.name, lst: newisoform, jwt: this.jwt })
-			})
-		)
-			.then(data => {
-				return data.json()
-			})
+		client
+			.dofetch3('isoformlst', { method: 'POST', body: { genome: this.genome.name, lst: newisoform } })
 			.then(data => {
 				if (data.error) throw { message: 'Cannot load isoforms: ' + data.error }
 				wait.remove()
@@ -1510,8 +1501,7 @@ for(const i of atlst) {
 								pairlst: joinlst,
 								genome: this.genome,
 								holder: pane.body,
-								hostURL: this.hostURL,
-								jwt: this.jwt
+								hostURL: this.hostURL
 							}
 							import('./svgraph').then(p => {
 								p.default(par)
@@ -2498,8 +2488,7 @@ for(const i of atlst) {
 				genome: this.genome,
 				holder: td,
 				quiet: true,
-				hostURL: this.hostURL,
-				jwt: this.jwt
+				hostURL: this.hostURL
 			}
 			import('./svgraph').then(p => {
 				p.default(par)

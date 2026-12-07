@@ -46,7 +46,6 @@ class HicApp extends AppBase implements RxApp {
 		/** Define nmeth and matrix type for all views with the state
 		 * (e.g. { genome: { nmeth: 'VC' matrixType: 'observed' }, chrpair:{...}, detail: {...}, horizontal: {...} } ) */
 		state?: any
-		jwt?: any
 	}
 	state: any
 	store!: any
@@ -66,7 +65,6 @@ class HicApp extends AppBase implements RxApp {
 			genome: opts.genome,
 			holder: opts.holder,
 			hostUrl: opts.hostUrl,
-			jwt: opts.jwt,
 			position1: opts.position1,
 			position2: opts.position2,
 			maxCutoffPercentile: opts.maxCutoffPercentile,

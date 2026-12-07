@@ -1,6 +1,12 @@
 import type { Settings } from './Settings.js'
 import { plotColor } from '#shared/common.js'
 
+/** The default gradient of a continuous color term, from yellow for the minimum value to blue for the
+ * maximum. The two ends differ in both hue and lightness, so that low and high values are told apart
+ * at a glance. A term's continuousColorScale, or the colors picked in the legend, replace it. */
+export const defaultGradientStartColor = '#e7f702'
+export const defaultGradientStopColor = '#041ee7'
+
 export function getDefaultScatterSettings(opts: any = {}): Settings {
 	const overrides = opts?.overrides || {}
 	const defaults: Settings = {

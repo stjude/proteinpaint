@@ -11,6 +11,7 @@
 
 import tape from 'tape'
 import jsonwebtoken from 'jsonwebtoken'
+import { jwtSignOpts } from '../auth/auth.jwtOptions.ts'
 import { startTestServer, type TestServer } from '../../test/testServer.ts'
 
 const secret = 'request-test-secret' // pragma: allowlist secret
@@ -193,7 +194,7 @@ function loginHeaders(role: string) {
 		ip: '127.0.0.1',
 		clientAuthResult: { role }
 	}
-	return { [headerKey]: jsonwebtoken.sign(payload, secret) }
+	return { [headerKey]: jsonwebtoken.sign(payload, secret, jwtSignOpts) }
 }
 
 function bearer(jwt: string) {

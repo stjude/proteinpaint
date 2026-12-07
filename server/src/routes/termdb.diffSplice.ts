@@ -20,7 +20,7 @@ import {
 	sampleFilterScope,
 	type SampleGroups
 } from '#src/utils/sampleGroups.ts'
-import type { DsCacheResult } from '../../routes/types.ts'
+import type { DsCacheResult } from './types.ts'
 import { genomes } from '#src/initGenomesDs.js'
 
 export const payload: RoutePayload = {

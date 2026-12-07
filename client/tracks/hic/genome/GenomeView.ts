@@ -172,7 +172,6 @@ export class GenomeView {
 		const arg: any = {
 			holder: pane.body,
 			hostURL: this.hic.hostURL,
-			jwt: this.hic.jwt,
 			genome: this.hic.genome,
 			nobox: 1,
 			tklst: tracks

@@ -1,4 +1,4 @@
-import type { Term, SampleTypesByTerms } from '#types'
+import type { Term } from '#types'
 import {
 	dtgeneexpression,
 	dtssgsea,
@@ -17,6 +17,7 @@ import {
 	CATEGORICAL,
 	INTEGER,
 	JUNCTION,
+	LIGAND_RECEPTOR,
 	FLOAT,
 	SNP,
 	SNP_LIST,
@@ -89,6 +90,7 @@ export const typeGroup = {
 	[METABOLITE_INTENSITY]: TermTypeGroups.METABOLITE_INTENSITY,
 	[PROTEOME_ABUNDANCE]: TermTypeGroups.PROTEOME_ABUNDANCE,
 	[PSEUDOBULK]: TermTypeGroups.PSEUDOBULK,
+	[LIGAND_RECEPTOR]: TermTypeGroups.LIGAND_RECEPTOR,
 	[TERM_COLLECTION]: TermTypeGroups.TERM_COLLECTION,
 	[SINGLECELL_CELLTYPE]: TermTypeGroups.SINGLECELL_CELLTYPE,
 	[SINGLECELL_GENE_EXPRESSION]: TermTypeGroups.SINGLECELL_GENE_EXPRESSION,
@@ -109,6 +111,7 @@ const nonDictTypes = new Set([
 	METABOLITE_INTENSITY,
 	PROTEOME_ABUNDANCE,
 	PSEUDOBULK,
+	LIGAND_RECEPTOR,
 	SINGLECELL_CELLTYPE,
 	SINGLECELL_GENE_EXPRESSION,
 	SINGLECELL_NUMERIC_VALUE,
@@ -132,7 +135,8 @@ export const numericTypes = new Set([
 	SINGLECELL_GENE_EXPRESSION,
 	SINGLECELL_NUMERIC_VALUE,
 	DATE,
-	PSEUDOBULK
+	PSEUDOBULK,
+	LIGAND_RECEPTOR
 ])
 
 // dictionary numeric term types, exists in db tables, exclude non-dictionary term types
@@ -221,6 +225,10 @@ export function equals(t1: any, t2: any) {
 		case METABOLITE_INTENSITY:
 		case PROTEOME_ABUNDANCE:
 			return t1.name == t2.name
+		case LIGAND_RECEPTOR:
+			return (
+				t1.source == t2.source && t1.target == t2.target && t1.featureType == t2.featureType && t1.feature == t2.feature
+			)
 		case GENE_VARIANT:
 			return t1.gene == t2.gene || (t1.chr == t2.chr && t1.start == t2.start && t1.stop == t2.stop)
 
@@ -419,6 +427,20 @@ export function trimGvQForCache(q: any) {
 		clearGroupsetParentTerms(copy.customset)
 	}
 	return copy
+}
+
+/* the query that holds the data of a dt of a geneVariant term, as keyed in ds.queries{} and
+termdbConfig.queries{}, e.g. 'svfusion' for both sv and fusion. See dtTerms in common.ts */
+export function getDtQueryKey(dt: number): string | undefined {
+	return dtTerms.find((t: any) => t.dt == dt)?.query
+}
+
+/* whether a geneVariant term can query a dt by a region, an entry of term.genes[] that is a
+coordinate rather than a gene. queries{} is termdbConfig.queries{}, whose .methods[] list the
+kinds of entry each query takes, see getGvQueryMethods() in server/src/mds3.gvQueryMethods.ts */
+export function canQueryDtByRegion(queries: any, dt: number): boolean {
+	const query = getDtQueryKey(dt)
+	return !!query && !!queries?.[query]?.methods?.includes('coord')
 }
 
 /*
@@ -751,9 +773,13 @@ export function getBin(lst: any[], value: number) {
 export function getTwSampleTypes(tw: any, ds: any): TwSampleTypes {
 	const term = tw?.term
 	if (!term) return {}
+	// the sample types of the data that the term reads, when its query lists them
+	const dataSampleTypes = getTermDataSampleTypes(term, ds)
 	// prioritize user-defined sample types
 	if (term.sampleTypes) {
-		return { sampleTypes: term.sampleTypes }
+		// those that the data have, so that a type without data does not decide how samples are mapped
+		const withData = dataSampleTypes ? term.sampleTypes.filter(type => dataSampleTypes.includes(Number(type))) : []
+		return { sampleTypes: withData.length ? withData : term.sampleTypes }
 	}
 	if (dtTermTypes.has(term.type)) {
 		if (term.parentTerm.sampleTypes) {
@@ -780,25 +806,59 @@ export function getTwSampleTypes(tw: any, ds: any): TwSampleTypes {
 			return Number.isInteger(sampleType) ? { sampleTypes: [sampleType] } : {}
 		}
 	}
-	// use default sample types
+	// use the sample types of the term's data, or else the default sample types
 	// define term.sampleTypeLabel here to prevent building label based
-	// on the default sample types, which may be many sample types (see
+	// on these sample types, which may be many sample types (see
 	// getSampleData() in server/src/termdb.matrix.ts)
 	term.sampleTypeLabel = ''
-	return { sampleTypes: getDefaultSampleTypes(ds) }
+	return { sampleTypes: dataSampleTypes || getDefaultSampleTypes(ds) }
 }
 
-// default sample types will be all non-root sample types
+/* The sample types of the data that a term reads: those of the query (ds.queries{}) that serves its term type,
+set at init by setQuerySampleTypes(). undefined when the term type has no such query, or the query lists none
+(e.g. a getter that a dataset supplies).
+
+A term picker sets term.sampleTypes from these, but not every term comes from one: a term stated in a url or a
+session, or picked by a handler without a sample type select, has none */
+function getTermDataSampleTypes(term: any, ds: any): number[] | undefined {
+	const q = ds?.queries
+	if (!q) return
+	const query = termType2query[term.type]?.(q, term)
+	return query?.sampleTypes?.length ? query.sampleTypes : undefined
+}
+
+// by term type, gets the query that holds the data of a term from ds.queries{}
+const termType2query: { [termType: string]: (q: any, term: any) => any } = {
+	[GENE_EXPRESSION]: q => q.geneExpression,
+	[ISOFORM_EXPRESSION]: q => q.isoformExpression,
+	[SSGSEA]: q => q.ssGSEA,
+	[DNA_METHYLATION]: q => q.dnaMethylation,
+	[JUNCTION]: q => q.junction,
+	[LIGAND_RECEPTOR]: q => q.singleCell?.LR,
+	// a category (cell type) has its own files, thus its own samples; term.id is the category of a term without a gene
+	[PSEUDOBULK]: (q, term) => {
+		const pseudobulk = q.singleCell?.pseudobulk
+		const category = pseudobulk?.[term.assay]?.[term.memberId]?.categories?.[term.category ?? term.id]
+		return category?.sampleTypes?.length ? category : pseudobulk
+	}
+}
+
+/* default sample types are the leaf sample types: those with a parent that are not the parent of
+another sample type. An intermediate type (e.g. a visit above its samples) is left out, since a set
+holding both a type and its ancestor reads as parent-level data to be mapped onto child samples
+(see inferSampleMapping() in server/src/termdb.matrix.ts) */
 export function getDefaultSampleTypes(ds: any) {
-	const sampleTypes = Object.keys(ds.cohort.termdb.sampleTypes)
-		.filter(key => Number.isInteger(ds.cohort.termdb.sampleTypes[key].parent_id))
+	const sampleTypes = ds.cohort.termdb.sampleTypes
+	const parents = new Set(Object.values<any>(sampleTypes).map(config => config.parent_id))
+	return Object.keys(sampleTypes)
 		.map(Number)
-	return sampleTypes
+		.filter(type => Number.isInteger(sampleTypes[type].parent_id) && !parents.has(type))
 }
 
-/* set q.sampleTypes[] and q.sampleTypesByTerms{} of a query (e.g. queries.geneExpression) from
-the termdb sample ids its data holds, for the client's sample type selector. A sample with no
-sample type is skipped, since the selector has nothing to offer for it. */
+/* set q.sampleTypes[] of a query (e.g. queries.geneExpression) from
+the termdb sample ids its data holds, for the client's sample type selector and for the sample types of a
+term that states none (getTwSampleTypes()). A sample with no sample type is skipped, since the selector has
+nothing to offer for it. */
 export function setQuerySampleTypes(q: any, sampleIds: Iterable<number>, ds: any) {
 	const sampleTypes = new Set<number>()
 	// a dataset without a termdb (e.g. a custom junction track) has no sample types to offer
@@ -809,23 +869,6 @@ export function setQuerySampleTypes(q: any, sampleIds: Iterable<number>, ds: any
 		}
 	}
 	q.sampleTypes = [...sampleTypes]
-	q.sampleTypesByTerms = getQuerySampleTypesByTerms(ds.cohort?.termdb?.sampleTypesByTerms, q.sampleTypes)
-}
-
-// filter sampleTypesByTerms for those entries with query sample types
-export function getQuerySampleTypesByTerms(sampleTypesByTerms: SampleTypesByTerms, querySampleTypes: number[]) {
-	if (!sampleTypesByTerms) return
-	const querySampleTypesByTerms: any = {}
-	for (const [term, values] of Object.entries(sampleTypesByTerms)) {
-		const queryValues: any = {}
-		for (const [value, sampleTypes] of Object.entries(values)) {
-			const filteredSampleTypes = sampleTypes.filter(sampleType => querySampleTypes.includes(sampleType))
-			if (filteredSampleTypes.length) queryValues[value] = filteredSampleTypes
-		}
-		if (Object.keys(queryValues).length) querySampleTypesByTerms[term] = queryValues
-	}
-	if (!Object.keys(querySampleTypesByTerms).length) return
-	return querySampleTypesByTerms
 }
 
 //Returns human readable label for each term type; label is just for printing and not computing
@@ -838,6 +881,7 @@ const typeMap: { [key: string]: string } = {
 	geneExpression: 'Gene Expression',
 	isoformExpression: 'Isoform Expression',
 	[JUNCTION]: 'Splice Junction',
+	[LIGAND_RECEPTOR]: 'Cell-Cell Communication',
 	ssGSEA: 'Geneset Expression',
 	dnaMethylation: 'DNA Methylation',
 	geneVariant: 'Gene Variant',

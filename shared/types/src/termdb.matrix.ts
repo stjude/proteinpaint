@@ -8,10 +8,15 @@
  */
 
 /**
- * Sample hierarchy mapping direction; omit for automatic inference.
- * term.sampleTypes identifies source types, and query sampleTypes identifies target types.
+ * Sample hierarchy mapping; omit for automatic inference.
+ * term.sampleTypes identifies source types, and query sampleTypes identifies target types: the samples of a
+ * term are mapped to the target types from the types above them (a parent to its children) or below them
+ * (children to their parent).
+ * - parentToChildren, childrenToParent: when a request states one without target types, the targets are the
+ *   leaf types, or the root type. Once resolved, the one direction that the request maps in.
+ * - toSampleTypes: the request maps in both directions, each term in its own.
  */
-export type SampleMapping = 'parentToChildren' | 'childrenToParent'
+export type SampleMapping = 'parentToChildren' | 'childrenToParent' | 'toSampleTypes'
 
 type SampleEntry = {
 	/** stringified integer sample id  */

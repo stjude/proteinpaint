@@ -4,6 +4,7 @@ import { rgb } from 'd3-color'
 import { morigin, dt2label } from '#shared/common.js'
 import { shapes } from '../model/scatterModel'
 import { roundValueAuto } from '#shared/roundValue.js'
+import { getTransformedName } from '#shared/continuousTransform.js'
 import { ScatterLegendInteractivity } from './scatterLegendInteractivity'
 import { minShapeSize, maxShapeSize } from '../view/scatterView'
 import type { Scatter } from '../scatter'
@@ -32,7 +33,8 @@ export class ScatterLegend {
 		for (const [k, v] of legend.entries()) {
 			if (k != 'Ref') labels.push(`${k}, n=(${v.sampleCount})`)
 		}
-		labels.push(this.scatter.config[`${key}TW`]?.term?.name ?? '')
+		const tw = this.scatter.config[`${key}TW`]
+		labels.push(tw?.term?.name ? getTransformedName(tw.q, tw.term.name) : '')
 
 		// Add 70 for icons, paddings, etc.
 		const width = getMaxLabelWidth(svg, labels, size) + 70
@@ -84,11 +86,10 @@ export class ScatterLegend {
 		const colorG = legendG.append('g').style('font-size', `${fontSize}em`).attr('data-testid', 'sjpp-color-legend')
 		offsetY += step + 20
 		if (this.scatter.config.colorTW || this.scatter.config.colorColumn) {
-			title = `${getTitle(
-				this.scatter.config.colorTW?.term?.name || this.scatter.config.colorColumn.name,
-				40,
-				this.scatter.config.shapeTW == undefined
-			)}`
+			const complete = this.scatter.config.shapeTW == undefined
+			title = this.scatter.config.colorTW?.term?.name
+				? getTwTitle(this.scatter.config.colorTW, 40, complete)
+				: getTitle(this.scatter.config.colorColumn.name, 40, complete)
 			const colorRefCategory = chart.colorLegend.get('Ref')
 
 			if (this.scatter.config.colorTW?.term?.type == 'geneVariant' && this.scatter.config.colorTW?.q.type == 'values') {
@@ -452,7 +453,7 @@ export class ScatterLegend {
 
 		const titleG = scaleG.append('g')
 
-		titleG.append('text').text(this.scatter.config.scaleDotTW.term.name).style('font-weight', 'bold')
+		titleG.append('text').text(getTwTitle(this.scatter.config.scaleDotTW, Infinity)).style('font-weight', 'bold')
 		const start = roundValueAuto(chart.ranges.scaleMin).toString()
 		const end = roundValueAuto(chart.ranges.scaleMax).toString()
 		const x = 30
@@ -631,4 +632,10 @@ function clampValue(inputValue: number, minValue: number, maxValue: number): num
 export function getTitle(name, size = 30, complete = false) {
 	if (name.length > size && !complete) name = name.slice(0, size) + '...'
 	return name
+}
+
+/** The title of a tw's values. The term name is truncated before a q.transform is added to it,
+ * so that a long name does not cut off the transform. */
+export function getTwTitle(tw, size = 30, complete = false) {
+	return getTransformedName(tw.q, getTitle(tw.term.name, size, complete))
 }

@@ -1,7 +1,7 @@
 import * as client from './client'
 import vcf2dstk from './vcf.tkconvert'
 import { bulkin } from './bulk.ui'
-import { string2pos, invalidcoord } from './coord'
+import { string2pos, invalidcoord } from '#shared/common.js'
 import { scaleOrdinal } from 'd3-scale'
 import { schemeCategory10 } from 'd3-scale-chromatic'
 import * as common from '#shared/common.js'
@@ -56,6 +56,7 @@ export function tpinit(cohort) {
 		if (!config.type) {
 			return '.config.type missing for assay "' + assayname + '"'
 		}
+		// DEAD-FEATURE(legacy-vcf-track): vcf assays become tracks that can no longer load data
 		if (config.type.toLowerCase() == 'vcf') {
 			config.type = client.tkt.ds
 			config.isvcf = true
@@ -141,6 +142,7 @@ export function tpinit(cohort) {
 						// no name
 						tk.name = pn + (st == pn ? '' : ' ' + st) + ' ' + assayname
 					}
+					// DEAD-FEATURE(legacy-vcf-track): see vcf2dstk()
 					if (config.isvcf) {
 						const [err, tk2] = vcf2dstk({
 							name: tk.name,
@@ -226,7 +228,7 @@ export function tpinit(cohort) {
 	return
 }
 
-export function loadstudycohort(genomes, file, holder, hostURL, jwt, noshow, app) {
+export function loadstudycohort(genomes, file, holder, hostURL, noshow, app) {
 	/*
 	tp entry point
 	app.js calls this to load a study json file from server
@@ -236,68 +238,61 @@ export function loadstudycohort(genomes, file, holder, hostURL, jwt, noshow, app
 
 	const wait = holder.append('div').style('color', '#858585')
 	wait.text('Loading ' + file + ' ...')
-	return fetch(hostURL + '/study', {
-		method: 'POST',
-		headers: { 'content-type': 'application/json' },
-		body: JSON.stringify({ file: file, jwt: jwt })
+	return client.dofetch3('study', { method: 'POST', body: { file } }).then(data => {
+		if (!data) {
+			wait.text('Server error!')
+			return
+		}
+		if (data.error) {
+			wait.text('Error loading study: ' + data.error)
+			return
+		}
+		const cohort = data.cohort
+		if (!cohort) {
+			wait.text('.cohort missing')
+			return
+		}
+		if (!cohort.genome) {
+			wait.text('No genome specified in the cohort JSON content')
+			return
+		}
+		const g = genomes[cohort.genome]
+		if (!g) {
+			wait.text('Invalid genome from cohort: ' + cohort.genome)
+			return
+		}
+
+		cohort.genome = g
+
+		if (!data.flagset) {
+			wait.text('.flagset missing')
+			return
+		}
+		wait.text('')
+		cohort.dsset = {}
+		for (const k in data.flagset) {
+			const flag = data.flagset[k]
+			flag.genome = g
+			bulkin({
+				flag: flag,
+				filename: file,
+				cohort: cohort,
+				err: m => client.sayerror(wait, m)
+			})
+		}
+		const err = tpinit(cohort)
+		if (err) {
+			client.sayerror(wait, err)
+		}
+
+		if (!noshow) {
+			return import('./tp.ui').then(async p => {
+				getsjcharts().catch(console.error)
+				p.default(cohort, holder, hostURL, app)
+				return app
+			})
+		}
 	})
-		.then(res => res.json())
-		.then(data => {
-			if (!data) {
-				wait.text('Server error!')
-				return
-			}
-			if (data.error) {
-				wait.text('Error loading study: ' + data.error)
-				return
-			}
-			const cohort = data.cohort
-			if (!cohort) {
-				wait.text('.cohort missing')
-				return
-			}
-			if (!cohort.genome) {
-				wait.text('No genome specified in the cohort JSON content')
-				return
-			}
-			const g = genomes[cohort.genome]
-			if (!g) {
-				wait.text('Invalid genome from cohort: ' + cohort.genome)
-				return
-			}
-
-			cohort.genome = g
-			cohort.jwt = jwt
-
-			if (!data.flagset) {
-				wait.text('.flagset missing')
-				return
-			}
-			wait.text('')
-			cohort.dsset = {}
-			for (const k in data.flagset) {
-				const flag = data.flagset[k]
-				flag.genome = g
-				bulkin({
-					flag: flag,
-					filename: file,
-					cohort: cohort,
-					err: m => client.sayerror(wait, m)
-				})
-			}
-			const err = tpinit(cohort)
-			if (err) {
-				client.sayerror(wait, err)
-			}
-
-			if (!noshow) {
-				return import('./tp.ui').then(async p => {
-					getsjcharts().catch(console.error)
-					p.default(cohort, holder, hostURL, app)
-					return app
-				})
-			}
-		})
 }
 
 function tidy_qtk(tk, config) {
@@ -483,6 +478,7 @@ function parse_browserview(cohort) {
 						}
 					}
 				}
+				// DEAD-FEATURE(legacy-vcf-track): see vcf2dstk()
 				if (combinetk.isvcf) {
 					// gather vcf tracks into ds
 					combinetk.ds = {

@@ -21,6 +21,10 @@ export type TermdbDmrBatchRequest = {
 	group1: { sampleId: number | string }[] | SampleFilterGroup
 	group2: { sampleId: number | string }[] | SampleFilterGroup
 	filter0?: any
+	/** Confounding factors of the model, as in DiffMethRequest: a sample with no value of one is left out of its
+	 * group. Only for a CpG matrix of read counts. */
+	tw?: any
+	tw2?: any
 	/** Windows to report DMRs in, from a run over the chromosomes they are on. Overlapping windows
 	 * are merged first. Ignored when scanChromosomes is given. */
 	regions?: { chr: string; start: number; stop: number }[]

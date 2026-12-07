@@ -6,7 +6,7 @@ import { invalidcoord } from '#shared/common.js'
 import { mayLog } from '#src/helpers.ts'
 import {
 	resolveMethylationMatrix,
-	resolveGroupNames,
+	resolveDmrCohort,
 	admitDmrcateRegion,
 	dmrcateValues,
 	eligibleMethylationSamples,
@@ -15,8 +15,8 @@ import {
 import { resolveGroupPair } from '#src/utils/sampleGroups.ts'
 import { formatElapsedTime } from '#shared'
 import { genomes } from '#src/initGenomesDs.js'
-import { hasDnaMethylationDs } from './termdb.diffMeth.ts'
-import { scanChromosomes } from '../../routes/termdb.diffMeth.ts'
+import { hasDnaMethylationDs } from '#src/diffMeth/elementQuery.ts'
+import { scanChromosomes } from '#src/diffMeth/dmrScan.ts'
 import { runDmrBatch } from './termdb.dmrBatch.ts'
 import { isPlottedDmr } from '#src/utils/dmrScanRows.ts'
 
@@ -73,12 +73,13 @@ function init({ genomes }) {
 				)
 
 			// the run's own sample set (runDmrBatch), whose prior and cutoffs this view applies
-			const { group1, group2 } = await resolveGroupNames(
+			const { group1, group2, covariates } = await resolveDmrCohort(
+				q,
 				list1,
 				list2,
 				eligibleMethylationSamples(ds, undefined),
 				ds,
-				q.__protected__
+				genomes
 			)
 			// checked after id-to-name resolution, which is where a group actually shrinks
 			if (group1.length < 3 || group2.length < 3)
@@ -110,6 +111,8 @@ function init({ genomes }) {
 					dslabel: q.dslabel,
 					group1: q.group1,
 					group2: q.group2,
+					tw: q.tw,
+					tw2: q.tw2,
 					filter: q.filter,
 					filter0: q.filter0,
 					scanChromosomes: runChroms,
@@ -134,6 +137,7 @@ function init({ genomes }) {
 				...dmrcateValues(matrix),
 				case: group2.join(','),
 				control: group1.join(','),
+				...(covariates ? { covariates } : {}),
 				lambda: run.constants.lambda,
 				C: run.constants.C,
 				region: { chr: q.chr, start: q.start, stop: q.stop },

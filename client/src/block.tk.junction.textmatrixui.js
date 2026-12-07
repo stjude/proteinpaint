@@ -8,7 +8,7 @@ data go into tk.fixeddata
 
 */
 
-export default function (genomes, hostURL, jwt, holder) {
+export default function (genomes, hostURL, holder) {
 	let pane, inputdiv, gselect, filediv, saydiv, visualdiv
 	if (holder !== undefined) [inputdiv, gselect, filediv, saydiv, visualdiv] = renderSandboxFormDiv(holder, genomes)
 	else {
@@ -80,7 +80,6 @@ export default function (genomes, hostURL, jwt, holder) {
 				b =>
 					new b.Block({
 						hostURL: hostURL,
-						jwt: jwt,
 						holder: holder !== undefined ? holder : pane.body.append('div'),
 						genome: genomeobj,
 						chr: arange.chr,

@@ -11,6 +11,7 @@ import { CCRE_TRACK_NAME } from '#plots/dmr/viewModel/DmrViewModel.ts'
 import { getGEunit } from '#tw/geneExpression'
 import { getDNAMethUnit, getDNAMethTermName } from '#tw/dnaMethylation'
 import { elementNoun } from '../promoterLabel'
+import { sendsConfounders } from '../handlers/dnaMethylation'
 import { HYPER_COLOR, HYPO_COLOR } from '#shared/dmrColors.js'
 import { launchMethylationBrowser } from '../../../dnameth/launch'
 
@@ -127,7 +128,7 @@ export class VolcanoInteractions {
 	those rows instead.
 
 	That second request is cheap. volcanoRender is deliberately not part of the DA cache key (see
-	dmKeyInputs in server/routes/termdb.diffMeth.ts), so lifting the cap re-uses the cached R result
+	dmKeyInputs in server/src/diffMeth/dmCache.ts), so lifting the cap re-uses the cached R result
 	and pays only for a re-render.
 
 	If the re-request fails the download still happens, with the capped rows and a note saying so --
@@ -345,6 +346,8 @@ export class VolcanoInteractions {
 		cached run. */
 		const termfilter = this.app.getState().termfilter
 		const groups = withOthersGroup(config.samplelst.groups, termfilter)
+		// the filters the scan request sent, so the region resolves the same cohort and finds the scan's cached run
+		const sent = this.daRequest ?? termfilter
 		// the parameters the scan's run used, defaults filled in server-side, so the region windows that run
 		const k = scan.dmrcate
 		const dmrConfig: any = {
@@ -365,13 +368,19 @@ export class VolcanoInteractions {
 				minDeltaBeta: scan.minDeltaBeta
 			},
 			scanChromosomes: scan.runChromosomes,
+			// the scan's confounding factors, as its request sent them (VolcanoModel.addConfounderTw, sendsConfounders)
+			...(sendsConfounders(s, this.app.vocabApi.termdbConfig)
+				? { tw: config.confounderTws?.[0], tw2: config.confounderTws?.[1] }
+				: {}),
+			// the filter the scan request sent, which leaves out the samples with no value of a factor in it
+			filter: sent.filter,
 			// the scan drops DMRs with fewer CpGs; the region view drops them too
 			minCpgs: scan.minCpgs,
 			// and the DMRs without its y-axis statistic
 			yAxis: scan.yAxis,
 			/* the cohort filter the scan request sent, which resolves a filter-defined group that carries none
 			of its own; a different cohort would be a different run */
-			filter0: termfilter.filter0,
+			filter0: sent.filter0,
 			...(scan.globalMethylation?.controlMeanDepth != null && scan.globalMethylation?.caseMeanDepth != null
 				? {
 						readDepth: {

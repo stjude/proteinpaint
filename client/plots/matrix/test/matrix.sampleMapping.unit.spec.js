@@ -1,6 +1,7 @@
 import tape from 'tape'
 import { getPlotConfig } from '../matrix.config'
 import { getMatrixRequestOpts } from '../matrix.data'
+import { getRootSampleTypeName } from '../matrix.controls.samples'
 
 const app = { vocabApi: { termdbConfig: { hasSampleAncestry: true } } }
 
@@ -61,5 +62,31 @@ tape('matrix request uses sample mapping only for ancestry-enabled datasets', as
 	matrix.app.vocabApi.termdbConfig.hasSampleAncestry = false
 	const optsWithoutAncestry = getMatrixRequestOpts.call(matrix, state, config)
 	test.notOk('sampleMapping' in optsWithoutAncestry, 'omits sample mapping when sample ancestry is unavailable')
+	test.end()
+})
+
+tape('getRootSampleTypeName() names the root sample type of a sample hierarchy', test => {
+	// case 1 > visit 2 > tissue 3 > sample 4: more than one sample type is a parent
+	const sampleTypes = {
+		1: { name: 'case', parent_id: null },
+		2: { name: 'visit', parent_id: 1 },
+		3: { name: 'Bone Marrow', parent_id: 2 },
+		4: { name: 'CD138pos', parent_id: 3 }
+	}
+	test.equal(
+		getRootSampleTypeName({ hasSampleAncestry: true, sampleTypes }),
+		'Case',
+		'should give the capitalized name of the root sample type of a multilevel hierarchy'
+	)
+	test.equal(
+		getRootSampleTypeName({ hasSampleAncestry: false, sampleTypes }),
+		undefined,
+		'should give no name without sample ancestry'
+	)
+	test.throws(
+		() => getRootSampleTypeName({ hasSampleAncestry: true, sampleTypes: { 2: { name: 'visit', parent_id: 1 } } }),
+		/missing root sample type name/,
+		'should throw when the root sample type is not defined'
+	)
 	test.end()
 })

@@ -22,6 +22,7 @@ import {
 	SINGLECELL_CELLTYPE,
 	SINGLECELL_GENE_EXPRESSION,
 	JUNCTION,
+	LIGAND_RECEPTOR,
 	SINGLECELL_NUMERIC_VALUE
 } from '#types'
 
@@ -47,9 +48,9 @@ tape('\n', function (test) {
 tape('addNonDictionaryQueries() - mutation sample types', test => {
 	const ds: any = {
 		queries: {
-			snvindel: { sampleTypes: [2], sampleTypesByTerms: { visit: { Diagnosis: [2] } }, allowSNPs: true },
+			snvindel: { sampleTypes: [2], allowSNPs: true },
 			cnv: { sampleTypes: [2, 3], type: 'copyNumber' },
-			svfusion: { sampleTypes: [3], sampleTypesByTerms: { visit: { Relapse: [3] } }, dtLst: [2, 5] },
+			svfusion: { sampleTypes: [3], dtLst: [2, 5] },
 			itd: { sampleTypes: [] }
 		}
 	}
@@ -57,15 +58,71 @@ tape('addNonDictionaryQueries() - mutation sample types', test => {
 	addNonDictionaryQueries(c, ds, { defaultcoord: {} })
 	for (const type of ['snvindel', 'cnv', 'svfusion', 'itd']) {
 		test.deepEqual(c.queries[type].sampleTypes, ds.queries[type].sampleTypes, `${type} exposes its sample types`)
-		test.deepEqual(
-			c.queries[type].sampleTypesByTerms,
-			ds.queries[type].sampleTypesByTerms,
-			`${type} exposes its sample type groups when present`
-		)
 	}
 	test.equal(c.queries.snvindel.allowSNPs, true, 'preserves SNV/indel settings')
 	test.equal(c.queries.cnv.type, 'copyNumber', 'preserves CNV settings')
 	test.deepEqual(c.queries.svfusion.dtLst, [2, 5], 'preserves SV/fusion settings')
+	test.end()
+})
+
+tape('addNonDictionaryQueries() - ligand-receptor query', test => {
+	const LR = { method: 'CellChat', sample2groups: new Map([['S1', []]]), groupLst: [{ name: 'B' }], folder: 'a/b' }
+	// samples{} and data{} are required of a single-cell query
+	function dsWith(LR: any): any {
+		return { queries: { singleCell: { samples: {}, data: { plots: [] }, LR } } }
+	}
+	{
+		// no matrix: plots of a sample only
+		const c: any = {}
+		addNonDictionaryQueries(c, dsWith(LR), { defaultcoord: {} })
+		const p = c.queries.singleCell.LR
+		test.deepEqual(p.featureTypes, [], 'has no feature types for terms without a matrix')
+		test.notOk('sampleTypes' in p, 'has no sample types without a matrix')
+		test.notOk('folder' in p, 'does not expose a file path')
+	}
+	{
+		const withMatrix = {
+			...LR,
+			matrixInfo: {
+				pathway: { file: '/tp/p.h5', items: new Set(['B|B|MIF']) },
+				aggregate: { file: '/tp/a.h5', items: new Set() }
+			},
+			get: async () => ({}),
+			sampleTypes: [7]
+		}
+		const c: any = {}
+		addNonDictionaryQueries(c, dsWith(withMatrix), { defaultcoord: {} })
+		const p = c.queries.singleCell.LR
+		test.deepEqual(p.featureTypes, ['pathway', 'aggregate'], 'exposes the feature types that have a matrix')
+		test.deepEqual(p.sampleTypes, [7], 'exposes the sample types of the matrix samples')
+		test.notOk('matrixInfo' in p, 'does not expose the matrix files')
+	}
+	test.end()
+})
+
+tape('addNonDictionaryQueries() - geneVariant query methods', test => {
+	{
+		const c: any = {}
+		const queries = { snvindel: { byrange: {} }, svfusion: { dtLst: [2], byrange: {}, byname: {} }, cnv: {}, itd: {} }
+		addNonDictionaryQueries(c, { queries } as any, { defaultcoord: {} })
+		test.deepEqual(c.queries.snvindel.methods, ['gene', 'coord'], 'exposes the methods of snvindel')
+		test.deepEqual(c.queries.svfusion.methods, ['gene'], 'exposes the methods of svfusion')
+		test.deepEqual(c.queries.cnv.methods, ['gene', 'coord'], 'exposes the methods of cnv')
+		test.deepEqual(c.queries.itd.methods, ['gene', 'coord'], 'exposes the methods of itd')
+	}
+	{
+		// gdc: the cnv{} exposed is segment cnv, while a geneVariant term queries gene-level geneCnv
+		const c: any = {}
+		const queries = { snvindel: { byrange: {} }, cnv: {}, geneCnv: { bygene: {} } }
+		addNonDictionaryQueries(c, { queries } as any, { defaultcoord: {} })
+		test.deepEqual(c.queries.cnv.methods, ['gene'], 'cnv takes the methods of geneCnv, which a term queries')
+	}
+	{
+		// geneCnv alone is not exposed as cnv{}, so there is no cnv{} to carry its methods
+		const c: any = {}
+		addNonDictionaryQueries(c, { queries: { geneCnv: { bygene: {} } } } as any, { defaultcoord: {} })
+		test.notOk('cnv' in c.queries, 'does not add cnv{} for geneCnv alone')
+	}
 	test.end()
 })
 
@@ -273,6 +330,22 @@ tape('getDsAllowedTermTypes() - singleCell without geneExpression', function (te
 	test.notOk(
 		result.includes(SINGLECELL_GENE_EXPRESSION),
 		'Should not include SINGLECELL_GENE_EXPRESSION without geneExpression'
+	)
+	test.end()
+})
+
+tape('getDsAllowedTermTypes() - singleCell with ligand-receptor data', function (test) {
+	const withLR = (LR: any): any => ({
+		cohort: { termdb: { termtypeByCohort: {} } },
+		queries: { singleCell: { samples: {}, data: {}, LR } }
+	})
+	test.ok(
+		getDsAllowedTermTypes(withLR({ matrixInfo: { pathway: {} }, get: async () => ({}) })).includes(LIGAND_RECEPTOR),
+		'Should include LIGAND_RECEPTOR when the ligand-receptor query can give the values of a term'
+	)
+	test.notOk(
+		getDsAllowedTermTypes(withLR({ matrixInfo: {} })).includes(LIGAND_RECEPTOR),
+		'Should not include LIGAND_RECEPTOR for ligand-receptor data without a matrix'
 	)
 	test.end()
 })
@@ -523,6 +596,7 @@ tape('getUserTab() - returns the status, message, and list without the empty or 
 		status: 'Administrator',
 		msgs: [{ txt: 'msg' }, { email: "o'connor@example.org" }, { label: 'Docs', link: 'https://example.org' }],
 		list: { label: 'Sites', items: ['a', '', 7, 'b'] },
+		tabLabel: 'ADMIN',
 		other: 1
 	}))
 	test.deepEqual(
@@ -530,7 +604,8 @@ tape('getUserTab() - returns the status, message, and list without the empty or 
 		{
 			status: 'Administrator',
 			msgs: [{ txt: 'msg' }, { email: "o'connor@example.org" }, { label: 'Docs', link: 'https://example.org' }],
-			list: { label: 'Sites', items: ['a', 'b'] }
+			list: { label: 'Sites', items: ['a', 'b'] },
+			tabLabel: 'ADMIN'
 		},
 		'Should return only the known fields, and the list without the empty or invalid items'
 	)
@@ -543,7 +618,7 @@ tape('getUserTab() - returns undefined or leaves out a field without a usable va
 		{},
 		{ tabs: {} },
 		{ tabs: { user: {} } },
-		{ tabs: { user: { top: 'USER' } } },
+		{ tabs: { user: { missingAccessLabels: { a: 'Incomplete access' } } } },
 		{ tabs: { user: { getContent: { msgs: [{ txt: 'x' }] } } } }
 	]) {
 		const ds: any = { cohort: { massNav } }
@@ -578,6 +653,7 @@ tape('getUserTab() - returns undefined or leaves out a field without a usable va
 			]
 		],
 		isPublic: ['true', 1, false],
+		tabLabel: ['', 7, { text: 'x' }],
 		list: [
 			'a',
 			{ items: ['a'] },
@@ -609,6 +685,15 @@ tape('getUserTab() - returns undefined or leaves out a field without a usable va
 		),
 		{ isPublic: true },
 		'Should return isPublic alone'
+	)
+	test.deepEqual(
+		getUserTab(
+			getDs(() => ({ tabLabel: 'Full access' })),
+			{},
+			{}
+		),
+		{ tabLabel: 'Full access' },
+		'Should return tabLabel alone'
 	)
 
 	const log = console.log
@@ -658,7 +743,8 @@ tape('getUserTab() - computes the content for each value of selectCohort, by ind
 		received.push(q.cohortKeys)
 		return {
 			status: q.cohortKeys.join('+') || 'none',
-			msgs: [{ txt: q.clientAuthResult[q.cohortKeys[0]]?.role || 'public' }]
+			msgs: [{ txt: q.clientAuthResult[q.cohortKeys[0]]?.role || 'public' }],
+			tabLabel: q.clientAuthResult[q.cohortKeys[0]]?.role?.toUpperCase()
 		}
 	})
 	ds.cohort.termdb = { selectCohort: { values: [{ keys: ['abbrev'] }, { keys: ['full'] }, { keys: ['x', 'y'] }, {}] } }
@@ -666,13 +752,13 @@ tape('getUserTab() - computes the content for each value of selectCohort, by ind
 		getUserTab(ds, { abbrev: { role: 'admin' }, full: { role: 'user' } }, {}),
 		{
 			byCohort: {
-				0: { status: 'abbrev', msgs: [{ txt: 'admin' }] },
-				1: { status: 'full', msgs: [{ txt: 'user' }] },
+				0: { status: 'abbrev', msgs: [{ txt: 'admin' }], tabLabel: 'ADMIN' },
+				1: { status: 'full', msgs: [{ txt: 'user' }], tabLabel: 'USER' },
 				2: { status: 'x+y', msgs: [{ txt: 'public' }] },
 				3: { status: 'none', msgs: [{ txt: 'public' }] }
 			}
 		},
-		'Should return the content of each cohort, with its own role'
+		'Should return the content of each cohort, with its own role and tabLabel, and no tabLabel without a role'
 	)
 	test.deepEqual(received, [['abbrev'], ['full'], ['x', 'y'], []], 'Should pass the keys of each value to the hook')
 
@@ -698,18 +784,23 @@ tape(
 	'getClientMassNav() - sends the content in massNav.tabs.user, without the hook, and does not change the ds',
 	function (test) {
 		const getContent = () => ({})
-		const massNav = { title: 't', tabs: { about: { top: 'A' }, user: { top: 'USER', getContent } } }
+		const missingAccessLabels = { a: 'Incomplete access' }
+		const massNav = { title: 't', tabs: { about: { top: 'A' }, user: { missingAccessLabels, getContent } } }
 		const out = getClientMassNav(massNav, { status: 's', byCohort: { 0: { isPublic: true } } })
 		test.deepEqual(
 			out,
 			{
 				title: 't',
-				tabs: { about: { top: 'A' }, user: { top: 'USER', status: 's', byCohort: { 0: { isPublic: true } } } }
+				tabs: { about: { top: 'A' }, user: { missingAccessLabels, status: 's', byCohort: { 0: { isPublic: true } } } }
 			},
-			'Should merge the content into the user tab entry'
+			'Should merge the content into the user tab entry, and keep its static fields such as missingAccessLabels'
 		)
 		test.equal(massNav.tabs.user.getContent, getContent, 'Should not remove the hook from the ds')
-		test.deepEqual(getClientMassNav(massNav, undefined).tabs.user, { top: 'USER' }, 'Should still leave out the hook')
+		test.deepEqual(
+			getClientMassNav(massNav, undefined).tabs.user,
+			{ missingAccessLabels },
+			'Should still leave out the hook'
+		)
 		test.equal(getClientMassNav(undefined, { status: 's' }), undefined, 'Should not add a massNav to a ds without one')
 		const noUser = { tabs: { about: {} } }
 		test.equal(getClientMassNav(noUser, { status: 's' }), noUser, 'Should not add a user tab to a ds without one')
@@ -754,6 +845,20 @@ async function callInit(genome, dslabel) {
 	await init({ genomes: { hg38: genome } })({ query: { genome: 'hg38', dslabel } }, res)
 	return sent
 }
+
+tape('init() - exposes the sample type checkbox setting', async function (test) {
+	const genome = getGenomeWithMds3NoTermdb()
+	const ds: any = genome.datasets.NoTermdbDs
+	ds.cohort = { termdb: { hideSampleTypeSelect: true, termtypeByCohort: {} } }
+	const data = await callInit(genome, 'NoTermdbDs')
+	test.equal(data.error, undefined, 'returns the configuration without error')
+	test.equal(data.termdbConfig?.hideSampleTypeSelect, true, 'exposes the setting when enabled')
+	delete ds.cohort.termdb.hideSampleTypeSelect
+	const defaultData = await callInit(genome, 'NoTermdbDs')
+	test.equal(defaultData.error, undefined, 'returns the default configuration without error')
+	test.notOk('hideSampleTypeSelect' in defaultData.termdbConfig, 'omits the setting by default')
+	test.end()
+})
 
 tape('init() - serves the mds3 track settings of a mds3 ds without termdb', async function (test) {
 	const data = await callInit(getGenomeWithMds3NoTermdb(), 'NoTermdbDs')

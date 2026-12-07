@@ -1083,7 +1083,7 @@ export class TermdbVocab extends Vocab {
 		if (body.colorTW) body.colorTW = this.getTwMinCopy(opts.colorTW)
 		if (body.filter) body.filter = getNormalRoot(opts.filter)
 
-		return await this.dofetch3('termdb/singleCellPlots', { headers, body, signal })
+		return await this.dofetch3('termdb/singleCell/plots', { headers, body, signal })
 	}
 
 	async getDefaultBins(opts) {
@@ -1153,8 +1153,8 @@ export class TermdbVocab extends Vocab {
 
 		// dofetch* mayAdjustRequest() will automatically
 		// convert to GET query params or POST body, as needed
+		// for a dataset with subcohorts, the server uses the subcohort selection of opts.filter as the cohort of the request
 		const body = {
-			for: 'singleSampleData',
 			sampleId: opts.sampleId,
 			term_ids: opts.term_ids,
 			filter: getNormalRoot(opts.filter),
@@ -1162,7 +1162,7 @@ export class TermdbVocab extends Vocab {
 			dslabel: this.state.vocab.dslabel,
 			embedder: window.location.hostname
 		}
-		const data = await this.dofetch3('termdb', { headers, body })
+		const data = await this.dofetch3('termdb/singleSampleData', { headers, body })
 		const byTermId = {}
 		if ('error' in data) return data
 		for (const row of data) {
@@ -1170,23 +1170,6 @@ export class TermdbVocab extends Vocab {
 			byTermId[row.term_id] = { value: row.value, term }
 		}
 		return byTermId
-	}
-
-	async getAllSamples() {
-		// the scatter plot may still render when not in session,
-		// but not have an option to list samples
-		const headers = await this.mayGetAuthHeaders('termdb')
-
-		// dofetch* mayAdjustRequest() will automatically
-		// convert to GET query params or POST body, as needed
-		const body = {
-			for: 'getAllSamples',
-			genome: this.state.vocab.genome,
-			dslabel: this.state.vocab.dslabel,
-			embedder: window.location.hostname
-		}
-		const data = await this.dofetch3('termdb', { headers, body })
-		return data
 	}
 
 	async getSamplesByName(opts) {

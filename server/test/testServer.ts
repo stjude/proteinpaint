@@ -65,7 +65,12 @@ function getBaseConfig() {
 	}
 }
 
-export async function startTestServer(_overrides: any = {}, opts: { timeout?: number } = {}): Promise<TestServer> {
+// opts.expectStartupError: the server is expected to exit before listening, so its logs are added to the thrown
+// error as error.logs, instead of being printed
+export async function startTestServer(
+	_overrides: any = {},
+	opts: { timeout?: number; expectStartupError?: boolean } = {}
+): Promise<TestServer> {
 	const { dsCredentials, ...overrides } = _overrides
 	const workdir = fs.mkdtempSync(path.join(os.tmpdir(), 'pp-test-server-'))
 	const port = await getFreePort()
@@ -117,7 +122,10 @@ export async function startTestServer(_overrides: any = {}, opts: { timeout?: nu
 		})
 	} catch (e) {
 		await server.stop()
-		console.log(logs)
+		// a test may expect a startup failure, and check its reason in the logs
+		if (opts.expectStartupError) {
+			if (e instanceof Error) Object.assign(e, { logs })
+		} else console.log(logs)
 		throw e
 	}
 	return server

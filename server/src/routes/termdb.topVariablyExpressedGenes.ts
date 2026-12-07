@@ -10,7 +10,7 @@ import { mayLog } from '#src/helpers.ts'
 import { formatElapsedTime } from '#shared'
 import { cacheOrRecompute } from '#src/utils/cacheOrRecompute.ts'
 import { getAvailableMemoryMB, admitRun, type MemoryCost } from '#src/utils/memory.ts'
-import type { TopVeCacheResult } from '../../routes/types.ts'
+import type { TopVeCacheResult } from './types.ts'
 import { resolveSampleMapping } from '#src/termdb.matrix.js'
 import { genomes } from '#src/initGenomesDs.js'
 

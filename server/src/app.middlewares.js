@@ -10,7 +10,6 @@ import * as validator from './validator.js'
 import { authApi } from './auth.js'
 import { normalizeReqPath, getRequestOrigin, isCredEmbedder } from './auth/Auth.ts'
 import { decode as urlJsonDecode } from '#shared/urljson.js'
-import jsonwebtoken from 'jsonwebtoken'
 import sjson from 'secure-json-parse'
 import fs from 'fs'
 import crypto from 'crypto'
@@ -25,7 +24,8 @@ import { formatElapsedTime } from '#shared'
 const basepath = serverconfig.basepath || ''
 
 // NOTE: auth middleware is set in auth.js
-export function setAppMiddlewares(app, genomes, doneLoading, routes) {
+// hasServerWideCred: true when the dsCredentials has a '*' entry, see hasServerWideCred() in auth.ts
+export function setAppMiddlewares(app, genomes, doneLoading, routes, hasServerWideCred = false) {
 	app.use(setHeaders)
 
 	if (serverconfig.users) {
@@ -111,33 +111,16 @@ export function setAppMiddlewares(app, genomes, doneLoading, routes) {
 			mayWrapResponseSend(testDataCacheDir, req, res)
 			next()
 		})
-
-	if (serverconfig.jwt) {
-		console.log('JWT is activated')
+	// the dsCredentials '*' entry is the server-wide credential, which replaced the legacy serverconfig.jwt
+	if (hasServerWideCred)
 		app.use((req, res, next) => {
-			let j = {}
-			if (req.body && req.method === 'POST') {
-				// a preceding middleware assumes all POST contents are json-encoded and processed by bodyParser()
-				j = req.body
+			// app.ts sets the shared authApi before the server listens; fail closed instead of skipping the check
+			if (!authApi) {
+				res.status(500).send({ error: 'server auth is not set up' })
+				return
 			}
-			const jwt = j.jwt
-				? j.jwt
-				: req.headers && req.headers.authorization && req.headers.authorization.startsWith('Bearer ')
-				? req.headers.authorization.split(' ')[1]
-				: null
-			if (!jwt) return res.send({ error: 'json web token missing' })
-
-			jsonwebtoken.verify(jwt, serverconfig.jwt.secret, (err, decode) => {
-				if (err) return res.send({ error: 'Invalid token' })
-
-				// FIXME do not hardcode required attribute, replace with a list
-				if (!decode[serverconfig.jwt.permissioncheck]) return res.send({ error: 'Not authorized' })
-
-				next()
-			})
+			authApi.serverWideMiddleware(req, res, next)
 		})
-	}
-
 	app.use((req, res, next) => {
 		if (req.method.toUpperCase() == 'POST' && req.body && !req.is('application/json')) {
 			res.send({ error: `invalid HTTP request.header['content-type'], must be 'application/json'` })

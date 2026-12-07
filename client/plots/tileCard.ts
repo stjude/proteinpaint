@@ -13,6 +13,10 @@ import { select } from 'd3-selection'
 const CARD_W = 230
 const CARD_MIN_H = 235
 
+// card border, and of a card that can be expanded, under the mouse
+const BORDER_COLOR = '#e5e7eb'
+const BORDER_HOVER_COLOR = '#9ca3af'
+
 // outer card width (content CARD_W + 2×12px padding + 2×1px border); the
 // grid column track, so cards line up in even columns
 const CARD_OUTER_W = CARD_W + 26
@@ -86,7 +90,7 @@ export function makeTileCard(
 ) {
 	const card = grid
 		.append('div')
-		.style('border', opts.disabled ? '1px dashed #e5e7eb' : '1px solid #e5e7eb')
+		.style('border', `1px ${opts.disabled ? 'dashed' : 'solid'} ${BORDER_COLOR}`)
 		.style('border-radius', '8px')
 		.style('padding', '10px 12px')
 		.style('background', opts.disabled ? '#f9fafb' : '#fff')
@@ -131,6 +135,19 @@ export function makeTileCard(
 	const expandedBody = card.append('div').style('display', 'none').style('overflow-x', 'auto')
 	const gridNode = opts.openGroup || (grid.node() as Element)
 	let isOpen = false
+	// a collapsed card expands on click: its border darkens under the mouse, as a cue
+	let hovered = false
+	const setBorder = () => card.style('border-color', hovered && !isOpen ? BORDER_HOVER_COLOR : BORDER_COLOR)
+	card
+		.style('transition', 'border-color .15s')
+		.on('mouseenter', () => {
+			hovered = true
+			setBorder()
+		})
+		.on('mouseleave', () => {
+			hovered = false
+			setBorder()
+		})
 
 	const toggleBtn = header
 		.append('span')
@@ -168,6 +185,7 @@ export function makeTileCard(
 		card.style('grid-column', null).style('cursor', 'pointer')
 		setFootprint()
 		setToggleBtn()
+		setBorder()
 		expand.onToggle?.(false)
 	}
 	const open = (scroll: boolean) => {
@@ -185,6 +203,7 @@ export function makeTileCard(
 		expandedBody.style('display', null)
 		;(expandedBody.node() as HTMLElement).replaceChildren()
 		setToggleBtn()
+		setBorder()
 		expand.onToggle?.(true)
 		const holder = expandedBody.append('div').style('padding', '4px 4px 0 4px')
 		try {

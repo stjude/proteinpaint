@@ -1,5 +1,5 @@
 import type { SampleMapping } from '#types'
-import { termType2label } from '#shared/terms.js'
+import { termType2label, setQuerySampleTypes } from '#shared/terms.js'
 import { PSEUDOBULK } from '#types'
 import { plotColor } from '#shared/common.js'
 import path from 'path'
@@ -25,6 +25,7 @@ export async function validatePseudobulk(ds: any) {
 	const pseudobulk = ds.queries.singleCell.pseudobulk
 	//Ensure that the pseudobulk object exists and is properly structured.
 	if (typeof pseudobulk != 'object') throw new Error('singleCell.pseudobulk is not object')
+	const allSamples = new Set<number>()
 	for (const assayKey of Object.keys(pseudobulk)) {
 		try {
 			termType2label(assayKey)
@@ -55,6 +56,7 @@ export async function validatePseudobulk(ds: any) {
 
 			for (const category in member.categories) {
 				const co = member.categories[category] // category object
+				const categorySamples = new Set<number>() // of the files of all methods
 				// push a term
 				ds.queries.singleCell.terms.push({
 					name: co.label || category,
@@ -93,6 +95,8 @@ export async function validatePseudobulk(ds: any) {
 							throw `unknown sample ${sn} from HDF5 ${methodFile}`
 						}
 						co[`${method}Samples`].push(si)
+						categorySamples.add(si)
+						allSamples.add(si)
 					}
 					// sample names (not ids); used by the termdb/DE route as its allSampleSet
 					co[`${method}Sampleset`] = new Set(samples)
@@ -115,9 +119,13 @@ export async function validatePseudobulk(ds: any) {
 					/** If validated, category object will have .percentSamples[], .percentSampleset, and percentFile:str properties populated */
 					await validateMethodFile('percent')
 				}
+				// the sample types of a term of this category, which may be fewer than those of all categories
+				setQuerySampleTypes(co, categorySamples, ds)
 			}
 		}
 	}
+	// the sample types of all categories, for the client's sample type selector
+	setQuerySampleTypes(pseudobulk, allSamples, ds)
 
 	/** Get pseudobulk data for the specified terms and genes, using the specified aggregation method.
 	 * @param param
@@ -149,7 +157,8 @@ export async function validatePseudobulk(ds: any) {
 		const _t = param.terms[0]?.term
 		if (!_t) throw new Error('param.terms[0].term missing')
 		const member = pseudobulk[_t.assay]?.[_t.memberId]
-		if (!member) throw new Error('Invalid member.')
+		// a member has enabledMethods: pseudobulk.sampleTypes[] and pseudobulk.get() are not assays
+		if (!member?.enabledMethods) throw new Error('Invalid member.')
 		if (!member.enabledMethods.has(method)) throw new Error(`Invalid method for ${_t.assay}.${_t.memberId}.`)
 		const thisCategory = member?.categories?.[_t.category]
 		if (!thisCategory)

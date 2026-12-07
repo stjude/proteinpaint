@@ -1,6 +1,7 @@
 import { mclass } from '#shared/common.js'
 import { roundValueAuto } from '#shared/roundValue.js'
 import { getDateStrFromNumber } from '#shared/terms.js'
+import { getTransformedName } from '#shared/continuousTransform.js'
 import { SINGLECELL_GENE_EXPRESSION } from '#types'
 
 /** One row per sample, one column per term in play. Shared by the hover tooltip / click menu
@@ -37,6 +38,12 @@ export function getCategoryValue(category, d, tw, includeMutation = false) {
 	return value
 }
 
+/** The name of a term's values in a tooltip row or a table column. It tells a tw.q.transform that
+ * server getData() applied to the values, such as log10(X+1). */
+export function getTwName(tw): string {
+	return getTransformedName(tw.q, tw.term.name)
+}
+
 /** Builds `{columns, rows}` in the shape both renderTable and showResultsTable accept.
  * Columns are included only when the plot actually has that term, and the sample-name and
  * Info columns only when at least one row can fill them. */
@@ -55,7 +62,8 @@ export function buildSampleTableData(config, itemLabel: string, samples: any[]) 
 
 	const columns: any[] = []
 	if (hasName) columns.push({ label: config.controlLabels?.Sample || itemLabel })
-	for (const d of dims) columns.push(d.sortable ? { label: d.tw.term.name, sortable: true } : { label: d.tw.term.name })
+	for (const d of dims)
+		columns.push(d.sortable ? { label: getTwName(d.tw), sortable: true } : { label: getTwName(d.tw) })
 	if (hasInfo) columns.push({ label: 'Info' })
 
 	const rows = samples.map(s => {

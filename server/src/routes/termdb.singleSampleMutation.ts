@@ -2,12 +2,27 @@ import path from 'path'
 import { read_file, file_is_readable, fileurl, illegalpath } from '#src/utils.js'
 import { validGenomeDs } from '#routes/common.ts'
 import { genomes } from '#src/initGenomesDs.js'
+import { authApi } from '#src/auth.js'
+import { protectedRoutes } from '#src/auth/protectedRoutes.ts'
+import { isAllowedByDsHook } from '#routes/termdb.getSamplesByName.ts'
+import { isListedSampleName } from '#routes/termdb.singleSampleData.ts'
+import { getDriverKb } from '#src/driverRank/kb.ts'
+import { rankMutationResult } from '#src/driverRank/rank.ts'
 import type {
 	TermdbSingleSampleMutationRequest,
 	TermdbSingleSampleMutationResponse,
 	RouteApi,
 	RoutePayload
 } from '#types'
+
+/*
+ termdb/singleSampleMutation — the mutations of a sample, for the disco plot and the driver events of the sample
+ view, and the disco plot that other charts open for a sample.
+
+ A request is served only when the dataset
+ - has ds.queries.singleSampleMutation
+ - can display sample data to the request, for the sample, see canGetSampleMutations()
+*/
 
 export const payload: RoutePayload = {
 	// a getter so that the loaded genomes are checked when augen sets up the route, not when this module
@@ -44,11 +59,14 @@ function validTermdbSingleSampleMutationRequest(input): TermdbSingleSampleMutati
 	if (vt != 'string' && vt != 'number') throw 'sample must be a string or number'
 	const sample = String(input.sample)
 	if (!sample) throw 'sample is blank'
-	return { ...validGenomeDs(input), sample }
+	if (input.drivers !== undefined && input.drivers !== 'only') throw 'drivers must be "only" when given'
+	return { ...validGenomeDs(input), sample, ...(input.drivers ? { drivers: input.drivers } : {}) }
 }
 
 export const api: RouteApi = {
 	endpoint: 'termdb/singleSampleMutation',
+	// the handler calls canGetSampleMutations(), which requires a login unless the dataset supplies canGetSingleSampleData()
+	middlewares: [protectedRoutes.samples],
 	methods: {
 		get: payload
 	}
@@ -64,15 +82,57 @@ function init({ genomes }) {
 			const ds = g.datasets[q.dslabel]
 			if (!ds) throw 'invalid dataset name'
 			if (!ds.queries?.singleSampleMutation) throw 'not supported on this dataset'
+			if (!(await canGetSampleMutations(req, ds)))
+				throw { status: 401, message: 'Requires sign in to access the sample data' }
+			const kb = getDriverKb(ds, g)
+			if (q.drivers == 'only' && !kb) throw 'driver ranking is not available for this dataset'
 			result = await ds.queries.singleSampleMutation.get(q)
+			if (kb && Array.isArray(result?.mlst)) result = mayRankDrivers(result, kb, ds, q.drivers == 'only')
 		} catch (e: any) {
 			if (e.stack) console.log(e.stack)
 			result = {
 				status: e.status || 400,
 				error: e.message || e
 			}
+			// as termdb/singleSampleData; the other errors are sent with the default HTTP status
+			if (result.status == 401) res.status(401)
 		}
 		res.send(result satisfies TermdbSingleSampleMutationResponse)
+	}
+}
+
+/** whether the request may read the mutations of q.sample, a sample name. As for the dictionary values of a sample
+ * (canGetSampleData() of termdb/singleSampleData):
+ * - the dataset decides with ds.cohort.termdb.canGetSingleSampleData(), when supplied
+ * - otherwise authApi.canDisplaySampleIds() decides, which requires a login for a dataset with a termdb
+ *   credential; a dataset that does not set displaySampleIds only requires the login
+ * and when the dataset decides with its hook, or limits the samples of a request with getAdditionalFilter(), only
+ * for a sample that termdb/getSamplesByName lists for the request.
+ * auth: defaults to the shared authApi, and is injectable so that unit tests can use a protected auth api */
+export async function canGetSampleMutations(req: any, ds: any, auth = authApi): Promise<boolean> {
+	const tdb = ds.cohort?.termdb
+	const canGetSingleSampleData = tdb?.canGetSingleSampleData
+	if (canGetSingleSampleData) {
+		if (!(await isAllowedByDsHook(req, canGetSingleSampleData))) return false
+	} else if (tdb?.displaySampleIds !== undefined) {
+		if (!auth.canDisplaySampleIds(req, ds)) return false
+	} else if (!auth.isUserLoggedIn(req, ds, true)) {
+		return false
+	}
+	if (!canGetSingleSampleData && !tdb?.getAdditionalFilter) return true
+	return await isListedSampleName(req.query, ds, req.query.sample)
+}
+
+/* tags the driver events of the response and sorts them first, see driverRank/rank.ts. A ranking error leaves
+the events as the getter returned them, so that a view of all events, such as the disco plot, still works; only a
+request for the driver events alone fails with it */
+function mayRankDrivers(result: any, kb: any, ds: any, driversOnly: boolean) {
+	try {
+		return rankMutationResult(result, kb, { cnvType: ds.queries?.cnv?.type ?? 'log2ratio' }, driversOnly)
+	} catch (e: any) {
+		console.error(`driver ranking failed for ${ds.label}:`, e?.stack || e)
+		if (driversOnly) throw 'driver ranking failed'
+		return result
 	}
 }
 
@@ -106,9 +166,17 @@ export async function validate_query_singleSampleMutation(ds: any, _genome: any)
 			if (tmp[0]) throw tmp[0]
 			const file: string = tmp[1]
 			if (!file) throw 'no file returned'
-			await file_is_readable(file)
-			const data = await read_file(file)
-			let mlst = JSON.parse(data)
+			let mlst
+			try {
+				await file_is_readable(file)
+				mlst = JSON.parse(await read_file(file))
+			} catch (e: any) {
+				// a sample without a file, or with a file that cannot be read or parsed: the details are logged, and
+				// the caller gets the same message for all of them
+				const detail = e instanceof SyntaxError ? 'the file is not valid JSON' : e?.message || e
+				console.log(`singleSampleMutation of ${ds.label}, sample='${sample}':`, detail)
+				throw 'no mutation data for this sample'
+			}
 			// caller (e.g. GRIN2) may only want a subset of dt; drop the rest before returning.
 			// skipDt is a server-internal Set; guard with instanceof so a malformed client-sent value
 			// (POST bodies merge into req.query) can't reach .has() and turn into a 500

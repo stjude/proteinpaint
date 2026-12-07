@@ -39,24 +39,13 @@ arg
 				genome: arg.genome,
 				dsname: arg.loadgeneexpressionfromofficialds.dataset,
 				expressiononly: 1,
-				genename: arg.gene,
-				jwt: arg.jwt
+				genename: arg.gene
 			}
-			return fetch(
-				new Request(arg.hostURL + '/dsdata', {
-					method: 'POST',
-					headers: { 'content-type': 'application/json' },
-					body: JSON.stringify(par)
-				})
-			)
-				.then(data => {
-					return data.json()
-				})
-				.then(data => {
-					if (data.error) throw { message: data.error }
-					if (!data.data) throw { message: 'cannot get data' }
-					return data.data
-				})
+			return client.dofetch3('dsdata', { method: 'POST', body: par }).then(data => {
+				if (data.error) throw { message: data.error }
+				if (!data.data) throw { message: 'cannot get data' }
+				return data.data
+			})
 		})
 
 		.then(data => {

@@ -49,6 +49,14 @@ export function onDeltaBetaAxis(termType: string, s: { xAxis?: string; elementTy
 	return termType == tt.DNA_METHYLATION && (s.xAxis == 'delta_beta' || s.elementType == DMR_SCAN_ELEMENT_TYPE)
 }
 
+/** Whether a request of this volcano sends its confounding factors: not on a DMR scan of a dataset whose scan cannot
+ * take them (termdbConfig.queries.dnaMethylation.scanCovariates). They stay in the plot config for the element classes.
+ * The scan's follow-ups (the region view, the starburst beside it) send them only when the scan does, so that they
+ * compare the same samples and share its cached run. */
+export function sendsConfounders(settings: { elementType?: string }, termdbConfig: any): boolean {
+	return settings?.elementType != DMR_SCAN_ELEMENT_TYPE || !!termdbConfig?.queries?.dnaMethylation?.scanCovariates
+}
+
 /** Whether the plot's current element class is the de novo DMR scan. Read from the live plot
  * config the controls are re-rendered with, not the config captured at construction, so the scan
  * knobs appear and disappear as the class picker changes. */
@@ -100,10 +108,7 @@ export const dnaMethylationHandler: VolcanoHandler = {
 			volcanoRender: ctx.getVolcanoRender()
 		} as Partial<DiffMethRequest>
 
-		/* The scan fits no covariates and the server rejects a scan request carrying them. Confounders
-		chosen under an element class stay in the config when the class switches to the scan, so they
-		are left off here rather than failing every scan until the user finds and clears them. */
-		if (settings.elementType != DMR_SCAN_ELEMENT_TYPE) ctx.addConfounderTw(body)
+		if (sendsConfounders(settings, app.vocabApi.termdbConfig)) ctx.addConfounderTw(body)
 
 		return body
 	},
@@ -135,8 +140,7 @@ export const dnaMethylationHandler: VolcanoHandler = {
 	},
 	directions: { up: 'hyper', down: 'hypo' },
 	actions: ['confounders', 'highlight', 'statistics', 'pValueTable', 'starburst'],
-	// the scan resolves its own two groups and fits no covariates
-	getHiddenActions: ({ scan }) => (scan ? ['confounders'] : []),
+	getHiddenActions: ({ settings, termdbConfig }) => (sendsConfounders(settings, termdbConfig) ? [] : ['confounders']),
 	gsea: true,
 
 	/* An element is known by its element id (promoter_id, named before the plot became

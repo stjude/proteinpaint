@@ -1,7 +1,8 @@
 import { select } from 'd3-selection'
 import { scaleLinear } from 'd3-scale'
 import { Menu } from '#dom'
-import type { SwimmerLane } from '#types'
+import type { SwimmerLane, LRGroup, SingleCellLRSampleData } from '#types'
+import { getChordGroups, getChordPairs, drawChord } from '../lrChord/chord.ts'
 import type { ToolContext } from './sampleView.tiles.ts'
 
 /*********************************************************************
@@ -10,8 +11,10 @@ import type { ToolContext } from './sampleView.tiles.ts'
  * A face is a cover of the tool, not a readable plot: the full tool's own
  * drawing cropped to its main part and fit to the card (disco, swimmer),
  * the server's image (genome-wide quantification, brain imaging, whole
- * slide thumbnail), the dots of a scatter, or a static sketch (genome
- * browser track, single cell). Expanding the tile shows the full tool
+ * slide thumbnail), the dots of a scatter, the names of the genome
+ * browser tracks, a static sketch (single cell), or the chord of the
+ * cell-cell communication without its labels. Expanding the tile
+ * shows the full tool
  *********************************************************************/
 
 // drawing width of a face: the card content width
@@ -264,55 +267,23 @@ export function zoomRange(full: [number, number], marked: [number, number] | und
 
 /************ genome browser track ************/
 
-const TRACK_SKETCH_H = 120
-// most track names listed under the cover
-const MAX_TRACK_NAMES = 3
+/** a line of the track list, in px, so the lines that fit the face do not depend on the font */
+const TRACK_LINE_H = 14
+/** lines of the face: the track names, and the "more" line when not all of them fit */
+const TRACK_FACE_LINES = Math.floor(FACE_H / TRACK_LINE_H)
 
-/** a static cover: a sketch of a signal track over a gene, and the names of the tracks */
+/** the names of the sample's tracks, one per line, as many as fit the card */
 export function renderTrackFace(face: any, tracks: { name: string }[]) {
-	const svg = face
-		.append('svg')
-		.attr('width', FACE_W)
-		.attr('height', TRACK_SKETCH_H)
-		.style('display', 'block')
+	// all names when they fit, else one line less, for the "more" line
+	const shown = tracks.length > TRACK_FACE_LINES ? TRACK_FACE_LINES - 1 : tracks.length
+	const div = face
+		.append('div')
+		.attr('data-testid', 'sjpp-sampleview-tracks-face')
+		.style('font-size', '.72em')
+		.style('line-height', `${TRACK_LINE_H}px`)
+		.style('color', '#374151')
 		.style('margin-top', '6px')
-	// signal bars of made-up heights
-	const base = 70
-	for (let x = 4; x < FACE_W - 4; x += 5) {
-		const h = 6 + 50 * Math.abs(Math.sin(x * 0.13) * Math.cos(x * 0.031))
-		svg
-			.append('rect')
-			.attr('x', x)
-			.attr('y', base - h)
-			.attr('width', 3)
-			.attr('height', h)
-			.attr('fill', '#9ca3af')
-	}
-	// a gene: an intron line with exon boxes
-	const geneY = 96
-	svg
-		.append('line')
-		.attr('x1', 20)
-		.attr('x2', FACE_W - 20)
-		.attr('y1', geneY)
-		.attr('y2', geneY)
-		.attr('stroke', '#1f3a93')
-	for (const [x, w] of [
-		[20, 14],
-		[70, 10],
-		[118, 18],
-		[170, 8],
-		[FACE_W - 34, 14]
-	])
-		svg
-			.append('rect')
-			.attr('x', x)
-			.attr('y', geneY - 6)
-			.attr('width', w)
-			.attr('height', 12)
-			.attr('fill', '#1f3a93')
-	const div = face.append('div').style('font-size', '.72em').style('color', '#374151').style('margin-top', '4px')
-	for (const t of tracks.slice(0, MAX_TRACK_NAMES))
+	for (const t of tracks.slice(0, shown))
 		div
 			.append('div')
 			.style('white-space', 'nowrap')
@@ -320,11 +291,11 @@ export function renderTrackFace(face: any, tracks: { name: string }[]) {
 			.style('text-overflow', 'ellipsis')
 			.attr('title', t.name)
 			.text(t.name)
-	if (tracks.length > MAX_TRACK_NAMES)
+	if (tracks.length > shown)
 		div
 			.append('div')
 			.style('color', '#6b7280')
-			.text(`+${tracks.length - MAX_TRACK_NAMES} more tracks`)
+			.text(`+${tracks.length - shown} more tracks`)
 }
 
 /************ single cell ************/
@@ -375,6 +346,35 @@ export function renderSingleCellFace(face: any) {
 		.style('display', 'block')
 		.style('margin-top', '6px')
 		.html(scSketch)
+}
+
+/************ cell-cell communication ************/
+
+/** the chord of the lineage-level cell groups of the sample, by number of interactions, without labels; and how
+ * many groups and interactions it has. A sample without a significant interaction has only the line of text */
+export function renderLRFace(face: any, data: SingleCellLRSampleData, dsGroups: LRGroup[]) {
+	const { groups } = getChordGroups(data.groups, dsGroups, 'lineage')
+	const pairs = getChordPairs(data, groups)
+	const textH = 18
+	const div = face.append('div').attr('data-testid', 'sjpp-sampleview-lr-face').style('margin-top', '6px')
+	if (pairs.length) {
+		const svg = div.append('svg').style('display', 'block').style('margin', '0 auto').style('pointer-events', 'none')
+		drawChord(svg, { groups, pairs, measure: 'count', radius: (FACE_H - textH) / 2 - 2 })
+	}
+	const interactions = pairs.reduce((n, p) => n + p.count, 0)
+	div
+		.append('div')
+		.style('font-size', '.72em')
+		.style('color', '#6b7280')
+		.style('text-align', 'center')
+		.style('line-height', `${textH}px`)
+		.text(
+			pairs.length
+				? `${groups.length} cell group${groups.length == 1 ? '' : 's'} · ${interactions} interaction${
+						interactions == 1 ? '' : 's'
+				  }`
+				: 'No significant interaction between cell groups'
+		)
 }
 
 /************ whole slide images ************/

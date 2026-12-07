@@ -1,5 +1,5 @@
 import * as client from './client'
-import { string2pos, invalidcoord } from './coord'
+import { string2pos, invalidcoord } from '#shared/common.js'
 import * as common from '#shared/common.js'
 import { scaleLinear, scaleOrdinal } from 'd3-scale'
 import { schemeCategory10 } from 'd3-scale-chromatic'
@@ -1797,7 +1797,6 @@ sort samples by f.issampleattribute
 
 			const pane = client.newpane({ x: 100, y: 100 })
 			const blockarg = {
-				jwt: this.jwt,
 				hostURL: this.hostURL,
 				nobox: 1,
 				genome: this.genome,

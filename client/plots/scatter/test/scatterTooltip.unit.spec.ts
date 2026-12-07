@@ -12,6 +12,7 @@ import { xAxisOffSet, yAxisOffSet } from '#shared'
  * 	- scaleDotTW dots get a neighbourhood matching their larger radius
  * 	- isVisible() excludes hidden dots and the suppressed reference cloud
  * 	- renderSampleRows() labels single-cell samples that only carry sampleId
+ * 	- renderSampleRows() and buildTableData() tell the transform of a color term
  * 	- getActions() gates sample-specific actions for reference dots and anonymized (sampleId-less) samples
  *
  * These cover what the deleted distance() got wrong. It clamped both points into
@@ -278,6 +279,41 @@ tape('renderSampleRows() labels single-cell samples that only carry sampleId', f
 	test.equal(rows[0].children[1].textContent, 'cell-1', 'uses sampleId when sample and cellId are absent')
 
 	holder.remove()
+	test.end()
+})
+
+tape('renderSampleRows() and buildTableData() tell the transform of a color term', function (test) {
+	test.timeoutAfter(100)
+
+	const getColorTW = (q: any) => ({ term: { name: 'TP53 FPKM', type: 'geneExpression' }, q })
+	const dot = { sample: 'S1', sampleId: 1, x: 1, y: 2, hidden: {}, category: 1.5, shape: 'Ref' }
+	const holder = select(document.body).append('div')
+
+	for (const [q, name] of [
+		[{ mode: 'continuous', transform: 'log10p1' }, 'log10(TP53 FPKM+1)'],
+		[{ mode: 'continuous' }, 'TP53 FPKM']
+	] as [any, string][]) {
+		const scatter = getScatterStub({}, { colorTW: getColorTW(q) })
+		scatter.model.getColor = () => 'red'
+		const tooltip = new ScatterTooltip(scatter)
+		const chart = getChart(scatter)
+		chart.shapeLegend.set('Ref', { shape: 0 })
+
+		const div = holder.append('div')
+		tooltip.renderSampleRows(dot, chart, div)
+		const row = div.select('tr').node() as HTMLTableRowElement
+		test.equal(row.children[0].textContent, name, `the tooltip row should be named '${name}'`)
+		test.equal(row.children[1].textContent, '1.5', 'the tooltip row should show the value as is')
+
+		const { columns } = tooltip.buildTableData([dot])
+		test.deepEqual(
+			columns.map(c => c.label),
+			[scatter.settings.itemLabel, name],
+			`the table column should be named '${name}'`
+		)
+	}
+
+	if ((test as any)._ok) holder.remove()
 	test.end()
 })
 

@@ -8,6 +8,10 @@ import { resolveSampleMapping } from '#src/termdb.matrix.js'
 get junction A median read count for the same set of samples with junction B
 */
 
+/* the most A junctions of a request: of an exon skip, one per skipped exon and one more, fewer than the exons of any
+gene; as many as the regions of a request, see utils.validateRglst() */
+export const maxJunctionAposlst = 1000
+
 const payload: RoutePayload = {
 	// only set up when at least one mds3 ds has a junction query, see junctions.ts
 	get init() {
@@ -42,6 +46,8 @@ export function init({ genomes }) {
 			if (!Number.isInteger(stop)) throw 'q.junctionB.stop not int'
 
 			if (!Array.isArray(q.junctionAposlst)) throw 'q.junctionAposlst not array'
+			if (q.junctionAposlst.length > maxJunctionAposlst)
+				throw `q.junctionAposlst has more than ${maxJunctionAposlst} junctions`
 			const keepLst: { start: number; stop: number; strand: string }[] = [
 				{
 					start: q.junctionB.start,
@@ -75,10 +81,12 @@ export function init({ genomes }) {
 			const lst: { start: number; stop: number; strand: string; v: number }[] = []
 			for (const j of q.junctionAposlst) {
 				const jA = re.junctions.find(i => i.start == j[0] && i.stop == j[1] && i.strand == j[2])
-				if (!jA) throw new Error('one jA not found in re.junctions')
+				/* a junction A may not be in the file: an event can name a junction of an annotated isoform that no sample
+				has, e.g. of a path of a mutually exclusive exon event. Its read count is 0, as that of a junction of the
+				file that no sample of junction B has; the other junctions of the request still get theirs */
 				// list of eligible samples are in jB.sn2rc; find jA samples that are eligible, and compute median
 				const counts: number[] = []
-				for (const [sn, rc] of jA.sn2rc) {
+				for (const [sn, rc] of jA?.sn2rc || []) {
 					if (!jB.sn2rc.has(sn)) continue
 					counts.push(rc)
 				}

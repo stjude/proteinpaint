@@ -1,4 +1,4 @@
-import { genomic2gm } from './coord'
+import { genomic2gm } from '#shared/gmcoord.js'
 import {
 	dtitd,
 	dtdel,
@@ -672,7 +672,6 @@ export function svmr_2pp(svmr, hqonly) {
 			name: svmr.filename,
 			genome: svmr.genome,
 			show_genetable: 1,
-			jwt: svmr.jwt,
 			dsset: {}
 		}
 		svmr.cohort.dsset[svmr.filename] = ds

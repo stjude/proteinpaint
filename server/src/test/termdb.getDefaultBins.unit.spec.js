@@ -47,6 +47,34 @@ tape('getDefaultBins routes pseudobulk through the nested single-cell query hand
 	test.end()
 })
 
+tape('getDefaultBins routes ligandReceptor through the nested single-cell query handler', async test => {
+	let receivedArgs
+	const get = async args => {
+		receivedArgs = args
+		return { term2sample2value: new Map([['lr-tw', { sample1: 0, sample2: 4 }]]) }
+	}
+	const q = {
+		tw: {
+			$id: 'lr-tw',
+			term: { type: 'ligandReceptor', source: 'B', target: 'M', featureType: 'aggregate', feature: 'count' },
+			q: { mode: 'discrete', type: 'regular-bin' }
+		}
+	}
+	let response
+	await trigger_getDefaultBins(q, { queries: { singleCell: { LR: { get } } } }, { send: v => (response = v) })
+	test.equal(receivedArgs.terms[0], q.tw, 'passes the term wrapper to the getter of the ligand-receptor query')
+	test.deepEqual([response.min, response.max], [0, 4], 'returns the range of the values')
+
+	// a dataset whose ligand-receptor query has no matrix has no getter
+	await trigger_getDefaultBins(q, { queries: { singleCell: { LR: {} } } }, { send: v => (response = v) })
+	test.equal(
+		response.error,
+		'term type ligandReceptor not supported by this dataset',
+		'returns an error when the query has no getter'
+	)
+	test.end()
+})
+
 tape('getDefaultBins rejects a reserved tw.$id before touching the single-cell bins cache', async test => {
 	const ds = {
 		queries: {
@@ -189,3 +217,75 @@ tape('getDefaultBins does not conflate two experiments that share an sID but dif
 	test.notDeepEqual(response1, response2, 'the two experiments get their own, distinct bins')
 	test.end()
 })
+
+tape(
+	'getDefaultBins computes the bins of a cached term from the values mapped to the queried sample types',
+	async test => {
+		// case 10 > visit 11 > specimens 12 and 13 > samples 14 and 15 (of 12), and 16 (of 13)
+		const ds = {
+			cohort: {
+				termdb: {
+					hasSampleAncestry: true,
+					sampleTypes: {
+						1: { parent_id: null },
+						2: { parent_id: 1 },
+						3: { parent_id: 2 },
+						5: { parent_id: 3 }
+					},
+					// a term of the samples, with cached values
+					term2SampleType: new Map([['fraction', 5]]),
+					sampleAncestry: [
+						{ sample_id: 14, ancestor_id: 12, distance: 1 },
+						{ sample_id: 15, ancestor_id: 12, distance: 1 },
+						{ sample_id: 16, ancestor_id: 13, distance: 1 },
+						{ sample_id: 14, ancestor_id: 10, distance: 3 },
+						{ sample_id: 15, ancestor_id: 10, distance: 3 },
+						{ sample_id: 16, ancestor_id: 10, distance: 3 }
+					]
+				}
+			},
+			sampleId2Type: new Map([
+				[10, 1],
+				[11, 2],
+				[12, 3],
+				[13, 3],
+				[14, 5],
+				[15, 5],
+				[16, 5]
+			]),
+			termid2sample2value: new Map([
+				[
+					'fraction',
+					new Map([
+						[14, 0.2],
+						[15, 0.5],
+						[16, 0.4]
+					])
+				]
+			])
+		}
+		const getBins = async q => {
+			let response
+			const tw = {
+				$id: 'fraction',
+				term: { id: 'fraction', type: 'float' },
+				q: { mode: 'discrete', type: 'regular-bin' }
+			}
+			await trigger_getDefaultBins({ genome: 'hg38', dslabel: 'test', tw, ...q }, ds, {
+				send(value) {
+					response = value
+				}
+			})
+			return response
+		}
+		// specimen 12 gets the value of sample 14, the lowest id under it, and specimen 13 that of sample 16
+		const specimenBins = await getBins({ sampleMapping: 'toSampleTypes', sampleTypes: [3] })
+		test.equal(specimenBins.error, undefined, 'computes bins of the values mapped to the specimens')
+		test.deepEqual([specimenBins.min, specimenBins.max], [0.2, 0.4], 'the range is that of the mapped values')
+		const caseBins = await getBins({ sampleMapping: 'childrenToParent' })
+		test.deepEqual([caseBins.min, caseBins.max], [0.2, 0.2], 'the range is that of the value mapped to the case')
+		const sampleBins = await getBins({ sampleTypes: [5] })
+		test.deepEqual([sampleBins.min, sampleBins.max], [0.2, 0.5], 'the range is that of all values without mapping')
+		test.end()
+	}
+)

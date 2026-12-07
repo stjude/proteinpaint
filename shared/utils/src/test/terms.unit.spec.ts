@@ -1,9 +1,11 @@
 import tape from 'tape'
 import { DTCNV, DTFUSION, DTITD, DTSNVINDEL, DTSV, TermTypes } from '#types'
-import { dtTerms } from '../common.js'
+import { dtTerms, dtsnvindel, dtcnv, dtfusionrna, dtsv, dtitd } from '../common.js'
 import {
+	canQueryDtByRegion,
 	dtTermTypes,
 	equals,
+	getDtQueryKey,
 	getGvGeneKey,
 	getGvQCacheKey,
 	getGvQueryKey,
@@ -32,6 +34,8 @@ trimGvQForCache()
 query entry wire format: round trip
 query entry wire format: values without an entry
 matchesGvQueryEntry()
+getDtQueryKey()
+canQueryDtByRegion()
 */
 
 // a filled-in geneVariant tw, reduced to the properties the trim reads
@@ -256,6 +260,18 @@ tape('trimGvTermsForSave(): leaves other term types alone', t => {
 	const copy = structuredClone(state)
 	trimGvTermsForSave(state)
 	t.deepEqual(state, copy, 'should not modify a non-geneVariant tw')
+	t.end()
+})
+
+tape('equals(): ligandReceptor terms', t => {
+	const lr = { type: TermTypes.LIGAND_RECEPTOR, source: 'B', target: 'M', featureType: 'pathway', feature: 'MIF' }
+	t.ok(equals(lr, { ...lr, name: 'another name' }), 'the same pair of groups and feature are the same term')
+	t.notOk(equals(lr, { ...lr, source: 'M', target: 'B' }), 'the two directions of a pair are different terms')
+	t.notOk(equals(lr, { ...lr, feature: 'CD99' }), 'different features of a pair are different terms')
+	t.notOk(
+		equals(lr, { ...lr, featureType: 'interaction' }),
+		'a pathway and an interaction of the same name are different terms'
+	)
 	t.end()
 })
 
@@ -764,19 +780,24 @@ tape('getTwSampleTypes(): defaults', t => {
 					1: { parent_id: 0 },
 					2: { parent_id: 1 },
 					3: {},
-					4: { parent_id: '0' }
+					4: { parent_id: '0' },
+					5: { parent_id: 0 }
 				},
 				term2SampleType: new Map()
 			}
 		}
 	}
 
-	t.deepEqual(getTwSampleTypes({ term }, ds), { sampleTypes: [1, 2] }, 'Should use default sample types')
+	t.deepEqual(
+		getTwSampleTypes({ term }, ds),
+		{ sampleTypes: [2, 5] },
+		'Should default to the leaf sample types, without the root or an intermediate type'
+	)
 	t.equal(term.sampleTypeLabel, '', 'Should clear the sample type label when using defaults')
 	const dtTerm = { type: 'dtsnvindel', parentTerm: {}, sampleTypeLabel: 'Custom label' }
 	t.deepEqual(
 		getTwSampleTypes({ term: dtTerm }, ds),
-		{ sampleTypes: [1, 2] },
+		{ sampleTypes: [2, 5] },
 		'Should use defaults when a data-type term has no parent sample types or dataset mapping'
 	)
 	t.equal(dtTerm.sampleTypeLabel, '', 'Should clear the data-type term label when using defaults')
@@ -784,13 +805,138 @@ tape('getTwSampleTypes(): defaults', t => {
 		const sampleTerm = { type: 'samplelst', values: { group: { list } }, sampleTypeLabel: 'List label' }
 		t.deepEqual(
 			getTwSampleTypes({ term: sampleTerm }, ds),
-			{ sampleTypes: [1, 2] },
+			{ sampleTypes: [2, 5] },
 			'Should use defaults when the sample list has no truthy first sample ID'
 		)
 		t.equal(sampleTerm.sampleTypeLabel, '', 'Should clear the sample list label when using defaults')
 	}
 	const emptyDs = { cohort: { termdb: { sampleTypes: {}, term2SampleType: new Map() } } }
 	t.deepEqual(getTwSampleTypes({ term }, emptyDs), { sampleTypes: [] }, 'Should support no default sample types')
+	t.end()
+})
+
+tape('getTwSampleTypes(): sample types of the data of a term', t => {
+	const termdb = {
+		sampleTypes: { 1: { parent_id: null }, 2: { parent_id: 1 }, 3: { parent_id: 1 }, 4: { parent_id: 1 } },
+		term2SampleType: new Map()
+	}
+	const pseudobulk = {
+		sampleTypes: [2, 3],
+		geneExpression: {
+			cellType: {
+				categories: { T: { sampleTypes: [3] }, B: { sampleTypes: [2, 3] }, NK: { sampleTypes: [] }, M: {} }
+			}
+		}
+	}
+	const ds = {
+		cohort: { termdb },
+		queries: {
+			geneExpression: { sampleTypes: [2] },
+			isoformExpression: { sampleTypes: [3] },
+			ssGSEA: { sampleTypes: [2, 3] },
+			dnaMethylation: { sampleTypes: [4] },
+			junction: { sampleTypes: [2, 4] },
+			metaboliteIntensity: {},
+			singleCell: { LR: { sampleTypes: [3] }, pseudobulk }
+		}
+	}
+	const pseudobulkTerm = { type: 'pseudobulk', assay: 'geneExpression', memberId: 'cellType' }
+	const cases: [string, any, number[]][] = [
+		['a geneExpression term', { type: 'geneExpression', gene: 'TP53' }, [2]],
+		['an isoformExpression term', { type: 'isoformExpression', isoform: 'ENST1' }, [3]],
+		['an ssGSEA term', { type: 'ssGSEA', id: 'HALLMARK' }, [2, 3]],
+		['a dnaMethylation term', { type: 'dnaMethylation' }, [4]],
+		['a junction term', { type: 'junction' }, [2, 4]],
+		['a ligandReceptor term', { type: 'ligandReceptor' }, [3]],
+		['a pseudobulk term, by its category', { ...pseudobulkTerm, category: 'T', gene: 'TP53' }, [3]],
+		['a pseudobulk term without a gene, by its id', { ...pseudobulkTerm, id: 'B' }, [2, 3]],
+		['a pseudobulk term of a category that lists none', { ...pseudobulkTerm, category: 'NK' }, [2, 3]],
+		['a pseudobulk term of a category without sample types', { ...pseudobulkTerm, category: 'M' }, [2, 3]],
+		['a pseudobulk term of an unknown category', { ...pseudobulkTerm, category: 'X' }, [2, 3]]
+	]
+	for (const [label, term, sampleTypes] of cases) {
+		term.sampleTypeLabel = 'Custom label'
+		t.deepEqual(getTwSampleTypes({ term }, ds), { sampleTypes }, `Should use the sample types of the data of ${label}`)
+		t.equal(term.sampleTypeLabel, '', `Should clear the sample type label of ${label}`)
+	}
+
+	t.deepEqual(
+		getTwSampleTypes({ term: { type: 'metaboliteIntensity' } }, ds),
+		{ sampleTypes: [2, 3, 4] },
+		'Should use the defaults for a term whose query lists no sample types'
+	)
+	t.deepEqual(
+		getTwSampleTypes({ term: { type: 'geneExpression' } }, { cohort: { termdb }, queries: {} }),
+		{ sampleTypes: [2, 3, 4] },
+		'Should use the defaults for a term whose query the dataset does not have'
+	)
+	t.deepEqual(
+		getTwSampleTypes(
+			{ term: { type: 'geneExpression' } },
+			{ cohort: { termdb }, queries: { geneExpression: { sampleTypes: [] } } }
+		),
+		{ sampleTypes: [2, 3, 4] },
+		'Should use the defaults for a term whose query has no sample types'
+	)
+	t.deepEqual(
+		getTwSampleTypes({ term: { id: 'dx', type: 'categorical' } }, ds),
+		{ sampleTypes: [2, 3, 4] },
+		'Should use the defaults for a term type without a query'
+	)
+
+	const mapped = { cohort: { termdb: { ...termdb, term2SampleType: new Map([['HALLMARK', 1]]) } }, queries: ds.queries }
+	t.deepEqual(
+		getTwSampleTypes({ term: { type: 'ssGSEA', id: 'HALLMARK' } }, mapped),
+		{ sampleTypes: [1] },
+		'Should prioritize a dataset mapping over the sample types of the data'
+	)
+	t.end()
+})
+
+tape('getTwSampleTypes(): user-defined sample types and the sample types of the data', t => {
+	const termdb = {
+		sampleTypes: { 1: { parent_id: null }, 2: { parent_id: 1 }, 3: { parent_id: 1 } },
+		term2SampleType: new Map()
+	}
+	const categories = { T: { sampleTypes: [3] } }
+	const ds = {
+		cohort: { termdb },
+		queries: {
+			geneExpression: { sampleTypes: [2, 3] },
+			singleCell: { pseudobulk: { sampleTypes: [2, 3], geneExpression: { cellType: { categories } } } }
+		}
+	}
+	const get = (term: any) => {
+		const label = (term.sampleTypeLabel = 'Custom label')
+		const result = getTwSampleTypes({ term }, ds)
+		t.equal(term.sampleTypeLabel, label, 'Should preserve the user-defined label')
+		return result
+	}
+	t.deepEqual(
+		get({ type: 'geneExpression', sampleTypes: [2] }),
+		{ sampleTypes: [2] },
+		'Should keep user-defined sample types that the data have'
+	)
+	t.deepEqual(
+		get({ type: 'geneExpression', sampleTypes: ['3', 1] }),
+		{ sampleTypes: ['3'] },
+		'Should leave out a user-defined sample type that the data do not have'
+	)
+	t.deepEqual(
+		get({ type: 'pseudobulk', assay: 'geneExpression', memberId: 'cellType', category: 'T', sampleTypes: [2, 3] }),
+		{ sampleTypes: [3] },
+		'Should leave out a sample type that only another pseudobulk category has'
+	)
+	t.deepEqual(
+		get({ type: 'geneExpression', sampleTypes: [1] }),
+		{ sampleTypes: [1] },
+		'Should keep user-defined sample types when the data have none of them'
+	)
+	t.deepEqual(
+		get({ type: 'ssGSEA', sampleTypes: [1, 2] }),
+		{ sampleTypes: [1, 2] },
+		'Should keep user-defined sample types when the query lists no sample types'
+	)
 	t.end()
 })
 
@@ -809,6 +955,26 @@ tape('setQuerySampleTypes()', t => {
 	const q2: any = {}
 	setQuerySampleTypes(q2, [1, 2], {})
 	t.deepEqual(q2.sampleTypes, [], 'Should offer no sample types for a dataset without sample types')
-	t.equal(q2.sampleTypesByTerms, undefined, 'Should have no sample types by terms without a termdb')
+	t.end()
+})
+
+tape('getDtQueryKey()', t => {
+	t.equal(getDtQueryKey(dtsnvindel), 'snvindel', 'snvindel is queried by snvindel')
+	t.equal(getDtQueryKey(dtcnv), 'cnv', 'cnv is queried by cnv')
+	t.equal(getDtQueryKey(dtfusionrna), 'svfusion', 'fusion is queried by svfusion')
+	t.equal(getDtQueryKey(dtsv), 'svfusion', 'sv is queried by svfusion')
+	t.equal(getDtQueryKey(dtitd), 'itd', 'itd is queried by itd')
+	t.equal(getDtQueryKey(-1), undefined, 'an unknown dt has no query')
+	t.end()
+})
+
+tape('canQueryDtByRegion()', t => {
+	// gdc-like termdbConfig.queries{}: snvindel takes a region, while gene-level cnv does not
+	const queries = { snvindel: { methods: ['gene', 'coord'] }, cnv: { methods: ['gene'] }, svfusion: {} }
+	t.equal(canQueryDtByRegion(queries, dtsnvindel), true, 'a query listing coord takes a region')
+	t.equal(canQueryDtByRegion(queries, dtcnv), false, 'a query listing only gene takes no region')
+	t.equal(canQueryDtByRegion(queries, dtsv), false, 'a query listing no methods takes no region')
+	t.equal(canQueryDtByRegion(queries, dtitd), false, 'a dt without a query takes no region')
+	t.equal(canQueryDtByRegion(undefined, dtsnvindel), false, 'tolerates missing queries')
 	t.end()
 })

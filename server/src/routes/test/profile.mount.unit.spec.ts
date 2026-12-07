@@ -5,7 +5,7 @@ import * as barchart2 from '../profile.barchart2.ts'
 import * as polar2 from '../profile.polar2.ts'
 import * as radar2 from '../profile.radar2.ts'
 import * as radarFacility2 from '../profile.radarFacility2.ts'
-import * as impressionDistribution from '../../../routes/profile.impressionDistribution.ts'
+import * as impressionDistribution from '../profile.impressionDistribution.ts'
 import * as profileFormScores from '../termdb.profileFormScores.ts'
 
 /*

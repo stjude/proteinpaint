@@ -188,9 +188,6 @@ const sampleTypeConfig = {
 tape('genome browser sample type query', test => {
 	const termdbConfig = {
 		sampleTypes: { ...sampleTypeConfig.sampleTypes, 4: {}, 5: {}, 6: {}, 7: {}, 8: {} },
-		sampleTypesByTerms: {
-			visit: { Diagnosis: [2, 4, 6], Relapse: [3, 5], Other: [7, 8] }
-		},
 		queries: {
 			snvindel: { sampleTypes: [2, 3] },
 			cnv: { sampleTypes: [3, 4] },
@@ -202,10 +199,7 @@ tape('genome browser sample type query', test => {
 	}
 	test.deepEqual(
 		getGbSampleTypeQuery(termdbConfig),
-		{
-			sampleTypes: [2, 3, 4, 5, 6, 7],
-			sampleTypesByTerms: { visit: { Diagnosis: [2, 4, 6], Relapse: [3, 5], Other: [7] } }
-		},
+		{ sampleTypes: [2, 3, 4, 5, 6, 7] },
 		'offers the union of mutation and junction sample types, without duplicates or unrelated dataset types'
 	)
 	test.deepEqual(
@@ -322,6 +316,53 @@ tape('opening tab', async test => {
 	test.end()
 })
 
+tape('facet table tabs', async test => {
+	const interactions = { saveActiveTab: () => {} }
+	const opts = { vocabApi: { termdbConfig: { queries: { junction: {} } } } }
+	const facets = [{ name: 'Validated' }, { name: 'Prepilot' }]
+	const track = { name: 'S1 Coverage', assay: 'ATAC', sample: 'S1' }
+	const draw = async (config, facetData) => {
+		const tabsDiv: any = d3s.select('body').append('div')
+		await new TabsRenderer({ config }, { tabsDiv }, opts, interactions, facetData).main()
+		const buttons = tabsDiv.selectAll('button').nodes() as HTMLElement[]
+		const labels = buttons.map(b => b.textContent)
+		return { tabsDiv, labels, active: tabsDiv.select('button.sjpp-active').datum()?.label }
+	}
+
+	// as in the browser of a sample: the tracks of the dataset's default active tracks are not of the sample
+	const some = await draw({ trackLst: { facets, activeTracks: ['S2 chromHMM'] } }, [
+		{ name: 'Validated', tracks: [] },
+		{ name: 'Prepilot', tracks: [track] }
+	])
+	test.deepEqual(some.labels, ['Prepilot'], 'should leave out the tab of a facet table without tracks')
+	test.equal(some.active, 'Prepilot', 'should open at a facet table with tracks')
+	test.ok(some.tabsDiv.text().includes('ATAC'), 'should render the facet table of the tracks in its tab')
+
+	const noneAndJunction = await draw({ trackLst: { facets, activeTracks: [] }, junction: { shown: false } }, [
+		{ name: 'Validated', tracks: [] },
+		{ name: 'Prepilot', tracks: [] }
+	])
+	test.deepEqual(
+		noneAndJunction.labels,
+		['Validated', 'Prepilot', 'Splice Junction'],
+		'should keep the facet tables when none has tracks'
+	)
+	test.equal(noneAndJunction.active, 'Splice Junction', 'should open at a tab of content rather than an empty table')
+
+	const none = await draw({ trackLst: { facets, activeTracks: [] } }, [
+		{ name: 'Validated', tracks: [] },
+		{ name: 'Prepilot', tracks: [] }
+	])
+	test.equal(none.active, 'Validated', 'should open at the first facet table when no tab has content')
+	test.ok(
+		none.tabsDiv.text().includes('No tracks match the current filter.'),
+		'should tell that no track matches the filter'
+	)
+
+	if (test['_ok']) for (const d of [some, noneAndJunction, none]) d.tabsDiv.remove()
+	test.end()
+})
+
 tape('a track shown again goes back to its place', async test => {
 	const block = {
 		tklst: [
@@ -380,7 +421,7 @@ tape('a track shown again goes back to its place', async test => {
 	test.end()
 })
 
-tape('sample types the dropdowns of the genome browser show', test => {
+tape('sample types chosen for the genome browser', test => {
 	const termdbConfig = {
 		sampleTypes: {
 			1: { name: 'Patient', plural_name: 'patients', parent_id: null },
@@ -389,19 +430,16 @@ tape('sample types the dropdowns of the genome browser show', test => {
 			4: { name: 'Relapse marrow', plural_name: 'relapse marrow samples', parent_id: 1 },
 			5: { name: 'Relapse blood', plural_name: 'relapse blood samples', parent_id: 1 }
 		},
-		sampleTypesByTerms: {
-			visit: { Baseline: [2, 3], Relapse: [4, 5] },
-			tissue: { Marrow: [2, 4], Blood: [3, 5] }
-		},
 		queries: { snvindel: { sampleTypes: [2, 3, 4, 5] } }
 	}
 	const read = (sampleTypes: number[]) => getGbSampleTypes({ sampleTypes }, termdbConfig)
-	test.deepEqual(read([2]), [2], 'should read a choice that the dropdowns show, Baseline and Marrow')
-	test.deepEqual(read([2, 3]), [2, 3], 'should read a choice of one dropdown, Baseline and any tissue')
+	test.deepEqual(read([2]), [2], 'should read a choice of one sample type')
+	test.deepEqual(read([2, 5]), [2, 5], 'should read a choice of several sample types')
+	test.deepEqual(read([2, 3, 4, 5]), undefined, 'should read every sample for a choice of every sample type')
 	test.deepEqual(
-		read([2, 5]),
+		getGbSampleTypes({ sampleTypes: [2] }, { ...termdbConfig, hideSampleTypeSelect: true }),
 		undefined,
-		'should read every sample for a set that the dropdowns cannot show, as they show any visit and tissue'
+		'should read every sample when the dataset hides the sample type row'
 	)
 	test.end()
 })

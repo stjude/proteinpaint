@@ -47,11 +47,12 @@ function create_type(tk, block) {
 		.attr('data-testid', 'sjpp-j2-legend-row-type')
 		.style('text-align', 'right')
 		.style('opacity', 0.7)
-		.text('Type')
+		.text(tk.deltaPsiGroups ? tk.deltaPsiGroups.label || 'PSI' : 'Type')
 
 	tk.legend.type.holder = tk.legend.type.row.append('td')
 }
 function update_type(tk) {
+	if (tk.deltaPsiGroups) return update_deltaPsi(tk)
 	const type2count = new Map() // k: type, v: count
 	for (const j of tk.data) {
 		for (const t of j.types) {
@@ -145,4 +146,69 @@ function update_type(tk) {
 				await tk.load()
 			})
 	}
+}
+
+/* with tk.deltaPsiGroups, custom junctions are colored by the group with higher PSI, see setColor() in render.js
+each category reads as "PSI: A > B"; grey junctions lack the PSI of a group or have equal PSI
+*/
+function update_deltaPsi(tk) {
+	tk.legend.type.holder.selectAll('*').remove()
+	const { case: _case, control } = tk.deltaPsiGroups
+	const categories = [
+		{ key: 'case', label: `${_case.name} > ${control.name}`, color: _case.color },
+		{ key: 'control', label: `${control.name} > ${_case.name}`, color: control.color },
+		{
+			key: undefined,
+			label: tk.deltaPsiGroups.noneLabel || 'Equal or missing',
+			color: tk.deltaPsiGroups.noneColor || '#858585'
+		}
+	]
+	for (const c of categories) {
+		const count = tk.data.filter(j => j.higherPsiIn == c.key).length
+		if (!count && !c.key) continue // only show grey when present
+		printCategory({
+			holder: tk.legend.type.holder,
+			key: c.key || 'none',
+			label: c.label,
+			color: c.color,
+			count,
+			testid: 'sjpp-j2-legend-row-type-item'
+		})
+	}
+	if (tk.groupTest) describeGroupTest(tk)
+}
+
+/* how the junctions are tested between the groups (testJunctionGroups() of the server), in plain words, so that the
+track can be read, and explained, from its legend */
+function describeGroupTest(tk) {
+	const { control, case: _case } = tk.deltaPsiGroups
+	const { minSamples, minShare } = tk.groupTest
+	const r = tk.groupRegion
+	const lines = [
+		`How junctions are compared: for each sample, a junction's share is its reads divided by all the junction reads of its gene${
+			r ? ` (${r.chr}:${r.start + 1}-${r.stop})` : ' in view'
+		}. Shares, not read counts, are compared, so that a gene expressed more does not by itself make its junctions differ.`,
+		`The shares of ${_case.name} and ${control.name} are compared with a two-sided Wilcoxon rank-sum test, and q is the Benjamini–Hochberg adjusted p over all the junctions tested.`,
+		`Not tested: a junction in fewer than ${minSamples} samples, with a mean share below ${
+			minShare * 100
+		}% in both groups, or joining two genes or none.`,
+		`Height: the difference of the groups' mean shares, in percentage points. Color: the group with the larger share, where q < ${
+			tk.deltaPsiGroups.q
+		}. Number in a disc: the samples with at least ${tk.readcountCutoff || 1} read${
+			tk.readcountCutoff > 1 ? 's' : ''
+		} of the junction.`,
+		"Click a junction, then Details: the junction's share per sample, the value tested, and its read count per sample."
+	]
+	tk.legend.type.holder
+		.append('div')
+		.attr('data-testid', 'sjpp-j2-legend-group-test')
+		.style('max-width', '700px')
+		.style('margin-top', '5px')
+		.style('font-size', '.8em')
+		.style('opacity', 0.8)
+		.selectAll('div')
+		.data(lines)
+		.enter()
+		.append('div')
+		.text(d => d)
 }

@@ -11,6 +11,7 @@ input is:
 return a tk object of ds type
 */
 
+// DEAD-FEATURE(legacy-vcf-track): converts a type:'vcf' track to a ds track that loadvcftk() can no longer load
 export default function vcf2dstk(arg) {
 	/*
 	arg is prime vcf track object
@@ -114,12 +115,6 @@ export default function vcf2dstk(arg) {
 		}
 
 		tk.ds.cohort = sn
-	}
-
-	// attributes applied to the .ds
-	if (arg.vcfcohorttrack) {
-		if (!arg.vcfcohorttrack.file && !arg.vcfcohorttrack.url) return ['no .file or .url provided from .vcfcohorttrack']
-		tk.ds.vcfcohorttrack = arg.vcfcohorttrack
 	}
 
 	// plotter

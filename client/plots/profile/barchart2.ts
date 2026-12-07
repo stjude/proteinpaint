@@ -338,6 +338,7 @@ class ProfileBarchart2 extends profilePlot {
 				this.addEndUserImpressionNote(this.legendG.append('g'))
 			} else this.addPOCNote(this.legendG.append('g'))
 		}
+		this.dom.svg.attr('height', this.getHeightForFilterLegend(yEnd + 90, Number(this.dom.svg.attr('height'))))
 		this.addFilterLegend()
 
 		if (!hasSubjectiveData) return
@@ -382,7 +383,7 @@ export async function getPlotConfig(opts, app, _activeCohort) {
 		defaults.settings = { profileBarchart2: getDefaultProfilePlotSettings() }
 		let config = structuredClone(defaults)
 		config = copyMerge(config, opts)
-		config.settings.controls = { isOpen: false }
+		config.settings.controls = { isOpen: true }
 		const twlst: any[] = []
 		for (const profileComponent of config.plotByComponent) {
 			profileComponent.hasSubjectiveData = false

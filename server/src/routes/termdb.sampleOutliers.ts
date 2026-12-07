@@ -117,7 +117,7 @@ function init({ genomes }) {
 			const q = req.query
 			const ds = genomes[q.genome]?.datasets?.[q.dslabel]
 			if (!ds) throw 'invalid genome or dataset'
-			// the response has the values of a sample, as termdb singleSampleData
+			// the response has the values of a sample, as termdb/singleSampleData
 			if (!authApi.canDisplaySampleIds(req, ds)) throw 'Requires sign in to access the sample data'
 			result = await getSampleOutliers(q, ds, genomes[q.genome])
 		} catch (e: any) {

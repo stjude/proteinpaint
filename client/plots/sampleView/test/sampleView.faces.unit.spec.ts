@@ -1,6 +1,13 @@
 import tape from 'tape'
 import { select } from 'd3-selection'
-import { renderSwimmerFace, renderSsgqFace, renderScatterFace, zoomRange } from '../sampleView.faces.ts'
+import {
+	renderSwimmerFace,
+	renderSsgqFace,
+	renderScatterFace,
+	zoomRange,
+	renderTrackFace,
+	renderLRFace
+} from '../sampleView.faces.ts'
 
 /**
  Tests:
@@ -9,6 +16,10 @@ import { renderSwimmerFace, renderSsgqFace, renderScatterFace, zoomRange } from 
 	- scatter face draws the dots in the plot colors
 	- scatter face zooms into the highlighted samples and rings them
 	- zoomRange spans the highlighted dots, at least a part of the plot, inside the plot
+	- track face lists as many track names as fit the face, and a more line
+	- track face lists all the names of a few tracks, without a more line
+	- cell-cell communication face is the chord of the lineage-level groups and their counts
+	- cell-cell communication face of a sample without a significant interaction
  */
 
 const swimmer = {
@@ -38,6 +49,13 @@ const data = {
 
 function getFace() {
 	return select(document.body).append('div')
+}
+
+/** the height of a face, as in sampleView.faces.ts */
+const FACE_H = 172
+
+function getTracks(n: number) {
+	return Array.from({ length: n }, (_, i) => ({ name: `track ${i + 1} with a long name that is cut on the face` }))
 }
 
 tape('\n', function (test) {
@@ -123,5 +141,108 @@ tape('zoomRange spans the highlighted dots, at least a part of the plot, inside 
 	test.ok(a < 40 && b > 80 && b - a < 100, 'Should pad the range of several dots.')
 	test.deepEqual(zoomRange([0, 100], [0, 100]), [0, 100], 'Should not go past the full range.')
 	test.deepEqual(zoomRange([5, 5], [5, 5]), [4.5, 5.5], 'Should give a single-valued axis some width.')
+	test.end()
+})
+
+tape('track face lists as many track names as fit the face, and a more line', function (test) {
+	const face = getFace().style('width', '230px')
+	renderTrackFace(face, getTracks(25))
+	const list = face.select('[data-testid="sjpp-sampleview-tracks-face"]')
+	const lines = list.selectAll(':scope > div').nodes() as HTMLElement[]
+	test.equal(face.selectAll('svg').size(), 0, 'Should not draw a sketch on the face.')
+	test.equal(lines.length, 12, 'Should fill the face with 11 names and the more line.')
+	test.equal(lines[0].title, getTracks(1)[0].name, 'Should show the full name of a track on hover.')
+	test.equal(lines[11].textContent, '+14 more tracks', 'Should count the tracks that are not listed.')
+	test.ok(
+		(list.node() as HTMLElement).getBoundingClientRect().height <= FACE_H,
+		'Should keep the list within the height of the face.'
+	)
+	if (test['_ok']) face.remove()
+	test.end()
+})
+
+tape('track face lists all the names of a few tracks, without a more line', function (test) {
+	const face = getFace().style('width', '230px')
+	renderTrackFace(face, getTracks(12))
+	const lines = face.selectAll('[data-testid="sjpp-sampleview-tracks-face"] > div').nodes() as HTMLElement[]
+	test.equal(lines.length, 12, 'Should list all 12 names, as they fit.')
+	test.notOk(face.text().includes('more tracks'), 'Should not show a more line.')
+	if (test['_ok']) face.remove()
+	test.end()
+})
+
+/** T has the subtype CD4; the sample has an interaction from B to T, two from T to B, and one with the subtype */
+const lrGroups = [{ name: 'B', color: '#111111' }, { name: 'T' }, { name: 'CD4', parent: 'T' }]
+const lrData = {
+	groups: [
+		{ name: 'B', cells: 30 },
+		{ name: 'T', cells: 20 },
+		{ name: 'CD4', parent: 'T', cells: 12 }
+	],
+	rows: [
+		{ source: 'B', target: 'T', interaction: 'MIF_CD74', prob: 0.02, pval: 0 },
+		{ source: 'T', target: 'B', interaction: 'MIF_CD74', prob: 0.01, pval: 0 },
+		{ source: 'T', target: 'B', interaction: 'CD99_CD99', prob: 0.01, pval: 0.01 },
+		{ source: 'CD4', target: 'B', interaction: 'CD99_CD99', prob: 0.03, pval: 0 }
+	],
+	interactions: {
+		MIF_CD74: { name: 'MIF - CD74', ligandGenes: ['MIF'], receptorGenes: ['CD74'], pathway: 'MIF' },
+		CD99_CD99: { name: 'CD99 - CD99', ligandGenes: ['CD99'], receptorGenes: ['CD99'], pathway: 'CD99' }
+	}
+}
+
+tape('cell-cell communication face is the chord of the lineage-level groups and their counts', function (test) {
+	const face = getFace().style('width', '230px')
+	renderLRFace(face, lrData, lrGroups)
+	const div = face.select('[data-testid="sjpp-sampleview-lr-face"]')
+	test.equal(
+		div.selectAll('[data-testid="sjpp-lrchord-arcs"] > g').size(),
+		2,
+		'Should draw an arc for each lineage-level group.'
+	)
+	test.equal(
+		div.selectAll('[data-testid="sjpp-lrchord-ribbons"] path').size(),
+		2,
+		'Should draw the pairs among the lineage-level groups, not those of a subtype.'
+	)
+	test.equal(div.selectAll('svg text').size(), 0, 'Should not label the arcs on the face.')
+	test.ok(
+		div
+			.selectAll('[data-testid="sjpp-lrchord-ribbons"] path')
+			.nodes()
+			.some((p: any) => p.getAttribute('fill') == '#111111'),
+		'Should use the colors of the plot.'
+	)
+	test.equal(
+		div.select(':scope > div').text(),
+		'2 cell groups · 3 interactions',
+		'Should count the groups and their interactions.'
+	)
+	test.ok(
+		(div.node() as HTMLElement).getBoundingClientRect().height <= FACE_H,
+		'Should keep the chord and the line within the height of the face.'
+	)
+	if (test['_ok']) face.remove()
+	test.end()
+})
+
+tape('cell-cell communication face of a sample without a significant interaction', function (test) {
+	const face = getFace().style('width', '230px')
+	renderLRFace(face, { ...lrData, rows: [] }, lrGroups)
+	const div = face.select('[data-testid="sjpp-sampleview-lr-face"]')
+	test.equal(div.selectAll('svg').size(), 0, 'Should not draw a chord.')
+	test.equal(div.text(), 'No significant interaction between cell groups', 'Should say so.')
+
+	const one = getFace().style('width', '230px')
+	renderLRFace(
+		one,
+		{ ...lrData, rows: [{ source: 'B', target: 'B', interaction: 'MIF_CD74', prob: 0.02, pval: 0 }] },
+		lrGroups
+	)
+	test.ok(one.text().endsWith('1 interaction'), 'Should write a single interaction in the singular.')
+	if (test['_ok']) {
+		face.remove()
+		one.remove()
+	}
 	test.end()
 })

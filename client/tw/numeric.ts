@@ -31,6 +31,7 @@ import { SsGSEABase } from './ssGSEA.ts'
 import { DnaMethylationBase } from './dnaMethylation.ts'
 import { SingleCellGeneExpressionBase } from './singleCellGeneExpression.ts'
 import { PseudobulkBase } from './pseudobulk.ts'
+import { LigandReceptorBase } from './ligandReceptor.ts'
 import * as tt from '#types'
 import { SingleCellNumericValueBase } from './singleCellNumericValue.ts'
 import { getTermLabelSuffix } from '#shared/terms.js'
@@ -52,7 +53,8 @@ export class NumericBase extends TwBase {
 		tt.DNA_METHYLATION,
 		tt.SINGLECELL_NUMERIC_VALUE,
 		tt.SINGLECELL_GENE_EXPRESSION,
-		tt.PSEUDOBULK
+		tt.PSEUDOBULK,
+		tt.LIGAND_RECEPTOR
 	])
 
 	constructor(tw: NumTW, opts: TwOpts) {
@@ -117,6 +119,11 @@ export class NumericBase extends TwBase {
 
 			case tt.PSEUDOBULK:
 				PseudobulkBase.fill(tw.term)
+				if (!tw.q.mode) tw.q.mode = 'continuous'
+				break
+
+			case tt.LIGAND_RECEPTOR:
+				LigandReceptorBase.fill(tw.term, opts)
 				if (!tw.q.mode) tw.q.mode = 'continuous'
 				break
 
@@ -366,6 +373,7 @@ export class NumCont extends NumericBase {
 	}
 
 	getStatus() {
+		if (this.q.transform == 'log10p1') return { text: 'log10(X+1)' }
 		return { text: this.q.scale ? `scale=${this.q.scale}` : 'continuous' } // FIXME not effective
 	}
 

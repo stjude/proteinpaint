@@ -1,6 +1,7 @@
 import tape from 'tape'
 import { getAuthApi } from '../auth.js'
 import jsonwebtoken from 'jsonwebtoken'
+import { jwtSignOpts } from '../auth/auth.jwtOptions.ts'
 import serverconfig from '../serverconfig.js'
 
 /*************************
@@ -20,7 +21,8 @@ const validToken = jsonwebtoken.sign(
 		ip: '127.0.0.1',
 		email: 'user@test.abc'
 	},
-	secret
+	secret,
+	jwtSignOpts
 )
 const secrets = {
 	dataDownloadDemo: {
@@ -107,7 +109,8 @@ tape(`initialization, empty credentials`, async test => {
 			'isUserLoggedIn',
 			'mayAdjustFilter',
 			'maySetAuthRoutes',
-			'routeMiddlewares'
+			'routeMiddlewares',
+			'serverWideMiddleware'
 		],
 		'should set the expected methods with an empty dsCredentials'
 	)
@@ -239,7 +242,8 @@ tape(`initialization, non-empty credentials`, async test => {
 				'isUserLoggedIn',
 				'mayAdjustFilter',
 				'maySetAuthRoutes',
-				'routeMiddlewares'
+				'routeMiddlewares',
+				'serverWideMiddleware'
 			],
 			'should set the expected methods with a non-empty dsCredentials'
 		)
@@ -486,17 +490,17 @@ tape(`sample-level access without a session`, async test => {
 	})
 
 	test.equal(
-		authApi.canDisplaySampleIds(getReq({ for: 'getAllSamples' }), ds),
+		authApi.canDisplaySampleIds(getReq({ for: 'convertSampleId' }), ds),
 		false,
 		`should not display sample ids for a string q.for that is listed as protected`
 	)
 	test.equal(
-		authApi.canDisplaySampleIds(getReq({ for: ['getAllSamples'] }), ds),
+		authApi.canDisplaySampleIds(getReq({ for: ['convertSampleId'] }), ds),
 		false,
 		`should not display sample ids when q.for is an array`
 	)
 	test.equal(
-		authApi.canDisplaySampleIds(getReq({ for: ['getAllSamples', 'singleSampleData'] }), ds),
+		authApi.canDisplaySampleIds(getReq({ for: ['convertSampleId', 'singleSampleData'] }), ds),
 		false,
 		`should not display sample ids when q.for is a multi-value array`
 	)
@@ -610,7 +614,7 @@ tape(`sample-level access without a session, all-routes credential with a glob e
 		debugmode,
 		dsCredentials: {
 			// validateDsCredentials() rewrites the '*' route key to '/**'
-			'*': { '*': { '*.example.org': { type: 'jwt', secret } } }
+			'ds*': { '*': { '*.example.org': { type: 'jwt', secret } } }
 		},
 		cachedir
 	}
@@ -671,7 +675,8 @@ tape(`session flow for glob dslabel and embedder credential keys`, async test =>
 			email: 'user@test.abc',
 			clientAuthResult: { role: 'user' }
 		},
-		secret
+		secret,
+		jwtSignOpts
 	)
 
 	test.deepEqual(
@@ -983,7 +988,7 @@ tape(`invalid dataset access`, async test => {
 		const req = {
 			query: { embedder: 'localhost', dslabel: 'ds0' },
 			headers: {
-				[headerKey]: jsonwebtoken.sign({ iat: time, exp: time + 300, datasets: ['NOT-ds0'] }, secret)
+				[headerKey]: jsonwebtoken.sign({ iat: time, exp: time + 300, datasets: ['NOT-ds0'] }, secret, jwtSignOpts)
 			},
 			path: '/jwt-status'
 		}
@@ -1067,7 +1072,7 @@ tape(`invalid jwt`, async test => {
 		const req = {
 			query: { embedder: 'localhost', dslabel: 'ds0' },
 			headers: {
-				[headerKey]: jsonwebtoken.sign({ iat: time, exp: time + 300, datasets: ['ds0'] }, 'wrong-secret')
+				[headerKey]: jsonwebtoken.sign({ iat: time, exp: time + 300, datasets: ['ds0'] }, 'wrong-secret', jwtSignOpts)
 			},
 			path: '/jwt-status'
 		}
@@ -1095,7 +1100,7 @@ tape(`invalid jwt`, async test => {
 		const req = {
 			query: { embedder: 'localhost', dslabel: 'ds0' },
 			headers: {
-				[headerKey]: jsonwebtoken.sign({ iat: time, exp: time - 1, datasets: ['ds0'] }, secret)
+				[headerKey]: jsonwebtoken.sign({ iat: time, exp: time - 1, datasets: ['ds0'] }, secret, jwtSignOpts)
 			},
 			path: '/jwt-status'
 		}

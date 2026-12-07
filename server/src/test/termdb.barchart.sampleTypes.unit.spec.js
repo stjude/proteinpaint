@@ -15,10 +15,10 @@ tape('barchart_data: passes sample types and mapping to getData', async t => {
 	const connection = guardDb(new Database(':memory:'), 'off')
 	connection.exec(`
 		CREATE TABLE sampleidmap (id INTEGER, sample_type INTEGER);
-		CREATE TABLE sample_ancestry (sample_id INTEGER, ancestor_id INTEGER);
+		CREATE TABLE sample_ancestry (sample_id INTEGER, ancestor_id INTEGER, distance INTEGER);
 		CREATE TABLE anno_categorical (sample INTEGER, term_id TEXT, value TEXT);
 		INSERT INTO sampleidmap VALUES (10, 1), (20, 2), (30, 2);
-		INSERT INTO sample_ancestry VALUES (20, 10), (30, 10);
+		INSERT INTO sample_ancestry VALUES (20, 10, 1), (30, 10, 1);
 		INSERT INTO anno_categorical VALUES (10, 'status', 'positive');
 	`)
 	const ds = {

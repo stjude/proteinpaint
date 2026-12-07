@@ -98,7 +98,8 @@ export class Volcano extends PlotBase implements RxComponent {
 			plotConfig,
 			this.termType,
 			this.app.vocabApi.termdbConfig?.queries?.dnaMethylation?.elementTypes,
-			this.app.opts.genome?.majorchrorder
+			this.app.opts.genome?.majorchrorder,
+			this.app.vocabApi.termdbConfig
 		)
 
 		this.components.controls = await controlsInit({
@@ -132,9 +133,16 @@ export class Volcano extends PlotBase implements RxComponent {
 				id: this.id,
 				holder: this.view.starburstDiv,
 				embedded: true,
-				// the volcano's svg and plot area, which the starburst lines its plots up with
+				/* the volcano's svg and plot area, which the starburst lines its plots up with, and its scan's track file,
+				so that the methylation track opened from a starburst point marks the scan's DMRs */
 				volcanoPlot: () =>
-					this.view.viewData ? { svg: this.view.volcanoDom.svg, plot: this.view.viewData.plotDim.plot } : null
+					this.view.viewData
+						? {
+								svg: this.view.volcanoDom.svg,
+								plot: this.view.viewData.plotDim.plot,
+								dmrFile: this.view.viewData.scan?.bedjFile
+						  }
+						: null
 			})
 		}
 	}
@@ -184,7 +192,7 @@ export class Volcano extends PlotBase implements RxComponent {
 			this.opts.showTabs?.(true)
 
 			/** Format response into an object for rendering */
-			const viewModel = new VolcanoViewModel(config, response, settings)
+			const viewModel = new VolcanoViewModel(config, response, settings, this.app.vocabApi.termdbConfig)
 			//Pass table data for downloading
 			this.interactions.pValueTableData = viewModel.viewData.pValueTableData
 			this.interactions.data = response.data.dots
@@ -205,7 +213,7 @@ export class Volcano extends PlotBase implements RxComponent {
 					maxInteractiveDots: null
 				})
 				if (!full || full.error || !full.data?.dots) throw new Error(full?.error || 'no rows returned')
-				return new VolcanoViewModel(config, full, settings).viewData.pValueTableData
+				return new VolcanoViewModel(config, full, settings, this.app.vocabApi.termdbConfig).viewData.pValueTableData
 			}
 
 			/** Render formatted data */

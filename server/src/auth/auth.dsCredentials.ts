@@ -1,4 +1,5 @@
 import { addDemoTokenCred } from './auth.demoToken.ts'
+import { getCredJwtVerifyOpts } from './auth.jwtOptions.ts'
 import { patternMatches } from './Auth.ts'
 
 // NOTES:
@@ -53,6 +54,9 @@ type JwtCredEntry = {
 		/** the URL paths and/or param substring that are allowed to make a /demoToken request */
 		referers: string[]
 	}
+	/** an optional, temporary override of the jwt signing algorithms accepted from this embedder,
+	 from HS256, HS384, HS512; when absent, only HS384 and HS512 are accepted, see auth.jwtOptions.ts */
+	jwtAlgorithms?: ('HS256' | 'HS384' | 'HS512')[]
 }
 
 // Examples:
@@ -85,12 +89,12 @@ type JwtCredEntry = {
 // 		}
 // 	},
 //
-//  NOTE: if none of the above patterns were matched against the current request,
-// 	then any credential with wildcards may be applied instead,
-// 	but only if these 'default' protections are specified as a dsCredential (sub)entry
-// 	'*': { // apply the following creds to all datasets
-// 		'*': { // apply the following creds for all server routes
-// 			'*': BasicCredEntry | JwtCredEntry
+//  NOTE: the '*' dslabel key is not a default for the datasets that do not match another key,
+// 	it is the server-wide credential that every request must meet, see AuthApi.serverWideMiddleware()
+// 	and server/src/auth/README.md; it replaces the legacy serverconfig.jwt option
+// 	'*': {
+// 		'*': { // only the '*' route is supported, since it applies to every request
+// 			'viz.stjude.cloud': { type: 'jwt', secret: '...' } // only jwt, forbidden, or open, with the default headerKey
 // 		}
 // 	}
 // }
@@ -119,7 +123,7 @@ export async function validateDsCredentials(creds: ServerConfigDsCredentials, ge
 	if (genomes) {
 		for (const dslabel of new Set(loadedDslabels)) {
 			const keys = Object.keys(creds).filter(
-				key => key[0] != '#' && !key.startsWith('__') && patternMatches(dslabel, key)
+				key => key != '*' && key[0] != '#' && !key.startsWith('__') && patternMatches(dslabel, key)
 			)
 			if (keys.length > 1)
 				throw `dataset '${dslabel}' matches more than one dsCredentials key: ${keys.join(
@@ -150,6 +154,11 @@ export async function validateDsCredentials(creds: ServerConfigDsCredentials, ge
 			ds['/**'] = ds['*']
 			delete ds['*']
 		}
+		// the '*' dslabel entry is the server-wide credential, which the app applies to every request when the
+		// entry is present, see hasServerWideCred() in ../auth.ts; without any embedder entry, no auth would be
+		// set up to apply it, so stop at startup instead
+		if (dslabel == '*' && !Object.values(ds).some(r => r && typeof r == 'object' && Object.keys(r).length))
+			throw `dsCredentials['*'] must have at least one embedder entry in its '*' route`
 		const headerKey = ds.headerKey || 'x-ds-access-token'
 		delete ds.headerKey
 
@@ -173,6 +182,9 @@ export async function validateDsCredentials(creds: ServerConfigDsCredentials, ge
 						`dsCredentials[dslabel][serverRoute][embedderHost] as a <string> has been deprecated. ` +
 						`It must instead be an object such as {type: 'jwt', secret}, see server/src/auth/README.md.`
 					)
+				// jwtVerifyOpts is computed below from a validated jwtAlgorithms[], and cannot be set directly
+				if (cred && typeof cred == 'object' && Object.hasOwn(cred, 'jwtVerifyOpts'))
+					throw `dsCredentials[${dslabel}][${serverRoute}][${embedderHost}].jwtVerifyOpts is not supported, use jwtAlgorithms`
 				// copy the server route pattern to easily obtain it from within the cred
 				if (cred.type == 'basic') {
 					if (!cred.secret) cred.secret = cred.password
@@ -190,9 +202,16 @@ export async function validateDsCredentials(creds: ServerConfigDsCredentials, ge
 					// TODO: this headerKey should be unique to a dslabel + route, to avoid conflicts
 					if (!cred.headerKey) cred.headerKey = headerKey
 					if (cred.processor) cred.processor = (await import(cred.processor))?.default
+					// an optional, temporary override of the verify algorithms for this embedder, see getCredJwtVerifyOpts()
+					if (cred.jwtAlgorithms !== undefined) {
+						const keyPath = `dsCredentials[${dslabel}][${serverRoute}][${embedderHost}]`
+						cred.jwtVerifyOpts = getCredJwtVerifyOpts(cred.jwtAlgorithms, keyPath)
+					}
 				} else if (cred.type != 'forbidden' && cred.type != 'open') {
 					throw `unknown cred.type='${cred.type}' for dsCredentials[${dslabel}][${embedderHost}][${serverRoute}]`
 				}
+				if (cred.type != 'jwt' && cred.jwtAlgorithms !== undefined)
+					throw `dsCredentials[${dslabel}][${serverRoute}][${embedderHost}].jwtAlgorithms is only supported for type: 'jwt'`
 				cred.dslabel = dslabel
 				cred.route = serverRoute
 				cred.cookieId = (serverRoute == 'termdb' && cred.headerKey) || `${dslabel}-${serverRoute}-${embedderHost}-Id`

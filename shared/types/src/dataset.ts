@@ -1,6 +1,8 @@
 import type { Mclass } from './Mclass.ts'
+import type { DriverKbOverlay } from './driverKb.ts'
 import type { BaseTerm } from './terms/term.ts'
 import type { CategoryKey } from './terms/termCollection.ts'
+import type { LRFeatureType } from './terms/ligandReceptor.ts'
 import type { TermdbSingleCellSamplesRequest, CountsFilePreview } from './index.ts'
 import type { AggregateMethodOption } from './routes/termdb.aggregateMatrix.ts'
 import type { TermdbMds3EventImageRequest, EventImage } from './routes/termdb.mds3.eventImage.ts'
@@ -392,8 +394,6 @@ type SnvindelComputeGroup_info = {
 type QuerySampleTypes = {
 	/** Unique sample types present in the query's data, set at init. */
 	sampleTypes?: number[]
-	/** Dataset sampleTypesByTerms filtered to the query's sample types. */
-	sampleTypesByTerms?: SampleTypesByTerms
 }
 
 /** a data type under ds.queries{} */
@@ -926,8 +926,6 @@ type JunctionQuery = {
 	readcountCutoff?: number
 	/** unique list of sample types of the junction file's samples, set at init */
 	sampleTypes?: number[]
-	/** termdb sampleTypesByTerms{} filtered for those entries with sample types present in .sampleTypes[] */
-	sampleTypesByTerms?: SampleTypesByTerms
 	/** intron clusters of these junctions, for differential splicing analysis */
 	cluster?: JunctionClusterQuery
 }
@@ -1243,8 +1241,6 @@ export type GeneExpressionQuery = {
 	samples?: number[]
 	/** unique list of sample types present in .samples[] */
 	sampleTypes?: any[]
-	/** termdb sampleTypesByTerms{} filtered for those entries with sample types present in .sampleTypes[] */
-	sampleTypesByTerms?: SampleTypesByTerms
 	/** dynamically added flag during launch */
 	nochr?: boolean
 	/** This dictionary is used to store/cache the default bins calculated for a geneExpression term
@@ -1451,6 +1447,129 @@ export type SingleCellQuery = {
 	/** Created on mds.init() from colorMap and alias within each plot. */
 	terms?: object[]
 	pseudobulk?: SingleCellPseudobulk
+	/** ligand-receptor cell-cell communication of each sample */
+	LR?: SingleCellLR
+}
+
+/** Ligand-receptor (L-R) cell-cell communication inferred from the scRNA data of each sample, e.g. by
+CellChat. For a directed pair of cell groups (sender -> receiver) in a sample, an L-R interaction has a
+communication probability and a p-value.
+A group is a set of cells that the method treated as one sender or receiver. Groups have two levels: a
+lineage-level group, and for some lineages its subtypes. The method was not run on a pair of a lineage
+that has subtypes with a subtype, so there are no values for such a pair.
+The files are made by sjpp/utils/cellchat/ */
+export type SingleCellLR = {
+	/** name of the method that produced the results, for display, e.g. 'CellChat' */
+	method: string
+	/** label of the value, for axes and tooltips. default 'Communication probability' */
+	valueLabel?: string
+	/** for display only: the p-value cutoff applied when the files were built */
+	pvalueCutoff?: number
+	/** for display only: a cell group with fewer cells than this in a sample was not analysed */
+	minCellsPerGroup?: number
+	/** tsv with header, one row per interaction. columns:
+	interaction (id), name (display label), ligandGenes, receptorGenes (comma-joined gene symbols),
+	pathway, annotation, evidence. other columns are ignored */
+	interactionFile: string
+	/** tsv with header: sample, group, parent, cells. one row per cell group that was analysed in a
+	sample. parent is the lineage-level group that a subtype belongs to, and is empty for a
+	lineage-level group. this file defines which samples have results, and the group hierarchy; a
+	group absent for a sample was not analysed there, which is different from no communication */
+	groupFile: string
+	/** per-sample result at <folder>/<sample><fileSuffix>: tsv with header
+	source, target, interaction, prob, pval; significant rows only */
+	folder: string
+	fileSuffix: string
+	/** display overrides by group name; a group without one is shown by its name and a default color */
+	groups?: { [group: string]: { label?: string; color?: string } }
+	/** sample-by-feature HDF5 matrices over the cohort, in the item/samples/matrix layout. with them
+	the dataset has ligandReceptor terms, see the type LigandReceptorTerm.
+	an item is 'source|target|feature', where feature is an interaction id, a pathway name, or for
+	aggregate 'count' or 'weight'. a value is NaN when either group was not analysed in the sample,
+	and 0 when both were and the feature was not significant */
+	matrix?: { [featureType in LRFeatureType]?: string }
+
+	/** added on init() by validateLR(): the result of one sample, by sample name; null when the sample
+	has no result */
+	getSample?: (sample: string) => Promise<SingleCellLRSampleData | null>
+	/** added on init() from groupFile: the cell groups of each sample with a result, by sample name */
+	sample2groups?: Map<string, LRSampleGroup[]>
+	/** added on init() from groupFile and groups{}: every group, lineage-level groups first, for the client */
+	groupLst?: LRGroup[]
+	/** added on init() from interactionFile; key is interaction id */
+	interactions?: Map<string, LRInteraction>
+	/** added on init() from matrix{}: per feature type, the full path of the file, its items (row names) and
+	its samples by name */
+	matrixInfo?: { [featureType in LRFeatureType]?: { file: string; items: Set<string>; samples: Set<string> } }
+	/** added on init() when there is a matrix: the values of ligandReceptor terms by sample, as the getters
+	of the other numeric non-dictionary term types; term2sample2value is keyed by tw.$id */
+	get?: (param: any) => Promise<any>
+	/** added on init() when there is a matrix: the features of a feature type that the matrix has between two
+	cell groups, for choosing the feature of a ligandReceptor term */
+	listFeatures?: (featureType: LRFeatureType, source: string, target: string) => Promise<LRFeature[]>
+	/** added on init() when there is a matrix: sample types of the samples in the matrix files */
+	sampleTypes?: number[]
+}
+
+/** a cell group of the dataset */
+export type LRGroup = {
+	name: string
+	/** the lineage-level group of a subtype; absent for a lineage-level group */
+	parent?: string
+	label?: string
+	color?: string
+}
+
+/** a cell group analysed in a sample */
+export type LRSampleGroup = {
+	name: string
+	/** the lineage-level group of a subtype; absent for a lineage-level group */
+	parent?: string
+	/** number of cells of the group in the sample */
+	cells: number
+}
+
+export type LRInteraction = {
+	/** display label, e.g. 'TGFB1 - (TGFBR1+TGFBR2)' */
+	name: string
+	ligandGenes: string[]
+	receptorGenes: string[]
+	pathway: string
+	/** kind of signaling, e.g. 'Secreted Signaling', 'Cell-Cell Contact' */
+	annotation?: string
+	evidence?: string
+}
+
+/** a feature of a feature type between two cell groups: a row of the matrix of the feature type */
+export type LRFeature = {
+	/** an interaction id, a pathway name, or one of LRAggregateFeatures */
+	feature: string
+	/** of an interaction: its display label and its pathway */
+	name?: string
+	pathway?: string
+	/** number of samples of the matrix in which both cell groups were analysed */
+	samples: number
+	/** number of those samples in which the value is above 0, i.e. the feature is significant */
+	detected: number
+}
+
+export type SingleCellLRSampleData = {
+	groups: LRSampleGroup[]
+	/** the significant entries of the sample */
+	rows: LRSampleRow[]
+	/** the interactions of rows[], by interaction id */
+	interactions: { [interaction: string]: LRInteraction }
+}
+
+export type LRSampleRow = {
+	/** sender group */
+	source: string
+	/** receiver group */
+	target: string
+	/** interaction id */
+	interaction: string
+	prob: number
+	pval: number
 }
 
 export type SingleCellMetaResult = {
@@ -1684,8 +1803,6 @@ type Mds3Queries = {
 		cpgChroms?: Set<string>
 		/** unique list of sample types present in the methylation matrices, set at init */
 		sampleTypes?: any[]
-		/** termdb sampleTypesByTerms{} filtered for those entries with sample types present in .sampleTypes[] */
-		sampleTypesByTerms?: SampleTypesByTerms
 		/** dna methylation unit (e.g. 'Average Beta Value'); required with .file.
 		 * Also set at init from the element matrix that serves terms when there is no .file,
 		 * so the client can label a region term with the unit it will actually receive. */
@@ -2028,6 +2145,10 @@ type MatrixSettings = {
 	controlLabels?: UiLabels
 	sortSamplesBy?: string
 	sortPriority?: SortPriorityEntry[]
+	/** for a dataset with sample ancestry, whether the samples under a same ancestor (e.g. the samples of a patient)
+	 * are grouped together: 'first' sorts the samples by ancestry before the other sorting, 'last' (default) pulls them
+	 * together after it, false does not group them */
+	sortBySampleAncestry?: 'first' | 'last' | false
 	ignoreCnvValues?: boolean
 	geneVariantCountSamplesSkipMclass?: string[]
 	/** all the truncating mutations exist in the dataset */
@@ -2195,6 +2316,9 @@ export type SunburstConfig = {
 	/** default rings, inside out: categorical terms, or numeric terms binned by their default or
 	 *  given q. Users can add, replace, edit and remove rings in the chart's Rings box */
 	twLst: { id: string; q?: any }[]
+	/** rings shown around the centre, default 2; a larger number draws a larger chart. Users pick
+	 *  1, 2 or 3 in the chart */
+	visibleRings?: 1 | 2 | 3
 	/** base colour per first-ring category key, ahead of the term's own colours and the palette */
 	colors?: { [key: string]: string }
 }
@@ -2229,8 +2353,9 @@ export type CheckAccessToSampleData =
 			/** assess() gets the distinct names of the samples with data for a term */
 			need: 'names'
 			/** when given, the names are the values of this categorical term for these samples, such as the site
-			 * of each patient; otherwise the names are the sample names from the sampleidmap table */
-			termId?: string
+			 * of each patient; otherwise the names are the sample names from the sampleidmap table.
+			 * A list of terms, such as one site term per subcohort, combines the values of all of them */
+			termId?: string | string[]
 			assess: (
 				/** req.query as processed through app middleware (pre-parsed, may have req.body props, __protected__, etc) */
 				q: any,
@@ -2249,6 +2374,22 @@ export type Termdb = {
 	checkAccessToSampleData?: CheckAccessToSampleData
 	/** if true, backend is allowed to send sample names to client in charts */
 	displaySampleIds?: (clientAuthResult: any) => boolean
+	/** (server-side) decides if a termdb/getSamplesByName request may list sample names, in place of the default
+	 * authApi.canDisplaySampleIds(), which requires a login when the dataset has a termdb credential. Receives
+	 * req.query as processed through app middleware: auth info at q.__protected__ (clientAuthResult, isUserLoggedIn),
+	 * and q.filter, which already includes this dataset's getAdditionalFilter() for the request, so that only the
+	 * samples passing it are listed. May be async. Return or resolve to true to allow; any other value, a thrown error
+	 * or a rejection denies, and the route responds with no samples. Also decides for termdb/relatedSamples, which
+	 * lists the samples related to a sample for the sample view. Not called when the termdb routes are forbidden for
+	 * the request, which is denied. */
+	canGetSamplesByName?: (q: any) => boolean | Promise<boolean>
+	/** (server-side) decides if a termdb/singleSampleData request may read the dictionary term values of a sample, for
+	 * the sample view, in place of the default authApi.canDisplaySampleIds(). Receives req.query the same as
+	 * canGetSamplesByName(), and returns the same way. When it allows, only a sample that termdb/getSamplesByName lists
+	 * for the request is given: a sample passing q.filter, which includes getAdditionalFilter(), or an ancestor of one.
+	 * termdb/config also calls it with its request, to tell the client whether the sample view may request the data
+	 * without a login. Supply canGetSamplesByName() as well, so that the sample view can list the samples. */
+	canGetSingleSampleData?: (q: any) => boolean | Promise<boolean>
 	/** Exempts this dataset from the request-level gene/isoform name check that rejects a name
 	 * the genome gene db does not know (see server/src/geneRefValidation.ts). true exempts every
 	 * checked term type; an array exempts the named ones. For a dataset whose data declares names
@@ -2393,10 +2534,8 @@ keep this setting here for reason of:
 	 */
 	hasSampleAncestry?: boolean
 	sampleTypes?: SampleTypes
-	/** Terms used to define sample types */
-	sampleTypeTerms?: SampleTypeTerms
-	/** Maps each term and value to its available sample types. */
-	sampleTypesByTerms?: SampleTypesByTerms
+	/** Do not create sample type selectors. */
+	hideSampleTypeSelect?: boolean
 	/** ui labels used for plot controls and tooltips */
 	uiLabels?: UiLabels
 
@@ -2444,6 +2583,9 @@ keep this setting here for reason of:
 	limitDictTermSamplesToMutated?: boolean
 	/** (client-side) if true, plots omit the Documentation button. for a ds with no applicable user guide */
 	hidePlotDocumentation?: boolean
+	/** (client-side) the summary plot types to not offer in the summary plot tabs and sample view. a summary plot
+	that would be a hidden violin is shown as a boxplot. for a ds where these plots do not suit the data */
+	hiddenSummaryCharts?: 'violin'[]
 	/** (client-side) hide: true omits the per-plot sample filter in every plot header. for a ds whose
 	plots are driven by sample sets rather than user-defined sample groups */
 	plotFilter?: { hide?: boolean; disabledMessage?: string }
@@ -2542,19 +2684,6 @@ export type SampleTypes = {
 	}
 }
 
-type SampleTypeTerms = {
-	[term: string]: {
-		id: string
-		name: string
-	}
-}
-
-export type SampleTypesByTerms = {
-	[term: string]: {
-		[value: string]: number[]
-	}
-}
-
 /** sample view settings of the dataset */
 type SampleViewConfig = {
 	/** tiles of the genes (ds.queries.geneExpression) and gene sets (ds.queries.ssGSEA) whose value in a sample
@@ -2588,6 +2717,59 @@ type PlotConfigByCohort = {
 		/** key is plot type as in mass/charts.js */
 		[key: string]: object
 	}
+}
+
+/*
+Data-driven Module → Domain → chart-template mapping (e.g. PrOFILE's "Templates 3" view).
+Generic config contract: a dataset generates this from a source spreadsheet and the client renders it
+verbatim, so module names, domain names, template labels, colors, chart types, form labels and ordering
+all live in the data — never in client code.
+*/
+/** One of the fixed chart-template families a domain can offer. */
+export type TemplateChart = 'heatmap' | 'stacked_bar' | 'thermometer'
+
+/** Metadata for a template id, resolved from the top-level `templates` dictionary. */
+export type TemplateMeta = {
+	label: string
+	chart: TemplateChart
+	/** true when a single consolidated chart spans all domains/forms referencing this template (e.g. policyEnablers). */
+	aggregate?: true
+	/** planned but not yet built: the template has no chart, so it is not rendered as a link. */
+	status?: 'NEW'
+}
+
+/** A form code's display metadata; SC is Objective, all other respondent forms are Subjective. */
+export type TemplateFormLegend = {
+	label: string
+	dataType: 'Objective' | 'Subjective'
+}
+
+/** A domain row within a module: the forms feeding it and how many charts of each template it maps to. */
+export type TemplateDomain = {
+	domain: string
+	forms: string[]
+	/** key is a template id present in TemplateMapping.templates; value is the chart count. */
+	templates: { [templateKey: string]: number }
+}
+
+/** A module section, rendered in array order with its own background/text colors. */
+export type TemplateModule = {
+	name: string
+	/** section background, `#RRGGBB`. */
+	color: string
+	/** header text color, `#RRGGBB`. */
+	textColor: string
+	domains: TemplateDomain[]
+}
+
+export type TemplateMapping = {
+	dashboard: string
+	legend: {
+		forms: { [formCode: string]: TemplateFormLegend }
+		notes?: { [key: string]: string }
+	}
+	templates: { [templateKey: string]: TemplateMeta }
+	modules: TemplateModule[]
 }
 
 /** A single location pin for the `geomap` chart. */
@@ -2774,7 +2956,7 @@ type MassNav = {
 		groups?: MassNavTabEntry
 		filter?: MassNavTabEntry
 		search?: MassNavTabEntry
-		/** shown as USER when the ds requires authorization, otherwise as SESSION */
+		/** shown as ACCESS/SESSION when the ds requires authorization, otherwise as SESSION */
 		user?: MassNavUserTabEntry
 	}
 	/** customize background color of active navigation tab */
@@ -2803,8 +2985,15 @@ type MassNavTabEntry = {
 	disabledMessage?: string
 }
 
-type MassNavUserTabEntry = MassNavTabEntry &
+/** The rows of the user tab are not set by the ds: the top row names the session controls for any ds, the middle row
+ * is the access phrase of the user, and the bottom row is the days left of a session opened from a url */
+type MassNavUserTabEntry = Omit<MassNavTabEntry, 'top' | 'mid' | 'btm'> &
 	UserTabContent & {
+		/** optional. the phrase for the middle row of the tab when the sign-in of the user is rejected for missing
+		 * access, in place of tabLabel, by the linkKey of the rejection: the names of the missing datasets joined by a
+		 * comma, same as the keys of termdb.dataDownloadCatch.missingAccess.links. a rejected user has no session,
+		 * so that getContent() gets the same auth as for a user that has not signed in */
+		missingAccessLabels?: { [linkKey: string]: string }
 		/** optional. computes what the user tab shows from the auth of the user. termdb/config calls it and sends
 		 * the content to the client in this entry, in termdbConfig.massNav.tabs.user, in place of the hook and
 		 * leaving out a field with an invalid value. when the ds has termdb.selectCohort, it is called once for
@@ -2836,6 +3025,9 @@ type UserTabContent = {
 	/** true if the signed-in user has only public access, such as a public role, so that the default heading
 	 * reads 'Public access' instead of 'Signed in' */
 	isPublic?: boolean
+	/** the phrase for the middle row of the tab, such as the role or the level of access of the user, in place of
+	 * the default sign-in phrase such as 'Signed in' */
+	tabLabel?: string
 }
 
 /** The auth of the user, as passed to massNav.tabs.user.getContent() */
@@ -3007,7 +3199,47 @@ export type isSupportedChartCallbacks = {
 	[chartType: string]: boolean | ((f: any) => boolean | undefined)
 }
 
+/** the ky retry options of the requests to a url substring, see server/src/xfetch.hostpath.ts;
+ * the functions are called by ky, see the ky retry option documentation */
+export type FetchRetry = {
+	/** the maximum number of retries */
+	limit?: number
+	/** the request methods to retry; ky retries only the idempotent ones by default */
+	methods?: string[]
+	/** the response statuses to retry */
+	statusCodes?: number[]
+	/** the longest wait, in ms, for a Retry-After or similar response header */
+	maxRetryAfter?: number
+	/** the longest delay, in ms */
+	backoffLimit?: number
+	/** the delay, in ms, before a retry, given the attempt count from 1 */
+	delay?: (attemptCount: number) => number
+	/** adjusts a delay, such as randomly, so that parallel requests do not all retry at once */
+	jitter?: boolean | ((delay: number) => number)
+	/** whether to retry after an error, which may override the other options */
+	shouldRetry?: (state: { error: Error; retryCount: number }) => boolean | undefined | Promise<boolean | undefined>
+	/** other ky retry options */
+	[option: string]: any
+}
+
+/** the xfetch() options of the requests to a url substring, see server/src/xfetch.hostpath.ts */
+export type FetchHostpathOptions = {
+	/** the message of an error when the API is busy or not responding, such as one that names the API,
+	 * instead of the default message */
+	networkErrorMessage?: string
+	/** the ky retry option, instead of the ky defaults */
+	retry?: FetchRetry
+}
+
+/** url substring, such as a host or a host and path -> xfetch() options */
+export type FetchOptionsByHostpath = {
+	[hostpath: string]: FetchHostpathOptions
+}
+
 export type Mds3 = BaseMds & {
+	/** changes to the driver knowledge base of the genome, by which the server ranks the driver events of a
+	sample of this dataset; false for no ranking. Absent: the genome kb as is */
+	driverKb?: false | DriverKbOverlay
 	/** set in initGenomesDs.js during launch, should use .genomename instead of .genome */
 	genomename?: string // use this
 	genome?: string // avoid using it
@@ -3020,6 +3252,9 @@ export type Mds3 = BaseMds & {
 	isMds3: boolean
 	loadWithoutBlocking?: boolean
 	preInit?: PreInit
+	/** the xfetch() options of the requests that this dataset makes to an external API, which mds3.init
+	 * registers before the dataset's first request, see server/src/xfetch.hostpath.ts */
+	fetchOptionsByHostpath?: FetchOptionsByHostpath
 	init?: {
 		/** number of milliseconds to wait before calling th preInit.getStatus() again */
 		retryDelay?: number

@@ -32,8 +32,7 @@ function getHeader(opts) {
 			pkgver: '1.0.0',
 			codedate: 'Wed Oct 09 2024',
 			genomes
-		},
-		jwt: {}
+		}
 	}
 
 	return new AppHeader(Object.assign(_opts, opts))

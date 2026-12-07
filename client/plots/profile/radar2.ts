@@ -108,7 +108,7 @@ class ProfileRadar2 extends profilePlot {
 	Two layouts. Normally the legend column sits to the right of the radar inside the svg and
 	the score table sits to its right again. In comparison mode two charts share the row, so
 	the legend, cohort note and filter blocks stack under the radar and the table moves below
-	the svg. The filter legend grows a row per active filter, hence the derived height.
+	the svg. The filter legend grows a row per active filter and site, hence the derived height.
 	*/
 	private createSvgAndGrid() {
 		const config = this.config
@@ -123,7 +123,7 @@ class ProfileRadar2 extends profilePlot {
 			noteY = 545,
 			filterY = 740
 		const width = isComparison ? 660 : 1050
-		const height = isComparison ? filterY + this.getFilterLegendRowCount() * 22 + 20 : 650
+		const height = isComparison ? this.getHeightForFilterLegend(filterY) : this.getHeightForFilterLegend(y - 20, 650)
 		this.dom.svg = this.dom.plotDiv
 			.append('div')
 			.style('display', 'inline-block')
@@ -274,9 +274,9 @@ class ProfileRadar2 extends profilePlot {
 			resize: true,
 			maxHeight: '60vh'
 		})
-		this.addDifferenceNote(
-			`* Difference between ${config.term1.abbrev} and ${config.term2.abbrev}. If bigger than 20 and positive shown in blue, if negative shown in red.`
-		)
+		const note = `* Difference between ${config.term1.abbrev} and ${config.term2.abbrev}. If bigger than 20 and positive shown in blue, if negative shown in red.`
+		this.addDifferenceNote(note)
+		this.downloadTable = { columns, rows, note }
 
 		this.legendG.append('text').attr('text-anchor', 'left').style('font-weight', 'bold').text('Legend')
 		let abbrev = config.term1.abbrev ? `(${config.term1.abbrev})` : ''
@@ -410,7 +410,7 @@ export async function getPlotConfig(opts, app, _activeCohort) {
 		if (!defaults) throw 'default config not found in termdbConfig.plotConfigByCohort.profileRadar2'
 		defaults.settings = { profileRadar2: getDefaultProfilePlotSettings() }
 		const config = copyMerge(structuredClone(defaults), opts)
-		config.settings.controls = { isOpen: false }
+		config.settings.controls = { isOpen: true }
 		const twlst: any[] = []
 		for (const row of config.terms) {
 			row.term1.score.q = { mode: 'continuous' }
