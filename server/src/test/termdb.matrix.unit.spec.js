@@ -2073,6 +2073,66 @@ tape('mapSampleLstGroups: the groups of a samplelst term are mapped to the queri
 		'the list of a negated group is mapped too, so that it covers the specimens that are not listed'
 	)
 
+	const mixed = await mapSampleLstGroups(toSpecimens, [
+		makeTw([
+			{ name: 'A', in: true, values: [{ sampleId: 15 }] },
+			{ name: 'B', in: true, values: [{ sampleId: 13 }] }
+		])
+	])
+	t.deepEqual(
+		[ids(mixed, 0), ids(mixed, 1)],
+		[[12], [13]],
+		'a group that lists a specimen keeps it, when the first group lists a tumor sample'
+	)
+	const targetFirst = await mapSampleLstGroups(toSpecimens, [
+		makeTw([
+			{ name: 'A', in: true, values: [{ sampleId: 13 }] },
+			{ name: 'B', in: true, values: [{ sampleId: 15 }] }
+		])
+	])
+	t.deepEqual(
+		[ids(targetFirst, 0), ids(targetFirst, 1)],
+		[[13], [12]],
+		'a tumor sample is mapped when the first group lists a specimen'
+	)
+	const oneGroup = await mapSampleLstGroups(toSpecimens, [
+		makeTw([{ name: 'A', in: true, values: [{ sampleId: 10 }, { sampleId: 16 }] }]),
+		makeTw([
+			{ name: 'A', in: true, values: [{ sampleId: 10 }] },
+			{ name: 'B', in: true, values: [{ sampleId: 16 }, { sampleId: 12 }] }
+		]),
+		makeTw([
+			{ name: 'A', in: true, values: [{ sampleId: 12 }] },
+			{ name: 'not B', in: false, values: [{ sampleId: 13 }, { sampleId: 15 }] }
+		])
+	])
+	t.deepEqual(
+		oneGroup[0].q.groups[0].values.map(v => Number(v.sampleId)).sort(),
+		[12, 13],
+		'a case and a tumor sample of one group give the specimens of both'
+	)
+	t.deepEqual(
+		oneGroup[1].q.groups.map(g => g.values.map(v => Number(v.sampleId)).sort()),
+		[[], [12, 13]],
+		'a specimen is of the group that lists it, then of that of its tumor sample, over that of its case'
+	)
+	t.deepEqual(
+		oneGroup[2].q.groups[1].values.map(v => Number(v.sampleId)).sort(),
+		[12, 13],
+		'a negated group that lists a specimen and a tumor sample excludes the specimens of both'
+	)
+
+	// 20: a blood specimen (type 4) of the visit, beside the marrow specimens
+	ds.sampleId2Type.set(20, 4)
+	const beside = await mapSampleLstGroups(toSpecimens, [
+		makeTw([{ name: 'A', in: true, values: [{ sampleId: 15 }, { sampleId: 20 }, { sampleId: 'unknown' }] }])
+	])
+	t.deepEqual(
+		beside[0].q.groups[0].values.map(v => v.sampleId).sort(),
+		['12', 'unknown'],
+		'a sample beside the queried type is left out, and one of no known type is kept as it is listed'
+	)
+
 	const asListed = makeTw([{ name: 'A', in: true, values: [{ sampleId: 15 }] }])
 	t.deepEqual(
 		await mapSampleLstGroups({ ds, sampleMapping: 'toSampleTypes', sampleTypes: [5] }, [asListed]),

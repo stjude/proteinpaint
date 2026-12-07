@@ -795,9 +795,12 @@ samples, and the samples of a group for the patient or the specimen that the oth
 it a group annotates only the samples that it lists, and matches no sample of a term of another sample type. The
 sqlite path maps the CTE of a samplelst term in getAnnotationRows().
 
-A queried sample that several samples of the groups map to is of the group of the nearest one, then of the lowest
-sample id, as it has the value of that sample for another term. The list of a negated group is mapped by itself: it
-only tells the samples that the group does not cover.
+The samples of a group need not be of one sample type (e.g. a group that lists a specimen and the tumor sample of
+another): each sample is mapped from its own type, and one that is of a queried type stays in its group.
+
+A queried sample that several samples of the groups map to is of the group of the one that it is itself, else of
+the nearest one, then of the lowest sample id, as it has the value of that sample for another term. The list of a
+negated group is mapped by itself: it only tells the samples that the group does not cover.
 
 A term that needs no mapping is returned as it is, and a mapped one as a copy.
 */
@@ -805,11 +808,19 @@ export async function mapSampleLstGroups(q, termWrappers) {
 	const mapped: any[] = []
 	for (const tw of termWrappers) {
 		const groups = tw.q?.groups
-		if (!Array.isArray(groups) || !getAnnotationSampleMapping(q, tw)) {
+		if (!Array.isArray(groups) || !q.sampleMapping || !q.sampleTypes?.length) {
 			mapped.push(tw)
 			continue
 		}
 		const idsOf = group => (group.values || []).map(v => v?.sampleId || v?.sample).filter(id => id || id === 0)
+		const typeOf = id => q.ds.sampleId2Type?.get(Number(id)) ?? q.ds.sampleId2Type?.get(id)
+		// the term as one of the samples of a sample type, which tells how these are mapped
+		const twOfType = type => ({ ...tw, term: { ...tw.term, sampleTypes: [type] } })
+		const memberTypes = [...new Set(groups.flatMap(idsOf).map(typeOf))].filter(type => type !== undefined)
+		if (!memberTypes.some(type => getAnnotationSampleMapping(q, twOfType(type)))) {
+			mapped.push(tw)
+			continue
+		}
 		// a sample that several groups list is of the first, as setSampleLstData() annotates it
 		const sample2group = Object.create(null)
 		for (const [i, group] of groups.entries()) {
@@ -817,15 +828,50 @@ export async function mapSampleLstGroups(q, termWrappers) {
 			for (const id of idsOf(group)) if (!(id in sample2group)) sample2group[id] = i
 		}
 		const values: any[][] = groups.map(() => [])
-		for (const [sampleId, i] of Object.entries(await mayMapNonDictionaryData(tw, q, sample2group)))
+		for (const [sampleId, i] of Object.entries(await mapListedSamples(sample2group)))
 			values[i as number].push({ sampleId })
 		for (const [i, group] of groups.entries()) {
 			if (group.in !== false) continue
 			const listed = Object.create(null)
 			for (const id of idsOf(group)) listed[id] = true
-			values[i] = Object.keys(await mayMapNonDictionaryData(tw, q, listed)).map(sampleId => ({ sampleId }))
+			values[i] = Object.keys(await mapListedSamples(listed)).map(sampleId => ({ sampleId }))
 		}
 		mapped.push({ ...tw, q: { ...tw.q, groups: groups.map((group, i) => ({ ...group, values: values[i] })) } })
+
+		/* the samples of the queried sample types that the listed samples stand for, each with the value of one of
+		them: the listed samples of each sample type are mapped by themselves, those of the nearest type first */
+		async function mapListedSamples(sample2value) {
+			const byType = new Map()
+			for (const id of Object.keys(sample2value)) {
+				const type = typeOf(id)
+				if (!byType.has(type)) byType.set(type, Object.create(null))
+				byType.get(type)[id] = sample2value[id]
+			}
+			const targets = q.sampleTypes.map(Number)
+			const sampleTypes = q.ds.cohort.termdb.sampleTypes
+			// how many levels a sample type is from the queried types: none for one of them, or for an unknown type
+			const levels = type => {
+				if (type === undefined || targets.includes(type)) return 0
+				const up = getSampleTypeAncestors(type, sampleTypes)
+				const steps = targets.map(target => {
+					if (up.includes(target)) return up.indexOf(target) + 1
+					const down = getSampleTypeAncestors(target, sampleTypes).indexOf(type)
+					return down == -1 ? Infinity : down + 1
+				})
+				return Math.min(...steps)
+			}
+			const types = [...byType.keys()].sort((a, b) => levels(a) - levels(b) || (a ?? -1) - (b ?? -1))
+			const result = Object.create(null)
+			for (const type of types) {
+				// a sample of a type that is neither above nor under a queried type stands for none of the queried samples
+				if (levels(type) == Infinity) continue
+				// a sample that is of no known type is kept as it is listed
+				const ofType =
+					type === undefined ? byType.get(type) : await mayMapNonDictionaryData(twOfType(type), q, byType.get(type))
+				for (const id of Object.keys(ofType)) if (!(id in result)) result[id] = ofType[id]
+			}
+			return result
+		}
 	}
 	return mapped
 }

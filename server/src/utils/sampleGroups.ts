@@ -174,14 +174,16 @@ export async function buildGroupValues(
 		)
 		const mapped = across.mapped[together.indexOf(values)]
 		dropped = across.dropped.map(id => ds.cohort.termdb.q.id2sampleName(id))
-		if (mapped.length) values = [...values, ...mapped.map(sampleId => ({ sampleId }))]
 		const arg = { filter: samplelstFilter(values), sampleMapping: 'parentToChildren' }
 		resolveSampleMapping(arg, ds)
 		// filtering samples by samplelst term
 		// if samples are at parent-level then will get
 		// mapped to sample-level, otherwise will be used as is
 		const samples = (await mayLimitSamples(arg, allSamples, ds)) || new Set()
-		sampleLst = [...samples].map(s => {
+		/* the mapped samples are added to those of the filter, and not listed in it: they are samples with data
+		already, and the filter reads the sample type of its list from the first sample, so it may leave out a
+		sample of another type */
+		sampleLst = [...new Set([...samples, ...mapped])].map(s => {
 			return { sampleId: s }
 		})
 	}

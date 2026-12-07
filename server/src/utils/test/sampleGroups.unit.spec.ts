@@ -332,6 +332,31 @@ tape('buildGroupValues maps a sample to the one beside it, and drops one that bo
 	)
 	const alone = await buildGroupValues([{ sampleId: 111 }], eligible, ds, null, null, null, null)
 	t.deepEqual(alone.names, ['s117'], 'a list that was not resolved with other groups is mapped by itself')
+
+	/* a filter that keeps the samples of the type of the first listed sample only, as the filter of a sample db
+	reads the type of a list: a case (100) and the tumor sample of another case (211) */
+	const firstTypeOnly: any = makeAncestryDs()
+	firstTypeOnly.cohort.termdb.filterSamples = (q: any) => {
+		const ids: number[] = q.filter.lst[0].tvs.term.values[''].list.map((v: any) => v.sampleId)
+		const type = firstTypeOnly.sampleId2Type.get(ids[0])
+		const under = (id: number) =>
+			firstTypeOnly.cohort.termdb.sampleAncestry.filter((r: any) => r.ancestor_id == id).map((r: any) => r.sample_id)
+		return new Set(ids.filter(id => firstTypeOnly.sampleId2Type.get(id) == type).flatMap(id => [id, ...under(id)]))
+	}
+	const mixed = await buildGroupValues(
+		[{ sampleId: 100 }, { sampleId: 211 }],
+		eligible,
+		firstTypeOnly,
+		null,
+		null,
+		null,
+		null
+	)
+	t.deepEqual(
+		mixed.names.sort(),
+		['s117', 's217'],
+		'a mapped sample is kept when the filter of the listed samples would leave it out'
+	)
 	t.end()
 })
 

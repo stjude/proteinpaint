@@ -183,6 +183,11 @@ tape('mapGroupsAcross: a member that is eligible, or above an eligible sample, i
 		{ mapped: [[]], dropped: [] },
 		'a member that is no sample of the dataset is skipped'
 	)
+	t.deepEqual(
+		sorted(mapGroupsAcross([['25', 'x'] as any], microenvironment(), ds)),
+		{ mapped: [[27]], dropped: [] },
+		'the numeric id of a sample that is listed as a string is mapped as the number'
+	)
 	t.end()
 })
 

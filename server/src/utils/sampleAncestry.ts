@@ -6,6 +6,8 @@ query (sampleMapping), e.g. the tumor sample and the microenvironment sample of 
 
 type Id = number | string
 type Related = { id: Id; distance: number }
+const isNumericId = (id: Id) => typeof id == 'string' && id.trim() !== '' && Number.isFinite(Number(id))
+
 type SampleAncestry = {
 	/** the samples above a sample, nearest first */
 	ancestors: Map<Id, Related[]>
@@ -65,7 +67,9 @@ export function mapGroupsAcross(groups: Id[][], eligible: Set<Id>, ds: any): { m
 	// eligible sample => for each group that a member of stands for it, the length of the shortest path to one
 	const claims = new Map<Id, Map<number, number>>()
 	for (const [i, members] of groups.entries()) {
-		for (const m of members) {
+		for (const listed of members) {
+			// a group may list the numeric id of a sample as a string
+			const m = typeOf(listed) === undefined && isNumericId(listed) ? Number(listed) : listed
 			if (typeOf(m) === undefined) continue
 			const under = descendantsOf(m).filter(d => eligible.has(d))
 			if (eligible.has(m)) direct.add(m)
