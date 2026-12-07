@@ -9,6 +9,7 @@ import { renderLocusHeatmap, locusHeatmapHeight, fitLabel, type LocusHeatmapData
  *   - draws an annotation column of parts, and widens the block's right side for it
  *   - draws model rows under the lines, clipped to the view, with what goes with each on the right
  *   - draws a model row with coding parts as a gene model: exons at UTR height, coding at full height, strand chevrons
+ *   - takes a preset height of the statistics rows
  *   - fitLabel cuts a label to its room
  */
 
@@ -147,6 +148,26 @@ tape('renderLocusHeatmap', t => {
 	t.equal(heatmap.g.selectAll('*').size(), 0, 'and the rows are cleared')
 	t.equal(locusHeatmapHeight(tk), 0, 'and their heights are 0')
 	t.equal(heatmap.highlight, undefined, 'and there is no column to highlight')
+	t.end()
+})
+
+tape('renderLocusHeatmap: a preset height of the statistics rows', t => {
+	const tk = getTk()
+	const block = { width: 300, tkleftlabel_xshift: -10 }
+	const data: LocusHeatmapData = {
+		rows: ['s1'],
+		cols: [{ x: 10, values: [0] }],
+		color: () => 'red',
+		missingColor: 'gray',
+		stats: [{ label: 'rho', domain: [-1, 1], bars: [{ v: 1, color: 'black' }] }]
+	}
+	renderLocusHeatmap(tk, block, data)
+	t.equal(tk.rows.statistics.height, 44, 'by default a statistics row is 40 tall, plus the 4 gap')
+	tk.rows.statistics.rowHeight = 60
+	renderLocusHeatmap(tk, block, data)
+	t.equal(tk.rows.statistics.height, 64, 'a preset rowHeight sets the height of each statistics row')
+	const bar = tk.rows.statistics.g.select('rect').node()
+	t.equal(Number(bar.getAttribute('height')), 30, 'and the bars are scaled to it')
 	t.end()
 })
 

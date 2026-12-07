@@ -66,8 +66,8 @@ export async function renderLinkScatter(opts: {
 	signal?: AbortSignal
 	/** move the focus to the scatter's heading: when a person opened it, not when a session is restored */
 	focus?: boolean
-	/** opens the portal's own scatter of the two values */
-	onOpenChart: () => void
+	/** opens the portal's own scatter of the two values; without it, no button for it */
+	onOpenChart?: () => void
 	onClose: () => void
 }): Promise<any> {
 	const { holder, app, link, sides } = opts
@@ -89,7 +89,7 @@ export async function renderLinkScatter(opts: {
 			.style('padding', '3px')
 			.text(text)
 			.on('click', onClick)
-	button('Open as a sample scatter', opts.onOpenChart)
+	if (opts.onOpenChart) button('Open as a sample scatter', opts.onOpenChart)
 	button('Close', opts.onClose)
 	const status = holder.append('p').attr('role', 'status').style('margin-block', '5px').text('Loading...')
 

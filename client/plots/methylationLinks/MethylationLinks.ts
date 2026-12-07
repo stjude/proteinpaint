@@ -192,7 +192,7 @@ const controlInputs: ControlInputEntry[] = [
 ]
 const title = 'Methylation and expression links'
 
-class MethylationLinks extends PlotBase implements RxComponent {
+export class MethylationLinks extends PlotBase implements RxComponent {
 	static type = 'methylationLinks'
 	type = MethylationLinks.type
 	/** the menu of a gene picked in the table; a dot's hover and click menus are the Manhattan plot's own */
@@ -619,7 +619,11 @@ class MethylationLinks extends PlotBase implements RxComponent {
 				label: `Methylation track of ${d.gene}`,
 				onClick: () => launchMethylationBrowser(this.app, { gene: d.gene })
 			},
-			{ label: 'Survival by methylation of the region', onClick: () => this.launchSurvival(region) }
+			/* not offered for links of two groups for now: the samples of either group are an "or" of two filter lists,
+			which not every dataset can filter by yet (MMRF cannot); launchSurvival() handles the groups for when it can */
+			...(this.state.config.groups
+				? []
+				: [{ label: 'Survival by methylation of the region', onClick: () => this.launchSurvival(region) }])
 		]
 	}
 
@@ -647,7 +651,9 @@ class MethylationLinks extends PlotBase implements RxComponent {
 			sides,
 			focus,
 			signal: this.api?.getAbortSignal(),
-			onOpenChart: () => this.openSampleScatter(link),
+			/* not offered for two groups for now, as survival in getActions(): the samples of either group are an "or" of
+			two filter lists, which not every dataset can filter by yet */
+			onOpenChart: groups ? undefined : () => this.openSampleScatter(link),
 			onClose: () => this.app.dispatch({ type: 'plot_edit', id: this.id, config: { link: null } })
 		})
 	}

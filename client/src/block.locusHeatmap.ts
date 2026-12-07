@@ -4,7 +4,7 @@ import { scaleLinear } from 'd3-scale'
 /* A heatmap of rows (e.g. samples) by equal-width columns (e.g. CpG bins, or splice junctions) as part
 of a block track, with a line from each column down to its place in the genomic view. From top to bottom:
 
-	tk.rows.statistics   optional rows of a value per column, each statRowHeight tall
+	tk.rows.statistics   optional rows of a value per column, each statRowHeight tall, or rowHeight when preset
 	tk.rows.heatmap      the matrix, with its annotation columns on the right
 	tk.rows.linkage      the lines, and under them the optional intervals row: items drawn at their genomic extent, and
 	                     the optional model rows: a gene model each, with what goes with it on the right
@@ -13,7 +13,7 @@ Each is { g, height, data }, with the height drawn: 0 when there is nothing to d
 leftG and rightG for its labels and annotation columns, and leftWidth, the width of the labels on the left
 of the statistics rows and the heatmap, and highlight(col), which outlines a column and its line as on hovering
 the column, e.g. when the track's item of the column is hovered, or clears with -1; absent when nothing is drawn.
-tk.rows.heatmap.height can be preset, else it is 300. A track sets
+tk.rows.heatmap.height can be preset, else it is 300, and so can tk.rows.statistics.rowHeight. A track sets
 the rows up with initLocusHeatmapRows(), keeps its own data for them in `data`, and may keep its other rows
 in tk.rows too: the junction track keeps its junctions in tk.rows.jug. It adds whatever goes below, and sets
 its own height from locusHeatmapHeight(). */
@@ -108,7 +108,7 @@ export type LocusHeatmapData = {
 const annW = 12, // width of an annotation column of colors
 	annBarW = 40, // of one of bars
 	annPartsW = 60, // and of one of bars in parts
-	statRowHeight = 40,
+	defaultStatRowHeight = 40,
 	statGap = 4,
 	linkageHeight = 60,
 	intervalHeight = 10,
@@ -148,6 +148,8 @@ export function renderLocusHeatmap(tk: any, block: any, data: LocusHeatmapData):
 	}
 
 	const stats = data.stats || []
+	// a taller row for a figure, as the heatmap's height can be preset
+	const statRowHeight = statistics.rowHeight || defaultStatRowHeight
 	// without statistics rows, the annotation columns still start below the track's config handle
 	const y1 = stats.length ? stats.length * (statRowHeight + statGap) : data.annotations?.length ? 16 : 0
 	heatmap.height ||= 300

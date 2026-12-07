@@ -8,6 +8,7 @@ Tests:
 	spearman() gives the rank correlation of two lists
 	renderLinkScatter() plots the samples of each side on a fraction and a log scale
 	renderLinkScatter() says why there is nothing to plot
+	renderLinkScatter() offers the sample scatter only when it can be opened
 */
 
 tape('\n', test => {
@@ -137,6 +138,22 @@ tape('renderLinkScatter() says why there is nothing to plot', async test => {
 		'should show the error of a request that fails'
 	)
 	test.equal(holder.selectAll('h3').size(), 1, 'should replace what the holder had')
+	if ((test as any)._ok) holder.remove()
+	test.end()
+})
+
+tape('renderLinkScatter() offers the sample scatter only when it can be opened', async test => {
+	const holder = select(document.body).append('div')
+	const sides = [{ color: '#111111' }]
+	const buttons = () =>
+		holder
+			.selectAll('button')
+			.nodes()
+			.map((b: any) => b.textContent)
+	await renderLinkScatter({ holder, app: getApp(() => []), link, sides, onOpenChart: noop, onClose: noop })
+	test.deepEqual(buttons(), ['Open as a sample scatter', 'Close'], 'should offer it when given a way to open it')
+	await renderLinkScatter({ holder, app: getApp(() => []), link, sides, onClose: noop })
+	test.deepEqual(buttons(), ['Close'], 'should not offer it without one')
 	if ((test as any)._ok) holder.remove()
 	test.end()
 })

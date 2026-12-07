@@ -8,7 +8,8 @@ import {
 	subsetText,
 	eitherGroup,
 	aboutLinks,
-	directionText
+	directionText,
+	MethylationLinks
 } from '../MethylationLinks'
 
 /*
@@ -23,6 +24,7 @@ Tests:
 	scanText() says what a new scan found, and with two groups the links that carry their difference
 	subsetText() says what the links of a few samples are colored by
 	eitherGroup() gives a filter for the samples of either group
+	getActions() offers survival only for links without groups
 */
 
 tape('\n', test => {
@@ -164,6 +166,20 @@ tape('eitherGroup() gives a filter for the samples of either group', test => {
 		not,
 		'should keep a filter that excludes as a list'
 	)
+	test.end()
+})
+
+tape('getActions() offers survival only for links without groups', test => {
+	const link = { chr: 'chr1', start: 10, stop: 20, gene: 'A' } as any
+	const labels = (groups?: any[]) =>
+		MethylationLinks.prototype.getActions.call({ state: { config: { groups } } }, link).map(a => a.label)
+	const survival = 'Survival by methylation of the region'
+	test.ok(labels().includes(survival), 'should offer survival for the links of the cohort')
+	test.notOk(
+		labels([{ name: 'g1' }, { name: 'g2' }]).includes(survival),
+		'should not offer survival for the links of two groups'
+	)
+	test.equal(labels([{}, {}]).length, 3, 'and should still offer the other actions')
 	test.end()
 })
 
