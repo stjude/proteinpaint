@@ -393,7 +393,11 @@ fn scan(p: &Value) -> Result<Value, String> {
         .par_iter()
         .enumerate()
         .map(|(f, y)| {
-            let Some(y) = y else { return (0, vec![], vec![]) };
+            // a feature without a tested pair has nothing to stand for
+            let tested = tested_by_feature[f].load(Ordering::Relaxed);
+            let (Some(y), true) = (y, tested > 0) else {
+                return (0, vec![], vec![]);
+            };
             let (mut count, mut low, mut high): (usize, Vec<f64>, Vec<f64>) = (0, vec![], vec![]);
             for (r, x, xl) in &out.null_rows {
                 if region_chr[*r] == feature_chr[f] {
@@ -412,7 +416,7 @@ fn scan(p: &Value) -> Result<Value, String> {
                     }
                 }
             }
-            let weight = tested_by_feature[f].load(Ordering::Relaxed) as f64 / count.max(1) as f64;
+            let weight = tested as f64 / count.max(1) as f64;
             let weighed = |v: Vec<f64>| -> Null { v.into_iter().map(|s| (s, weight)).collect() };
             (count, weighed(low), weighed(high))
         })
@@ -738,15 +742,24 @@ fn fifths_difference(beta: &[f64], feature: &[f64], fifth: usize) -> f64 {
 }
 
 /// The effect of the group (column 1 of the design) on y by least squares, with its two-sided P; samples without y
-/// are left out, and so is a covariate that is the same in all the samples left. NaN when it cannot be estimated.
+/// are left out, and so is a covariate that the others give in the samples left. NaN when it cannot be estimated.
 fn group_effect(y: &[f64], design: &DMatrix<f64>) -> (f64, f64) {
     let rows: Vec<usize> = (0..y.len()).filter(|&i| !y[i].is_nan()).collect();
-    let Some(&r0) = rows.first() else {
-        return (f64::NAN, f64::NAN);
-    };
-    let cols: Vec<usize> = (0..design.ncols())
-        .filter(|&j| j < 2 || rows.iter().any(|&r| design[(r, j)] != design[(r0, j)]))
-        .collect();
+    // a covariate that the columns before it give in these samples is left out, as one that is the same in all or the
+    // complement of another; the group effect cannot be estimated when the group column is given by the intercept
+    let mut basis: Vec<Vec<f64>> = Vec::new();
+    let mut cols: Vec<usize> = Vec::new();
+    for j in 0..design.ncols() {
+        let column: Vec<f64> = rows.iter().map(|&r| design[(r, j)]).collect();
+        let rest = residual(column.clone(), &basis);
+        let norm = dot(&rest, &rest).sqrt();
+        if norm > 1e-8 * dot(&column, &column).sqrt() {
+            basis.push(rest.iter().map(|x| x / norm).collect());
+            cols.push(j);
+        } else if j < 2 {
+            return (f64::NAN, f64::NAN);
+        }
+    }
     let k = cols.len();
     if rows.len() <= k + 1 {
         return (f64::NAN, f64::NAN);
@@ -884,6 +897,19 @@ mod tests {
         let group: Vec<f64> = (0..32).map(|i| (i >= 16) as u8 as f64).collect();
         let design = DMatrix::from_fn(32, 2, |i, j| [1.0, group[i]][j]);
         assert_eq!(group_effect(&group, &design), (1.0, 0.0));
+    }
+
+    #[test]
+    fn a_covariate_that_another_gives_is_left_out() {
+        // the second covariate is 1 minus the first: with the intercept, the two are one
+        let group = [0.0, 0.0, 0.0, 1.0, 1.0, 1.0];
+        let cov = [0.1, 0.5, 0.3, 0.2, 0.9, 0.4];
+        let design = DMatrix::from_fn(6, 4, |i, j| [1.0, group[i], cov[i], 1.0 - cov[i]][j]);
+        let y: Vec<f64> = (0..6).map(|i| 1.0 + 2.0 * group[i] + 3.0 * cov[i]).collect();
+        assert!((group_effect(&y, &design).0 - 2.0).abs() < 1e-9);
+        // a group that is the same in every sample has no effect to estimate
+        let one_group = DMatrix::from_fn(6, 2, |_, j| [1.0, 1.0][j]);
+        assert!(group_effect(&y, &one_group).0.is_nan());
     }
 
     #[test]
