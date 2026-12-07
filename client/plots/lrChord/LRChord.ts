@@ -191,7 +191,14 @@ class LRChord extends PlotBase implements RxComponent {
 		const focus = groups.some(g => g.name == s.focus) ? s.focus : ''
 		const selected = pairs.find(p => p.source == s.pairSource && p.target == s.pairTarget)
 
-		this.renderControls({ level, measure: s.measure, pathway, annotation }, hasSubtypes, options, LR, sample)
+		this.renderControls(
+			{ level, measure: s.measure, pathway, annotation },
+			hasSubtypes,
+			options,
+			LR,
+			sample,
+			!!data.isSummary
+		)
 
 		// displayed before drawing, so that the drawing can be measured
 		this.dom.svg.style('display', pairs.length ? 'block' : 'none')
@@ -221,7 +228,8 @@ class LRChord extends PlotBase implements RxComponent {
 					d.pair,
 					byName,
 					LR,
-					isSummary ? 'Interactions listed' : `Significant interactions${cutoff}`
+					isSummary ? 'Interactions listed' : `Significant interactions${cutoff}`,
+					isSummary
 				)
 			})
 			.on('mouseout', () => {
@@ -261,7 +269,8 @@ class LRChord extends PlotBase implements RxComponent {
 		hasSubtypes: boolean,
 		options: { pathways: string[]; annotations: string[] },
 		LR: LRConfig,
-		sample: string
+		sample: string,
+		isSummary = false
 	) {
 		const div = this.dom.controls
 		div.selectAll('*').remove()
@@ -283,7 +292,7 @@ class LRChord extends PlotBase implements RxComponent {
 					disabled: !hasSubtypes,
 					title: hasSubtypes
 						? 'Show the subtypes in place of the lineages that have subtypes'
-						: 'No subtype was analysed in this sample',
+						: `No subtype was analysed in ${isSummary ? 'any sample' : 'this sample'}`,
 					testid: 'sjpp-lrchord-level-subtype'
 				}
 			],
@@ -302,7 +311,7 @@ class LRChord extends PlotBase implements RxComponent {
 					testid: 'sjpp-lrchord-measure-count'
 				},
 				{
-					label: `Summed ${LR.valueLabel.toLowerCase()}`,
+					label: getSummedLabel(LR, isSummary),
 					value: 'weight',
 					checked: s.measure == 'weight',
 					testid: 'sjpp-lrchord-measure-weight'
@@ -392,7 +401,7 @@ class LRChord extends PlotBase implements RxComponent {
 			)
 		if (arg.leftOut.length)
 			note(
-				`Not shown, as no subtype was analysed in this sample: ${arg.leftOut.join(
+				`Not shown, as no subtype was analysed in ${isSummary ? 'any sample' : 'this sample'}: ${arg.leftOut.join(
 					', '
 				)}. The lineage is shown with "Lineages".`
 			)
@@ -516,7 +525,7 @@ class LRChord extends PlotBase implements RxComponent {
 				{ label: 'Sender', sortable: true, nowrap: true },
 				{ label: 'Receiver', sortable: true, nowrap: true },
 				{ label: 'Interactions', sortable: true, align: 'right' },
-				{ label: `Summed ${LR.valueLabel.toLowerCase()}`, sortable: true, align: 'right' }
+				{ label: getSummedLabel(LR, !!data.isSummary), sortable: true, align: 'right' }
 			],
 			rows: shown.map(p => [
 				{ value: label(p.source) },
@@ -538,7 +547,14 @@ class LRChord extends PlotBase implements RxComponent {
 		})
 	}
 
-	showPairTip(event: any, pair: ChordPair, byName: Map<string, ChordGroup>, LR: LRConfig, countLabel: string) {
+	showPairTip(
+		event: any,
+		pair: ChordPair,
+		byName: Map<string, ChordGroup>,
+		LR: LRConfig,
+		countLabel: string,
+		isSummary = false
+	) {
 		const tip = this.dom.tip.clear()
 		tip.d
 			.append('div')
@@ -546,7 +562,7 @@ class LRChord extends PlotBase implements RxComponent {
 			.text(`${byName.get(pair.source)!.label} → ${byName.get(pair.target)!.label}`)
 		addTipRows(tip.d, [
 			[countLabel, String(pair.count)],
-			[`Summed ${LR.valueLabel.toLowerCase()}`, formatValue(pair.weight)]
+			[getSummedLabel(LR, isSummary), formatValue(pair.weight)]
 		])
 		tip.d.append('div').style('font-size', '.8em').style('color', '#666').text('Click to list the interactions')
 		tip.show(event.clientX, event.clientY)
@@ -564,7 +580,7 @@ class LRChord extends PlotBase implements RxComponent {
 		const t = getGroupTotals(group.name, pairs)
 		const tip = this.dom.tip.clear()
 		tip.d.append('div').style('font-weight', 'bold').text(group.label)
-		const weight = `summed ${LR.valueLabel.toLowerCase()}`
+		const weight = getSummedLabel(LR, isSummary).toLowerCase()
 		addTipRows(tip.d, [
 			[isSummary ? 'Cells in all samples' : 'Cells in the sample', String(group.cells)],
 			[`Interactions sent${cutoff}`, `${t.sentCount}, ${weight} ${formatValue(t.sentWeight)}`],
@@ -593,6 +609,14 @@ class LRChord extends PlotBase implements RxComponent {
 }
 
 /** keeps the right-aligned values of the last column of a table clear of the scrollbar of the table */
+/** the name of the summed value of the interactions of a pair of cell groups. For the result of a sample the
+values (e.g. communication probability) are summed; for a summary over the samples each value is a mean over
+the samples, so the sum is one of means */
+export function getSummedLabel(LR: { valueLabel: string }, isSummary: boolean): string {
+	const value = LR.valueLabel.toLowerCase()
+	return isSummary ? `Sum of mean ${value}` : `Summed ${value}`
+}
+
 function padLastColumn(tableDiv: any) {
 	tableDiv.selectAll('th:last-child, td:last-child').style('padding-right', '20px')
 }
