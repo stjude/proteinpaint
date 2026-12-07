@@ -1343,6 +1343,10 @@ type ColorColumn = {
 	file; '' for no value. Added on init(), e.g. the pathway columns from the ligand-receptor results
 	(server/src/singleCell/lrPathwayColumns.ts) */
 	getValue?: (row: string[]) => string
+	/** the name to draw on the plot for a cell, from the fields of its row in the file; undefined for
+	none. With it, each name is drawn once, at the median position of the cells that have it, when the
+	cells are colored by this column. All columns of a plot that have it must give the same names */
+	labelOf?: (row: string[]) => string | undefined
 	/** awaited before getValue() is used in a request, to load what it needs */
 	prepare?: () => Promise<void>
 	/** set on a pathway column from the ligand-receptor results: the pathway, and whether the value is of
@@ -1501,6 +1505,10 @@ export type SingleCellLR = {
 	in the plot file; undefined for a cell that is in no group. With it, the meta result plots get a
 	numeric color column per pathway and role, see server/src/singleCell/lrPathwayColumns.ts */
 	getCellGroup?: (row: string[]) => string | undefined
+	/** if true, the names of the lineage-level groups are drawn on a meta result plot that is colored by a
+	pathway, each at the median position of the cells of the group. A plot colored by a pathway has no
+	legend of the cell groups, so the names tell which cells are which. Needs getCellGroup() */
+	groupNamesOnPlot?: boolean
 	/** the pathway by which a meta result plot is colored when it is opened; without it the plot opens
 	colored by its first color column. Needs getCellGroup() */
 	defaultPathway?: string

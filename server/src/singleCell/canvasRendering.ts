@@ -13,7 +13,10 @@ export async function renderCellsImage(
 	colorMap: ColorMap,
 	range: SingleCellRange,
 	termType: string,
-	colorDomain?: [number, number]
+	colorDomain?: [number, number],
+	/** names to draw over the image, at positions in the coordinates of the cells. They are not drawn
+	here: their positions in the image are returned, and the client draws them as text */
+	labels?: { text: string; x: number; y: number }[]
 ) {
 	const settings = q.canvasSettings
 	const dpr = settings.devicePixelRatio || 1
@@ -69,5 +72,10 @@ export async function renderCellsImage(
 		ctx.fill()
 	}
 
-	return { src: await canvasToURL(canvas), canvasWidth: width, canvasHeight: height }
+	return {
+		src: await canvasToURL(canvas),
+		canvasWidth: width,
+		canvasHeight: height,
+		...(labels?.length ? { labels: labels.map(l => ({ text: l.text, x: x(l as any), y: y(l as any) })) } : {})
+	}
 }

@@ -25,6 +25,9 @@ export type Plot = {
 	colorColumns: string[]
 	colorBy: string
 	colorMap: any
+	/** names to draw on the plot, each at a position in the coordinates of the cells; from a color column
+	with labelOf() */
+	labels?: { text: string; x: number; y: number }[]
 }
 
 export type TermdbSingleCellDataRequest = {

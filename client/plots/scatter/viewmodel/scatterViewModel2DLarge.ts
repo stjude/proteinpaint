@@ -200,6 +200,26 @@ export class ScatterViewModel2DLarge extends ScatterViewModel {
 		if (chart.canvasWidth) img.attr('width', chart.canvasWidth)
 		if (chart.canvasHeight) img.attr('height', chart.canvasHeight)
 		this.canvas = img
+		// names over the image (e.g. of the cell groups, when the cells are colored by a pathway), with a
+		// white outline so that they read on the cells. In the same g as the image, so in its coordinates
+		for (const label of chart.labels || []) {
+			imgG
+				.append('text')
+				.attr('class', 'sjpp-scatter-img-label')
+				.attr('x', label.x)
+				.attr('y', label.y)
+				.attr('text-anchor', 'middle')
+				.attr('dominant-baseline', 'central')
+				.attr('font-size', '13px')
+				.attr('font-weight', 600)
+				.attr('fill', '#111')
+				.attr('stroke', '#fff')
+				.attr('stroke-width', 3)
+				.attr('stroke-linejoin', 'round')
+				.attr('paint-order', 'stroke')
+				.style('pointer-events', 'none')
+				.text(label.text)
+		}
 	}
 }
 

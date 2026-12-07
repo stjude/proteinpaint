@@ -53,6 +53,7 @@ export abstract class ScatterModelBase {
 			chart.src = data.src
 			if ('canvasWidth' in data) chart.canvasWidth = data.canvasWidth
 			if ('canvasHeight' in data) chart.canvasHeight = data.canvasHeight
+			if ('labels' in data && data.labels) chart.labels = data.labels
 			if (data.totalSampleCount) chart.totalSampleCount = data.totalSampleCount
 			this.is2DLarge = true
 		}

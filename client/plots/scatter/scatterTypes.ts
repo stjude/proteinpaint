@@ -119,6 +119,8 @@ export type ScatterChart = {
 	canvasWidth?: number
 	/** css height of the server-rendered canvas image */
 	canvasHeight?: number
+	/** names to draw over the server-rendered image, e.g. of the cell groups; x and y are css pixels in the image */
+	labels?: { text: string; x: number; y: number }[]
 	/** Total number of samples in a plot. */
 	totalSampleCount?: number
 	/** d3 linear scale mapping data values to colors for continuous color mode */

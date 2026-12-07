@@ -225,14 +225,18 @@ async function getSingleCellScatter(req, res, ds) {
 					? getNumericColorDomain(samples, q.canvasSettings)
 					: undefined
 			if (colorDomain) output.result.Default.colorDomain = colorDomain
-			const { src, canvasWidth, canvasHeight } = await renderCellsImage(
+			const { src, canvasWidth, canvasHeight, labels } = await renderCellsImage(
 				q,
 				samples,
 				colorMap,
 				{ xMin, xMax, yMin, yMax, geMin, geMax },
 				tw?.term.type || '',
-				colorDomain
+				colorDomain,
+				// names to draw on the plot (e.g. of the cell groups, for a pathway column), when the cells
+				// are colored by a column that has them and not arranged by coordTWs
+				q.coordTWs?.length ? undefined : colorData.plots?.[0]?.labels
 			)
+			if (labels) output.result.Default.labels = labels
 			output.result.Default.src = src
 			output.result.Default.canvasWidth = canvasWidth
 			output.result.Default.canvasHeight = canvasHeight
