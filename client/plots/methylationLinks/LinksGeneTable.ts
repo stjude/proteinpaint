@@ -328,10 +328,10 @@ export class LinksGeneTable extends TableBase {
 export const regionText = (d: MethylationLink) =>
 	`${d.chr}:${(d.start + 1).toLocaleString()}-${d.stop.toLocaleString()}`
 
-/** a value with its sign and two decimals. One that rounds to zero prints without a sign, not as -0.00 */
 /** where a link's region lies for its gene, as shown: the dataset's words, with a capital */
 export const partText = (genePart: string) => genePart.charAt(0).toUpperCase() + genePart.slice(1)
 
+/** a value with its sign and two decimals. One that rounds to zero prints without a sign, not as -0.00 */
 export const signed = (v: number) => {
 	const t = Math.abs(v).toFixed(2)
 	return Number(t) == 0 ? t : (v > 0 ? '+' : '−') + t

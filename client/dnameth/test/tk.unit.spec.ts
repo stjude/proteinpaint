@@ -221,8 +221,8 @@ tape('startSiteShares', test => {
 	})!
 	test.deepEqual(
 		minus.sites.map(x => x.pos),
-		[2000, 5000],
-		'should take the stop as the start on the minus strand'
+		[1999, 4999],
+		'should take the last base, stop - 1, as the start on the minus strand'
 	)
 	test.equal(
 		startSiteShares({

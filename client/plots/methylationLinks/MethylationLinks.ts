@@ -214,8 +214,10 @@ export class MethylationLinks extends PlotBase implements RxComponent {
 	subset = false
 	/** the plot that is drawn: its menus are in <body>, and go with it */
 	manhattan?: ManhattanHandle
-	/** the link whose scatter is drawn, with its samples, and whether a person has just opened it */
+	/** the link whose scatter is drawn, with its samples, whether its drawing finished, and whether a person has just
+	 * opened it */
 	drawnLink = ''
+	linkFinished = false
 	focusLink = false
 
 	constructor(opts: any, api: ComponentApi) {
@@ -637,25 +639,29 @@ export class MethylationLinks extends PlotBase implements RxComponent {
 			? groups.map((g, i) => ({ ...g, color: groupSampleColors[i] }))
 			: [{ color: sampleColor, filter, filter0 }]
 		const drawn = link ? JSON.stringify([link, sides]) : ''
-		if (drawn == this.drawnLink) return
+		// drawn already, unless a newer dispatch cut its request short, which left it unfinished
+		if (drawn == this.drawnLink && (!link || this.linkFinished)) return
 		this.drawnLink = drawn
+		this.linkFinished = false
 		this.dom.link.selectAll('*').remove()
 		this.dom.linkSvg = undefined
 		if (!link) return
 		const focus = this.focusLink
 		this.focusLink = false
+		const signal = this.api?.getAbortSignal()
 		this.dom.linkSvg = await renderLinkScatter({
 			holder: this.dom.link,
 			app: this.app,
 			link,
 			sides,
 			focus,
-			signal: this.api?.getAbortSignal(),
+			signal,
 			/* not offered for two groups for now, as survival in getActions(): the samples of either group are an "or" of
 			two filter lists, which not every dataset can filter by yet */
 			onOpenChart: groups ? undefined : () => this.openSampleScatter(link),
 			onClose: () => this.app.dispatch({ type: 'plot_edit', id: this.id, config: { link: null } })
 		})
+		this.linkFinished = !signal?.aborted
 	}
 
 	/** The portal's sample scatter of a link's two values, as the dataset stores them: of the samples of the two

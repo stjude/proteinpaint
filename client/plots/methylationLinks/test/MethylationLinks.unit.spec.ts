@@ -1,4 +1,5 @@
 import tape from 'tape'
+import { select } from 'd3-selection'
 import {
 	groupByGene,
 	geneNameLabels,
@@ -25,6 +26,7 @@ Tests:
 	subsetText() says what the links of a few samples are colored by
 	eitherGroup() gives a filter for the samples of either group
 	getActions() offers survival only for links without groups
+	renderLink() draws a link again when a newer dispatch cut its request short
 */
 
 tape('\n', test => {
@@ -306,5 +308,47 @@ tape('directionText() says what the links at hand are, by their directions', tes
 			'links, where the higher the gene expression, the more methylated.',
 		'should count the links of each direction when both are drawn'
 	)
+	test.end()
+})
+
+tape('renderLink() draws a link again when a newer dispatch cut its request short', async test => {
+	const holder = select(document.body).append('div')
+	let calls = 0
+	const vocabApi = {
+		termdbConfig: { queries: { dnaMethylation: { unit: 'Average M-value' }, geneExpression: { unit: 'TPM' } } },
+		// the first request waits until it is aborted, as a request of a dispatch that a newer one replaced
+		getScatterData: (_opts: any, signal?: AbortSignal) => {
+			calls++
+			if (calls == 1)
+				return new Promise((_, reject) => {
+					if (signal!.aborted) reject(new Error('aborted'))
+					else signal!.addEventListener('abort', () => reject(new Error('aborted')))
+				})
+			return Promise.resolve({ result: { Default: { samples: [{ x: 0, y: 1 }] } } })
+		}
+	}
+	let ctrl = new AbortController()
+	const self: any = Object.assign(Object.create(MethylationLinks.prototype), {
+		state: {
+			config: { link: { chr: 'chr1', start: 10, stop: 20, gene: 'A' } },
+			termfilter: { filter: { type: 'tvslst', in: true, join: '', lst: [] } }
+		},
+		dom: { link: holder },
+		app: { vocabApi },
+		api: { getAbortSignal: () => ctrl.signal },
+		drawnLink: '',
+		linkFinished: false,
+		focusLink: false
+	})
+	const first = self.renderLink()
+	ctrl.abort()
+	await first
+	ctrl = new AbortController()
+	await self.renderLink()
+	test.equal(calls, 2, 'should request the values again')
+	test.equal(holder.selectAll('circle').size(), 1, 'and should draw the scatter')
+	await self.renderLink()
+	test.equal(calls, 2, 'should not request them again once drawn')
+	if ((test as any)._ok) holder.remove()
 	test.end()
 })

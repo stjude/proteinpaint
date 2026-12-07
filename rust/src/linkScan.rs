@@ -4,7 +4,7 @@
 //
 // Everything that does not depend on the samples is in the dataset's scan file (HDF5), made outside the portal: the
 // regions and their methylation, the covariates, the features of each layer, and which region is tested against which
-// feature. Its layout (every matrix is rows x samples, NaN where missing):
+// feature. Its layout (every matrix is rows x samples, NaN where missing; covariates have no missing value):
 //   samples                       names
 //   covariates/names, values      what a correlation is adjusted for (covariates x samples)
 //   covariates/group_difference   1 for a covariate that a methylation difference between two groups is adjusted for
@@ -186,6 +186,14 @@ fn scan(p: &Value) -> Result<Value, String> {
         .and_then(|d| d.read_2d::<f64>())
         .map_err(|e| format!("covariates: {}", e))?;
     let cov_rows: Vec<Vec<f64>> = cov.outer_iter().map(|r| cols.iter().map(|&c| r[c]).collect()).collect();
+    // a missing covariate would rank as its largest value and make every group difference NaN: the file has them all
+    if let Some(i) = missing_covariate(&cov_rows) {
+        let names = strings(&file, "covariates/names").unwrap_or_default();
+        return Err(format!(
+            "covariate {} has no value for some samples; a scan file needs every covariate of every sample",
+            names.get(i).cloned().unwrap_or_else(|| i.to_string())
+        ));
+    }
     let mut columns = vec![vec![1.0; n]];
     columns.extend(cov_rows.iter().map(|c| ranks(c)));
     let basis = orthonormal(&columns);
@@ -605,6 +613,11 @@ fn ranks(v: &[f64]) -> Vec<f64> {
     r
 }
 
+/// the first covariate without a finite value in every sample
+fn missing_covariate(rows: &[Vec<f64>]) -> Option<usize> {
+    rows.iter().position(|c| c.iter().any(|x| !x.is_finite()))
+}
+
 /// a missing value is given the median of the others, so that it ranks in the middle. None for a row with too many
 /// missing values to test
 fn missing_as_median(v: &[f64]) -> Option<Vec<f64>> {
@@ -776,6 +789,12 @@ fn sample_indices(n: usize, k: usize) -> Vec<usize> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_missing_covariate_is_found() {
+        assert_eq!(missing_covariate(&[vec![1.0, 2.0], vec![3.0, f64::NAN]]), Some(1));
+        assert_eq!(missing_covariate(&[vec![1.0, 2.0], vec![3.0, 4.0]]), None);
+    }
 
     #[test]
     fn ranks_average_ties() {

@@ -9,6 +9,7 @@ Tests:
 	renderLinkScatter() plots the samples of each side on a fraction and a log scale
 	renderLinkScatter() says why there is nothing to plot
 	renderLinkScatter() offers the sample scatter only when it can be opened
+	renderLinkScatter() does not log an expression whose unit is a log already
 */
 
 tape('\n', test => {
@@ -154,6 +155,30 @@ tape('renderLinkScatter() offers the sample scatter only when it can be opened',
 	test.deepEqual(buttons(), ['Open as a sample scatter', 'Close'], 'should offer it when given a way to open it')
 	await renderLinkScatter({ holder, app: getApp(() => []), link, sides, onClose: noop })
 	test.deepEqual(buttons(), ['Close'], 'should not offer it without one')
+	if ((test as any)._ok) holder.remove()
+	test.end()
+})
+
+tape('renderLinkScatter() does not log an expression whose unit is a log already', async test => {
+	const holder = select(document.body).append('div')
+	const app: any = getApp(() => [
+		{ x: 0, y: 3, sample: 'S1' },
+		{ x: 2, y: 1, sample: 'S2' }
+	])
+	app.vocabApi.termdbConfig.queries.geneExpression.unit = 'log2(TPM+1)'
+	const svg = await renderLinkScatter({ holder, app, link, sides: [{ color: '#111111' }], onClose: noop })
+	test.deepEqual(
+		(svg.selectAll('circle').nodes() as SVGCircleElement[]).map(c => c.querySelector('title')!.textContent),
+		['S1: methylation 0.50, expression 3.00', 'S2: methylation 0.80, expression 1.00'],
+		'should plot the expression as it is'
+	)
+	test.ok(
+		svg
+			.selectAll('text')
+			.nodes()
+			.some((t: any) => t.textContent == 'GENE1 expression'),
+		'and should not say log2 on the axis'
+	)
 	if ((test as any)._ok) holder.remove()
 	test.end()
 })

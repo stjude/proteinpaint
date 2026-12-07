@@ -127,8 +127,9 @@ export async function renderLinkScatter(opts: {
 		status.text('No sample has both the methylation of the region and the expression of the gene.')
 		return
 	}
-	// an expression below zero is a log already
-	const logged = dots.every(d => d.y >= 0)
+	// an expression below zero is a log already, as is one whose unit says so, e.g. log2(TPM+1)
+	const unit = app.vocabApi.termdbConfig?.queries?.geneExpression?.unit || 'value'
+	const logged = !/log/i.test(unit) && dots.every(d => d.y >= 0)
 	for (const d of dots) {
 		if (!methylationIsBeta) d.x = mToBeta(d.x)
 		if (logged) d.y = Math.log2(d.y + 1)
@@ -161,7 +162,6 @@ export async function renderLinkScatter(opts: {
 
 	const plotWidth = size.width - size.left - size.right
 	const plotHeight = size.height - size.top - size.bottom
-	const unit = app.vocabApi.termdbConfig?.queries?.geneExpression?.unit || 'value'
 	const yLabel = logged ? `${link.gene} expression, log2(${unit} + 1)` : `${link.gene} expression`
 	const svg = holder
 		.append('svg')

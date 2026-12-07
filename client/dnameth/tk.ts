@@ -622,7 +622,8 @@ export function startSiteShares(data: {
 	samples: Pick<MethylationLocusSample, 'isoformValues'>[]
 }): { sites: { pos: number; isoforms: string[] }[]; shares: (number | null)[][] } | undefined {
 	const ids = data.expressedIsoforms || []
-	const tss = new Map((data.isoforms || []).map(g => [g.isoform, g.strand == '-' ? g.stop : g.start]))
+	// 0-based; the models are end-exclusive, so a minus-strand isoform starts at stop - 1
+	const tss = new Map((data.isoforms || []).map(g => [g.isoform, g.strand == '-' ? g.stop - 1 : g.start]))
 	const sites: { pos: number; last: number; members: number[] }[] = []
 	for (const k of ids.map((_, k) => k).sort((a, b) => (tss.get(ids[a]) ?? 0) - (tss.get(ids[b]) ?? 0))) {
 		const p = tss.get(ids[k])
