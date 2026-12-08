@@ -27,7 +27,7 @@ export class ScatterViewModel extends ScatterViewModelBase {
 		chart.mainG.selectAll('.sjpp-scatter-labels-g').remove()
 		if (chart.labels?.length && !chart.src)
 			this.renderPlotLabels(
-				chart.mainG.insert('g', '.sjpp-scatter-cover').attr('class', 'sjpp-scatter-labels-g'),
+				chart.serie.append('g').attr('class', 'sjpp-scatter-labels-g'),
 				chart.labels.map(l => ({ text: l.text, x: chart.xAxisScale(l.x), y: chart.yAxisScale(l.y) })),
 				chart.xAxisScale.range().sort((a, b) => a - b)
 			)
