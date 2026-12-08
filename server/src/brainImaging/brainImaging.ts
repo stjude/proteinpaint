@@ -1,12 +1,13 @@
 import fs from 'fs'
 import path from 'path'
 import serverconfig from '#src/serverconfig.js'
-import type { QualTW, BrainImagingRequest, BrainImagingResponse, FilesByCategory } from '#types'
+import type { QualTW, BrainImagingRequest, BrainImagingResponse, FilesByCategory, NIdataLateralityCounts } from '#types'
 import { filterSampleNamesByAccess, get_active_groupset } from '#src/termdb.sql.js'
 import { getImagingSampleData } from './brainImagingSamples.ts'
 import { isNumericTerm } from '#shared'
 import { getColors } from '#shared'
 import { run_python } from '@sjcrh/proteinpaint-python'
+import { hsl } from 'd3-color'
 
 /*
 given one or more samples, map the sample(s) to brain template and return the image
@@ -59,6 +60,13 @@ async function getBrainImage(query: BrainImagingRequest, genomes: any, plane: st
 	// else: no ds-supplied checker, allow access
 	const ref = q.references[query.refKey]
 	if (!ref) throw 'invalid refKey'
+	/* mirror mode, when the cutoff is given: the right-sided lateralized tumors are mirrored onto the left
+	side, and the tumors that are not lateralized are left out unless includeNonLateralized is set */
+	const mirrorCutoff = query.mirrorCutoff == undefined ? undefined : Number(query.mirrorCutoff)
+	if (mirrorCutoff != undefined) {
+		if (!ref.laterality?.bySample) throw 'the mirror option is not available for this template'
+		if (!(mirrorCutoff > 50 && mirrorCutoff <= 100)) throw 'mirrorCutoff must be above 50, up to 100'
+	}
 	if (ref.referenceFile && ref.samples) {
 		const refFile = path.join(serverconfig.tpmasterdir, ref.referenceFile)
 		const dirPath = path.join(serverconfig.tpmasterdir, ref.samples)
@@ -118,6 +126,9 @@ async function getBrainImage(query: BrainImagingRequest, genomes: any, plane: st
 			}
 		*/
 		const divideByCat: { [key: string]: FilesByCategory } = {}
+		/* mirror mode: per divide-by category, the number of samples that are not lateralized. they are
+		left out, or with includeNonLateralized rendered as they are */
+		const notLateralizedNum: { [key: string]: number } = {}
 		const uniqueOverlayTwCats = new Set()
 		for (const sampleName of selectedSampleNames) {
 			const sampleId = ds.cohort.termdb.q.sampleName2id(sampleName)
@@ -126,6 +137,13 @@ async function getBrainImage(query: BrainImagingRequest, genomes: any, plane: st
 			sampleData is undefined for a sample with no value for any of the terms */
 			const sampleData = data.samples[sampleId]
 			const samplePath = path.join(dirPath, sampleName) + '.nii'
+			// mirror mode: the side of a lateralized tumor
+			let side: 'left' | 'right' | undefined
+			if (mirrorCutoff != undefined) {
+				const counts = ref.laterality.bySample.get(sampleName)
+				if (!counts) throw `no laterality data for ${sampleName}`
+				side = getLateralSide(counts, mirrorCutoff)
+			}
 			// divide-by: a multi-member sample is rendered in each of its groups
 			let divideCategories = ['default']
 			let overlayCategory = 'default'
@@ -151,13 +169,19 @@ async function getBrainImage(query: BrainImagingRequest, genomes: any, plane: st
 				if (!divideByCat[divideCategory]) divideByCat[divideCategory] = {}
 
 				if (!query.legendFilter?.includes(overlayCategory)) {
+					if (mirrorCutoff != undefined && !side) {
+						notLateralizedNum[divideCategory] = (notLateralizedNum[divideCategory] || 0) + 1
+						if (!query.includeNonLateralized) continue
+					}
 					if (!divideByCat[divideCategory][overlayCategory]) {
 						divideByCat[divideCategory][overlayCategory] = {
 							samples: [],
 							color: overlayTW && overlayCat ? getCategoryColor(overlayTW, overlayCat, data) : undefined
 						}
 					}
-					divideByCat[divideCategory][overlayCategory].samples.push(samplePath)
+					const overlay = divideByCat[divideCategory][overlayCategory]
+					overlay.samples.push(samplePath)
+					if (side == 'right') (overlay.mirrored ||= []).push(samplePath)
 				}
 			}
 		}
@@ -165,33 +189,47 @@ async function getBrainImage(query: BrainImagingRequest, genomes: any, plane: st
 		if (!Object.keys(divideByCat).length) throw 'no selected samples have data for the divide-by or overlay term'
 
 		const k2c = getColors(uniqueOverlayTwCats.size)
-		const lengths: number[] = []
+		let sampleNum = 0
 		for (const dcategory in divideByCat) {
 			for (const category in divideByCat[dcategory]) {
 				const overlayCat = divideByCat[dcategory][category]
-				const samples = overlayCat.samples
-				lengths.push(samples.length)
+				sampleNum += overlayCat.samples.length
 				if (!overlayCat.color) overlayCat.color = category == 'default' ? 'red' : k2c(category)
+				overlayCat.color = getLayerColor(overlayCat.color)
 			}
 		}
-		// Find the length of each array and determine the maximum length
-		const maxLength = Math.max(...lengths)
+		if (mirrorCutoff != undefined && !sampleNum)
+			throw `none of the selected tumors has at least ${mirrorCutoff}% of its voxels on one side`
+		const percentScale = !!query.percentScale
+		const largestGroupNum = setScaleMax(divideByCat, percentScale)
 
 		const brainImageDict = {}
 		const legend = {}
 		for (const dcategory in divideByCat) {
 			let catNum = 0
+			let mirroredNum = 0
 			const filesByCat = divideByCat[dcategory]
 			for (const category in filesByCat) {
 				if (filesByCat[category].samples.length < 1) continue
 				catNum += filesByCat[category].samples.length
-				if (!legend[category]) legend[category] = { color: filesByCat[category].color, maxLength }
+				mirroredNum += filesByCat[category].mirrored?.length || 0
+				if (!legend[category])
+					legend[category] = {
+						...getLegendItem(filesByCat[category].color, largestGroupNum, percentScale),
+						lowOpacity: category == 'default' ? undefined : LAYER_OPACITY[0]
+					}
 			}
+			// mirror mode: a divide-by category of which no sample is lateralized is not shown
+			if (mirrorCutoff != undefined && !catNum && notLateralizedNum[dcategory]) continue
 			const arg = {
 				refFile,
 				plane,
 				index,
-				maxLength,
+				/* mirror mode: the right half of the template is not drawn, to show that the tumors are mirrored
+				to the left. tumor voxels on the right are still drawn: the few of a lateralized tumor past the
+				midline, and those of the tumors that are not lateralized, when included */
+				hideRight: mirrorCutoff != undefined,
+				layerOpacity: LAYER_OPACITY,
 				filesByCat: JSON.stringify(filesByCat)
 			}
 			let url: string | undefined
@@ -202,13 +240,18 @@ async function getBrainImage(query: BrainImagingRequest, genomes: any, plane: st
 				throw new Error(errmsg)
 			}
 			brainImageDict[dcategory] = { url, catNum }
+			if (mirrorCutoff != undefined)
+				brainImageDict[dcategory].mirror = {
+					mirroredNum,
+					notLateralizedNum: notLateralizedNum[dcategory] || 0,
+					notLateralizedShown: !!query.includeNonLateralized
+				}
 		}
 
 		if (query.legendFilter) {
 			for (const cat of query.legendFilter) {
 				legend[cat] = {
-					color: 'white',
-					maxLength,
+					...getLegendItem('white', largestGroupNum, percentScale),
 					crossedOut: true
 				}
 			}
@@ -217,6 +260,52 @@ async function getBrainImage(query: BrainImagingRequest, genomes: any, plane: st
 	} else {
 		throw 'no reference or sample files'
 	}
+}
+
+/* sets scaleMax of each group of samples that is drawn as a layer, which is an overlay category of a
+divide-by category: the number of overlapping samples that gets the full color.
+- percentScale: the number of samples of the group, so every group runs from 0 to 100% of its own samples
+- otherwise: the number of samples of the largest group, so a color is the same number of samples in
+  every divide-by and overlay category
+returns the number of samples of the largest group */
+export function setScaleMax(divideByCat: { [key: string]: FilesByCategory }, percentScale: boolean): number {
+	const groups = Object.values(divideByCat).flatMap(filesByCat => Object.values(filesByCat))
+	const largest = Math.max(0, ...groups.map(group => group.samples.length))
+	for (const group of groups) group.scaleMax = percentScale ? group.samples.length : largest
+	return largest
+}
+
+/* opacity of the image layer of an overlay category, at the bottom and at the top of its color scale: the
+layer runs from a see-through to a solid layer of the color, so that it keeps its hue and does not cover
+the layers under it. without an overlay term, the one layer runs from white to the color instead */
+const LAYER_OPACITY = [0.15, 0.9]
+
+// lightness (0 to 1) above which a category color is darkened; the colors of getColors() are below it
+const LIGHT_COLOR_MIN = 0.65
+
+/* the color to draw a category in. a category color may be a light one that suits a bar chart, such as
+pink or lightblue, which is hardly visible over the light grey of the brain. such a color is darkened to
+medium lightness, keeping its hue and saturation.
+the color is returned as hex (#rrggbb), since plotBrainImaging.py does not read every css format, such as
+rgb(1,2,3). a value that is not a color is returned as it is */
+export function getLayerColor(color: string): string {
+	const c = hsl(color)
+	if (!c.displayable()) return color
+	if (c.l > LIGHT_COLOR_MIN) c.l = 0.5
+	return c.formatHex()
+}
+
+function getLegendItem(color: string, scaleMax: number, percentScale: boolean) {
+	return percentScale ? { color, maxLength: 100, percent: true } : { color, maxLength: scaleMax }
+}
+
+/* the side of a lateralized tumor: the side with at least cutoff percent of the tumor voxels.
+undefined when neither side has that many. the cutoff is above 50, so that at most one side can have
+that many */
+export function getLateralSide(counts: NIdataLateralityCounts, cutoff: number): 'left' | 'right' | undefined {
+	if (!counts.voxels) return
+	if (counts.left * 100 >= cutoff * counts.voxels) return 'left'
+	if (counts.right * 100 >= cutoff * counts.voxels) return 'right'
 }
 
 /* the category key(s) and label(s) of a sample's value for a divide-by or overlay term.
