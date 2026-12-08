@@ -258,6 +258,52 @@ export class ScatterViewModelBase {
 		}
 	}
 
+	/** names on the plot (e.g. of the cell groups, when the cells are colored by a pathway), with a white
+	outline so that they read on the cells. labels[]: x and y in the coordinates of g.
+	A long name is set on two lines. xRange: when given, the left and right end of the plot area in g; a
+	name that would cross an end is moved inside, as the plot area clips what is drawn outside it */
+	renderPlotLabels(g, labels: { text: string; x: number; y: number }[], xRange?: [number, number]) {
+		const lineHeight = 14
+		for (const label of labels) {
+			// two lines for a name of more than 16 characters, broken at the space nearest its middle
+			const spaces = [...label.text.matchAll(/ /g)].map(m => m.index!)
+			const mid = label.text.length / 2
+			const at = label.text.length > 16 && spaces.sort((a, b) => Math.abs(a - mid) - Math.abs(b - mid))[0]
+			const lines = at ? [label.text.slice(0, at), label.text.slice(at + 1)] : [label.text]
+			const text = g
+				.append('text')
+				.attr('class', 'sjpp-scatter-img-label')
+				.attr('x', label.x)
+				// the lines are centered on y
+				.attr('y', label.y - ((lines.length - 1) * lineHeight) / 2)
+				.attr('text-anchor', 'middle')
+				.attr('dominant-baseline', 'central')
+				.attr('font-size', '13px')
+				.attr('font-weight', 600)
+				.attr('fill', '#111')
+				.attr('stroke', '#fff')
+				.attr('stroke-width', 3)
+				.attr('stroke-linejoin', 'round')
+				.attr('paint-order', 'stroke')
+				.style('pointer-events', 'none')
+			lines.forEach((line, i) =>
+				text
+					.append('tspan')
+					.attr('x', label.x)
+					.attr('dy', i ? lineHeight : 0)
+					.text(line)
+			)
+			if (!xRange) continue
+			const box = text.node().getBBox()
+			const shift = Math.max(xRange[0] - box.x, 0) || Math.min(xRange[1] - (box.x + box.width), 0)
+			if (shift)
+				text
+					.attr('x', label.x + shift)
+					.selectAll('tspan')
+					.attr('x', label.x + shift)
+		}
+	}
+
 	renderSerie(chart, removePrevious) {
 		const duration = this.scatter.settings.duration
 		if (this.canvas) this.canvas.remove()

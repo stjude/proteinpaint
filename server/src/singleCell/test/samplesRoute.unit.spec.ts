@@ -3,6 +3,7 @@ import fs from 'fs/promises'
 import os from 'os'
 import path from 'path'
 import { validate_query_singleCell } from '../samplesRoute.ts'
+import { mayAllowLRPathwayValues } from '../lrPathwayColumns.ts'
 import serverconfig from '#src/serverconfig.js'
 
 /**
@@ -201,6 +202,144 @@ tape('validate_query_singleCell: native sample list includes plot and image-only
 			[...ds.queries.singleCell.samples.sampleMappingCache.sampleIntIds].sort(),
 			[1, 2, 3, 4],
 			'should register plot, spatial, and sequence samples in the sample mapping cache'
+		)
+	} finally {
+		serverconfig.tpmasterdir = oldTpMasterDir
+		await fs.rm(tmpdir, { recursive: true, force: true })
+	}
+
+	test.end()
+})
+
+tape('validate_query_singleCell: a meta result with a ligand-receptor summary is listed once', async test => {
+	const oldTpMasterDir = serverconfig.tpmasterdir
+	const tmpdir = await fs.mkdtemp(path.join(os.tmpdir(), 'pp-sc-meta-lr-'))
+	serverconfig.tpmasterdir = tmpdir
+
+	try {
+		await fs.mkdir(path.join(tmpdir, 'meta'))
+		await fs.mkdir(path.join(tmpdir, 'lr', 'samples'), { recursive: true })
+		await fs.writeFile(path.join(tmpdir, 'meta', 'combined.tsv'), 'cell\tsample\tx\ty\tlineage\nc1\tS1\t1\t2\tB\n')
+		await fs.writeFile(
+			path.join(tmpdir, 'lr', 'interactions.tsv'),
+			'interaction\tname\tligandGenes\treceptorGenes\tpathway\tannotation\tevidence\tcofactors\n' +
+				'MIF_CD74_CD44\tMIF - (CD74+CD44)\tMIF\tCD74,CD44\tMIF\tSecreted Signaling\tPMID: 1\t\n'
+		)
+		await fs.writeFile(
+			path.join(tmpdir, 'lr', 'groups.tsv'),
+			'sample\tgroup\tparent\tcells\nS1\tB\t\t50\nS1\tT\t\t40\ncombined\tB\t\t50\ncombined\tT\t\t40\n'
+		)
+		await fs.writeFile(
+			path.join(tmpdir, 'lr', 'samples', 'S1.tsv'),
+			'source\ttarget\tinteraction\tprob\tpval\nB\tT\tMIF_CD74_CD44\t0.02\t0\n'
+		)
+		// the summary of the meta result: sample counts in place of a p-value
+		await fs.writeFile(
+			path.join(tmpdir, 'lr', 'samples', 'combined.tsv'),
+			'source\ttarget\tinteraction\tprob\tsamples\tsamplesAnalysed\nB\tT\tMIF_CD74_CD44\t0.02\t1\t1\n'
+		)
+		const ds = {
+			label: 'test',
+			queries: {
+				singleCell: {
+					samples: {},
+					data: {
+						// required for a plot with a cell type column
+						addCellTypeFractionTerms: () => {},
+						plots: [
+							{
+								name: 'combined',
+								isMetaResult: true,
+								folder: 'meta',
+								fileSuffix: '.tsv',
+								// the sample column comes first, and is not the cell type column
+								colorColumns: [
+									{ name: 'Sample', index: 1 },
+									{ name: 'Lineage', index: 4 }
+								],
+								cellTypeColumn: { index: 4 },
+								cellType2label: new Map([['B', 'B cells']]),
+								coordsColumns: { x: 2, y: 3 }
+							}
+						]
+					},
+					LR: {
+						method: 'CellChat',
+						interactionFile: 'lr/interactions.tsv',
+						groupFile: 'lr/groups.tsv',
+						folder: 'lr/samples',
+						fileSuffix: '.tsv',
+						// the plot gets pathway columns
+						getCellGroup: row => row[4]
+					}
+				}
+			},
+			cohort: { termdb: { q: { sampleName2id: name => (name == 'S1' ? 1 : undefined) } } }
+		} as any
+
+		await validate_query_singleCell(ds, {})
+		const re = await ds.queries.singleCell.samples.get({})
+		test.deepEqual(re.samples.map(s => s.sample).sort(), ['S1', 'combined'], 'should list the meta result once')
+		test.equal(
+			re.samples.find(s => s.sample == 'combined').isMetaResult,
+			true,
+			'should keep the meta result flagged as a meta result'
+		)
+		test.deepEqual(
+			[...ds.queries.singleCell.samples.sampleMappingCache.sampleIntIds],
+			[1],
+			'should register only the cohort sample, and no undefined id'
+		)
+
+		test.deepEqual(
+			ds.queries.singleCell.terms.filter(t => t.isCellTypeColumn).map(t => t.name),
+			['Lineage'],
+			'should mark the term of the cell type column of the plot, and not the first column that is not numeric'
+		)
+
+		// a pathway column is served only to a request that may read the ligand-receptor results
+		const pathwayColumn = { combined: 'MIF, % of signaling sent or received' }
+		const getPathway = (query: any) =>
+			ds.queries.singleCell.data.get({
+				sample: { sID: 'combined' },
+				plots: ['combined'],
+				colorBy: pathwayColumn,
+				...query
+			})
+		try {
+			await getPathway({})
+			test.fail('should refuse a pathway column to a request that was not checked')
+		} catch (e: any) {
+			test.equal(
+				e.message,
+				'The cell-cell communication values are not available to this request',
+				'should refuse a pathway column to a request that was not checked'
+			)
+		}
+		const req = { query: { __protected__: {} } }
+		await mayAllowLRPathwayValues(req, ds, async () => true)
+		test.equal(
+			(await getPathway(req.query)).plots[0].noExpCells[0].category,
+			'100.00',
+			'should serve it to a request that may read the results'
+		)
+		test.ok(
+			(await ds.queries.singleCell.data.get({ sample: { sID: 'combined' }, plots: ['combined'] })).plots[0].noExpCells
+				.length,
+			'should serve the other columns of the plot as before'
+		)
+
+		// the summary is offered for the meta result, except on a dataset that decides per request which samples
+		// may be read: termdb/singleCell/LR refuses it there
+		const plotsOf = async (sID: string) =>
+			(
+				await ds.queries.singleCell.data.get({ sample: { sID }, plots: ['combined'], checkPlotAvailability: true })
+			).plots.map(p => p.name)
+		test.ok((await plotsOf('combined')).includes('ligandReceptor'), 'should offer the summary of the meta result')
+		ds.cohort.termdb.getAdditionalFilter = () => undefined
+		test.notOk(
+			(await plotsOf('combined')).includes('ligandReceptor'),
+			'should not offer the summary on a dataset that limits the samples of a request'
 		)
 	} finally {
 		serverconfig.tpmasterdir = oldTpMasterDir

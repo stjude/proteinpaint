@@ -30,7 +30,8 @@ import { resolveSampleMapping } from '#src/termdb.matrix.js'
 import { SingleCellMetaCache } from './SingleCellMetaCache.ts'
 import { run_python } from '@sjcrh/proteinpaint-python'
 import { validatePseudobulk } from './validatePseudobulk.ts'
-import { validateLR } from './validateLR.ts'
+import { validateLR, isLRSummaryWithheld } from './validateLR.ts'
+import { addLRPathwayColumns, assertLRPathwayValuesAllowed } from './lrPathwayColumns.ts'
 import type { ReqQueryAddons } from '#routes/types.js'
 import initBinConfig from '#shared/termdb.initbinconfig.js'
 
@@ -115,7 +116,11 @@ export async function validate_query_singleCell(ds: any, _genome: any): Promise<
 	validateDataPlots(q.data, !hasDsSamplesGetter || !hasDsDataGetter)
 
 	// before validateSamples(), which lists the samples with a ligand-receptor result among the samples
-	if (q.LR) await validateLR(ds)
+	if (q.LR) {
+		await validateLR(ds)
+		// before colorColumn2terms(), so that the pathway columns of the meta result plots become terms
+		addLRPathwayColumns(ds)
+	}
 
 	if (!hasDsSamplesGetter) await validateSamples(q, ds) // added q.samples.get()
 
@@ -280,6 +285,9 @@ async function validateSamples(q: SingleCellQuery, ds: any): Promise<void> {
 	// samples with a ligand-receptor result, which may have no plot file; validateLR() has checked their names
 	for (const sampleName of q.LR?.sample2groups?.keys() || []) {
 		const sid = ds.cohort.termdb.q.sampleName2id(sampleName)
+		// a meta result with a summary (validateLR() allows its name) is not a cohort sample: it has no id,
+		// and it is already in samples, by its name and flagged isMetaResult
+		if (sid === undefined) continue
 		if (samples.get(sid) === undefined) samples.set(sid, { sample: sampleName })
 		metaCache.registerCohortSample(sampleName, sid)
 	}
@@ -432,6 +440,10 @@ function validateDataNative(D: SingleCellData, ds: any): void {
 			 * to avoid work around logic like this.*/
 			const checkColorBy = typeof q.colorBy == 'string' ? q.colorBy : q.colorBy?.[plot.name]
 			const colorColumn = plot.colorColumns.find(c => c.name == checkColorBy) || plot.colorColumns[0]
+			// a pathway column is served under the access rule of the ligand-receptor results it is made from
+			if (colorColumn?.lrPathway) assertLRPathwayValuesAllowed(q)
+			// a computed column (not in the file) may have to load its data first
+			if (colorColumn?.prepare) await colorColumn.prepare()
 
 			const expCells: Cell[] = []
 			const noExpCells: Cell[] = []
@@ -440,10 +452,14 @@ function validateDataNative(D: SingleCellData, ds: any): void {
 				const cellId = l[0],
 					x = Number(l[plot.coordsColumns.x]),
 					y = Number(l[plot.coordsColumns.y])
-				const category = l[colorColumn?.index] || ''
+				const category = (colorColumn?.getValue ? colorColumn.getValue(l) : l[colorColumn?.index]) || ''
 				if (!cellId) throw new Error('cell id missing')
 				if (!Number.isFinite(x) || !Number.isFinite(y)) throw new Error('x/y not number')
 				const cell: Cell = { cellId, x, y, category }
+				// the name of the cell's group, to draw on the plot (e.g. for a pathway column). The plots route
+				// places each name at the median of the cells it plots
+				const label = colorColumn?.labelOf?.(l)
+				if (label !== undefined) cell.label = label
 
 				if (checkGeneExpMap) {
 					if (geneExpMap[cellId] !== undefined) {
@@ -528,7 +544,9 @@ async function getAvailablePlots(
 			// image doesn't exist for this sample.
 		}
 	}
-	if (ds.queries.singleCell?.LR?.sample2groups?.has(sampleId)) plots.push({ name: SINGLECELL_LR_PLOT_NAME })
+	// not offered for a meta result when termdb/singleCell/LR would refuse its summary
+	if (ds.queries.singleCell?.LR?.sample2groups?.has(sampleId) && !isLRSummaryWithheld(ds, sampleId))
+		plots.push({ name: SINGLECELL_LR_PLOT_NAME })
 	return { plots }
 }
 
@@ -590,6 +608,11 @@ function colorColumn2terms(plots: SingleCellPlot[], ds: any): void {
 			const baseValues = c.colorMap ? Object.keys(c.colorMap) : []
 			const base = {
 				name: c.name,
+				// of a pathway column from the ligand-receptor results, for the pathway controls of the plot
+				...(c.lrPathway ? { lrPathway: c.lrPathway } : {}),
+				// the column of the cell type annotations of the plot (plot.cellTypeColumn). Other columns that are
+				// not numeric (e.g. the sample) are terms of the same type, so the type does not tell them apart
+				...(plot.cellTypeColumn && c.index === plot.cellTypeColumn.index ? { isCellTypeColumn: true } : {}),
 				isleaf: true,
 				/** Note, term may apply to multiple plots.
 				 * The plot denotes the data file defined in the ds file,

@@ -70,7 +70,9 @@ export async function getSingleCellCellValues(q: any, tw: any, ds: any): Promise
 	const data = await ds.queries.singleCell.data.get({
 		sample: tw.term.sample,
 		plots: [tw.term.plot],
-		colorBy: { [tw.term.plot]: tw.term.name }
+		colorBy: { [tw.term.plot]: tw.term.name },
+		// identifies the request, for a column with its own access rule (a pathway column)
+		...(q?.__protected__ ? { __protected__: q.__protected__ } : {})
 	})
 	const isNumeric = scNumericTypes.has(tw.term.type)
 	for (const cell of data.plots[0].noExpCells) {

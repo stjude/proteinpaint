@@ -59,6 +59,8 @@ export class ScatterView {
 
 		this.dom = {
 			controlsHolder,
+			// above the charts and outside mainDiv, whose children are the charts; filled by renderLRPathwayControls()
+			lrPathwayDiv: rightDiv.insert('div', ':first-child').style('display', 'none'),
 			toolsDiv: leftDiv.insert('div'),
 			errdiv,
 			loadingDiv: loadingDiv.attr('data-testid', 'sjpp-scatter-loading-div'),

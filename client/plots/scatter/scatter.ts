@@ -17,6 +17,7 @@ import { ScatterInteractivity, downloadImage } from './viewmodel/scatterInteract
 import { ScatterViewModel2DLarge } from './viewmodel/scatterViewModel2DLarge.js'
 import { ScatterViewModel3D } from './viewmodel/scatterViewModel3D.js'
 import { ScatterView } from './view/scatterView.js'
+import { renderLRPathwayControls } from './view/lrPathwayControls.ts'
 import type { ScatterChart } from './scatterTypes'
 
 export class Scatter extends PlotBase implements RxComponent {
@@ -116,6 +117,8 @@ export class Scatter extends PlotBase implements RxComponent {
 			// colorColumn plots hide the termdb controls (color is driven by a data column); the one
 			// exception is a per-sample bySample plot, which keeps the settings menu and download button
 			if (!this.config.colorColumn || this.config.bySample) await this.setControls()
+			// pathway controls of a single-cell meta result plot; hidden for every other plot
+			renderLRPathwayControls(this)
 		}
 		if (!this.model.charts?.length) {
 			this.toggleLoadingDiv('none')
@@ -213,7 +216,46 @@ export class Scatter extends PlotBase implements RxComponent {
 		// server-rendered single-cell plot: no HTML canvas to composite, so return the server image's
 		// source (the <image> href) directly rather than calling toDataURL() on a non-canvas node
 		if (canvasNode instanceof SVGImageElement) {
-			return canvasNode.href?.baseVal || canvasNode.getAttribute('href') || canvasNode.getAttribute('xlink:href') || ''
+			const href =
+				canvasNode.href?.baseVal || canvasNode.getAttribute('href') || canvasNode.getAttribute('xlink:href') || ''
+			// names drawn over the image (renderPlotLabels(), e.g. of the cell groups) are svg text beside it,
+			// and not part of the server image: draw them onto a copy of the image
+			const labels = [...(canvasNode.parentNode?.querySelectorAll('text.sjpp-scatter-img-label') || [])]
+			if (!href || !labels.length) return href
+			const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+				const i = new Image()
+				i.onload = () => resolve(i)
+				i.onerror = reject
+				i.src = href
+			})
+			const out = document.createElement('canvas')
+			out.width = img.naturalWidth
+			out.height = img.naturalHeight
+			const ctx = out.getContext('2d')!
+			ctx.drawImage(img, 0, 0)
+			// the image may have more pixels than its size on screen (device pixel ratio); the names are placed
+			// in screen coordinates
+			const scale = img.naturalWidth / (Number(canvasNode.getAttribute('width')) || img.naturalWidth)
+			ctx.scale(scale, scale)
+			ctx.textAlign = 'center'
+			ctx.textBaseline = 'middle'
+			ctx.lineJoin = 'round'
+			for (const text of labels) {
+				const style = window.getComputedStyle(text)
+				ctx.font = `${style.fontWeight} ${style.fontSize} ${style.fontFamily}`
+				ctx.strokeStyle = text.getAttribute('stroke') || '#fff'
+				ctx.lineWidth = Number(text.getAttribute('stroke-width')) || 3
+				ctx.fillStyle = text.getAttribute('fill') || '#111'
+				const x = Number(text.getAttribute('x'))
+				let y = Number(text.getAttribute('y'))
+				// one tspan per line, the second and later ones with the line height as dy
+				for (const line of text.querySelectorAll('tspan')) {
+					y += Number(line.getAttribute('dy')) || 0
+					ctx.strokeText(line.textContent || '', x, y)
+					ctx.fillText(line.textContent || '', x, y)
+				}
+			}
+			return out.toDataURL('image/png')
 		}
 
 		const canvas = canvasNode as HTMLCanvasElement

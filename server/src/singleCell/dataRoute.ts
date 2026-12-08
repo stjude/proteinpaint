@@ -1,6 +1,7 @@
 import { validGenomeDs, validBoolean, validString } from '#routes/common.ts'
 import type { RoutePayload, TermdbSingleCellDataRequest, TermdbSingleCellDataResponse, RouteApi } from '#types'
 import { genomes } from '#src/initGenomesDs.js'
+import { mayAllowLRPathwayValues } from './lrPathwayColumns.ts'
 
 export const payload: RoutePayload = {
 	// a getter so that the loaded genomes are checked when augen sets up the route, not when this module
@@ -72,6 +73,8 @@ function init({ genomes }) {
 				/** data.get() not defined in ds file, defined in
 				 * ppgdc gdc/queries.js for gdc. For native ds,
 				 * validateDataNative() in samplesRoute.ts */
+				// whether this request may be given the values of pathway columns, should it ask for one
+				await mayAllowLRPathwayValues(req, ds)
 				result = await ds.queries.singleCell.data.get(q)
 			}
 		} catch (e: any) {

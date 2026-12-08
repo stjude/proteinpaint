@@ -45,6 +45,50 @@ export const ITEM_SEPARATOR = '|'
 /** the most rows that readHDF5.py reads in a call */
 const MAX_ROWS_PER_READ = 1000
 
+/** checks the sample columns of a matrix file: each is a sample of the group file, and none is a meta result.
+A meta result has no sample id, so the terms of the matrix would give its values under the id undefined; its
+result is a summary without matrix values */
+export function checkMatrixSamples(
+	featureType: string,
+	samples: string[],
+	sample2groups: Map<string, unknown>,
+	metaIds: Set<string>
+): void {
+	for (const sample of samples) {
+		if (!sample2groups.has(sample))
+			throw new Error(`singleCell.LR.matrix.${featureType}: sample ${sample} is not in the group file`)
+		if (metaIds.has(sample))
+			throw new Error(
+				`singleCell.LR.matrix.${featureType}: sample ${sample} is a meta result, which has no matrix values`
+			)
+	}
+}
+
+/** the ids of the meta results of the single-cell data (e.g. the plot of the cells of all samples). A meta result is
+not a sample of the dataset; its ligand-receptor result is a summary over the samples */
+export function getMetaResultIds(ds: any): Set<string> {
+	return new Set<string>(
+		(ds.queries?.singleCell?.data?.plots || [])
+			.filter((p: any) => p.isMetaResult)
+			.map((p: any) => p.sampleId || p.name.replace(/\s/g, '_'))
+	)
+}
+
+/** whether the ligand-receptor summary of a meta result is withheld from every request of the dataset.
+The summary is made from all samples. A dataset that decides per request which samples may be read
+(termdb.canGetSingleSampleData() or getAdditionalFilter()) cannot serve it: there is no single sample to check,
+and a request that may read only some samples would get values made from the others too.
+Such a dataset does not offer the summary (the plots of a sample) and refuses a request for it (termdb/singleCell/LR) */
+export function isLRSummaryWithheld(ds: any, sample: string): boolean {
+	return limitsSamplesPerRequest(ds) && getMetaResultIds(ds).has(sample)
+}
+
+/** whether the dataset decides per request which samples may be read */
+export function limitsSamplesPerRequest(ds: any): boolean {
+	const tdb = ds.cohort?.termdb
+	return !!(tdb?.canGetSingleSampleData || tdb?.getAdditionalFilter)
+}
+
 export async function validateLR(ds: any): Promise<void> {
 	const LR: SingleCellLR = ds.queries.singleCell.LR
 	if (typeof LR != 'object' || !LR) throw new Error('singleCell.LR is not object')
@@ -58,8 +102,11 @@ export async function validateLR(ds: any): Promise<void> {
 	LR.interactions = parseInteractions(await readTsv(LR.interactionFile, 'interactionFile'))
 
 	const { sample2groups, group2parent } = parseGroups(await readTsv(LR.groupFile, 'groupFile'))
+	// a meta result of the single-cell data (e.g. the combined UMAP of all samples) is not a sample of the
+	// dataset, and may have a summary over the samples as its result
+	const metaIds = getMetaResultIds(ds)
 	for (const sample of sample2groups.keys()) {
-		if (ds.cohort.termdb.q.sampleName2id(sample) === undefined)
+		if (!metaIds.has(sample) && ds.cohort.termdb.q.sampleName2id(sample) === undefined)
 			throw new Error(`singleCell.LR.groupFile: unknown sample ${sample}`)
 		try {
 			await file_is_readable(sampleFile(LR, sample))
@@ -82,11 +129,8 @@ export async function validateLR(ds: any): Promise<void> {
 			throw new Error(`singleCell.LR.matrix.${featureType}: file is not readable: ${file}`)
 		}
 		const samples = await getH5samples(fullpath)
-		for (const sample of samples) {
-			if (!sample2groups.has(sample))
-				throw new Error(`singleCell.LR.matrix.${featureType}: sample ${sample} is not in the group file`)
-			matrixSampleIds.add(ds.cohort.termdb.q.sampleName2id(sample))
-		}
+		checkMatrixSamples(featureType, samples, sample2groups, metaIds)
+		for (const sample of samples) matrixSampleIds.add(ds.cohort.termdb.q.sampleName2id(sample))
 		const items = await getH5samples(fullpath, 'item')
 		checkMatrixItems(featureType as LRFeatureType, items, group2parent, LR.interactions!)
 		LR.matrixInfo[featureType as LRFeatureType] = {
@@ -114,7 +158,18 @@ export async function validateLR(ds: any): Promise<void> {
 		const groups = typeof sample == 'string' ? sample2groups.get(sample) : undefined
 		if (!groups) return null
 		const text = await read_file(sampleFile(LR, sample))
-		return parseSampleResult(text, groups, LR.interactions!, sample)
+		const result = parseSampleResult(text, groups, LR.interactions!, sample)
+		// a summary is only for a meta result, and a meta result only has a summary: a p-value is never
+		// shown for values that are not of the method, and a sample is never shown without its p-values
+		if (!!result.isSummary != metaIds.has(sample))
+			throw new Error(
+				`singleCell.LR result of ${sample}: ${
+					result.isSummary
+						? 'a summary, but not for a meta result'
+						: 'a meta result needs the summary columns, not pval'
+				}`
+			)
+		return result
 	}
 }
 
@@ -399,7 +454,9 @@ export function makeGroupLst(
 	})
 }
 
-/** the result file of a sample. Throws when the file does not agree with the group and interaction files */
+/** the result file of a sample. Throws when the file does not agree with the group and interaction files.
+A file with the columns samples and samplesAnalysed in place of pval is a summary over the samples of the
+cohort (see SingleCellLR.folder): its rows have no p-value, and the result has isSummary */
 export function parseSampleResult(
 	text: string,
 	groups: LRSampleGroup[],
@@ -408,7 +465,13 @@ export function parseSampleResult(
 ): SingleCellLRSampleData {
 	const where = `singleCell.LR result of ${sample}`
 	const tsv = parseTsv(text, where)
-	requireColumns(tsv.header, ['source', 'target', 'interaction', 'prob', 'pval'], where)
+	const isSummary = tsv.header.includes('samples') || tsv.header.includes('samplesAnalysed')
+	if (isSummary && tsv.header.includes('pval')) throw new Error(`${where}: a summary must not have a pval column`)
+	requireColumns(
+		tsv.header,
+		['source', 'target', 'interaction', 'prob', ...(isSummary ? ['samples', 'samplesAnalysed'] : ['pval'])],
+		where
+	)
 	const groupNames = new Set(groups.map(g => g.name))
 	const rows: LRSampleRow[] = []
 	// null prototype: keyed by interaction ids from a file
@@ -419,11 +482,22 @@ export function parseSampleResult(
 		const interaction = interactions.get(r.interaction)
 		if (!interaction) throw new Error(`${where}: unknown interaction ${r.interaction}`)
 		const prob = Number(r.prob)
-		const pval = Number(r.pval)
 		if (!(prob > 0) || !Number.isFinite(prob)) throw new Error(`${where}: prob is not a positive number`)
-		if (r.pval === '' || !(pval >= 0 && pval <= 1)) throw new Error(`${where}: pval is not between 0 and 1`)
 		used[r.interaction] = interaction
-		rows.push({ source: r.source, target: r.target, interaction: r.interaction, prob, pval })
+		const row: LRSampleRow = { source: r.source, target: r.target, interaction: r.interaction, prob }
+		if (isSummary) {
+			const samples = Number(r.samples)
+			const samplesAnalysed = Number(r.samplesAnalysed)
+			if (!Number.isInteger(samples) || !Number.isInteger(samplesAnalysed) || samples < 1 || samples > samplesAnalysed)
+				throw new Error(`${where}: samples and samplesAnalysed must be integers with 1 <= samples <= samplesAnalysed`)
+			row.samples = samples
+			row.samplesAnalysed = samplesAnalysed
+		} else {
+			const pval = Number(r.pval)
+			if (r.pval === '' || !(pval >= 0 && pval <= 1)) throw new Error(`${where}: pval is not between 0 and 1`)
+			row.pval = pval
+		}
+		rows.push(row)
 	}
-	return { groups, rows, interactions: used }
+	return { groups, rows, interactions: used, ...(isSummary ? { isSummary: true as const } : {}) }
 }

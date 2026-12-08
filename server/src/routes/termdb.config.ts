@@ -26,6 +26,7 @@ import {
 	SINGLECELL_NUMERIC_VALUE
 } from '#types'
 import type { Mds3, Mds3WithCohort } from '#types'
+import { getMetaResultIds } from '#src/singleCell/validateLR.ts'
 
 const payload: RoutePayload = {
 	init,
@@ -698,12 +699,15 @@ export function addNonDictionaryQueries(c, ds: Mds3, genome): void {
 		if (q.singleCell.LR) {
 			// what the plots need to label the results; no file paths
 			const LR = q.singleCell.LR
+			const metaIds = getMetaResultIds(ds)
 			q2.singleCell.LR = {
 				method: LR.method,
 				valueLabel: LR.valueLabel || 'Communication probability',
 				pvalueCutoff: LR.pvalueCutoff,
 				minCellsPerGroup: LR.minCellsPerGroup,
-				sampleCount: LR.sample2groups?.size || 0,
+				defaultPathway: LR.defaultPathway,
+				// the samples with a result; a meta result (a summary over the samples) is not one of them
+				sampleCount: [...(LR.sample2groups?.keys() || [])].filter(s => !metaIds.has(s)).length,
 				groups: LR.groupLst || [],
 				// the feature types that ligandReceptor terms can be made of; none without a matrix
 				featureTypes: Object.keys(LR.matrixInfo || {}),

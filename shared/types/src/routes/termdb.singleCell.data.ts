@@ -13,6 +13,9 @@ export type Cell = {
 	category: string
 	/** Gene expression data for this cell */
 	geneExp?: number
+	/** Name of the cell's group, to draw on the plot at the median position of the plotted cells that have it;
+	from a color column with labelOf() */
+	label?: string
 }
 
 export type Plot = {

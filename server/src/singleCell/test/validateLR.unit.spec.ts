@@ -5,6 +5,8 @@ import path from 'path'
 import serverconfig from '#src/serverconfig.js'
 import {
 	validateLR,
+	checkMatrixSamples,
+	isLRSummaryWithheld,
 	parseTsv,
 	parseInteractions,
 	parseGroups,
@@ -272,6 +274,33 @@ tape('parseSampleResult()', test => {
 	const one = parseSampleResult(s1Tsv.split('\n').slice(0, 2).join('\n'), groups, interactions, 'S1')
 	test.deepEqual(Object.keys(one.interactions), ['MIF_CD74_CD44'], 'should leave out the interactions without an entry')
 
+	// a summary over the samples: sample counts in place of a p-value
+	const sumHeader = 'source\ttarget\tinteraction\tprob\tsamples\tsamplesAnalysed\n'
+	const sum = parseSampleResult(sumHeader + 'B\tT\tCD99_CD99\t0.1\t3\t10', groups, interactions, 'S1')
+	test.equal(sum.isSummary, true, 'should flag a file with sample counts as a summary')
+	test.deepEqual(
+		sum.rows,
+		[{ source: 'B', target: 'T', interaction: 'CD99_CD99', prob: 0.1, samples: 3, samplesAnalysed: 10 }],
+		'should give the sample counts and no p-value for a summary'
+	)
+	test.equal(re.isSummary, undefined, 'should not flag the result of a sample as a summary')
+	test.throws(
+		() => parseSampleResult(sumHeader + 'B\tT\tCD99_CD99\t0.1\t11\t10', groups, interactions, 'S1'),
+		/samples <= samplesAnalysed/,
+		'should throw on more samples than were analysed'
+	)
+	test.throws(
+		() =>
+			parseSampleResult(
+				'source\ttarget\tinteraction\tprob\tpval\tsamples\tsamplesAnalysed\nB\tT\tCD99_CD99\t0.1\t0\t3\t10',
+				groups,
+				interactions,
+				'S1'
+			),
+		/must not have a pval column/,
+		'should throw on a summary with a p-value column'
+	)
+
 	const header = 'source\ttarget\tinteraction\tprob\tpval\n'
 	const bad: [string, string, string][] = [
 		['B\tM\tCD99_CD99\t0.1\t0', 'not a group of the sample', 'a group that the sample does not have'],
@@ -354,6 +383,28 @@ const lrTerm = (source, target, featureType, feature, more = {}) => ({
 	featureType,
 	feature,
 	...more
+})
+
+tape('checkMatrixSamples(): the sample columns of a matrix file', test => {
+	const sample2groups = new Map([['S1', []], ['S2', []], ['combined', []]]) // prettier-ignore
+	const metaIds = new Set(['combined'])
+	test.doesNotThrow(
+		() => checkMatrixSamples('pathway', ['S1', 'S2'], sample2groups, metaIds),
+		'should accept the samples of the group file'
+	)
+	throwsWith(
+		test,
+		() => checkMatrixSamples('pathway', ['S1', 'S3'], sample2groups, metaIds),
+		'singleCell.LR.matrix.pathway: sample S3 is not in the group file',
+		'should reject a sample that is not in the group file'
+	)
+	throwsWith(
+		test,
+		() => checkMatrixSamples('pathway', ['S1', 'combined'], sample2groups, metaIds),
+		'singleCell.LR.matrix.pathway: sample combined is a meta result',
+		'should reject a meta result, which has no sample id'
+	)
+	test.end()
 })
 
 tape('termMatrixItem(): the row that a term names', test => {
@@ -690,6 +741,26 @@ tape('termdb/singleCell/LR request checker and handler', async test => {
 		const denied = await request(q, async () => false)
 		test.equal(denied.status, 401, 'should respond with 401 when the request may not read sample data')
 		test.notOk(denied.sent.rows, 'should not send the result then')
+		// a meta result: its summary is served as the result of a sample, except on a dataset that decides per
+		// request which samples may be read
+		ds.queries.singleCell.data.plots = [{ name: 'combined', isMetaResult: true }]
+		test.equal(
+			isLRSummaryWithheld(ds, 'combined'),
+			false,
+			'should not withhold the summary on a dataset without a sample limit'
+		)
+		test.notOk((await request({ ...q, sample: 'combined' })).sent.error, 'should serve a meta result there')
+		for (const hook of ['canGetSingleSampleData', 'getAdditionalFilter']) {
+			ds.cohort.termdb[hook] = () => true
+			test.equal(isLRSummaryWithheld(ds, 'combined'), true, `should withhold the summary on a dataset with ${hook}()`)
+			test.equal(isLRSummaryWithheld(ds, 'S1'), false, 'should not withhold the result of a sample there')
+			const refused = await request({ ...q, sample: 'combined' })
+			test.equal(refused.sent.status, 403, 'should refuse a request for the summary there, and not ask to sign in')
+			test.notOk(refused.sent.rows, 'should not send the summary then')
+			test.equal((await request(q)).sent.rows?.length, 2, 'should still send the result of a sample there')
+			delete ds.cohort.termdb[hook]
+		}
+		ds.queries.singleCell.data.plots = []
 		test.equal(
 			(await request({ ...q, dslabel: 'B' })).sent.error,
 			'no ligand-receptor data on this dataset',

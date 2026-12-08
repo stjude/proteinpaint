@@ -24,6 +24,11 @@ import {
  * sender to a receiver. Beside the chord, a table lists the pairs; clicking
  * a ribbon or a row lists the interactions of the pair.
  *
+ * A meta result of the single-cell app (e.g. the UMAP of all samples) has a
+ * summary over the samples in place of a result (data.isSummary): its values
+ * are means over the samples and it has no p-value, so no p-value or
+ * significance is stated for it, and the samples behind each value are shown.
+ *
  * config.sample: { sID } the sample name, as the other plots of the
  * single-cell app. Opened from the single-cell app (a plot button) and from
  * sample view (a tile).
@@ -186,13 +191,22 @@ class LRChord extends PlotBase implements RxComponent {
 		const focus = groups.some(g => g.name == s.focus) ? s.focus : ''
 		const selected = pairs.find(p => p.source == s.pairSource && p.target == s.pairTarget)
 
-		this.renderControls({ level, measure: s.measure, pathway, annotation }, hasSubtypes, options, LR, sample)
+		this.renderControls(
+			{ level, measure: s.measure, pathway, annotation },
+			hasSubtypes,
+			options,
+			LR,
+			sample,
+			!!data.isSummary
+		)
 
 		// displayed before drawing, so that the drawing can be measured
 		this.dom.svg.style('display', pairs.length ? 'block' : 'none')
 		const chord = drawChord(this.dom.svg, { groups, pairs, measure: s.measure, radius: s.radius, labels: true })
 		const byName = new Map(groups.map(g => [g.name, g]))
-		const cutoff = LR.pvalueCutoff === undefined ? '' : ` (p < ${LR.pvalueCutoff})`
+		const isSummary = !!data.isSummary
+		// a summary has no p-value, so no cutoff is stated for it
+		const cutoff = isSummary || LR.pvalueCutoff === undefined ? '' : ` (p < ${LR.pvalueCutoff})`
 
 		// what stands out: the selected pair, else the ribbons of the focused group, else all
 		const stands = (p: ChordPair) => (selected ? p == selected : !focus || p.source == focus || p.target == focus)
@@ -209,7 +223,14 @@ class LRChord extends PlotBase implements RxComponent {
 			.attr('aria-label', (d: any) => `${byName.get(d.pair.source)!.label} to ${byName.get(d.pair.target)!.label}`)
 			.on('mouseover', (event: any, d: any) => {
 				chord.ribbons.attr('fill-opacity', (r: any) => (r == d ? 0.9 : FADED_OPACITY))
-				this.showPairTip(event, d.pair, byName, LR, cutoff)
+				this.showPairTip(
+					event,
+					d.pair,
+					byName,
+					LR,
+					isSummary ? 'Interactions listed' : `Significant interactions${cutoff}`,
+					isSummary
+				)
 			})
 			.on('mouseout', () => {
 				resetRibbons()
@@ -229,7 +250,7 @@ class LRChord extends PlotBase implements RxComponent {
 				chord.ribbons.attr('fill-opacity', (r: any) =>
 					r.pair.source == d.group.name || r.pair.target == d.group.name ? RIBBON_OPACITY : FADED_OPACITY
 				)
-				this.showGroupTip(event, d.group, pairs, LR, cutoff, focus == d.group.name)
+				this.showGroupTip(event, d.group, pairs, LR, cutoff, focus == d.group.name, isSummary)
 			})
 			.on('mouseout', () => {
 				resetRibbons()
@@ -248,7 +269,8 @@ class LRChord extends PlotBase implements RxComponent {
 		hasSubtypes: boolean,
 		options: { pathways: string[]; annotations: string[] },
 		LR: LRConfig,
-		sample: string
+		sample: string,
+		isSummary = false
 	) {
 		const div = this.dom.controls
 		div.selectAll('*').remove()
@@ -270,7 +292,7 @@ class LRChord extends PlotBase implements RxComponent {
 					disabled: !hasSubtypes,
 					title: hasSubtypes
 						? 'Show the subtypes in place of the lineages that have subtypes'
-						: 'No subtype was analysed in this sample',
+						: `No subtype was analysed in ${isSummary ? 'any sample' : 'this sample'}`,
 					testid: 'sjpp-lrchord-level-subtype'
 				}
 			],
@@ -289,7 +311,7 @@ class LRChord extends PlotBase implements RxComponent {
 					testid: 'sjpp-lrchord-measure-count'
 				},
 				{
-					label: `Summed ${LR.valueLabel.toLowerCase()}`,
+					label: getSummedLabel(LR, isSummary),
 					value: 'weight',
 					checked: s.measure == 'weight',
 					testid: 'sjpp-lrchord-measure-weight'
@@ -336,38 +358,59 @@ class LRChord extends PlotBase implements RxComponent {
 		data: SingleCellLRSampleData
 	}) {
 		const { LR, cutoff } = arg
+		const isSummary = !!arg.data.isSummary
 		const div = this.dom.notes
 		div.selectAll('*').remove()
 		const note = (text: string) => div.append('div').style('margin-top', '4px').text(text)
+		if (isSummary)
+			note(
+				`Summary of the ${LR.method} results of the samples. It is not a ${
+					LR.method
+				} run on the cells of all samples, and has no p-value. The value of an interaction is its mean ${LR.valueLabel.toLowerCase()} over the samples in which both cell groups were analysed; a sample in which it is not significant counts as 0. The interactions that are significant in only a few samples are not listed.`
+			)
 		if (!arg.pairs.length) {
 			note(
-				arg.data.rows.length
+				isSummary
+					? 'No interaction listed between these cell groups' +
+							(arg.data.rows.length ? ' with the chosen pathway and signaling.' : '.')
+					: arg.data.rows.length
 					? 'No significant interaction between these cell groups with the chosen pathway and signaling.'
 					: `No significant interaction${cutoff} between the cell groups of this sample.`
 			)
 		} else {
-			const width =
-				arg.measure == 'count'
-					? `the number of significant interactions${cutoff}`
-					: `the summed ${LR.valueLabel.toLowerCase()} of the significant interactions${cutoff}`
+			const width = isSummary
+				? arg.measure == 'count'
+					? 'the number of interactions listed'
+					: `the sum of the mean ${LR.valueLabel.toLowerCase()} of the interactions listed`
+				: arg.measure == 'count'
+				? `the number of significant interactions${cutoff}`
+				: `the summed ${LR.valueLabel.toLowerCase()} of the significant interactions${cutoff}`
 			note(
 				`${LR.method}. A ribbon runs from the sender to the receiver, in the color of the sender; its width is ${width}. Click a ribbon to list its interactions, or a cell group to keep its ribbons in view.`
 			)
 		}
 		if (arg.withoutArc.length && arg.pairs.length)
-			note(`Without a significant interaction here: ${arg.withoutArc.join(', ')}.`)
+			note(
+				`Without ${isSummary ? 'an interaction listed' : 'a significant interaction'} here: ${arg.withoutArc.join(
+					', '
+				)}.`
+			)
 		if (arg.level == 'lineage' && arg.data.groups.some(g => g.parent))
 			note(
 				'A lineage is analysed on all of its cells pooled. Its values are not the sum of the values of its subtypes.'
 			)
 		if (arg.leftOut.length)
 			note(
-				`Not shown, as no subtype was analysed in this sample: ${arg.leftOut.join(
+				`Not shown, as no subtype was analysed in ${isSummary ? 'any sample' : 'this sample'}: ${arg.leftOut.join(
 					', '
 				)}. The lineage is shown with "Lineages".`
 			)
 		if (LR.minCellsPerGroup)
-			note(`A cell group with fewer than ${LR.minCellsPerGroup} cells in the sample is not analysed.`)
+			note(
+				`A cell group with fewer than ${LR.minCellsPerGroup} cells in ${
+					isSummary ? 'a sample is not analysed in that sample' : 'the sample is not analysed'
+				}.`
+			)
 	}
 
 	/** the table of the pairs, or of the interactions of the selected pair */
@@ -420,12 +463,22 @@ class LRChord extends PlotBase implements RxComponent {
 			const rows = [...selected.rows].sort((a, b) => b.prob - a.prob)
 			renderTable({
 				div: tableDiv,
+				// a summary has no p-value: the samples behind each mean are listed in its place
 				columns: [
 					{ label: 'Interaction', sortable: true, nowrap: true },
 					{ label: 'Pathway', sortable: true },
 					{ label: 'Signaling', sortable: true },
-					{ label: LR.valueLabel, sortable: true, align: 'right' },
-					{ label: 'P-value', sortable: true, align: 'right' }
+					{
+						label: data.isSummary ? `Mean ${LR.valueLabel.toLowerCase()}` : LR.valueLabel,
+						sortable: true,
+						align: 'right'
+					},
+					...(data.isSummary
+						? [
+								{ label: 'Samples with the interaction', sortable: true, align: 'right' },
+								{ label: 'Samples analysed', sortable: true, align: 'right' }
+						  ]
+						: [{ label: 'P-value', sortable: true, align: 'right' }])
 				],
 				rows: rows.map(r => {
 					const i = data.interactions[r.interaction]
@@ -434,12 +487,12 @@ class LRChord extends PlotBase implements RxComponent {
 						{ value: i?.pathway || '' },
 						{ value: i?.annotation || '' },
 						{ value: formatValue(r.prob) },
-						{ value: r.pval }
+						...(data.isSummary ? [{ value: r.samples }, { value: r.samplesAnalysed }] : [{ value: r.pval }])
 					]
 				}),
 				showLines: false,
 				maxHeight: '60vh',
-				maxWidth: '640px',
+				maxWidth: data.isSummary ? '780px' : '640px',
 				header: { allowSort: true },
 				dataTestId: 'sjpp-lrchord-interactions',
 				afterRender: () => padLastColumn(tableDiv),
@@ -472,7 +525,7 @@ class LRChord extends PlotBase implements RxComponent {
 				{ label: 'Sender', sortable: true, nowrap: true },
 				{ label: 'Receiver', sortable: true, nowrap: true },
 				{ label: 'Interactions', sortable: true, align: 'right' },
-				{ label: `Summed ${LR.valueLabel.toLowerCase()}`, sortable: true, align: 'right' }
+				{ label: getSummedLabel(LR, !!data.isSummary), sortable: true, align: 'right' }
 			],
 			rows: shown.map(p => [
 				{ value: label(p.source) },
@@ -494,27 +547,42 @@ class LRChord extends PlotBase implements RxComponent {
 		})
 	}
 
-	showPairTip(event: any, pair: ChordPair, byName: Map<string, ChordGroup>, LR: LRConfig, cutoff: string) {
+	showPairTip(
+		event: any,
+		pair: ChordPair,
+		byName: Map<string, ChordGroup>,
+		LR: LRConfig,
+		countLabel: string,
+		isSummary = false
+	) {
 		const tip = this.dom.tip.clear()
 		tip.d
 			.append('div')
 			.style('font-weight', 'bold')
 			.text(`${byName.get(pair.source)!.label} → ${byName.get(pair.target)!.label}`)
 		addTipRows(tip.d, [
-			[`Significant interactions${cutoff}`, String(pair.count)],
-			[`Summed ${LR.valueLabel.toLowerCase()}`, formatValue(pair.weight)]
+			[countLabel, String(pair.count)],
+			[getSummedLabel(LR, isSummary), formatValue(pair.weight)]
 		])
 		tip.d.append('div').style('font-size', '.8em').style('color', '#666').text('Click to list the interactions')
 		tip.show(event.clientX, event.clientY)
 	}
 
-	showGroupTip(event: any, group: ChordGroup, pairs: ChordPair[], LR: LRConfig, cutoff: string, focused: boolean) {
+	showGroupTip(
+		event: any,
+		group: ChordGroup,
+		pairs: ChordPair[],
+		LR: LRConfig,
+		cutoff: string,
+		focused: boolean,
+		isSummary = false
+	) {
 		const t = getGroupTotals(group.name, pairs)
 		const tip = this.dom.tip.clear()
 		tip.d.append('div').style('font-weight', 'bold').text(group.label)
-		const weight = `summed ${LR.valueLabel.toLowerCase()}`
+		const weight = getSummedLabel(LR, isSummary).toLowerCase()
 		addTipRows(tip.d, [
-			['Cells in the sample', String(group.cells)],
+			[isSummary ? 'Cells in all samples' : 'Cells in the sample', String(group.cells)],
 			[`Interactions sent${cutoff}`, `${t.sentCount}, ${weight} ${formatValue(t.sentWeight)}`],
 			[`Interactions received${cutoff}`, `${t.receivedCount}, ${weight} ${formatValue(t.receivedWeight)}`]
 		])
@@ -541,6 +609,14 @@ class LRChord extends PlotBase implements RxComponent {
 }
 
 /** keeps the right-aligned values of the last column of a table clear of the scrollbar of the table */
+/** the name of the summed value of the interactions of a pair of cell groups. For the result of a sample the
+values (e.g. communication probability) are summed; for a summary over the samples each value is a mean over
+the samples, so the sum is one of means */
+export function getSummedLabel(LR: { valueLabel: string }, isSummary: boolean): string {
+	const value = LR.valueLabel.toLowerCase()
+	return isSummary ? `Sum of mean ${value}` : `Summed ${value}`
+}
+
 function padLastColumn(tableDiv: any) {
 	tableDiv.selectAll('th:last-child, td:last-child').style('padding-right', '20px')
 }

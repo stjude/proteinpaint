@@ -118,6 +118,8 @@ export type SingleCellPlotDataResult = {
 	 * the correct size when devicePixelRatio > 1 */
 	canvasWidth?: number
 	canvasHeight?: number
+	/** names to draw over the image, e.g. of the cell groups; x and y are css pixels in the image */
+	labels?: { text: string; x: number; y: number }[]
 	/** When no sample array is returned, send the total sample count for
 	 * the legend. */
 	totalSampleCount?: number

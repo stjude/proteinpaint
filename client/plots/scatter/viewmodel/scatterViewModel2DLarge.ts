@@ -200,6 +200,9 @@ export class ScatterViewModel2DLarge extends ScatterViewModel {
 		if (chart.canvasWidth) img.attr('width', chart.canvasWidth)
 		if (chart.canvasHeight) img.attr('height', chart.canvasHeight)
 		this.canvas = img
+		// names over the image (e.g. of the cell groups, when the cells are colored by a pathway), with a
+		// white outline so that they read on the cells. In the same g as the image, so in its coordinates
+		this.renderPlotLabels(imgG, chart.labels || [])
 	}
 }
 
