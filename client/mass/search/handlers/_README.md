@@ -2,12 +2,12 @@
 
 One file per **result key**: a field of the server's `OmnisearchResult` (`shared/types/src/routes/termdb.chat.ts`).
 
-| File                 | Result                                    | Searched                                      |
-| -------------------- | ----------------------------------------- | --------------------------------------------- |
-| `dictionaryTerms.ts` | dictionary variables (clinical terms)     | typing (3-20 chars) or Enter                  |
-| `genes.ts`           | genes, with buttons for each data type    | typing (2-20 chars) or Enter                  |
-| `samples.ts`         | samples, matched by name                  | Enter only                                    |
-| `coord.ts`           | one typed genomic region (`chr:start-stop`) | typing, when the text is a coordinate range |
+| File                 | Result                                                                                        | Searched                                    |
+| -------------------- | --------------------------------------------------------------------------------------------- | ------------------------------------------- |
+| `dictionaryTerms.ts` | dictionary variables (clinical terms)                                                         | typing (3-20 chars) or Enter                |
+| `genes.ts`           | genes, with buttons for each data type                                                        | typing (2-20 chars) or Enter                |
+| `samples.ts`         | samples, matched by name                                                                      | Enter only                                  |
+| `coord.ts`           | one typed genomic region (`chr:start-stop`), with Genome Browser and Splice Junctions buttons | typing, when the text is a coordinate range |
 
 The same key is used everywhere, so it is easy to find the code that belongs to a result:
 
@@ -75,6 +75,16 @@ When a button is shown (decided from `termdbConfig`):
 - Protein view / Genome view: if `queries.gbRestrictMode` is set, only the view it names (`protein` or `genomic`); if unset, both. Genome view also needs the gene's coordinate.
 
 `gbRestrictMode` limits the genome browser only. The DNA methylation region picker embeds its own genome browser and does not read it, so a methylation gene still needs a coordinate when `gbRestrictMode` is `'protein'`. The server (`runOmnisearch()` in `server/src/chat/search.ts`) therefore always resolves `GeneMatch.coord` for genes with methylation data, and skips it for a gene that only has genome browser data when `gbRestrictMode` is `'protein'` (no genomic view to seed). If a methylation button reports "Could not resolve coordinates", the gene has no coordinate in the genome's gene db.
+
+## Variant Summary menu
+
+The Summary button of the gene variant row opens a menu (`openSummaryMenu()`, enabled per term type by `summaryMenu`): **Summarize this gene** launches the summary of the gene's term, **Compare with another variable** opens the termdb tree under the button and launches the summary with the picked term as term1 and the gene's term as term2, the overlay (`launchSummaryWithTerm2()`, like Survival's picker). Other term types' Summary buttons still launch at once.
+
+## Splice junctions
+
+When `termdbConfig.queries.junction` is set (e.g. the AML and MMRF datasets), the genes and coord handlers add a **Splice junctions** button that opens the genome browser over the gene's locus or the typed region with the splice junction track shown and the mutation track hidden (`launcher.launchJunctionView()`). The button is hidden when the dataset's `gbRestrictMode` is `'protein'`, since it is a region view, and for a gene without a resolved coordinate.
+
+The server reports `GeneDataTypeAvailability.junction` per gene (`getGeneDataTypes()` in `server/src/chat/search.ts`) and resolves the gene's coordinate and a typed region for junction datasets, whether or not they have mutation data. Junction data alone is enough for the genes and coord handlers to load. The exception is a `gbRestrictMode` of `'protein'`: junction data then has no view, so it does not count as gene data on the server or the client. A gene is listed only when selecting it shows at least one button (`buildRows()` uses `categoriesFor()`), so a gene whose only data is junctions is not listed when its coordinate could not be resolved.
 
 ## Tests
 

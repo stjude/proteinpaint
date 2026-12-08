@@ -148,6 +148,25 @@ tape(
 	}
 )
 
+tape('gene search: splice junction data alone is searched only when the genome browser has a region view', async t => {
+	const search = async (queries: any) => await runOmnisearch({ prompt: gene }, req, { ...ds, queries }, genome)
+
+	const found = (await search({ junction: {} })).genes.find(g => g.gene == gene)
+	t.equal(found?.dataTypes?.junction, true, 'TP53 has junction data')
+	t.ok(found?.coord?.chr, 'the junction view gets a coordinate')
+
+	const restricted = await search({ junction: {}, gbRestrictMode: 'protein' })
+	t.deepEqual(restricted.genes, [], 'no genes when restricted to the protein view')
+	t.equal(restricted.totals?.genes, 0, 'gene total is 0 when the gene search is skipped')
+
+	const withVariants = await search({ junction: {}, snvindel: {}, gbRestrictMode: 'protein' })
+	t.ok(
+		withVariants.genes.some(g => g.gene == gene),
+		'other gene data is still searched when restricted to the protein view'
+	)
+	t.end()
+})
+
 tape('gene data type — genome browser: TP53 reports genomeBrowser', async t => {
 	const data = await runOmnisearch({ prompt: gene }, req, ds, genome)
 	const tp53 = data.genes.find(g => g.gene == gene)

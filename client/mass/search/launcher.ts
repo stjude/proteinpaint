@@ -44,4 +44,22 @@ export class Launcher {
 			blockIsProteinMode: false
 		})
 	}
+
+	/** Open the genome browser over a region with the splice junction track shown and the mutation track hidden.
+	 * The overrides are the dataset's own junction/snvindel queries (the plot's override replaces them whole), so
+	 * the track keeps its settings, e.g. the cluster query. */
+	async launchJunctionView(coord: Coord | null) {
+		if (!coord) throw new Error('coordinate required for splice junction view')
+		const queries = this.deps.app.vocabApi.termdbConfig?.queries || {}
+		if (!queries.junction) throw new Error('this dataset has no splice junction data')
+		const config: any = {
+			chartType: 'genomeBrowser',
+			geneSearchResult: { chr: coord.chr, start: coord.start, stop: coord.stop },
+			blockIsProteinMode: false,
+			junction: { ...structuredClone(queries.junction), shown: true }
+		}
+		if (queries.snvindel) config.snvindel = { ...structuredClone(queries.snvindel), shown: false }
+		if (queries.svfusion) config.svfusion = { ...structuredClone(queries.svfusion), shown: false }
+		await this.launchPlot(config)
+	}
 }

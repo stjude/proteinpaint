@@ -1,9 +1,10 @@
 import tape from 'tape'
+import { select } from 'd3-selection'
 import {
 	SearchResultHandler as GeneHandler,
 	getDatasetFlags,
-	hasAnyGeneAction,
 	includeResult,
+	summaryWithTerm2Config,
 	variantCategoryLabel,
 	variantDtCandidates,
 	type GeneRow
@@ -11,7 +12,7 @@ import {
 import { MIN_PROMPT_LENGTH_FOR_GENE_SEARCH, MAX_PROMPT_LENGTH_FOR_OMNISEARCH } from '../constants.ts'
 
 /* Tests
-	getDatasetFlags() / includeResult() / hasAnyGeneAction()
+	getDatasetFlags() / includeResult()
 	init()
 		- Survival button only when the dataset allows survival
 		- protein / genomic / both browser buttons follow gbRestrictMode
@@ -19,6 +20,7 @@ import { MIN_PROMPT_LENGTH_FOR_GENE_SEARCH, MAX_PROMPT_LENGTH_FOR_OMNISEARCH } f
 		- typing: gene length bounds; Enter ignores them
 	buildRows()
 		- skips genes with no action, genes also in the dictionary rows, duplicates; missing coord -> null
+		- a gene is listed only when it has a button to show
 	countReturned()
 	categoriesFor()
 		- only the categories and actions this gene has; Genome view hidden without a coordinate
@@ -32,7 +34,8 @@ const noTypes = {
 	snvindel: false,
 	cnv: false,
 	svfusion: false,
-	genomeBrowser: false
+	genomeBrowser: false,
+	junction: false
 }
 const coord = { chr: 'chr17', start: 1, stop: 2 }
 function geneRow(dataTypes: Partial<typeof noTypes>, c: typeof coord | null = coord): GeneRow {
@@ -65,15 +68,18 @@ tape('getDatasetFlags() survival gate and gbRestrictMode', t => {
 	t.end()
 })
 
-tape('includeResult() and hasAnyGeneAction()', t => {
+tape('includeResult()', t => {
 	t.equal(includeResult({}), false)
 	t.equal(includeResult({ allowedTermTypes: ['geneExpression'] }), true)
 	t.equal(includeResult({ allowedTermTypes: ['dnaMethylation'] }), true, 'methylation alone is gene data')
 	t.equal(includeResult({ queries: { cnv: {} } }), true)
-	t.equal(hasAnyGeneAction(noTypes), false)
-	t.equal(hasAnyGeneAction(undefined), false)
-	t.equal(hasAnyGeneAction({ ...noTypes, dnaMethylation: true }), true)
-	t.equal(hasAnyGeneAction({ ...noTypes, genomeBrowser: true }), true)
+	t.equal(includeResult({ queries: { junction: {} } }), true, 'junction data alone is gene data')
+	t.equal(
+		includeResult({ queries: { junction: {}, gbRestrictMode: 'protein' } }),
+		false,
+		'junction data has no view in a protein-only browser'
+	)
+	t.equal(includeResult({ queries: { junction: {}, cnv: {}, gbRestrictMode: 'protein' } }), true)
 	t.end()
 })
 
@@ -94,6 +100,92 @@ tape('init() browser buttons follow gbRestrictMode', t => {
 	t.deepEqual(labels(), ['Summary', 'Protein view', 'Genome view'], 'both views')
 	t.deepEqual(labels('protein'), ['Summary', 'Protein view'], 'protein only')
 	t.deepEqual(labels('genomic'), ['Summary', 'Genome view'], 'genomic only')
+	t.end()
+})
+
+tape('splice junction button needs junction data in the dataset and the gene, and a genomic view', t => {
+	const cfg = (queries: any) => ({ allowedTermTypes: [], queries })
+	const row = geneRow({ junction: true })
+	t.deepEqual(labelsFor(makeHandler(cfg({ junction: {} })), row), ['Splice junctions'])
+	t.deepEqual(labelsFor(makeHandler(cfg({})), row), [], 'dataset without junction data')
+	t.deepEqual(labelsFor(makeHandler(cfg({ junction: {} })), geneRow({})), [], 'gene without junction data')
+	t.deepEqual(labelsFor(makeHandler(cfg({ junction: {} })), geneRow({ junction: true }, null)), [], 'no coordinate')
+	t.deepEqual(
+		labelsFor(makeHandler(cfg({ junction: {}, gbRestrictMode: 'protein' })), row),
+		[],
+		'protein-only browser has no region view'
+	)
+	t.deepEqual(
+		labelsFor(
+			makeHandler(cfg({ junction: {}, snvindel: {}, gbRestrictMode: 'genomic' })),
+			geneRow({ junction: true, snvindel: true })
+		),
+		['Genome view', 'Splice junctions'],
+		'alongside mutation buttons'
+	)
+	t.end()
+})
+
+tape('splice junction button launches the junction view at the gene coordinate', async t => {
+	const h = makeHandler({ queries: { junction: {} } })
+	const action = h.categoriesFor(geneRow({ junction: true }))[0].actions[0]
+	let launched: any
+	await action.run(h, { launcher: { launchJunctionView: c => (launched = c) } } as any, geneRow({ junction: true }))
+	t.deepEqual(launched, coord)
+	t.end()
+})
+
+tape('Summary on the variant row opens a menu; other rows launch at once', async t => {
+	const h = makeHandler({ allowedTermTypes: ['geneVariant', 'geneExpression'] })
+	const row = geneRow({ snvindel: true, geneExpression: true })
+	const run = async (label: string) => {
+		const cat = h.categoriesFor(row).find(c => c.label == label)!
+		const calls: string[] = []
+		const hh: any = Object.create(h)
+		hh.openSummaryMenu = async () => void calls.push('menu')
+		hh.getGeneVariantTw = async () => ({ term: {} })
+		const deps: any = { launcher: { launchPlot: async () => void calls.push('plot') } }
+		await cat.actions.find(a => a.label == 'Summary')!.run(hh, deps, row)
+		return calls
+	}
+	t.deepEqual(await run('SNV/indel'), ['menu'], 'variant summary opens the menu')
+	t.deepEqual(await run('Gene Expression'), ['plot'], 'expression summary launches directly')
+	t.end()
+})
+
+tape('openSummaryMenu() offers both options; Summarize launches the gene summary', async t => {
+	const h = makeHandler({ allowedTermTypes: ['geneVariant'] })
+	const holder = select(document.body).append('div')
+	const launched: any[] = []
+	const deps: any = {
+		popup: { openPicker: () => holder, showError: (e: any) => t.fail(String(e)) },
+		launcher: { launchPlot: async (c: any) => void launched.push(c) }
+	}
+	const tw = { term: { gene: 'TP53' } }
+	await h.openSummaryMenu(deps, tw)
+	t.deepEqual(
+		holder
+			.selectAll('.sja_menuoption')
+			.nodes()
+			.map((n: any) => n.textContent),
+		['Summarize this gene', 'Compare with another variable']
+	)
+	;(holder.select('[data-testid="sjpp-mass-search-summary-gene"]').node() as HTMLElement).click()
+	await Promise.resolve()
+	t.deepEqual(launched, [{ chartType: 'summary', term: tw }])
+	if (t['_ok']) holder.remove()
+	t.end()
+})
+
+tape('summaryWithTerm2Config() makes the picked term term1 and the gene term2', t => {
+	const tw = { term: { gene: 'TP53' } }
+	t.deepEqual(summaryWithTerm2Config({ id: 'sex' }, tw), {
+		chartType: 'summary',
+		term: { term: { id: 'sex' } },
+		term2: tw
+	})
+	const wrapped = { term: { id: 'sex' }, q: {} }
+	t.deepEqual(summaryWithTerm2Config(wrapped, tw).term, wrapped, 'a term wrapper is kept as is')
 	t.end()
 })
 
@@ -129,6 +221,26 @@ tape('buildRows() filters and dedupes', t => {
 	)
 	t.equal(rows[0].coord, null, 'a missing coord is null')
 	t.deepEqual(h.buildRows({ ...empty, genes: undefined as any }, {}), [], 'undefined genes -> []')
+	t.end()
+})
+
+tape('buildRows() lists a gene only when it has a button to show', t => {
+	const junctionOnly = { ...noTypes, junction: true }
+	const genes = [
+		{ gene: 'HASCOORD', dataTypes: junctionOnly, coord },
+		{ gene: 'NOCOORD', dataTypes: junctionOnly, coord: null },
+		{ gene: 'NOTYPES', dataTypes: undefined as any, coord }
+	]
+	const listed = (queries: any) =>
+		makeHandler({ allowedTermTypes: [], queries })
+			.buildRows({ ...empty, genes }, {})
+			.map(r => r.gene)
+	t.deepEqual(listed({ junction: {} }), ['HASCOORD'], 'the junction view needs the gene coordinate')
+	t.deepEqual(listed({ junction: {}, gbRestrictMode: 'protein' }), [], 'no junction view in a protein-only browser')
+	t.deepEqual(listed({}), [], 'dataset without junction data')
+	// each listed gene renders at least one button
+	const h = makeHandler({ allowedTermTypes: [], queries: { junction: {} } })
+	for (const row of h.buildRows({ ...empty, genes }, {})) t.ok(labelsFor(h, row).length, `${row.gene} has a button`)
 	t.end()
 })
 
@@ -237,6 +349,7 @@ tape(
 		h.getGeneVariantTw = (async () => variantTw) as any
 		h.pickMethylationTerm = (async (_d: any, _g: string, _c: any, onTerm: any) => onTerm(regionTerm)) as any
 		h.launchSurvivalWithTerm2 = record('launchSurvivalWithTerm2') as any
+		h.openSummaryMenu = record('openSummaryMenu') as any
 
 		const button: any = { clicked: true }
 		const row = geneRow({ geneExpression: true, snvindel: true, dnaMethylation: true })
@@ -247,7 +360,7 @@ tape(
 		const expTw = { term: { gene: 'TP53', name: 'TP53', type: 'geneExpression' } }
 		t.deepEqual(calls[0], ['launchPlot', { chartType: 'summary', term: expTw }], 'expression summary')
 		t.deepEqual(calls[1], ['launchSurvivalWithTerm2', deps, expTw, button], 'expression survival')
-		t.deepEqual(calls[2], ['launchPlot', { chartType: 'summary', term: variantTw }], 'variant summary')
+		t.deepEqual(calls[2], ['openSummaryMenu', deps, variantTw, button], 'variant summary opens the menu')
 		t.deepEqual(calls[3], ['launchSurvivalWithTerm2', deps, variantTw, button], 'variant survival')
 		t.deepEqual(calls[4], ['launchGenomeBrowserView', 'protein', { gene: 'TP53' }], 'protein view')
 		t.deepEqual(calls[5], ['launchGenomeBrowserView', 'genomic', { coord }], 'genome view')

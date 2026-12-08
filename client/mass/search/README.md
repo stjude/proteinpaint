@@ -20,7 +20,7 @@ The mass **SEARCH** tab: omnisearch (search as you type). It finds dictionary va
 ## What happens when the user types
 
 1. Each keystroke restarts a 250 ms debounce (`SEARCH_DEBOUNCE_MS`). Enter searches right away.
-2. `planSearch()` asks each loaded handler whether it searches this text. Typing is gated by length (`constants.ts`: genes from 2 characters, dictionary from 3, nothing over 20). Enter ignores the length gates, and is the only way samples are searched. A typed coordinate range adds the region.
+2. `planSearch()` asks each loaded handler whether it searches this text. Typing is gated by length (`constants.ts`: genes from 2 characters, dictionary from 3, nothing over 20). Enter ignores the length gates, and is the only way samples are searched. A typed coordinate range adds the region. For a dataset with `queries.junction`, a gene or region result also offers a Splice junctions button (see `handlers/_README.md`).
 3. One request goes to `termdb/chat` with `omnisearch: true` and an `include` list of the result keys to search. If no handler wants the text, the popup is cleared and nothing is sent.
 4. A newer search aborts the previous request (`AbortController`), so a slow old response cannot replace newer results.
 5. `buildResultList()` turns the response into rows, grouped under a heading per kind with a "Displaying N out of M" note when the server capped a kind. Each row is drawn and handled by its handler.
@@ -45,8 +45,3 @@ In the browser, open the unit test page with `dir=mass/search&name=*`. From the 
 ```bash
 npx tsx --conditions=sjpp/dev mass/search/test/genes.unit.spec.ts
 ```
-
-## Not done yet
-
-- A pseudobulk row for genes: needs server work first (see `handlers/genes.ts`).
-- A search filter, and readability of the popup.
