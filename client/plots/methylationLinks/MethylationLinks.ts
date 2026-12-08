@@ -58,6 +58,9 @@ type Settings = {
 	dotRadius: number
 	/** how many genes have their name on the plot: those with the strongest link */
 	geneNames: number
+	/** genes always named on the plot, in bold and before those of geneNames, such as the genes a figure is about;
+	 * a gene without a link drawn is ignored */
+	highlightGenes: string[]
 	/** which links: 'known', the dataset's; 'subset', the dataset's that a few samples carry; or the key of a layer,
 	 * those that a new scan of the layer finds */
 	view: string
@@ -84,7 +87,8 @@ const defaultSettings: Settings = {
 	plotHeight: manhattanLayoutDefaults.plotHeight,
 	// a wider dot than GRIN2's: there are about a thousand links, not tens of thousands of genes
 	dotRadius: 3,
-	geneNames: 10
+	geneNames: 10,
+	highlightGenes: []
 }
 /* The colors of a link's scatter: of all samples, and of the two groups, which have the colors that the plot gives
 the links that are higher in each (groupColors of the server route) */
@@ -361,6 +365,7 @@ export class MethylationLinks extends PlotBase implements RxComponent {
 			s.plotHeight,
 			s.dotRadius,
 			s.geneNames,
+			s.highlightGenes,
 			s.direction,
 			s.colorBy,
 			s.genePart,
@@ -528,7 +533,14 @@ export class MethylationLinks extends PlotBase implements RxComponent {
 		/* Two groups: a link is colored by the group that what it is linked to is higher in, and not by where its region
 		is. The line over the plot says what the colors are of: the legend has the width for the groups' names only. */
 		const legend = (
-			this.groupNames
+			this.subset
+				? /* a link of a subset goes the other way in its methylation and what it is linked to (see the
+				server route), so the legend names both: the subset is the second group */
+				  [
+						{ label: `Subset: less methylated, more ${this.linkedTo}`, color: colorIn('second') },
+						{ label: `Subset: more methylated, less ${this.linkedTo}`, color: colorIn('first') }
+				  ]
+				: this.groupNames
 				? [
 						{ label: `Higher in ${second}`, color: colorIn('second') },
 						{ label: `Higher in ${first}`, color: colorIn('first') },
@@ -567,7 +579,7 @@ export class MethylationLinks extends PlotBase implements RxComponent {
 			}),
 			getActions: (d: LinkPoint) => this.getActions(d),
 			getRowKey: (d: LinkPoint) => linkKey(d),
-			labels: geneNameLabels(this.genes, s.geneNames)
+			labels: geneNameLabels(this.genes, s.geneNames, s.highlightGenes)
 		})
 		this.dom.svg = div.select('svg')
 		/* the image is named for a screen reader, and the gene table has the same links as text. Not role=img:
@@ -935,11 +947,24 @@ export function groupByGene(links: LinkPoint[]): GeneRow[] {
 	return genes.sort((a, b) => b.links[0].score - a.links[0].score)
 }
 
-/** The names to write on the plot: of the n genes with the strongest link, each at that link. Not of the links under
- * the zero line, whose region follows the gene less than the regions around it do: a name would present one as a
- * finding. The genes are those of groupByGene(). */
-export const geneNameLabels = (genes: GeneRow[], n: number) =>
-	genes.slice(0, n).map(g => ({ point: g.links[0], text: g.gene }))
+/** The names to write on the plot, each at the gene's strongest link: first those of `highlight`, in bold, so that
+ * no other name crowds them out, then of the n genes with the strongest link. Not of the links under the zero line,
+ * whose region follows the gene less than the regions around it do: a name would present one as a finding. The genes
+ * are those of groupByGene(); a highlighted gene that is not among them has no point to name. */
+export function geneNameLabels(
+	genes: GeneRow[],
+	n: number,
+	highlight: string[] = []
+): { point: LinkPoint; text: string; bold?: boolean }[] {
+	const named = genes.filter(g => highlight.includes(g.gene))
+	return [
+		...named.map(g => ({ point: g.links[0], text: g.gene, bold: true })),
+		...genes
+			.slice(0, n)
+			.filter(g => !named.includes(g))
+			.map(g => ({ point: g.links[0], text: g.gene }))
+	]
+}
 
 /** What a new scan found, and with two groups how many of the links carry the groups' difference */
 export function scanText(
@@ -972,7 +997,8 @@ export function scanText(
 export function subsetText(linkedTo: string, filtered: boolean): string {
 	return (
 		`Each link is colored by where the ${linkedTo} is higher: in the few samples whose methylation is apart, the ` +
-		'subset, or in the other samples.' +
+		`subset, or in the other samples. The methylation goes the other way: a subset with more ${linkedTo} is less ` +
+		'methylated.' +
 		(filtered ? ' The links are those of all samples: they are not tested in a cohort.' : '')
 	)
 }

@@ -1,1 +1,3 @@
-
+Features:
+- Methylation-Expression Links chart: a list of genes can be named on the plot in bold, ahead of the strongest genes (highlightGenes); the links of a few samples have a legend that says the direction of both the methylation and the gene expression
+- Methylation track: opened for a region and its gene, it shows the gene too when the two are within 100 kb

@@ -16,7 +16,7 @@ import {
 /*
 Tests:
 	groupByGene() gives the genes by their strongest link, each with its links strongest first
-	geneNameLabels() names the genes with the strongest link
+	geneNameLabels() names the genes with the strongest link, and highlighted genes first
 	partLegend() lists where the regions of the links lie, with the number of links of each
 	aboutLinks() explains the views that the dataset offers, and the numbers of the links that are drawn
 	aboutLinks() explains the two directions and the gene part, for a dataset that has them
@@ -52,7 +52,7 @@ tape('groupByGene() gives the genes by their strongest link, each with its links
 	test.end()
 })
 
-tape('geneNameLabels() names the genes with the strongest link', test => {
+tape('geneNameLabels() names the genes with the strongest link, and highlighted genes first', test => {
 	const link = (gene: string, score: number) => ({ gene, score } as any)
 	// A has its strongest link above the zero line and another under it; D has only one under it
 	const genes = groupByGene([link('A', 0.4), link('A', -0.2), link('B', 0.3), link('C', -0.1), link('D', -0.3)])
@@ -67,6 +67,22 @@ tape('geneNameLabels() names the genes with the strongest link', test => {
 	)
 	test.equal(names(10).length, 4, 'should name every gene once when there are fewer than asked for')
 	test.deepEqual(names(0), [], 'should name no gene for a count of 0')
+	test.deepEqual(
+		geneNameLabels(genes, 1, ['C', 'A', 'X']).map(l => [l.text, l.bold]),
+		[
+			['A', true],
+			['C', true]
+		],
+		'should name the highlighted genes first and in bold, once each, and ignore a gene without a link'
+	)
+	test.deepEqual(
+		geneNameLabels(genes, 2, ['B']).map(l => [l.text, l.bold]),
+		[
+			['B', true],
+			['A', undefined]
+		],
+		'and then the strongest genes, not in bold'
+	)
 	test.end()
 })
 
@@ -144,7 +160,8 @@ tape('scanText() says what a new scan found, and with two groups the links that 
 tape('subsetText() says what the links of a few samples are colored by', test => {
 	const colors =
 		'Each link is colored by where the gene expression is higher: in the few samples whose methylation is apart, ' +
-		'the subset, or in the other samples.'
+		'the subset, or in the other samples. The methylation goes the other way: a subset with more gene expression ' +
+		'is less methylated.'
 	test.equal(subsetText('gene expression', false), colors, 'should say what the colors are of')
 	test.equal(
 		subsetText('gene expression', true),
