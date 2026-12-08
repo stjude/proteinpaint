@@ -108,8 +108,8 @@ export type ControlInputEntry = {
 	max?: number
 	/** Step size for numeric fields */
 	step?: number
-	/** Radio type only. Options for the radio buttons */
-	options?: { label: string; value: string; checked?: boolean }[]
+	/** Radio type only. Options for the radio buttons; title: an option's tooltip */
+	options?: { label: string; value: string; checked?: boolean; title?: string }[]
 	/** Checkbox type only. Label shown next to the checkbox. */
 	boxLabel?: string
 	getDisplayStyle?(...args: any): any

@@ -68,6 +68,8 @@ export async function renderLinkScatter(opts: {
 	/** A subset of the samples, apart from the rest. Matched by the samples' ids, which the scatter's data gives only
 	 * to a request that may see them: otherwise the subset is not drawn apart. */
 	subset?: LinkSubset
+	/** a dashed line across at this expression, in the dataset's unit, such as 10 TPM: none for 0 or none given */
+	expressionLine?: number
 	signal?: AbortSignal
 	/** move the focus to the scatter's heading: when a person opened it, not when a session is restored */
 	focus?: boolean
@@ -198,7 +200,9 @@ export async function renderLinkScatter(opts: {
 	// both scales start a dot's width in from their axis, so that a point at 0 is not drawn over the axis line
 	const inset = dotRadius + 3
 	const xScale = scaleLinear().domain([0, 1]).range([inset, plotWidth])
-	const yExtent = [Math.min(0, ...dots.map(d => d.y)), Math.max(...dots.map(d => d.y))]
+	// the line on the axis's scale; the axis reaches it when every sample is under it
+	const lineY = opts.expressionLine ? (logged ? Math.log2(opts.expressionLine + 1) : opts.expressionLine) : undefined
+	const yExtent = [Math.min(0, ...dots.map(d => d.y)), Math.max(lineY ?? -Infinity, ...dots.map(d => d.y))]
 	const yScale = scaleLinear()
 		.domain(yExtent)
 		.nice()
@@ -213,6 +217,25 @@ export async function renderLinkScatter(opts: {
 		.attr('transform', 'rotate(-90)')
 		.attr('x', -(size.top + plotHeight / 2))
 		.attr('y', 14)
+	if (lineY !== undefined) {
+		const line = g.append('g').attr('data-testid', 'sjpp-methylationLinks-expressionLine')
+		line
+			.append('line')
+			.attr('x1', 0)
+			.attr('x2', plotWidth)
+			.attr('y1', yScale(lineY))
+			.attr('y2', yScale(lineY))
+			.attr('stroke', '#555')
+			.attr('stroke-dasharray', '4 3')
+		line
+			.append('text')
+			.attr('x', plotWidth)
+			.attr('y', yScale(lineY) - 4)
+			.attr('text-anchor', 'end')
+			.attr('font-size', '11px')
+			.attr('fill', '#555')
+			.text(`${opts.expressionLine} ${unit}`)
+	}
 	g.append('g')
 		.selectAll('circle')
 		.data(dots)

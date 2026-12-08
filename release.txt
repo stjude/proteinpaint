@@ -2,5 +2,6 @@ Features:
 - Methylation-Expression Links chart: a list of genes can be named on the plot in bold, ahead of the strongest genes (highlightGenes); the links of a few samples have a legend that says the direction of both the methylation and the gene expression
 - Methylation track: opened for a region and its gene, it shows the gene too when the two are within 100 kb
 - Methylation-Expression Links chart: the scatter of a link that a few samples carry draws those samples apart, when the links file lists them (subset_sample_names) and the user may see sample ids
+- Methylation-Expression Links chart: the scatter of a link has a dashed line at an expression, 10 TPM by default (Expression line, 0 for none); each choice of links in the menu explains in a tooltip what it shows
 Fixes:
 - Methylation-Expression Links chart: in the scatter of a link, a point at 0 is no longer drawn over an axis

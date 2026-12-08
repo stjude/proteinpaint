@@ -9,6 +9,7 @@ Tests:
 	renderLinkScatter() plots the samples of each side on a fraction and a log scale
 	renderLinkScatter() keeps a point at 0 off the axes
 	renderLinkScatter() draws a subset apart, by the ids of its samples
+	renderLinkScatter() draws a dashed line at an expression
 	renderLinkScatter() says why there is nothing to plot
 	renderLinkScatter() offers the sample scatter only when it can be opened
 	renderLinkScatter() does not log an expression whose unit is a log already
@@ -171,6 +172,32 @@ tape('renderLinkScatter() draws a subset apart, by the ids of its samples', asyn
 		holder.text().includes('Other samples (2)') && holder.text().includes('The subset (1)'),
 		true,
 		'should count each in the legend'
+	)
+	if ((test as any)._ok) holder.remove()
+	test.end()
+})
+
+tape('renderLinkScatter() draws a dashed line at an expression', async test => {
+	const holder = select(document.body).append('div')
+	// every sample is under the line, of 10 TPM: the axis reaches it
+	const app = getApp(() => [
+		{ x: 1, y: 1, sample: 'S1' },
+		{ x: 2, y: 3, sample: 'S2' }
+	])
+	const draw = (expressionLine?: number) =>
+		renderLinkScatter({ holder, app, link, sides: [{ color: '#111111' }], expressionLine, onClose: noop })
+	const svg = await draw(10)
+	const line = svg.select('[data-testid="sjpp-methylationLinks-expressionLine"]')
+	test.equal(line.select('text').text(), '10 TPM', 'should label the line with its expression and unit')
+	const y = Number(line.select('line').attr('y1'))
+	const top = Math.min(
+		...(svg.selectAll('circle').nodes() as SVGCircleElement[]).map(c => Number(c.getAttribute('cy')))
+	)
+	test.ok(y >= 0 && y < top, 'should draw it above the samples, within the plot, on the log2(TPM + 1) scale')
+	test.equal(
+		(await draw(0)).select('[data-testid="sjpp-methylationLinks-expressionLine"]').size(),
+		0,
+		'should draw none for 0'
 	)
 	if ((test as any)._ok) holder.remove()
 	test.end()

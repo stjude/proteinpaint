@@ -61,6 +61,8 @@ type Settings = {
 	/** genes always named on the plot, in bold and before those of geneNames, such as the genes a figure is about;
 	 * a gene without a link drawn is ignored */
 	highlightGenes: string[]
+	/** a dashed line across the scatter of a link at this expression, in the dataset's unit: 0 for none */
+	expressionLine: number
 	/** which links: 'known', the dataset's; 'subset', the dataset's that a few samples carry; or the key of a layer,
 	 * those that a new scan of the layer finds */
 	view: string
@@ -88,7 +90,8 @@ const defaultSettings: Settings = {
 	// a wider dot than GRIN2's: there are about a thousand links, not tens of thousands of genes
 	dotRadius: 3,
 	geneNames: 10,
-	highlightGenes: []
+	highlightGenes: [],
+	expressionLine: 10
 }
 /* The colors of a link's scatter: of all samples, and of the two groups, which have the colors that the plot gives
 the links that are higher in each (groupColors of the server route) */
@@ -109,10 +112,39 @@ function viewInput(layers: Record<string, string>, groups: boolean, subsets: boo
 			? "What a region's methylation is linked to"
 			: 'The links found in all samples, those that a new scan finds in the samples of the cohort, or those ' +
 			  'that only a few of all samples carry',
+		// each option says in plain words what it shows, as a tooltip
 		options: [
-			...(groups ? [] : [{ label: 'Known links', value: 'known' }]),
-			...Object.entries(layers).map(([value, label]) => ({ label: groups ? label : `New scan: ${label}`, value })),
-			...(subsets && !groups ? [{ label: 'Links in a few samples', value: subsetView }] : [])
+			...(groups
+				? []
+				: [
+						{
+							label: 'Known links',
+							value: 'known',
+							title:
+								"The dataset's links, found once in all samples. With a cohort filter, each is checked again " +
+								"in the cohort's samples."
+						}
+				  ]),
+			...Object.entries(layers).map(([value, label]) => ({
+				label: groups ? label : `New scan: ${label}`,
+				value,
+				title: groups
+					? `Search the genome for regions whose methylation follows ${label.toLowerCase()} nearby, in the ` +
+					  'samples of the two groups, and mark the links that differ between the groups.'
+					: `Search the genome again for regions whose methylation follows ${label.toLowerCase()} nearby, ` +
+					  "in the cohort's samples. Takes a moment."
+			})),
+			...(subsets && !groups
+				? [
+						{
+							label: 'Links in a few samples',
+							value: subsetView,
+							title:
+								'Regions where a few samples stand apart: their methylation differs from the other samples, ' +
+								"and a nearby gene's expression differs the other way. Found once in all samples."
+						}
+				  ]
+				: [])
 		]
 	}
 }
@@ -193,6 +225,15 @@ const controlInputs: ControlInputEntry[] = [
 			'another is left out.',
 		min: 0,
 		max: 50,
+		step: 1
+	},
+	{
+		label: 'Expression line',
+		type: 'number',
+		chartType: 'methylationLinks',
+		settingsKey: 'expressionLine',
+		title: "A dashed line across the scatter of a link, at this expression, in the dataset's unit. 0 for none.",
+		min: 0,
 		step: 1
 	}
 ]
@@ -683,7 +724,8 @@ export class MethylationLinks extends PlotBase implements RxComponent {
 			: subset
 			? [{ name: 'Other samples', color: otherSamplesColor, filter, filter0 }]
 			: [{ color: sampleColor, filter, filter0 }]
-		const drawn = link ? JSON.stringify([link, sides, subset]) : ''
+		const expressionLine = this.state.config.settings.methylationLinks.expressionLine
+		const drawn = link ? JSON.stringify([link, sides, subset, expressionLine]) : ''
 		// drawn already, unless a newer dispatch cut its request short, which left it unfinished
 		if (drawn == this.drawnLink && (!link || this.linkFinished)) return
 		this.drawnLink = drawn
@@ -700,6 +742,7 @@ export class MethylationLinks extends PlotBase implements RxComponent {
 			link,
 			sides,
 			subset,
+			expressionLine,
 			focus,
 			signal,
 			/* not offered for two groups for now, as survival in getActions(): the samples of either group are an "or" of
