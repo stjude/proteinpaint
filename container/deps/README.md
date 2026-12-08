@@ -142,7 +142,8 @@ a runner without a local cache reuses the last build's layers.
 The `debian` and `node` base images are pinned by digest, as `DEBIAN_IMAGE` and `NODE_IMAGE` at the top of
 the `Dockerfile`, so that the tag moving to a new digest does not invalidate every cached layer. The
 security updates since the pinned digest are applied in the `ppbase` `apt-get upgrade` step. Bump the
-digests periodically, such as monthly, or for a node version change, which rebuilds every stage:
+digests periodically, such as monthly, or for a node version change, which rebuilds every stage. A scheduled
+rebuild (see below) does not change them:
 
 ```bash
 docker buildx imagetools inspect debian:trixie-slim --format '{{json .Manifest.Digest}}'
@@ -151,6 +152,19 @@ docker buildx imagetools inspect node:24.22.1-trixie-slim --format '{{json .Mani
 
 The `node` image must be on the same Debian release as the `debian` image. A move to the next Debian
 release must also update `container/rust/Dockerfile`, so that the rust binaries link the same HDF5 soname.
+
+### Scheduled rebuilds
+
+The Publish Dependencies Image workflow also runs every night, and rebuilds only when `checkRebuild.sh` finds that
+the last build is at least 14 days old, or at least 7 days old while the published `ppbase` image has pending
+Debian updates. A rebuild applies the Debian updates in the `ppbase` `apt-get upgrade` step, and the
+next release builds on the new images. It skips the rebuild when there has been no release since the last build,
+since the images would be published under the same version tag.
+
+```bash
+# prints the reason and build=true or build=false, without building
+./checkRebuild.sh
+```
 
 ### Pinned dependencies
 

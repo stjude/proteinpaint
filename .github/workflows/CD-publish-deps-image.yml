@@ -2,6 +2,10 @@ name: Publish Dependencies Image
 
 on:
   workflow_dispatch:
+  # nightly at 09:00 UTC (3 or 4 AM US Central), from the default branch only: rebuilds only when the last
+  # build is old enough, see container/deps/checkRebuild.sh
+  schedule:
+    - cron: '0 9 * * *'
   push:
     branches:
       - deps-image
@@ -18,8 +22,33 @@ permissions:
   contents: read
 
 jobs:
-  
+
+  # a dispatched or pushed run always builds; a scheduled run builds only when the images are due for a rebuild
+  check:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 15
+    outputs:
+      build: ${{ steps.check.outputs.build }}
+    steps:
+      - uses: actions/checkout@v7
+        if: github.event_name == 'schedule'
+
+      - name: Check whether to build
+        id: check
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # so that a failed check fails this step, instead of tee hiding it
+          set -o pipefail
+          if [[ "${{ github.event_name }}" != "schedule" ]]; then
+            echo "build=true" >> "$GITHUB_OUTPUT"
+          else
+            ./container/deps/checkRebuild.sh | tee -a "$GITHUB_STEP_SUMMARY"
+          fi
+
   build:
+    needs: check
+    if: needs.check.outputs.build == 'true'
     environment: release
     runs-on: ubuntu-22.04
     timeout-minutes: 20
