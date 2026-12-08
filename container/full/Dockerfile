@@ -47,12 +47,6 @@ RUN if [ -z "$(ls node_modules/@sjcrh/proteinpaint-rust/target/release 2>/dev/nu
 
 FROM $BASE_IMAGE
 
-ARG IMGREV=""
-ARG IMGVER=""
-LABEL org.opencontainers.image.source="https://github.com/stjude/proteinpaint" \
-    org.opencontainers.image.revision="$IMGREV" \
-    org.opencontainers.image.version="$IMGVER"
-
 # the app files are installed by root and are only read by the app user (UID 1000, see deps/Dockerfile),
 # which the base image runs as; build2.sh verifies that with check_base_user.sh
 USER root
@@ -71,6 +65,14 @@ RUN --mount=type=bind,source=deps/checkSharedLibs.sh,target=/tmp/checkSharedLibs
     sh /tmp/checkSharedLibs.sh /usr/local/bin /usr/local/lib /usr/lib/R /usr/local/lib/R /opt/venv \
       /home/root/pp/tools /usr/bin/h5dump && \
     python3 -c 'import h5py, numpy, scipy.linalg, scipy.special'
+
+# Declared after the step above: a changed ARG value invalidates the cache of every later RUN step in the stage,
+# and IMGREV changes with every commit.
+ARG IMGREV=""
+ARG IMGVER=""
+LABEL org.opencontainers.image.source="https://github.com/stjude/proteinpaint" \
+    org.opencontainers.image.revision="$IMGREV" \
+    org.opencontainers.image.version="$IMGVER"
 
 # replaces the app files of the base image, so that no file of its older app or front package version is left,
 # such as in bin/ and public/cards
