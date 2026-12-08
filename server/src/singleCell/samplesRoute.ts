@@ -31,7 +31,7 @@ import { SingleCellMetaCache } from './SingleCellMetaCache.ts'
 import { run_python } from '@sjcrh/proteinpaint-python'
 import { validatePseudobulk } from './validatePseudobulk.ts'
 import { validateLR, isLRSummaryWithheld } from './validateLR.ts'
-import { addLRPathwayColumns } from './lrPathwayColumns.ts'
+import { addLRPathwayColumns, assertLRPathwayValuesAllowed } from './lrPathwayColumns.ts'
 import type { ReqQueryAddons } from '#routes/types.js'
 import initBinConfig from '#shared/termdb.initbinconfig.js'
 
@@ -440,6 +440,8 @@ function validateDataNative(D: SingleCellData, ds: any): void {
 			 * to avoid work around logic like this.*/
 			const checkColorBy = typeof q.colorBy == 'string' ? q.colorBy : q.colorBy?.[plot.name]
 			const colorColumn = plot.colorColumns.find(c => c.name == checkColorBy) || plot.colorColumns[0]
+			// a pathway column is served under the access rule of the ligand-receptor results it is made from
+			if (colorColumn?.lrPathway) assertLRPathwayValuesAllowed(q)
 			// a computed column (not in the file) may have to load its data first
 			if (colorColumn?.prepare) await colorColumn.prepare()
 
@@ -608,6 +610,9 @@ function colorColumn2terms(plots: SingleCellPlot[], ds: any): void {
 				name: c.name,
 				// of a pathway column from the ligand-receptor results, for the pathway controls of the plot
 				...(c.lrPathway ? { lrPathway: c.lrPathway } : {}),
+				// the column of the cell type annotations of the plot (plot.cellTypeColumn). Other columns that are
+				// not numeric (e.g. the sample) are terms of the same type, so the type does not tell them apart
+				...(plot.cellTypeColumn && c.index === plot.cellTypeColumn.index ? { isCellTypeColumn: true } : {}),
 				isleaf: true,
 				/** Note, term may apply to multiple plots.
 				 * The plot denotes the data file defined in the ds file,

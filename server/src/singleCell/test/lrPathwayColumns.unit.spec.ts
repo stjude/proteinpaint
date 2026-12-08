@@ -4,7 +4,9 @@ import {
 	getMedianLabels,
 	lrPathwayColorDomain,
 	lrPathwayColumnName,
+	assertLRPathwayValuesAllowed,
 	loadUnits,
+	mayAllowLRPathwayValues,
 	pathwayShare
 } from '../lrPathwayColumns.ts'
 
@@ -170,6 +172,47 @@ tape('loadUnits()', async test => {
 		test.ok(warnings.length == 1 && warnings[0].includes('bad'), 'should log the sample that is left out')
 	} finally {
 		console.warn = warn
+	}
+	test.end()
+})
+
+tape('mayAllowLRPathwayValues() and assertLRPathwayValuesAllowed()', async test => {
+	const ds: any = { cohort: { termdb: {} }, queries: { singleCell: { LR: {} } } }
+	const request = () => ({ query: { __protected__: {} } })
+	const allowed = (q: any) => {
+		try {
+			assertLRPathwayValuesAllowed(q)
+			return true
+		} catch (_) {
+			return false
+		}
+	}
+	const yes = async () => true
+	const no = async () => false
+
+	const unchecked = request()
+	test.equal(allowed(unchecked.query), false, 'should refuse a request that was not checked')
+	test.equal(allowed({}), false, 'should refuse a request without __protected__')
+	test.equal(allowed(undefined), false, 'should refuse a missing request')
+
+	const denied = request()
+	await mayAllowLRPathwayValues(denied, ds, no)
+	test.equal(allowed(denied.query), false, 'should refuse a request that may not read the results of the samples')
+
+	const ok = request()
+	await mayAllowLRPathwayValues(ok, ds, yes)
+	test.equal(allowed(ok.query), true, 'should allow a request that may read the results of the samples')
+	test.equal(
+		allowed({ __protected__: ok.query.__protected__ }),
+		true,
+		'should allow the arguments that pass the __protected__ of that request on'
+	)
+	test.equal(allowed({ __protected__: {} }), false, 'should not allow another request by an equal __protected__')
+
+	for (const hook of ['canGetSingleSampleData', 'getAdditionalFilter']) {
+		const limited = request()
+		await mayAllowLRPathwayValues(limited, { ...ds, cohort: { termdb: { [hook]: () => true } } }, yes)
+		test.equal(allowed(limited.query), false, `should refuse every request of a dataset with ${hook}()`)
 	}
 	test.end()
 })

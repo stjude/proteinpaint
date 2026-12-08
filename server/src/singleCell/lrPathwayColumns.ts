@@ -1,4 +1,6 @@
 import type { SingleCellLR, SingleCellPlot } from '#types'
+import { canGetSampleMutations } from '#routes/termdb.singleSampleMutation.ts'
+import { limitsSamplesPerRequest } from './validateLR.ts'
 
 /*
 Pathway color columns of a meta result, from the ligand-receptor results (ds.queries.singleCell.LR).
@@ -23,6 +25,39 @@ The columns are added to plot.colorColumns[] as numeric columns that have getVal
 that they become single-cell numeric terms as the columns of the file do (colorColumn2terms()), and are read
 by the data getter (validateDataNative()). They are added only when the ds supplies LR.getCellGroup().
 */
+
+/*
+Access. The values of a pathway column are made from the ligand-receptor results of the samples, so a request gets
+them under the rule of those results (termdb/singleCell/LR), and not under the rule of the other columns of a plot:
+- the dataset can display sample data to the request (canGetSampleMutations()), and
+- the dataset does not decide per request which samples may be read: the values of a meta result are made from
+  all samples, as its summary is (isLRSummaryWithheld()).
+A route that has the request checks this once (mayAllowLRPathwayValues()), and the data getter serves a pathway
+column only to a request that passed (assertLRPathwayValuesAllowed()). A request is known by its q.__protected__,
+the object that the auth middleware makes per request and that the client cannot supply; a path to the getter that
+did not check, or does not pass q.__protected__ on, gets no values.
+*/
+const allowedRequests = new WeakSet<object>()
+
+/** marks the request as one that may get the values of pathway columns, when it may. canAccess: injectable so
+that unit tests do not need the auth api */
+export async function mayAllowLRPathwayValues(
+	req: any,
+	ds: any,
+	canAccess: (req: any, ds: any) => Promise<boolean> = canGetSampleMutations
+): Promise<void> {
+	const key = req?.query?.__protected__
+	if (!key || typeof key != 'object' || allowedRequests.has(key)) return
+	if (!ds?.queries?.singleCell?.LR || limitsSamplesPerRequest(ds)) return
+	if (await canAccess(req, ds)) allowedRequests.add(key)
+}
+
+/** throws unless the request of q was marked by mayAllowLRPathwayValues() */
+export function assertLRPathwayValuesAllowed(q: any): void {
+	const key = q?.__protected__
+	if (!key || typeof key != 'object' || !allowedRequests.has(key))
+		throw new Error('The cell-cell communication values are not available to this request')
+}
 
 export const LR_ROLES = [
 	{ role: 'both', label: 'sent or received' },

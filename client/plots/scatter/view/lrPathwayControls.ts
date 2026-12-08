@@ -75,9 +75,11 @@ export function renderLRPathwayControls(scatter: Scatter) {
 		const term = terms.find(t => t.lrPathway.pathway == pathway && t.lrPathway.role == role)
 		if (term) await setColorTW(await makeLRPathwayTW(term, sample, plotName))
 	}
-	// the cell type term of the plot
+	// the cell type term of the plot: the column that the dataset names as the one of the cell type annotations
+	// (plot.cellTypeColumn). Not the first term of the type, which may be another column, such as the sample.
+	// Without it, coloring by cell type is not offered
 	const cellTypeTerm = termdbConfig.termType2terms?.[TermTypeGroups.SINGLECELL_CELLTYPE]?.find(
-		(t: any) => t.plot == plotName
+		(t: any) => t.plot == plotName && t.isCellTypeColumn
 	)
 	const setCellType = async () => {
 		if (!cellTypeTerm) return
@@ -108,7 +110,16 @@ export function renderLRPathwayControls(scatter: Scatter) {
 		styles: { display: 'inline-block' },
 		options: [
 			{ label: 'Pathway', value: 'pathway', checked: !!current, testid: 'sjpp-scatter-lrpathway-by-pathway' },
-			{ label: 'Cell type', value: 'celltype', checked: byCellType, testid: 'sjpp-scatter-lrpathway-by-celltype' }
+			...(cellTypeTerm
+				? [
+						{
+							label: 'Cell type',
+							value: 'celltype',
+							checked: byCellType,
+							testid: 'sjpp-scatter-lrpathway-by-celltype'
+						}
+				  ]
+				: [])
 		],
 		callback: (v: any) => (v == 'pathway' ? setPathway(pathway, role) : setCellType())
 	})

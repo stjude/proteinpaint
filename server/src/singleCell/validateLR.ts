@@ -80,8 +80,13 @@ The summary is made from all samples. A dataset that decides per request which s
 and a request that may read only some samples would get values made from the others too.
 Such a dataset does not offer the summary (the plots of a sample) and refuses a request for it (termdb/singleCell/LR) */
 export function isLRSummaryWithheld(ds: any, sample: string): boolean {
+	return limitsSamplesPerRequest(ds) && getMetaResultIds(ds).has(sample)
+}
+
+/** whether the dataset decides per request which samples may be read */
+export function limitsSamplesPerRequest(ds: any): boolean {
 	const tdb = ds.cohort?.termdb
-	return !!(tdb?.canGetSingleSampleData || tdb?.getAdditionalFilter) && getMetaResultIds(ds).has(sample)
+	return !!(tdb?.canGetSingleSampleData || tdb?.getAdditionalFilter)
 }
 
 export async function validateLR(ds: any): Promise<void> {

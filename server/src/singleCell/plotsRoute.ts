@@ -24,7 +24,7 @@ import { getColors, plotColor, getContinuousValueTransform, type ContinuousValue
 import { isSingleCellTerm } from '#shared/terms.js'
 import { get_bin_label } from '#shared/termdb.bins.js'
 import { getNumericColorDomain } from './colorDomain.ts'
-import { getMedianLabels, lrPathwayColorDomain } from './lrPathwayColumns.ts'
+import { getMedianLabels, lrPathwayColorDomain, mayAllowLRPathwayValues } from './lrPathwayColumns.ts'
 import { renderCellsImage } from './canvasRendering.ts'
 import { hasSingleCellDs } from './dataRoute.ts'
 import { getData } from '../termdb.matrix.js'
@@ -145,6 +145,8 @@ async function getSingleCellScatter(req, res, ds) {
 
 		const { name, sample } = q.singleCellPlot
 		const isMetaResult = sample?.['isMetaResult']
+		// whether this request may be given the values of pathway columns, should it ask for one
+		await mayAllowLRPathwayValues(req, ds)
 
 		const { arg, tw, genes } = getSingleCellDataArgs(q, name, sample)
 

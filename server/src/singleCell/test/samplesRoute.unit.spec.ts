@@ -3,6 +3,7 @@ import fs from 'fs/promises'
 import os from 'os'
 import path from 'path'
 import { validate_query_singleCell } from '../samplesRoute.ts'
+import { mayAllowLRPathwayValues } from '../lrPathwayColumns.ts'
 import serverconfig from '#src/serverconfig.js'
 
 /**
@@ -218,7 +219,7 @@ tape('validate_query_singleCell: a meta result with a ligand-receptor summary is
 	try {
 		await fs.mkdir(path.join(tmpdir, 'meta'))
 		await fs.mkdir(path.join(tmpdir, 'lr', 'samples'), { recursive: true })
-		await fs.writeFile(path.join(tmpdir, 'meta', 'combined.tsv'), 'cell\tsample\tx\ty\nc1\tS1\t1\t2\n')
+		await fs.writeFile(path.join(tmpdir, 'meta', 'combined.tsv'), 'cell\tsample\tx\ty\tlineage\nc1\tS1\t1\t2\tB\n')
 		await fs.writeFile(
 			path.join(tmpdir, 'lr', 'interactions.tsv'),
 			'interaction\tname\tligandGenes\treceptorGenes\tpathway\tannotation\tevidence\tcofactors\n' +
@@ -243,13 +244,21 @@ tape('validate_query_singleCell: a meta result with a ligand-receptor summary is
 				singleCell: {
 					samples: {},
 					data: {
+						// required for a plot with a cell type column
+						addCellTypeFractionTerms: () => {},
 						plots: [
 							{
 								name: 'combined',
 								isMetaResult: true,
 								folder: 'meta',
 								fileSuffix: '.tsv',
-								colorColumns: [{ name: 'Sample', index: 1 }],
+								// the sample column comes first, and is not the cell type column
+								colorColumns: [
+									{ name: 'Sample', index: 1 },
+									{ name: 'Lineage', index: 4 }
+								],
+								cellTypeColumn: { index: 4 },
+								cellType2label: new Map([['B', 'B cells']]),
 								coordsColumns: { x: 2, y: 3 }
 							}
 						]
@@ -259,7 +268,9 @@ tape('validate_query_singleCell: a meta result with a ligand-receptor summary is
 						interactionFile: 'lr/interactions.tsv',
 						groupFile: 'lr/groups.tsv',
 						folder: 'lr/samples',
-						fileSuffix: '.tsv'
+						fileSuffix: '.tsv',
+						// the plot gets pathway columns
+						getCellGroup: row => row[4]
 					}
 				}
 			},
@@ -278,6 +289,44 @@ tape('validate_query_singleCell: a meta result with a ligand-receptor summary is
 			[...ds.queries.singleCell.samples.sampleMappingCache.sampleIntIds],
 			[1],
 			'should register only the cohort sample, and no undefined id'
+		)
+
+		test.deepEqual(
+			ds.queries.singleCell.terms.filter(t => t.isCellTypeColumn).map(t => t.name),
+			['Lineage'],
+			'should mark the term of the cell type column of the plot, and not the first column that is not numeric'
+		)
+
+		// a pathway column is served only to a request that may read the ligand-receptor results
+		const pathwayColumn = { combined: 'MIF, % of signaling sent or received' }
+		const getPathway = (query: any) =>
+			ds.queries.singleCell.data.get({
+				sample: { sID: 'combined' },
+				plots: ['combined'],
+				colorBy: pathwayColumn,
+				...query
+			})
+		try {
+			await getPathway({})
+			test.fail('should refuse a pathway column to a request that was not checked')
+		} catch (e: any) {
+			test.equal(
+				e.message,
+				'The cell-cell communication values are not available to this request',
+				'should refuse a pathway column to a request that was not checked'
+			)
+		}
+		const req = { query: { __protected__: {} } }
+		await mayAllowLRPathwayValues(req, ds, async () => true)
+		test.equal(
+			(await getPathway(req.query)).plots[0].noExpCells[0].category,
+			'100.00',
+			'should serve it to a request that may read the results'
+		)
+		test.ok(
+			(await ds.queries.singleCell.data.get({ sample: { sID: 'combined' }, plots: ['combined'] })).plots[0].noExpCells
+				.length,
+			'should serve the other columns of the plot as before'
 		)
 
 		// the summary is offered for the meta result, except on a dataset that decides per request which samples
