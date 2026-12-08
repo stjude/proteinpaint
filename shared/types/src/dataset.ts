@@ -3158,7 +3158,7 @@ type UserTabHookArg = {
 	isUserLoggedIn: boolean
 }
 
-type MassNavAboutTabEntry = MassNavTabEntry & {
+export type MassNavAboutTabEntry = MassNavTabEntry & {
 	/** html string, can include links to other
 	 * pages (e.g., tutorials, google group) */
 	additionalInfo?: string

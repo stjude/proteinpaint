@@ -1,7 +1,7 @@
 import { getId } from './nav'
 import { type AppApi, getCompInit } from '#rx'
 import type { Elem, Div, H2 } from '../types/d3'
-import type { SelectCohortEntry } from '#types'
+import type { MassNavAboutTabEntry, SelectCohortEntry } from '#types'
 import { renderTable, type TableRow, Menu } from '#dom'
 import { importPlot } from '#plots/importPlot.js'
 import { select } from 'd3-selection'
@@ -21,27 +21,9 @@ import { select } from 'd3-selection'
 
 const cohortTableActiveColor = 'yellow'
 
-// this type is fully defined in MassNav def in dataset.ts but not in a form that can extract "about" config to share. thus need to repeat here to avoid tsc err
-type AboutObj = {
-	html: string
-	activeItems?: {
-		layout?: 'buttons' | 'cards'
-		holderSelector?: string
-		title?: string
-		description?: string
-		items: any
-	}
-	disclaimer?: any
-	/** when true, render the world map from termdbConfig.geomap directly on the landing tab */
-	showGeomap?: boolean
-	/** render the sunburst of termdbConfig.sunburst.twLst on the landing tab; an object gives it a heading and
-	 *  a holderSelector */
-	showSunburst?: boolean | { holderSelector?: string; title?: string; description?: string }
-}
-
 type MassAboutOpts = {
 	/** Optional. Set in the dataset file under .massNav.tabs.about. Otherwise null. */
-	aboutOverrides: AboutObj | null
+	aboutOverrides: MassNavAboutTabEntry | null
 	/** Required. Provided from nav component */
 	app: AppApi
 	/** Required. Provided from nav component */
@@ -70,7 +52,7 @@ type MassAboutDom = {
 export class MassAbout {
 	static type = 'about'
 
-	aboutOverrides: AboutObj | null
+	aboutOverrides: MassNavAboutTabEntry | null
 	app: AppApi
 	dom: MassAboutDom
 	instanceNum: number
@@ -591,7 +573,7 @@ export class MassAbout {
 
 	initDisclaimer = () => {
 		const d = this.aboutOverrides?.disclaimer
-		if (!d) return
+		if (!d?.text) return
 		// customize styling from d{}
 		const div = this.subheader
 			.append('div')
