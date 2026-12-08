@@ -57,6 +57,21 @@ LABEL org.opencontainers.image.source="https://github.com/stjude/proteinpaint" \
 # which the base image runs as; build2.sh verifies that with check_base_user.sh
 USER root
 
+# The Debian updates since the base image was built, as in deps/Dockerfile, so that this image has them as of its
+# own build, not as of the last deps build. build2.sh sets OS_UPDATES to the current date, so this step runs at
+# most once a day, and the ppserver and ppfull builds of the same day reuse it from the build cache. A
+# stable-release update keeps the library ABIs: the binaries and modules of the base image are checked against the
+# updated libraries here, as in the ppruntime stage of deps/Dockerfile, and those of the app further below.
+ARG OS_UPDATES=""
+RUN --mount=type=bind,source=deps/checkSharedLibs.sh,target=/tmp/checkSharedLibs.sh \
+    echo "OS_UPDATES=$OS_UPDATES" && \
+    apt-get update && apt-get upgrade -y && \
+    apt-get clean && \
+    rm -rf /var/lib/apt/lists/* && \
+    sh /tmp/checkSharedLibs.sh /usr/local/bin /usr/local/lib /usr/lib/R /usr/local/lib/R /opt/venv \
+      /home/root/pp/tools /usr/bin/h5dump && \
+    python3 -c 'import h5py, numpy, scipy.linalg, scipy.special'
+
 # replaces the app files of the base image, so that no file of its older app version is left
 RUN rm -rf /home/root/pp/app/active
 COPY --from=install /home/root/pp/app/active /home/root/pp/app/active
