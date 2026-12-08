@@ -494,6 +494,16 @@ export class TermTypeSearch {
 
 	async setTermTypeGroup(type, termTypeGroup, details = {}) {
 		await this.app.dispatch({ type: 'set_term_type_group', value: termTypeGroup })
+		/* FIXME !!! WRONG TAB WHEN TWO TABS ARE OF THE SAME GROUP !!!
+		This finds the first tab of the group, and each tab has its own contentHolder (see Tabs in
+		dom/toggleButtons.ts). When a plot has both pathway terms and other single-cell numeric terms,
+		getAllowedTabs() gives two tabs of the "Single-cell Numeric Value" group: a click on the second
+		one ("Single-cell Numeric Value") renders its terms into the hidden holder of the first
+		("Cell Communication"), and the tab that was clicked shows nothing.
+		No dataset has such a plot yet: MMRF, the only one with pathway terms, has no other numeric
+		term. This must be fixed before one does. To fix, use the tab that was clicked: Tabs calls
+		tab.callback(event, tab), so the callbacks made in getAllowedTabs() can pass their tab on to
+		here. The tabs of the term collections are of one group in the same way */
 		const tab = this.tabs.find(tab => tab.termTypeGroup == termTypeGroup)
 		if (!tab) return
 		const holder = tab.contentHolder
@@ -658,6 +668,7 @@ export function getAllowedTabs(state, self) {
 				chosen. The tab of the group is then for the other terms, when there are any */
 				const terms = getUsecaseNumericTerms(self.app.vocabApi?.termdbConfig, state.tree?.usecase)
 				if (terms.some(isLRPathwayTerm)) {
+					// FIXME: with both tabs, the second one shows nothing, see setTermTypeGroup()
 					tabs.push({
 						label: LR_PATHWAY_TAB_LABEL,
 						termType: type,
