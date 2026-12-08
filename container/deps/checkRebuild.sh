@@ -64,8 +64,9 @@ if ((AGE_DAYS < MIN_AGE_DAYS)); then
 fi
 
 # a simulated upgrade lists each package as `Inst <name> [<installed>] (<candidate> <origin> [<arch>])`
-PENDING=$(docker run --rm --user 0 --entrypoint sh "$BASE_IMAGE" -c \
-	'apt-get update -qq >/dev/null && apt-get -s upgrade' | grep -c '^Inst .*Debian-Security' || true)
+# a failed docker or apt-get command stops the script; only grep finding no line is not an error
+UPGRADES=$(docker run --rm --user 0 --entrypoint sh "$BASE_IMAGE" -c 'apt-get update -qq >/dev/null && apt-get -s upgrade')
+PENDING=$(grep -c '^Inst .*Debian-Security' <<<"$UPGRADES" || true)
 if ((PENDING > 0)); then
 	echo "$BASE_IMAGE has pending Debian updates"
 	result true
