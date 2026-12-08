@@ -55,7 +55,8 @@ export async function runOmnisearch(q: any, req: any, ds: any, genome: any): Pro
 	}
 
 	// Genes — only search when the dataset has at least one gene data type to act on. The dataset-level
-	// availability is the basis for the per-gene data types resolved below.
+	// availability is the basis for the per-gene data types resolved below. Splice junction data counts only
+	// when the genome browser has a region view (gbRestrictMode !== 'protein'), the only place it is shown.
 	const datasetDataTypes = getGeneDataTypes(ds)
 	const hasGeneData =
 		datasetDataTypes.geneExpression ||
@@ -63,7 +64,7 @@ export async function runOmnisearch(q: any, req: any, ds: any, genome: any): Pro
 		datasetDataTypes.snvindel ||
 		datasetDataTypes.cnv ||
 		datasetDataTypes.svfusion ||
-		datasetDataTypes.junction
+		(datasetDataTypes.junction && ds.queries?.gbRestrictMode !== 'protein')
 	const allGeneNames = include.has('genes') && prompt && hasGeneData ? searchGeneNames(genome, prompt) : []
 	const genesTotal = allGeneNames.length
 	const geneNames = allGeneNames.slice(0, MAX_GENE_MATCHES) // cap displayed genes; genesTotal reports the full count

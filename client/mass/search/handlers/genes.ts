@@ -226,8 +226,10 @@ export class SearchResultHandler implements OmnisearchHandler<GeneRow> {
 		for (const g of Array.isArray(data.genes) ? data.genes : []) {
 			const gene = g?.gene
 			if (!gene || dictionaryNames.has(gene.toUpperCase())) continue
-			if (!hasAnyGeneAction(g.dataTypes)) continue
-			rows.set(gene.toUpperCase(), { name: gene, gene, dataTypes: g.dataTypes, coord: g.coord || null })
+			const row: GeneRow = { name: gene, gene, dataTypes: g.dataTypes, coord: g.coord || null }
+			// the same gate as the buttons, so that a listed gene always has at least one
+			if (!this.categoriesFor(row).length) continue
+			rows.set(gene.toUpperCase(), row)
 		}
 		return [...rows.values()]
 	}
@@ -451,14 +453,16 @@ export class SearchResultHandler implements OmnisearchHandler<GeneRow> {
 }
 
 /** Whether this dataset has genes to search: it has any gene data type to act on (mirrors the server's
- * hasGeneData). */
+ * hasGeneData). Splice junction data counts only when the genome browser has a region view, the only place
+ * it is shown. */
 export function includeResult(termdbConfig: any): boolean {
 	const allowed: string[] = termdbConfig?.allowedTermTypes || []
 	const q = termdbConfig?.queries || {}
 	return (
 		allowed.includes(TermTypes.GENE_EXPRESSION) ||
 		allowed.includes(TermTypes.DNA_METHYLATION) ||
-		Boolean(q.snvindel || q.cnv || q.svfusion || q.junction)
+		Boolean(q.snvindel || q.cnv || q.svfusion) ||
+		Boolean(q.junction && q.gbRestrictMode != 'protein')
 	)
 }
 
@@ -479,15 +483,6 @@ export function getDatasetFlags(termdbConfig: any): DatasetFlags {
 		hasJunction: Boolean(termdbConfig?.queries?.junction),
 		gbRestrictMode
 	}
-}
-
-/** A gene is listed only if at least one action (expression / variant / genome browser / methylation) can
- * be offered for it. */
-export function hasAnyGeneAction(dt: Partial<GeneDataTypeAvailability> | undefined | null): boolean {
-	if (!dt) return false
-	return Boolean(
-		dt.geneExpression || dt.snvindel || dt.cnv || dt.svfusion || dt.genomeBrowser || dt.dnaMethylation || dt.junction
-	)
 }
 
 /** Plot config of the compare flow: the term picked in the tree (a bare term or a term wrapper) is term1, the

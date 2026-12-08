@@ -3,7 +3,6 @@ import { select } from 'd3-selection'
 import {
 	SearchResultHandler as GeneHandler,
 	getDatasetFlags,
-	hasAnyGeneAction,
 	includeResult,
 	summaryWithTerm2Config,
 	variantCategoryLabel,
@@ -13,7 +12,7 @@ import {
 import { MIN_PROMPT_LENGTH_FOR_GENE_SEARCH, MAX_PROMPT_LENGTH_FOR_OMNISEARCH } from '../constants.ts'
 
 /* Tests
-	getDatasetFlags() / includeResult() / hasAnyGeneAction()
+	getDatasetFlags() / includeResult()
 	init()
 		- Survival button only when the dataset allows survival
 		- protein / genomic / both browser buttons follow gbRestrictMode
@@ -21,6 +20,7 @@ import { MIN_PROMPT_LENGTH_FOR_GENE_SEARCH, MAX_PROMPT_LENGTH_FOR_OMNISEARCH } f
 		- typing: gene length bounds; Enter ignores them
 	buildRows()
 		- skips genes with no action, genes also in the dictionary rows, duplicates; missing coord -> null
+		- a gene is listed only when it has a button to show
 	countReturned()
 	categoriesFor()
 		- only the categories and actions this gene has; Genome view hidden without a coordinate
@@ -68,15 +68,18 @@ tape('getDatasetFlags() survival gate and gbRestrictMode', t => {
 	t.end()
 })
 
-tape('includeResult() and hasAnyGeneAction()', t => {
+tape('includeResult()', t => {
 	t.equal(includeResult({}), false)
 	t.equal(includeResult({ allowedTermTypes: ['geneExpression'] }), true)
 	t.equal(includeResult({ allowedTermTypes: ['dnaMethylation'] }), true, 'methylation alone is gene data')
 	t.equal(includeResult({ queries: { cnv: {} } }), true)
-	t.equal(hasAnyGeneAction(noTypes), false)
-	t.equal(hasAnyGeneAction(undefined), false)
-	t.equal(hasAnyGeneAction({ ...noTypes, dnaMethylation: true }), true)
-	t.equal(hasAnyGeneAction({ ...noTypes, genomeBrowser: true }), true)
+	t.equal(includeResult({ queries: { junction: {} } }), true, 'junction data alone is gene data')
+	t.equal(
+		includeResult({ queries: { junction: {}, gbRestrictMode: 'protein' } }),
+		false,
+		'junction data has no view in a protein-only browser'
+	)
+	t.equal(includeResult({ queries: { junction: {}, cnv: {}, gbRestrictMode: 'protein' } }), true)
 	t.end()
 })
 
@@ -103,8 +106,6 @@ tape('init() browser buttons follow gbRestrictMode', t => {
 tape('splice junction button needs junction data in the dataset and the gene, and a genomic view', t => {
 	const cfg = (queries: any) => ({ allowedTermTypes: [], queries })
 	const row = geneRow({ junction: true })
-	t.equal(includeResult(cfg({ junction: {} })), true, 'junction data alone is gene data')
-	t.equal(hasAnyGeneAction({ ...noTypes, junction: true }), true)
 	t.deepEqual(labelsFor(makeHandler(cfg({ junction: {} })), row), ['Splice junctions'])
 	t.deepEqual(labelsFor(makeHandler(cfg({})), row), [], 'dataset without junction data')
 	t.deepEqual(labelsFor(makeHandler(cfg({ junction: {} })), geneRow({})), [], 'gene without junction data')
@@ -220,6 +221,26 @@ tape('buildRows() filters and dedupes', t => {
 	)
 	t.equal(rows[0].coord, null, 'a missing coord is null')
 	t.deepEqual(h.buildRows({ ...empty, genes: undefined as any }, {}), [], 'undefined genes -> []')
+	t.end()
+})
+
+tape('buildRows() lists a gene only when it has a button to show', t => {
+	const junctionOnly = { ...noTypes, junction: true }
+	const genes = [
+		{ gene: 'HASCOORD', dataTypes: junctionOnly, coord },
+		{ gene: 'NOCOORD', dataTypes: junctionOnly, coord: null },
+		{ gene: 'NOTYPES', dataTypes: undefined as any, coord }
+	]
+	const listed = (queries: any) =>
+		makeHandler({ allowedTermTypes: [], queries })
+			.buildRows({ ...empty, genes }, {})
+			.map(r => r.gene)
+	t.deepEqual(listed({ junction: {} }), ['HASCOORD'], 'the junction view needs the gene coordinate')
+	t.deepEqual(listed({ junction: {}, gbRestrictMode: 'protein' }), [], 'no junction view in a protein-only browser')
+	t.deepEqual(listed({}), [], 'dataset without junction data')
+	// each listed gene renders at least one button
+	const h = makeHandler({ allowedTermTypes: [], queries: { junction: {} } })
+	for (const row of h.buildRows({ ...empty, genes }, {})) t.ok(labelsFor(h, row).length, `${row.gene} has a button`)
 	t.end()
 })
 

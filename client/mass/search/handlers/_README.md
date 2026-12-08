@@ -84,7 +84,7 @@ The Summary button of the gene variant row opens a menu (`openSummaryMenu()`, en
 
 When `termdbConfig.queries.junction` is set (e.g. the AML and MMRF datasets), the genes and coord handlers add a **Splice junctions** button that opens the genome browser over the gene's locus or the typed region with the splice junction track shown and the mutation track hidden (`launcher.launchJunctionView()`). The button is hidden when the dataset's `gbRestrictMode` is `'protein'`, since it is a region view, and for a gene without a resolved coordinate.
 
-The server reports `GeneDataTypeAvailability.junction` per gene (`getGeneDataTypes()` in `server/src/chat/search.ts`) and resolves the gene's coordinate and a typed region for junction datasets, whether or not they have mutation data. Junction data alone is enough for the genes and coord handlers to load.
+The server reports `GeneDataTypeAvailability.junction` per gene (`getGeneDataTypes()` in `server/src/chat/search.ts`) and resolves the gene's coordinate and a typed region for junction datasets, whether or not they have mutation data. Junction data alone is enough for the genes and coord handlers to load. The exception is a `gbRestrictMode` of `'protein'`: junction data then has no view, so it does not count as gene data on the server or the client. A gene is listed only when selecting it shows at least one button (`buildRows()` uses `categoriesFor()`), so a gene whose only data is junctions is not listed when its coordinate could not be resolved.
 
 ## Tests
 
