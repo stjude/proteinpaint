@@ -3198,7 +3198,61 @@ export type MassNavAboutTabEntry = MassNavTabEntry & {
 	disclaimer?: {
 		text?: string
 	}
+	/** guided tours, listed in a section of the about tab. clicking a tour starts it */
+	tutorials?: {
+		/** how to render the tours. same as activeItems.layout */
+		layout?: 'buttons' | 'cards'
+		/** optional heading and text above the tours */
+		title?: string
+		description?: string
+		items: Tutorial[]
+	}
 }
+
+type Tutorial = {
+	/** string or html shown in the button for the tour */
+	title: string
+	/** optional secondary text shown under the title (cards layout) */
+	subtitle?: string
+	/** the steps of the tour, in order */
+	steps: TutorialStep[]
+}
+
+/** a step is one of the following, told apart by .type */
+type TutorialStep =
+	| {
+			/** shows a popover that is not attached to an element */
+			type: 'info'
+			title: string
+			text: string
+	  }
+	| {
+			/** highlights an element and shows a popover next to it */
+			type: 'highlight'
+			/** the value of the element's data-tutorial attribute. not a css selector or a data-testid,
+			 * so that renaming either does not break the tour */
+			target: string
+			title: string
+			text: string
+			/** how the tour moves on: 'next' (default) when the user clicks the popover's next button,
+			 * 'click' when the user clicks the highlighted element */
+			advanceOn?: 'next' | 'click'
+	  }
+	| {
+			/** runs an app action (e.g. tab_set, plot_create) on behalf of the user */
+			type: 'dispatch'
+			action: { type: string; [key: string]: any }
+	  }
+	| {
+			/** pauses the tour until the condition holds. gives up after timeoutMs (default 5000) and
+			 * ends the tour with a message */
+			type: 'waitFor'
+			/** an element with this data-tutorial value exists */
+			target?: string
+			/** a plot of this chartType has rendered */
+			chartType?: string
+			timeoutMs?: number
+	  }
 
 type ActiveItem = {
 	/** string or html to show inside the button for the item, potentially allow to include <image> as logo */
