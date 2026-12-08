@@ -18,6 +18,7 @@ import { mayLimitSamples } from '#src/mds3.filter.js'
 import { resolveSampleMapping } from '#src/termdb.matrix.ts'
 import { chiSquareLogSf } from '#src/utils/pValues.ts'
 import { createConcurrencyLimiter } from '#src/utils/concurrencyLimiter.ts'
+import { authApi } from '#src/auth.js'
 
 /* A dataset's links between the methylation of a region and the expression of a nearby gene, one dot per link along
 the genome, as high as the link's score. The links are found outside the portal, by a scan of the whole genome, and
@@ -81,7 +82,7 @@ export const api: RouteApi = {
 function init({ genomes }) {
 	return async (req, res): Promise<void> => {
 		try {
-			res.send(await getLinks(req.query as MethylationLinksRequest, genomes))
+			res.send(await getLinks(req.query as MethylationLinksRequest, genomes, req))
 		} catch (e: any) {
 			// a scan turned away when too many are waiting is a 429, for the client to try again later
 			if (e?.statusCode) res.status(e.statusCode)
@@ -91,7 +92,7 @@ function init({ genomes }) {
 	}
 }
 
-async function getLinks(q: MethylationLinksRequest, genomes: any): Promise<MethylationLinksResponse> {
+async function getLinks(q: MethylationLinksRequest, genomes: any, req?: any): Promise<MethylationLinksResponse> {
 	const genome = genomes[q.genome]
 	if (!genome) throw new Error('unknown genome')
 	const ds = genome.datasets?.[q.dslabel]
@@ -127,10 +128,14 @@ async function getLinks(q: MethylationLinksRequest, genomes: any): Promise<Methy
 			: l.ccre
 			? linkColors.ccre
 			: linkColors.other
+	/* The samples of a subset, as the dataset's sample ids, for the client to draw them apart: only for a request
+	that may see sample ids, as the sample scatter decides it. Their names never leave the server. */
+	const toId = subset && req && authApi.canDisplaySampleIds(req, ds) ? ds.cohort.termdb.q.sampleName2id : undefined
 	const { png, plot_data } = await renderManhattanPoints({
-		points: links.map(l => ({
+		points: links.map(({ subsetSampleNames, ...l }) => ({
 			...l,
-			otherGenes: othersOf.get(l),
+			subsetSampleIds: toId && subsetSampleNames ? sampleIdsOf(subsetSampleNames, toId) : undefined,
+			otherGenes: othersOf.get(l as MethylationLink),
 			chrom: l.chr,
 			pos: (l.start + l.stop) / 2,
 			y: l.score,
@@ -160,6 +165,13 @@ async function getLinks(q: MethylationLinksRequest, genomes: any): Promise<Methy
 		scan: scanned?.scan,
 		parts: counts.length ? { links: all.length, colors: directionColors, counts } : undefined
 	}
+}
+
+/** The ids of the samples of a subset, by their names; none when a name is not one of the dataset's, so that a
+ * subset is never drawn with fewer samples than it has */
+export function sampleIdsOf(names: string[], toId: (name: string) => number | undefined): number[] | undefined {
+	const ids = names.map(toId)
+	return ids.every(i => Number.isInteger(i)) ? (ids as number[]) : undefined
 }
 
 /** How many links have their region at each place for its gene, by direction: the places of partColors in that
@@ -610,6 +622,12 @@ export function parseExpressionLinks(text: string): MethylationLink[] {
 			link.featureDiff = num('feature_diff')
 			// the subset is the second group, the other samples the first
 			link.higherIn = link.featureDiff > 0 ? 'second' : 'first'
+			if (header.includes('subset_sample_names')) {
+				link.subsetSampleNames = get('subset_sample_names').split(',').filter(Boolean)
+				if (link.subsetSampleNames.length != link.subsetSamples) {
+					throw new Error(`${at}: subset_sample_names has ${link.subsetSampleNames.length} names, not subset_samples`)
+				}
+			}
 		}
 		links.push(link)
 	}

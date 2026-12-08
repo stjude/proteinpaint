@@ -94,6 +94,8 @@ const defaultSettings: Settings = {
 the links that are higher in each (groupColors of the server route) */
 const sampleColor = '#2166ac'
 const groupSampleColors = ['#2166ac', '#d6604d']
+// the samples outside a link's subset, drawn behind it
+const otherSamplesColor = '#8a8a8a'
 // the download is the burger menu's, not the plot's own
 const layout = { ...manhattanLayoutDefaults, showDownload: false }
 /** The burger menu's choice of links, for a dataset that can scan again. Two groups are always scanned. */
@@ -666,10 +668,22 @@ export class MethylationLinks extends PlotBase implements RxComponent {
 		const link: LinkAt | undefined = this.state.config.link
 		const { filter, filter0 } = this.state.termfilter
 		const groups: Group[] | undefined = this.state.config.groups
+		// a link of a subset, when the server gave its samples: the subset apart from the other samples
+		const point =
+			link && this.subset
+				? this.genes
+						.flatMap(g => g.links)
+						.find(l => l.gene == link.gene && l.chr == link.chr && l.start == link.start && l.stop == link.stop)
+				: undefined
+		const subset = point?.subsetSampleIds
+			? { name: 'The subset', color: point.color, sampleIds: point.subsetSampleIds }
+			: undefined
 		const sides: LinkSide[] = groups
 			? groups.map((g, i) => ({ ...g, color: groupSampleColors[i] }))
+			: subset
+			? [{ name: 'Other samples', color: otherSamplesColor, filter, filter0 }]
 			: [{ color: sampleColor, filter, filter0 }]
-		const drawn = link ? JSON.stringify([link, sides]) : ''
+		const drawn = link ? JSON.stringify([link, sides, subset]) : ''
 		// drawn already, unless a newer dispatch cut its request short, which left it unfinished
 		if (drawn == this.drawnLink && (!link || this.linkFinished)) return
 		this.drawnLink = drawn
@@ -685,6 +699,7 @@ export class MethylationLinks extends PlotBase implements RxComponent {
 			app: this.app,
 			link,
 			sides,
+			subset,
 			focus,
 			signal,
 			/* not offered for two groups for now, as survival in getActions(): the samples of either group are an "or" of

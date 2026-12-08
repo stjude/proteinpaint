@@ -35,7 +35,8 @@ export type MethylationLinksRequest = {
 
 /** One link. The dataset's file has one row per link under a header line, tab-separated, with the columns
  * chr, start, stop, gene, rho, delta_beta, score, n_cpg and optionally ccre (1 or 0), distance and gene_part. A file
- * of links that a few samples carry also has subset_samples, meth_diff and feature_diff. */
+ * of links that a few samples carry also has subset_samples, meth_diff and feature_diff, and optionally
+ * subset_sample_names. */
 export type MethylationLink = {
 	chr: string
 	/** the region, 0-based */
@@ -74,6 +75,11 @@ export type MethylationLink = {
 	 * of the other samples, and the linked feature too, the other way. Such a link has methDiff and featureDiff, of
 	 * these samples minus the others, and higherIn, with these samples as the second group. */
 	subsetSamples?: number
+	/** On the server only, from the file's column subset_sample_names (comma-separated): the names of these samples.
+	 * Never sent: a response has subsetSampleIds instead, for a request that may see sample ids. */
+	subsetSampleNames?: string[]
+	/** in a response: the dataset's ids of these samples, for a request that may see sample ids */
+	subsetSampleIds?: number[]
 	/** With two groups: the second group minus the first, of the region's methylation (adjusted for what the dataset's
 	 * scan file marks) and of the linked feature, each with its Benjamini-Hochberg q over the links */
 	methDiff?: number

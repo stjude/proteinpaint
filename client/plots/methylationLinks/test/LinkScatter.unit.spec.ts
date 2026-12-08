@@ -7,6 +7,8 @@ Tests:
 	mToBeta() gives the methylation fraction of an M-value
 	spearman() gives the rank correlation of two lists
 	renderLinkScatter() plots the samples of each side on a fraction and a log scale
+	renderLinkScatter() keeps a point at 0 off the axes
+	renderLinkScatter() draws a subset apart, by the ids of its samples
 	renderLinkScatter() says why there is nothing to plot
 	renderLinkScatter() offers the sample scatter only when it can be opened
 	renderLinkScatter() does not log an expression whose unit is a log already
@@ -39,7 +41,7 @@ tape('spearman() gives the rank correlation of two lists', test => {
 
 const link = { chr: 'chr7', start: 100, stop: 200, gene: 'GENE1' }
 /** an app whose dataset stores M-values, with the samples that each filter passes */
-function getApp(samplesOf: (filter: any) => { x: number; y: number; sample?: string }[]) {
+function getApp(samplesOf: (filter: any) => { x: number; y: number; sample?: string; sampleId?: string }[]) {
 	const termdbConfig = { queries: { dnaMethylation: { unit: 'Average M-value' }, geneExpression: { unit: 'TPM' } } }
 	return {
 		vocabApi: {
@@ -115,6 +117,60 @@ tape('renderLinkScatter() plots the samples of each side on a fraction and a log
 			.map((b: any) => b.textContent),
 		['Open as a sample scatter', 'Close'],
 		'should offer the sample scatter and to close'
+	)
+	if ((test as any)._ok) holder.remove()
+	test.end()
+})
+
+tape('renderLinkScatter() keeps a point at 0 off the axes', async test => {
+	const holder = select(document.body).append('div')
+	// an M-value of -30 is a fraction of about 0, and an expression of 0 is a log of 0
+	const app = getApp(() => [
+		{ x: -30, y: 0, sample: 'S1' },
+		{ x: 2, y: 3, sample: 'S2' }
+	])
+	const svg = await renderLinkScatter({ holder, app, link, sides: [{ color: '#111111' }], onClose: noop })
+	const dot = svg.select('circle').node() as SVGCircleElement
+	const r = Number(dot.getAttribute('r'))
+	// in the plot's group, the y axis is drawn at x = 0, and the x axis, its first group, at the bottom
+	const xAxisTop = Number(/translate\(0,([\d.]+)\)/.exec(svg.select('g g').attr('transform'))![1])
+	test.ok(Number(dot.getAttribute('cx')) - r > 0, 'should draw the point clear of the y axis')
+	test.ok(Number(dot.getAttribute('cy')) + r < xAxisTop, 'and clear of the x axis')
+	if ((test as any)._ok) holder.remove()
+	test.end()
+})
+
+tape('renderLinkScatter() draws a subset apart, by the ids of its samples', async test => {
+	const holder = select(document.body).append('div')
+	// S3 has no id, as for a request that may not see sample ids: it stays with the other samples
+	const app = getApp(() => [
+		// the scatter gives an id as a string
+		{ x: 1, y: 3, sample: 'S1', sampleId: '11' },
+		{ x: 2, y: 1, sample: 'S2', sampleId: '12' },
+		{ x: 0, y: 2, sample: 'S3' }
+	])
+	const svg = await renderLinkScatter({
+		holder,
+		app,
+		link,
+		sides: [{ name: 'Other samples', color: '#888888' }],
+		subset: { name: 'The subset', color: '#2166ac', sampleIds: [11, 99] },
+		onClose: noop
+	})
+	const circles = svg.selectAll('circle').nodes() as SVGCircleElement[]
+	test.deepEqual(
+		circles.map(c => [c.querySelector('title')!.textContent!.split(':')[0], c.getAttribute('fill')]),
+		[
+			['S2', '#888888'],
+			['S3', '#888888'],
+			['S1', '#2166ac']
+		],
+		"should draw the subset's samples in its color, last, and the others as before"
+	)
+	test.equal(
+		holder.text().includes('Other samples (2)') && holder.text().includes('The subset (1)'),
+		true,
+		'should count each in the legend'
 	)
 	if ((test as any)._ok) holder.remove()
 	test.end()

@@ -8,7 +8,8 @@ import {
 	higherIn,
 	mostDifferentGroup,
 	otherGenes,
-	checkExpressionLinkValues
+	checkExpressionLinkValues,
+	sampleIdsOf
 } from '../termdb.methylationLinks.ts'
 
 /*
@@ -358,6 +359,35 @@ tape('parseExpressionLinks() reads the columns of a link that a few samples carr
 		() => parseExpressionLinks([subsetHeader, row + '\t15\t\t1.1'].join('\n')),
 		/line 2: meth_diff is not a number/,
 		'should throw on a subset without its methylation difference'
+	)
+	const named = subsetHeader + '\tsubset_sample_names'
+	test.deepEqual(
+		parseExpressionLinks([named, row + '\t2\t-0.6\t1.1\tS1,S2'].join('\n'))[0].subsetSampleNames,
+		['S1', 'S2'],
+		"should read the names of the subset's samples"
+	)
+	test.throws(
+		() => parseExpressionLinks([named, row + '\t3\t-0.6\t1.1\tS1,S2'].join('\n')),
+		/line 2: subset_sample_names has 2 names, not subset_samples/,
+		'should throw when they are not as many as subset_samples'
+	)
+	test.end()
+})
+
+tape('sampleIdsOf() gives the ids of the samples of a subset, or none', test => {
+	const ids = new Map([
+		['S1', 5],
+		['S2', 9]
+	])
+	test.deepEqual(
+		sampleIdsOf(['S2', 'S1'], n => ids.get(n)),
+		[9, 5],
+		'should give the id of each name'
+	)
+	test.equal(
+		sampleIdsOf(['S1', 'S3'], n => ids.get(n)),
+		undefined,
+		'should give none when a name is not one of the dataset, not a smaller subset'
 	)
 	test.end()
 })

@@ -20,7 +20,9 @@ With two sides, as the two groups of a plot, each has its samples in a color. */
 export type LinkAt = { chr: string; start: number; stop: number; gene: string; isAtomic?: true }
 /** the samples to plot, by their filter, and for one of several sides its name and color */
 export type LinkSide = { name?: string; color: string; filter?: any; filter0?: any }
-type Dot = { x: number; y: number; sample?: string; side: number }
+/** samples drawn apart, by their ids: of all the sides, in a side of their own, drawn over the others */
+export type LinkSubset = { name: string; color: string; sampleIds: number[] }
+type Dot = { x: number; y: number; sample?: string; sampleId?: number; side: number }
 
 const size = { width: 420, height: 300, left: 60, right: 15, top: 10, bottom: 45 }
 const dotRadius = 3
@@ -63,6 +65,9 @@ export async function renderLinkScatter(opts: {
 	app: any
 	link: LinkAt
 	sides: LinkSide[]
+	/** A subset of the samples, apart from the rest. Matched by the samples' ids, which the scatter's data gives only
+	 * to a request that may see them: otherwise the subset is not drawn apart. */
+	subset?: LinkSubset
 	signal?: AbortSignal
 	/** move the focus to the scatter's heading: when a person opened it, not when a session is restored */
 	focus?: boolean
@@ -70,7 +75,8 @@ export async function renderLinkScatter(opts: {
 	onOpenChart?: () => void
 	onClose: () => void
 }): Promise<any> {
-	const { holder, app, link, sides } = opts
+	const { holder, app, link } = opts
+	const sides = opts.subset ? [...opts.sides, opts.subset] : opts.sides
 	holder.selectAll('*').remove()
 	const header = holder.append('div').style('display', 'flex').style('align-items', 'center').style('gap', '10px')
 	// focusable from a script: the chart moves the focus here when a link is opened
@@ -106,18 +112,32 @@ export async function renderLinkScatter(opts: {
 		)
 		methylationIsBeta = /beta/i.test(x.term.unit || '')
 		const perSide = await Promise.all(
-			sides.map(async (side, i) => {
+			opts.sides.map(async (side, i) => {
 				const data = await vocabApi.getScatterData(
 					{ coordTWs: [x, y], filter: getNormalRoot(side.filter), filter0: side.filter0 },
 					opts.signal
 				)
 				if (!data || data.error || !data.result) throw new Error(data?.error || 'No data received')
 				return Object.values(data.result).flatMap((r: any) =>
-					(r.samples || []).map((s: any): Dot => ({ x: s.x, y: s.y, sample: s.sample, side: i }))
+					(r.samples || []).map(
+						(s: any): Dot => ({
+							x: s.x,
+							y: s.y,
+							sample: s.sample, // the scatter gives an id as a string
+							sampleId: s.sampleId === undefined ? undefined : Number(s.sampleId),
+							side: i
+						})
+					)
 				)
 			})
 		)
 		dots = perSide.flat().filter(d => Number.isFinite(d.x) && Number.isFinite(d.y))
+		if (opts.subset) {
+			const ids = new Set(opts.subset.sampleIds)
+			for (const d of dots) if (d.sampleId !== undefined && ids.has(d.sampleId)) d.side = sides.length - 1
+			// the subset last, so that its points are drawn over the others
+			dots.sort((a, b) => a.side - b.side)
+		}
 	} catch (e: any) {
 		if (opts.signal?.aborted) return
 		status.text(`The values of this link could not be read: ${e?.message || e}`)
@@ -175,9 +195,14 @@ export async function renderLinkScatter(opts: {
 		)
 	const g = svg.append('g').attr('transform', `translate(${size.left},${size.top})`)
 	// a methylation fraction has the whole of its range, so that two links are read on the same axis
-	const xScale = scaleLinear().domain([0, 1]).range([0, plotWidth])
+	// both scales start a dot's width in from their axis, so that a point at 0 is not drawn over the axis line
+	const inset = dotRadius + 3
+	const xScale = scaleLinear().domain([0, 1]).range([inset, plotWidth])
 	const yExtent = [Math.min(0, ...dots.map(d => d.y)), Math.max(...dots.map(d => d.y))]
-	const yScale = scaleLinear().domain(yExtent).nice().range([plotHeight, 0])
+	const yScale = scaleLinear()
+		.domain(yExtent)
+		.nice()
+		.range([plotHeight - inset, 0])
 	g.append('g').attr('transform', `translate(0,${plotHeight})`).call(axisBottom(xScale).ticks(5))
 	g.append('g').call(axisLeft(yScale).ticks(5))
 	const label = (text: string) => svg.append('text').attr('text-anchor', 'middle').attr('font-size', '12px').text(text)
