@@ -141,7 +141,9 @@ a runner without a local cache reuses the last build's layers.
 
 The `debian` and `node` base images are pinned by digest, as `DEBIAN_IMAGE` and `NODE_IMAGE` at the top of
 the `Dockerfile`, so that the tag moving to a new digest does not invalidate every cached layer. The
-security updates since the pinned digest are applied in the `ppbase` `apt-get upgrade` step. Bump the
+security updates since the pinned digest are applied in the `ppbase` `apt-get upgrade` step, and again in each
+`ppserver` and `ppfull` image build (`server/Dockerfile`, `full/Dockerfile`), so that a release image has the
+updates as of its own build. Bump the
 digests periodically, such as monthly, or for a node version change, which rebuilds every stage:
 
 ```bash
