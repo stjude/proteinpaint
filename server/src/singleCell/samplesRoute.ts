@@ -608,11 +608,8 @@ function colorColumn2terms(plots: SingleCellPlot[], ds: any): void {
 			const baseValues = c.colorMap ? Object.keys(c.colorMap) : []
 			const base = {
 				name: c.name,
-				// of a pathway column from the ligand-receptor results, for the pathway controls of the plot
+				// of a pathway column from the ligand-receptor results, by which the client offers the pathways
 				...(c.lrPathway ? { lrPathway: c.lrPathway } : {}),
-				// the column of the cell type annotations of the plot (plot.cellTypeColumn). Other columns that are
-				// not numeric (e.g. the sample) are terms of the same type, so the type does not tell them apart
-				...(plot.cellTypeColumn && c.index === plot.cellTypeColumn.index ? { isCellTypeColumn: true } : {}),
 				isleaf: true,
 				/** Note, term may apply to multiple plots.
 				 * The plot denotes the data file defined in the ds file,

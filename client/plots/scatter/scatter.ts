@@ -17,7 +17,6 @@ import { ScatterInteractivity, downloadImage } from './viewmodel/scatterInteract
 import { ScatterViewModel2DLarge } from './viewmodel/scatterViewModel2DLarge.js'
 import { ScatterViewModel3D } from './viewmodel/scatterViewModel3D.js'
 import { ScatterView } from './view/scatterView.js'
-import { renderLRPathwayControls } from './view/lrPathwayControls.ts'
 import type { ScatterChart } from './scatterTypes'
 
 export class Scatter extends PlotBase implements RxComponent {
@@ -117,8 +116,6 @@ export class Scatter extends PlotBase implements RxComponent {
 			// colorColumn plots hide the termdb controls (color is driven by a data column); the one
 			// exception is a per-sample bySample plot, which keeps the settings menu and download button
 			if (!this.config.colorColumn || this.config.bySample) await this.setControls()
-			// pathway controls of a single-cell meta result plot; hidden for every other plot
-			renderLRPathwayControls(this)
 		}
 		if (!this.model.charts?.length) {
 			this.toggleLoadingDiv('none')

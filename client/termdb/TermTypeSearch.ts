@@ -4,6 +4,12 @@ import { TermTypeGroups, typeGroup, numericTypes, isSingleCellTerm, isNonDiction
 import { TermTypes, type Term } from '#types'
 import type { ClientGenome } from '../types/clientGenome'
 import { select } from 'd3-selection'
+import {
+	LR_PATHWAY_HANDLER,
+	LR_PATHWAY_TAB_LABEL,
+	getUsecaseNumericTerms,
+	isLRPathwayTerm
+} from './handlers/singleCellLRPathway.ts'
 
 /*
 When searching for terms, depending on the use case, only certain types of terms are allowed.
@@ -258,6 +264,9 @@ export type Tab = {
 	label: string // required by Tabs
 	termTypeGroup: string // required for comparing
 	termType: string
+	/** name of the file in ./handlers/ that has the search handler of the tab, when it is not the one of
+	the term type. Such a tab is for some of the terms of a type, which are searched in another way */
+	handler?: string
 	contentHolder?: any // added by Tabs
 	callback: (...args: any[]) => any
 }
@@ -316,15 +325,17 @@ export class TermTypeSearch {
 
 		const tabs: Tab[] = getAllowedTabs(appState, this)
 		for (const tab of tabs) {
+			// keyed by the handler, as setTermTypeGroup() of the tab is called with it
+			const handler = tab.handler || tab.termType
 			try {
 				if (!this.usesDefaultSearch(tab.termTypeGroup)) {
-					const _ = await import(`./handlers/${tab.termType}.ts`)
-					this.handlerByType[tab.termType] = await new _.SearchHandler()
-					if (!this.handlerByType[tab.termType].init) throw new Error('init not implemented')
+					const _ = await import(`./handlers/${handler}.ts`)
+					this.handlerByType[handler] = await new _.SearchHandler()
+					if (!this.handlerByType[handler].init) throw new Error('init not implemented')
 				}
 				this.addLoadTopTerms(tab.termType)
 			} catch (e) {
-				throw new Error(`error with handler='./handlers/${tab.termType}.ts': ${e}`)
+				throw new Error(`error with handler='./handlers/${handler}.ts': ${e}`)
 			}
 			this.tabs.push(tab)
 		}
@@ -483,6 +494,16 @@ export class TermTypeSearch {
 
 	async setTermTypeGroup(type, termTypeGroup, details = {}) {
 		await this.app.dispatch({ type: 'set_term_type_group', value: termTypeGroup })
+		/* FIXME !!! WRONG TAB WHEN TWO TABS ARE OF THE SAME GROUP !!!
+		This finds the first tab of the group, and each tab has its own contentHolder (see Tabs in
+		dom/toggleButtons.ts). When a plot has both pathway terms and other single-cell numeric terms,
+		getAllowedTabs() gives two tabs of the "Single-cell Numeric Value" group: a click on the second
+		one ("Single-cell Numeric Value") renders its terms into the hidden holder of the first
+		("Cell Communication"), and the tab that was clicked shows nothing.
+		No dataset has such a plot yet: MMRF, the only one with pathway terms, has no other numeric
+		term. This must be fixed before one does. To fix, use the tab that was clicked: Tabs calls
+		tab.callback(event, tab), so the callbacks made in getAllowedTabs() can pass their tab on to
+		here. The tabs of the term collections are of one group in the same way */
 		const tab = this.tabs.find(tab => tab.termTypeGroup == termTypeGroup)
 		if (!tab) return
 		const holder = tab.contentHolder
@@ -640,6 +661,23 @@ export function getAllowedTabs(state, self) {
 				if (self.app.vocabApi.termdbConfig.queries.svfusion) labels.push('Fusion')
 				if (labels.length == 0) continue
 				label = labels.join('/')
+			}
+			if (type == TermTypes.SINGLECELL_NUMERIC_VALUE) {
+				/* the pathway terms from the ligand-receptor results are of this type, and are too many to
+				list as the other terms of the type are: they get a tab of their own, where a pathway is
+				chosen. The tab of the group is then for the other terms, when there are any */
+				const terms = getUsecaseNumericTerms(self.app.vocabApi?.termdbConfig, state.tree?.usecase)
+				if (terms.some(isLRPathwayTerm)) {
+					// FIXME: with both tabs, the second one shows nothing, see setTermTypeGroup()
+					tabs.push({
+						label: LR_PATHWAY_TAB_LABEL,
+						termType: type,
+						termTypeGroup,
+						handler: LR_PATHWAY_HANDLER,
+						callback: () => self.setTermTypeGroup(LR_PATHWAY_HANDLER, termTypeGroup)
+					})
+					if (terms.every(isLRPathwayTerm)) continue
+				}
 			}
 
 			tabs.push({

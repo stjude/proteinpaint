@@ -17,6 +17,7 @@ Tests:
 	getAllowedTabs() - term type group deduplication
 	getAllowedTabs() - GENE_VARIANT custom label generation
 	getAllowedTabs() - should throw for invalid term type without group
+	getAllowedTabs() - the pathway terms of a single-cell plot get the "Cell Communication" tab
 	getAllowedTabs() - numeric termCollection should show up in dictionary usecase
 	getAllowedTabs() - numeric termCollection should show up for a usecase excluding collections, in fraction mode
 	getAllowedTabs() - termCollection should stay hidden for a usecase excluding collections, without fraction mode
@@ -44,6 +45,7 @@ type MockSelfArg = {
 	queries?: any
 	termCollections?: any[]
 	termCollectionSelectionMode?: 'fraction'
+	termType2terms?: any
 }
 
 // Create minimal mock for 'self' parameter needed by getAllowedTabs()
@@ -57,7 +59,8 @@ function getMockSelf(opts: MockSelfArg) {
 				termdbConfig: {
 					allowedTermTypes: opts.allowedTermTypes,
 					queries: opts.queries || {},
-					termCollections: opts.termCollections
+					termCollections: opts.termCollections,
+					termType2terms: opts.termType2terms
 				}
 			}
 		},
@@ -501,6 +504,86 @@ tape('getAllowedTabs() - usecase filtering for sampleScatter without singleCell 
 		'Should exclude single cell types when not in singleCell special case'
 	)
 
+	test.end()
+})
+
+tape('getAllowedTabs() - the pathway terms of a single-cell plot get the "Cell Communication" tab', test => {
+	const pathwayTerm = (plot: string) => ({
+		name: 'MIF, % of signaling sent',
+		type: TermTypes.SINGLECELL_NUMERIC_VALUE,
+		plot,
+		lrPathway: { pathway: 'MIF', role: 'send' }
+	})
+	const nCount = { name: 'nCount', type: TermTypes.SINGLECELL_NUMERIC_VALUE, plot: 'tsne' }
+	/** the tabs of the single-cell numeric terms, for the terms of a dataset and the plots of the sample */
+	const getTabs = (terms: any[], plots?: string[]) => {
+		const { self, state } = mockSelfAndState(
+			{
+				allowedTermTypes: [TermTypes.SINGLECELL_CELLTYPE, TermTypes.SINGLECELL_NUMERIC_VALUE],
+				termType2terms: { [TermTypeGroups.SINGLECELL_NUMERIC_VALUE]: terms }
+			},
+			{
+				tree: {
+					usecase: {
+						target: 'sampleScatter',
+						detail: 'colorTW',
+						specialCase: { type: 'singleCell', config: { sample: { sID: 's1', plots } } }
+					}
+				}
+			}
+		)
+		const called: any[] = []
+		self.setTermTypeGroup = (...args: any[]) => called.push(args)
+		const tabs = getAllowedTabs(state, self).filter(t => t.termTypeGroup == TermTypeGroups.SINGLECELL_NUMERIC_VALUE)
+		return { tabs, called }
+	}
+
+	const onlyPathways = getTabs([pathwayTerm('umap')])
+	test.deepEqual(
+		onlyPathways.tabs.map(t => t.label),
+		['Cell Communication'],
+		'should give only the "Cell Communication" tab when every term is of a pathway'
+	)
+	test.equal(onlyPathways.tabs[0].handler, 'singleCellLRPathway', 'should name the handler of the tab')
+	test.equal(onlyPathways.tabs[0].termType, TermTypes.SINGLECELL_NUMERIC_VALUE, 'should keep the type of the terms')
+	onlyPathways.tabs[0].callback()
+	test.deepEqual(
+		onlyPathways.called,
+		[['singleCellLRPathway', TermTypeGroups.SINGLECELL_NUMERIC_VALUE]],
+		'should open the tab with its handler'
+	)
+
+	const mixed = getTabs([pathwayTerm('umap'), nCount])
+	test.deepEqual(
+		mixed.tabs.map(t => [t.label, t.handler]),
+		[
+			['Cell Communication', 'singleCellLRPathway'],
+			[TermTypeGroups.SINGLECELL_NUMERIC_VALUE, undefined]
+		],
+		'should give both tabs when there are other numeric terms too'
+	)
+	mixed.tabs[1].callback()
+	test.deepEqual(
+		mixed.called,
+		[[TermTypes.SINGLECELL_NUMERIC_VALUE, TermTypeGroups.SINGLECELL_NUMERIC_VALUE]],
+		'should open the tab of the other terms with the handler of the term type'
+	)
+
+	test.deepEqual(
+		getTabs([nCount]).tabs.map(t => [t.label, t.handler]),
+		[[TermTypeGroups.SINGLECELL_NUMERIC_VALUE, undefined]],
+		'should give only the tab of the group when no term is of a pathway'
+	)
+	test.deepEqual(
+		getTabs([pathwayTerm('umap'), nCount], ['tsne']).tabs.map(t => t.label),
+		[TermTypeGroups.SINGLECELL_NUMERIC_VALUE],
+		'should not give the "Cell Communication" tab when the plots of the sample have no pathway term'
+	)
+	test.deepEqual(
+		getTabs([pathwayTerm('umap'), nCount], ['umap']).tabs.map(t => t.label),
+		['Cell Communication'],
+		'should give only the "Cell Communication" tab when the plots of the sample have only pathway terms'
+	)
 	test.end()
 })
 

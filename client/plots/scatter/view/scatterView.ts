@@ -4,6 +4,7 @@ import type { Scatter } from '../scatter.js'
 import { isNumericTerm, numericTypes, dictionaryNumericTypes } from '#shared/terms.js'
 import { roundValueAuto } from '#shared/roundValue.js'
 import { getSingleCellSpecialCase } from '#plots/sc/utils/specialCase.ts'
+import { getLRPathwayInputs } from './lrPathwayControls.ts'
 
 export const minShapeSize = 0.2
 export const maxShapeSize = 6
@@ -59,8 +60,6 @@ export class ScatterView {
 
 		this.dom = {
 			controlsHolder,
-			// above the charts and outside mainDiv, whose children are the charts; filled by renderLRPathwayControls()
-			lrPathwayDiv: rightDiv.insert('div', ':first-child').style('display', 'none'),
 			toolsDiv: leftDiv.insert('div'),
 			errdiv,
 			loadingDiv: loadingDiv.attr('data-testid', 'sjpp-scatter-loading-div'),
@@ -216,6 +215,8 @@ export class ScatterView {
 					return this.scatter.config?.singleCellPlot && this.scatter.config.term2 ? 'none' : ''
 				}
 			},
+			// of a single-cell meta result plot whose cells are colored by a pathway; none for every other plot
+			...getLRPathwayInputs(this.scatter),
 
 			{
 				label: 'Opacity',

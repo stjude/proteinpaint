@@ -291,12 +291,6 @@ tape('validate_query_singleCell: a meta result with a ligand-receptor summary is
 			'should register only the cohort sample, and no undefined id'
 		)
 
-		test.deepEqual(
-			ds.queries.singleCell.terms.filter(t => t.isCellTypeColumn).map(t => t.name),
-			['Lineage'],
-			'should mark the term of the cell type column of the plot, and not the first column that is not numeric'
-		)
-
 		// a pathway column is served only to a request that may read the ligand-receptor results
 		const pathwayColumn = { combined: 'MIF, % of signaling sent or received' }
 		const getPathway = (query: any) =>
