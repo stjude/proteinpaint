@@ -53,6 +53,19 @@ async function waitFor(get: () => any, maxTime = 5000) {
 	}
 }
 
+/** pick a survival term in the term picker that an option of the selection opened */
+async function pickSurvivalTerm(chart, termId: string) {
+	const holder = chart.host.tip2.dnode
+	const branch = await waitFor(() =>
+		[...holder.querySelectorAll('.termbtn')].find((n: any) => n.__data__?.name == 'Survival outcome')
+	)
+	branch.click()
+	const term = await waitFor(() =>
+		[...holder.querySelectorAll('.sja_tree_click_term')].find((n: any) => n.__data__?.id == termId)
+	)
+	term.click()
+}
+
 /** the visible wedge of a category */
 function getWedge(sunburst, name: string) {
 	return sunburst.Inner.chart.renderer.dom.paths
@@ -242,20 +255,17 @@ tape('Split survival curves by compared group', test => {
 				chart.dataShown = true
 				holder.selectAll('*').remove()
 				await chart.renderData(holder, chart.selectedCount())
-				test.ok(holder.select('.sja_errorbar').empty(), 'Should load survival availability')
-				const row = holder.select('[data-testid=sjpp-group-survival-os]').node()
-				test.ok(row, `Should offer survival for ${i + 1} selected wedges`)
-				// a comparison needs survival data in two or more groups
-				const withData = [...row.querySelectorAll('td')].slice(1).filter((td: any) => Number(td.textContent) > 0)
-				if (i > 0 && withData.length < 2) {
-					test.notOk(row.getAttribute('role'), 'Should not open survival with data in one group only')
-					continue
-				}
+				test.ok(holder.select('.sja_errorbar').empty(), 'Should load the available data')
+				// survival has no row: a survival term is picked from Summarize for one wedge, from Compare survival for more
+				test.ok(holder.select('[data-testid^=sjpp-group-survival-]').empty(), 'Should not list the survival terms')
+				const option = holder.select(`[data-testid=${i == 0 ? 'sjpp-summarize-option' : 'sjpp-survival-option'}]`)
+				test.ok(option.node(), `Should offer survival for ${i + 1} selected wedges`)
 				stub.launched = undefined
-				row.click()
+				option.node().click()
+				await pickSurvivalTerm(chart, 'os')
 				const launched = (await waitFor(() => stub.launched)).config
 				test.equal(launched.chartType, 'survival', 'Should launch one survival plot')
-				test.equal(launched.term.id, 'os', 'Should use the clicked survival term')
+				test.equal(launched.term.term?.id || launched.term.id, 'os', 'Should use the picked survival term')
 				if (i == 0) {
 					test.deepEqual(launched.filter, chart.plotFilter(), 'Should restrict the plot to the one wedge')
 					test.notOk(launched.term2, 'Should preserve a single curve for one wedge')
@@ -1092,13 +1102,8 @@ tape('Show the available data of a selection', test => {
 		test.deepEqual(gb.filter, inner.chart.plotFilter(), 'Should open the genome browser with the selection as filter')
 		test.equal(gb.snvindel?.shown, true, 'Should show the mutation track')
 
-		// a survival row counts the samples with a value for the term and opens its survival curve
-		const osRow = section().select('[data-testid=sjpp-group-survival-os]').node()
-		test.ok(osRow && count(osRow) > 0 && count(osRow) <= 36, 'Should count the selected samples with overall survival')
-		osRow.click()
-		const surv = await waitFor(() => inner.app.getState().plots.find(p => p.chartType == 'survival'))
-		test.equal(surv.term.term.id, 'os', 'Should open the survival curve of the term')
-		test.deepEqual(surv.filter, inner.chart.plotFilter(), 'Should give the survival plot the selection as filter')
+		// survival has no row; a survival term is opened from Summarize
+		test.ok(section().select('[data-testid^=sjpp-group-survival-]').empty(), 'Should not list the survival terms')
 
 		// Hide goes back to the button, which shows the data again
 		section().select('[data-testid=sjpp-sunburst-hide-data]').node().click()

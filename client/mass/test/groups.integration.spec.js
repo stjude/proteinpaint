@@ -88,6 +88,105 @@ tape('add a new group', test => {
 	}
 })
 
+tape('the button to create a variable is disabled while the variable is made', test => {
+	test.timeoutAfter(10000)
+
+	const group = (name, key) => ({
+		name,
+		color: '#aaa',
+		filter: {
+			type: 'tvslst',
+			in: true,
+			join: '',
+			lst: [
+				{
+					type: 'tvs',
+					tvs: { term: { id: 'sex', name: 'Sex', type: 'categorical' }, values: [{ key, label: name }] }
+				}
+			]
+		}
+	})
+
+	runpp({
+		state: {
+			nav: {
+				activeTab: 2
+			},
+			groups: [group('male', '1'), group('female', '2')]
+		},
+		groups: {
+			callbacks: {
+				'postRender.test': runTests
+			}
+		}
+	})
+
+	async function runTests(groupsApi) {
+		groupsApi.on('postRender.test', null)
+		const groups = groupsApi.Inner
+		const btn = groups.dom.launchButton.node()
+		const label = btn.textContent
+		test.equal(btn.tagName, 'BUTTON', 'should be a button element')
+		test.equal(label, 'Create variable using 2 groups', 'should say how many groups the variable is made from')
+
+		// hold the request of the variable, to see the button while it waits
+		const groups2samplelst = groups.groups2samplelst
+		let release
+		groups.groups2samplelst = async function (...args) {
+			await new Promise(resolve => (release = resolve))
+			return groups2samplelst.apply(this, args)
+		}
+		try {
+			btn.click()
+			test.equal(btn.disabled, true, 'should disable the button while waiting')
+			test.equal(btn.textContent, 'Creating...', 'should show Creating... while waiting')
+			release()
+			const customTerms = () => groups.app.getState().customTerms
+			for (let i = 0; i < 100 && !customTerms().length; i++) await sleep(50)
+			test.equal(customTerms().length, 1, 'should create the variable')
+			test.equal(btn.disabled, false, 'should enable the button once the variable is made')
+			test.equal(btn.textContent, label, 'should restore the text of the button')
+
+			// the name of a variable is not used for another
+			const holder = groups.dom.holder.node()
+			await detectOne({ elem: holder, selector: '[data-testid="sjpp-custom-term-btn"]' })
+			const error = holder.querySelector('[data-testid="sjpp-create-new-variable-error"]')
+			const input = groups.dom.newTermNameInput.node()
+			test.equal(input.value, customTerms()[0].name, 'should suggest the same name for the same groups')
+			btn.click()
+			test.equal(
+				error.textContent,
+				`A variable named "${input.value}" already exists`,
+				'should say that the name is in use'
+			)
+			test.equal(btn.disabled, false, 'should not wait for a variable whose name is in use')
+			await sleep(200)
+			test.equal(customTerms().length, 1, 'should not create a variable of the name of another')
+			input.value = 'another name'
+			input.dispatchEvent(new Event('input'))
+			test.equal(error.textContent, '', 'should clear the message when the name is edited')
+			btn.click()
+			release()
+			for (let i = 0; i < 100 && customTerms().length < 2; i++) await sleep(50)
+			test.deepEqual(
+				customTerms().map(t => t.name),
+				['male vs female', 'another name'],
+				'should create a variable of a new name'
+			)
+		} catch (e) {
+			test.fail(String(e?.message || e))
+		} finally {
+			groups.groups2samplelst = groups2samplelst
+		}
+
+		if (test._ok) {
+			await sleep(50)
+			groups.app.destroy()
+		}
+		test.end()
+	}
+})
+
 tape('a variable made from groups is defined by their filters', test => {
 	test.timeoutAfter(20000)
 
@@ -203,32 +302,29 @@ tape('a variable made from groups is defined by their filters', test => {
 				menu.querySelector('[data-testid="sjpp-group-menu-options"] [data-testid="sjpp-da-option"]'),
 				'should not also offer differential expression above the counts'
 			)
+			// the assays of mutation data follow the kinds of data, and no row is under a section title
+			const rowIds = [...menu.querySelectorAll('[data-testid="sjpp-group-data-availability"] tr[data-testid]')].map(
+				tr => tr.getAttribute('data-testid')
+			)
+			const lastOf = prefix => rowIds.findLastIndex(id => id.startsWith(prefix))
 			test.ok(
-				menu.querySelector('[data-testid="sjpp-group-data-availability"] [data-testid="sjpp-da-note"]') &&
-					!menu.querySelector('[data-testid="sjpp-group-menu-options"] [data-testid="sjpp-da-note"]'),
-				'should show which group is the case under the counts, not above them'
+				lastOf('sjpp-group-assay-') > lastOf('sjpp-group-data-'),
+				'should list the assays of mutation data after the kinds of data'
 			)
-			// survival and mutations are sections of the table, whose rows open their plots of the groups
-			test.ok(menu.querySelector('[data-testid="sjpp-group-section-survival"]'), 'should list survival as a section')
-			test.ok(menu.querySelector('[data-testid="sjpp-group-section-mutations"]'), 'should list mutations as a section')
+			test.notOk(menu.querySelector('[data-testid^="sjpp-group-section-"]'), 'should list the rows under no section')
+			// survival is compared from its option, which opens a picker of the survival terms; it has no row
 			test.notOk(
-				menu.querySelector('[data-testid="sjpp-survival-option"]'),
-				'should open survival from its rows, not from a menu option'
+				menu.querySelector('[data-testid^="sjpp-group-survival-"]'),
+				'should not list the survival terms in the counts'
 			)
-			const plots = groups.app.getState().plots.length
-			menu
-				.querySelector('[data-testid="sjpp-group-survival-os"]')
-				.dispatchEvent(new MouseEvent('click', { bubbles: true }))
-			let surv
-			for (let i = 0; i < 100 && !surv; i++) {
-				surv = groups.app
-					.getState()
-					.plots.slice(plots)
-					.find(p => p.chartType == 'survival')
-				if (!surv) await sleep(50)
-			}
-			test.equal(surv?.term?.term?.id || surv?.term?.id, 'os', 'should open the survival plot of the term of the row')
-			test.equal(surv?.term2?.term?.type, 'samplelst', 'should divide the survival plot by the groups')
+			const survOption = menu.querySelector(
+				'[data-testid="sjpp-group-menu-options"] [data-testid="sjpp-survival-option"]'
+			)
+			test.ok(survOption, 'should offer to compare survival as an option of the menu')
+			survOption.click()
+			const picked = await detectGte({ elem: groups.tip2.d.node(), selector: '.termdiv', count: 1 })
+			test.ok(picked.length, 'should open a term picker from the option to compare survival')
+			groups.tip2.hide()
 			groups.tip.hide()
 
 			// a pre-analysis panel whose menu was closed before its counts arrived is not drawn, nor its menu opened again
@@ -263,6 +359,34 @@ tape('a variable made from groups is defined by their filters', test => {
 				'should not draw the panel of a late response'
 			)
 
+			// the only premade map of a dataset has its own option; several are listed in the submenu of one option
+			const mapOption = '[data-testid^="sjpp-samplescatter-option-"]'
+			await groups.showGroupsMenu({ target: document.body }, tw, () => {})
+			test.equal(
+				groups.tip.d.node().querySelectorAll(mapOption).length,
+				1,
+				'should offer the only map of the dataset as an option of the menu'
+			)
+			const scatterplots = vocabApi.termdbConfig.scatterplots
+			vocabApi.termdbConfig.scatterplots = [...scatterplots, { ...scatterplots[0], name: 'Second map' }]
+			try {
+				await groups.showGroupsMenu({ target: document.body }, tw, () => {})
+				const mapMenu = groups.tip.d.node()
+				test.equal(mapMenu.querySelectorAll(mapOption).length, 0, 'should not list each of several maps in the menu')
+				const maps = mapMenu.querySelector('[data-testid="sjpp-samplescatter-maps-option"]')
+				test.equal(maps?.firstChild?.textContent, 'Overlay on map', 'should offer several maps under one option')
+				maps.click()
+				test.deepEqual(
+					[...groups.tip2.d.node().querySelectorAll(mapOption)].map(d => d.textContent),
+					[scatterplots[0].name, 'Second map'],
+					'should list the maps in the submenu of the option'
+				)
+			} finally {
+				vocabApi.termdbConfig.scatterplots = scatterplots
+			}
+			groups.tip2.hide()
+			groups.tip.hide()
+
 			// a group without samples has no data: an analysis of both groups is not offered, and a kind of data that
 			// no group has is not listed
 			const none = { name: 'none', filter: tvslst('sex', 'no such value') }
@@ -293,23 +417,12 @@ tape('a variable made from groups is defined by their filters', test => {
 				menu2.querySelector('[data-testid="sjpp-da-dnaMeth-option"]'),
 				'should not offer differential methylation above the counts when a group has no methylation data'
 			)
-			test.notOk(
-				menu2.querySelector('[data-testid="sjpp-da-note"]'),
-				'should drop the case/control note with no analysis'
-			)
 			test.ok(menu2.querySelector('[data-testid="sjpp-summarize-option"]'), 'should still offer a summary')
 			// a row whose data only one group has is listed, but there is nothing to compare, so it opens no plot
-			const osRow = menu2.querySelector('[data-testid="sjpp-group-survival-os"]')
-			test.ok(osRow, 'should list a kind of data that one group has')
-			test.notOk(osRow.getAttribute('role'), 'should not open a plot from a row whose data only one group has')
 			test.equal(
-				osRow.getAttribute('title'),
+				menu2.querySelector('[data-testid="sjpp-group-data-rnaseqGeneCount"]')?.getAttribute('title'),
 				'Only one group has this data, so there is nothing to compare it with',
 				'should say why the row cannot be clicked'
-			)
-			test.notOk(
-				menu2.querySelector('[data-testid="sjpp-survival-option"]'),
-				'should not offer to compare survival when only one group has survival data'
 			)
 			groups.tip.hide()
 

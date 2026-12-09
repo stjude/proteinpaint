@@ -1,41 +1,42 @@
 import tape from 'tape'
-import { availabilitySections } from '../groupDataAvailability'
+import { availabilityRows } from '../groupDataAvailability'
 
 /*
 Tests:
-	- availabilitySections() survival units
+	- availabilityRows()
 */
-
-const response = (units: (string | undefined)[]): any => ({
-	dataTypes: [],
-	groups: [
-		{
-			name: 'g',
-			data: {},
-			survival: units.map((unit, i) => ({ termid: `t${i}`, name: `T${i}`, count: 5, ...(unit ? { unit } : {}) }))
-		}
-	]
-})
 
 tape('\n', test => {
 	test.comment('-***- mass/groupDataAvailability -***-')
 	test.end()
 })
 
-tape('availabilitySections() survival units', test => {
-	const [shared] = availabilitySections(response(['patients', 'patients']))
-	test.equal(shared.title, 'Survival · patients', 'should name a unit that the terms share in the section title')
-	test.ok(
-		shared.rows.every(r => !r.unit),
-		'should not repeat the shared unit in the rows'
+tape('availabilityRows()', test => {
+	const rows = availabilityRows(
+		{
+			dataTypes: [
+				{ type: 'geneExpression', label: 'Gene Expression' },
+				{ type: 'dnaMethylation', label: 'DNA Methylation' },
+				{ type: 'rnaseqGeneCount', label: 'Differential Gene Expression' }
+			],
+			groups: [
+				{
+					name: 'g',
+					data: { geneExpression: 3, dnaMethylation: 0, rnaseqGeneCount: 3 },
+					assays: [
+						{ key: '1', label: 'SNV/indel', count: 2 },
+						{ key: '4', label: 'CNV', count: 0 }
+					],
+					survival: [{ termid: 't', name: 'T', count: 5 }]
+				}
+			]
+		} as any,
+		['rnaseqGeneCount']
 	)
-
-	const [mixed] = availabilitySections(response(['patients', 'samples']))
-	test.equal(mixed.title, 'Survival', 'should name no unit in the title of terms with different units')
 	test.deepEqual(
-		mixed.rows.map(r => r.unit),
-		['patients', 'samples'],
-		'should give each row the unit of its term'
+		rows.map(r => `${r.kind}:${r.key}`),
+		['data:geneExpression', 'assay:1'],
+		'should list the kinds of data then the assays that a group has, without those excluded and the survival terms'
 	)
 	test.end()
 })
