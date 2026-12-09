@@ -134,11 +134,12 @@ tape('Launch a plot of a selection in the plots tab', test => {
 		const chart = sunburst.chart
 		chart.toggle(chart.renderer.root.children[0])
 		chart.dom.sel.body.select('[data-testid=sjpp-sunburst-show-data]').node().click()
-		const row = await waitFor(() => chart.dom.sel.body.select('[data-testid=sjpp-group-survival-os]').node(), 10000)
+		// a row of mutation data, which opens the genome browser of the selection
+		const row = await waitFor(() => chart.dom.sel.body.select('[data-testid^=sjpp-group-assay-]').node(), 10000)
 		test.equal(app.getState().nav.activeTab, 0, 'Should start on the About tab')
 		row.click()
 		await waitFor(() => app.getState().plots.length)
 		test.equal(app.getState().nav.activeTab, 1, 'Should show the plots tab for the plot')
-		test.equal(app.getState().plots[0].chartType, 'survival', 'Should create the plot of the data')
+		test.equal(app.getState().plots[0].chartType, 'genomeBrowser', 'Should create the plot of the data')
 	})
 })
