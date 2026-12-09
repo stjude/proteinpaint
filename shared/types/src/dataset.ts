@@ -1961,7 +1961,8 @@ type Mds3Queries = {
 			/** the values file's content, set at startup */
 			values?: MethylationLinkValues
 			/** a second file of links, in the same format with the columns of a subset: those that a few of the samples
-			 * carry, which a correlation across all samples is weak for. The chart offers them as a view of their own. */
+			 * carry, which a correlation across all samples is weak for. The chart offers them as a view of their own.
+			 * Only for a dataset without `scan`: with it, these links are scanned for in the samples asked for. */
 			subsetFile?: string
 			/** the subset file's rows, set at startup */
 			subsetLinks?: MethylationLink[]

@@ -3,10 +3,12 @@ import { select } from 'd3-selection'
 import {
 	groupByGene,
 	geneNameLabels,
+	parseGenes,
 	partLegend,
 	cohortText,
 	scanText,
 	subsetText,
+	linksGseaConfig,
 	eitherGroup,
 	aboutLinks,
 	directionText,
@@ -17,6 +19,7 @@ import {
 Tests:
 	groupByGene() gives the genes by their strongest link, each with its links strongest first
 	geneNameLabels() names the genes with the strongest link, and highlighted genes first
+	parseGenes() reads a typed list of gene symbols
 	partLegend() lists where the regions of the links lie, with the number of links of each
 	aboutLinks() explains the views that the dataset offers, and the numbers of the links that are drawn
 	aboutLinks() explains the two directions and the gene part, for a dataset that has them
@@ -24,6 +27,7 @@ Tests:
 	cohortText() says what the cohort filter did to the links
 	scanText() says what a new scan found, and with two groups the links that carry their difference
 	subsetText() says what the links of a few samples are colored by
+	linksGseaConfig() opens gene set enrichment on the scan's ranking, with the highlighted genes as a gene set
 	eitherGroup() gives a filter for the samples of either group
 	getActions() offers survival only for links without groups
 	getActions() offers the scatter only for links to the expression of the gene
@@ -68,6 +72,11 @@ tape('geneNameLabels() names the genes with the strongest link, and highlighted 
 	test.equal(names(10).length, 4, 'should name every gene once when there are fewer than asked for')
 	test.deepEqual(names(0), [], 'should name no gene for a count of 0')
 	test.deepEqual(
+		geneNameLabels(genes, 0, ['b', 'Z']).map(l => [l.text, l.bold]),
+		[['B', true]],
+		'should name a highlighted gene in bold whatever the case it was typed in, and none without a point'
+	)
+	test.deepEqual(
 		geneNameLabels(genes, 1, ['C', 'A', 'X']).map(l => [l.text, l.bold]),
 		[
 			['A', true],
@@ -83,6 +92,16 @@ tape('geneNameLabels() names the genes with the strongest link, and highlighted 
 		],
 		'and then the strongest genes, not in bold'
 	)
+	test.end()
+})
+
+tape('parseGenes() reads a typed list of gene symbols', test => {
+	test.deepEqual(
+		parseGenes(' GPRC5D, CD38;C1orf112\nCD38  '),
+		['GPRC5D', 'CD38', 'C1orf112'],
+		'should split at commas, semicolons and spaces, keep the case, and give each gene once'
+	)
+	test.deepEqual(parseGenes('  '), [], 'should give no gene for an empty input')
 	test.end()
 })
 
@@ -168,8 +187,40 @@ tape('subsetText() says what the links of a few samples are colored by', test =>
 		colors + ' The links are those of all samples: they are not tested in a cohort.',
 		'should say under a cohort filter that the links are not of the cohort'
 	)
+	test.equal(
+		subsetText('gene expression', true, { samples: 150, pairs: 595330, fdr: 0.0497 }, 68),
+		'New scan in 150 samples: 68 links to gene expression that a few of them carry, at a false-discovery rate ' +
+			`of 5% (${(595330).toLocaleString()} pairs tested). ` +
+			colors,
+		'should say what a scan found, in the samples that it ran in'
+	)
 	test.end()
 })
+
+tape(
+	"linksGseaConfig() opens gene set enrichment on the scan's ranking, with the highlighted genes as a gene set",
+	test => {
+		const filter = { type: 'tvslst', in: true, join: '', lst: [] }
+		const o = { genome: 'hg38', dslabel: 'ds', filter, filter0: undefined, rankedGenes: 100 }
+		const plain = linksGseaConfig({ ...o, highlight: [] })
+		test.equal(plain.chartType, 'gsea', 'should be a gene set enrichment plot')
+		test.true(plain.hidePlotFilter, 'should offer no filter of its own, which the ranking would not follow')
+		test.deepEqual(
+			plain.gsea_params,
+			{ genome: 'hg38', dslabel: 'ds', genes_length: 100, linkScan: { filter, filter0: undefined } },
+			"should rank the genes by the scan in the chart's cohort, read on the server"
+		)
+		test.equal(plain.settings, undefined, 'should leave the choice of gene sets open without highlighted genes')
+		const highlighted = linksGseaConfig({ ...o, highlight: ['GPRC5D', 'FCRL5'] })
+		test.deepEqual(
+			highlighted.gsea_params.customGeneSets,
+			{ 'Highlighted genes': ['GPRC5D', 'FCRL5'] },
+			'should give the highlighted genes as a gene set'
+		)
+		test.equal(highlighted.settings?.gsea.pathway, 'custom--request', 'and should open on it')
+		test.end()
+	}
+)
 
 tape('eitherGroup() gives a filter for the samples of either group', test => {
 	const tvs = (id: string) => ({ type: 'tvs', tvs: { term: { id } } })
@@ -365,7 +416,7 @@ tape('renderLink() draws a link again when a newer dispatch cut its request shor
 	let ctrl = new AbortController()
 	const self: any = Object.assign(Object.create(MethylationLinks.prototype), {
 		state: {
-			config: { link: { chr: 'chr1', start: 10, stop: 20, gene: 'A' } },
+			config: { link: { chr: 'chr1', start: 10, stop: 20, gene: 'A' }, settings: { methylationLinks: {} } },
 			termfilter: { filter: { type: 'tvslst', in: true, join: '', lst: [] } }
 		},
 		dom: { link: holder },

@@ -200,7 +200,10 @@ try:
             cursor = conn.cursor()  # Create a cursor object
 
             msigdb_library = {}  # Initialize an empty dictionary for the gene set library
-            if table_name == "REACTOME--blitzgsea": # Parse from blitzgsea reactome library
+            if json_object.get('custom_genesets'): # The request's own gene sets, {name: [symbols]}, in place of a group of the db
+              ranked = {g.upper(): g for g in genes} # a symbol may be typed in another case than the ranked genes have
+              msigdb_library = {name: [ranked.get(g.upper(), g) for g in symbols] for name, symbols in json_object['custom_genesets'].items()}
+            elif table_name == "REACTOME--blitzgsea": # Parse from blitzgsea reactome library
               msigdb_library = blitz.enrichr.get_library("Reactome_2022")
             elif table_name == "KEGG--blitzgsea": # Parse from blitzgsea KEGG library
               msigdb_library = blitz.enrichr.get_library("KEGG_2021_Human")

@@ -112,6 +112,10 @@ export type ControlInputEntry = {
 	options?: { label: string; value: string; checked?: boolean; title?: string }[]
 	/** Checkbox type only. Label shown next to the checkbox. */
 	boxLabel?: string
+	/** Text type only. Shown in the empty input, its width in pixels, and what makes the setting of the typed text. */
+	placeholder?: string
+	width?: number
+	processInput?(value: string): any
 	getDisplayStyle?(...args: any): any
 	processConfig?(...args: any): any
 }

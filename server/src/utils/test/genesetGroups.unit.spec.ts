@@ -1,15 +1,18 @@
 import tape from 'tape'
 import {
 	validGeneSetGroup,
+	validCustomGeneSets,
 	validMsigdbRelease,
 	validNumPermutations,
-	MAX_PERMUTATIONS
+	MAX_PERMUTATIONS,
+	MAX_CUSTOM_GENESETS
 } from '#src/utils/genesetGroups.ts'
 
 /*
 test sections:
 
 validGeneSetGroup(): genome analysisGenesetGroups and blitzgsea libraries
+validCustomGeneSets(): named lists of gene symbols, within the limits
 validMsigdbRelease(): only the genome's current release
 validNumPermutations(): integer range
 */
@@ -54,6 +57,19 @@ tape('validGeneSetGroup()', test => {
 		() => validGeneSetGroup({}, 'H: hallmark gene sets'),
 		'should reject when the genome has no msigdb groups'
 	)
+	test.end()
+})
+
+tape('validCustomGeneSets()', test => {
+	test.deepEqual(
+		validCustomGeneSets({ Targets: ['GPRC5D', ' FCRL5 ', 'GPRC5D', ''] }),
+		{ Targets: ['GPRC5D', 'FCRL5'] },
+		'should give the sets with their symbols trimmed, once each'
+	)
+	for (const bad of [undefined, null, 'A,B', ['A'], {}, { ' ': ['A'] }, { S: 'A' }, { S: [] }, { S: [1] }, { S: [''] }])
+		test.throws(() => validCustomGeneSets(bad), /custom/i, `should reject ${JSON.stringify(bad)}`)
+	const many = Object.fromEntries(Array.from({ length: MAX_CUSTOM_GENESETS + 1 }, (_, i) => [`s${i}`, ['A']]))
+	test.throws(() => validCustomGeneSets(many), /1 to 50 gene sets/, 'should reject more sets than the limit')
 	test.end()
 })
 

@@ -11,9 +11,15 @@ import { getDeCacheResult } from './termdb.DE.ts'
 import { getDmCacheResult } from '#src/diffMeth/dmCache.ts'
 import { scanChromosomes } from '#src/diffMeth/dmrScan.ts'
 import { getGeneBodyDeltas } from './termdb.geneBodyMeth.ts'
-import { DMR_SCAN_ELEMENT_TYPE } from '#types'
+import { DMR_SCAN_ELEMENT_TYPE, CUSTOM_GENESET_GROUP } from '#types'
+import { subsetGeneScores } from './termdb.methylationLinks.ts'
 import { cacheOrRecompute } from '#src/utils/cacheOrRecompute.ts'
-import { validGeneSetGroup, validMsigdbRelease, validNumPermutations } from '#src/utils/genesetGroups.ts'
+import {
+	validGeneSetGroup,
+	validCustomGeneSets,
+	validMsigdbRelease,
+	validNumPermutations
+} from '#src/utils/genesetGroups.ts'
 import { get_ds_tdb } from '#src/termdb.js'
 import type { GseaCacheResult } from './types.ts'
 
@@ -103,8 +109,14 @@ async function run_genesetEnrichment_analysis(
 		return { data: { genes, fold_change } } as unknown as GenesetEnrichmentResponse
 	}
 
-	// the geneSetGroup value is passed to gsea.py and cerno, which query the msigdb db with it
-	validGeneSetGroup(genomes[q.genome], q.geneSetGroup, q.method == 'blitzgsea')
+	if (q.geneSetGroup === CUSTOM_GENESET_GROUP) {
+		// the request's own gene sets, in place of a group of the gene set db: cerno reads the db only
+		if (q.method != 'blitzgsea') throw new Error('custom gene sets are tested with blitzgsea only')
+		q.customGeneSets = validCustomGeneSets(q.customGeneSets)
+	} else {
+		// the geneSetGroup value is passed to gsea.py and cerno, which query the msigdb db with it
+		validGeneSetGroup(genomes[q.genome], q.geneSetGroup, q.method == 'blitzgsea')
+	}
 	validMsigdbRelease(genomes[q.genome], q.msigdbRelease)
 
 	if (q.method == 'blitzgsea') {
@@ -159,7 +171,9 @@ export function gseaKeyInputs(q: GenesetEnrichmentRequest, genes: string[], fold
 		so every other caller's cache key is unchanged. */
 		...((q.daRequest as Partial<DiffMethRequest> | undefined)?.element_type === DMR_SCAN_ELEMENT_TYPE
 			? { max_geneset_size: SCAN_MAX_GENESET_SIZE }
-			: {})
+			: {}),
+		// the request's own gene sets are what is tested; only present with them, as above
+		...(q.geneSetGroup === CUSTOM_GENESET_GROUP ? { customGeneSets: q.customGeneSets } : {})
 	}
 }
 
@@ -206,6 +220,10 @@ async function computeGseaInitial({
 	genomes: any
 }): Promise<GenesetEnrichmentResponse> {
 	const { result } = await getGseaCacheResult({ q, genomes })
+	// blitzgsea leaves out a set with under 5 of the ranked genes: say so, when that is all that was asked for
+	if (q.geneSetGroup === CUSTOM_GENESET_GROUP && !Object.keys((result.table as any).data || {}).length) {
+		throw new Error('No custom gene set has 5 or more of the ranked genes, the fewest that a set is tested with.')
+	}
 	return result.table
 }
 
@@ -333,6 +351,7 @@ function buildPyInput(
 		geneset_name: q.geneset_name,
 		num_permutations: cacheArg.num_permutations,
 		...(cacheArg.max_geneset_size ? { max_geneset_size: cacheArg.max_geneset_size } : {}),
+		...(cacheArg.customGeneSets ? { custom_genesets: cacheArg.customGeneSets } : {}),
 		...(pickleB64 ? { pickle_b64: pickleB64 } : {})
 	}
 }
@@ -439,6 +458,15 @@ async function resolveGseaGenesAndFoldChange({
 			return { genes, fold_change: genes.map(g => deltas[g]) }
 		}
 		return meanFoldChangeByGene(result.promoterRows)
+	}
+	// the genes that a scan for methylation-expression links ranks, in the cohort of the request's filter
+	if (q.linkScan) {
+		if (!q.dslabel) throw new Error('linkScan requires dslabel')
+		const { filter, filter0, layer } = q.linkScan
+		return await subsetGeneScores(
+			{ genome: q.genome, dslabel: q.dslabel, filter, filter0, layer, __protected__: q.__protected__ },
+			genomes
+		)
 	}
 	// Inline path (legacy single-cell). Reject early so we don't pass
 	// undefined down to Python/Rust.

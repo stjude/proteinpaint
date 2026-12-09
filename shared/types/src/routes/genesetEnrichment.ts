@@ -1,6 +1,9 @@
 import type { DERequest } from './termdb.DE.js'
 import type { DiffMethRequest } from './termdb.diffMeth.js'
 
+/** the geneSetGroup of a request that brings its own gene sets, as customGeneSets */
+export const CUSTOM_GENESET_GROUP = 'custom--request'
+
 export type GenesetEnrichmentRequest = {
 	/** Sample genes to be queried. Optional when `cacheId` is given — the
 	 * server loads genes from the DE cache file in that case. */
@@ -29,8 +32,15 @@ export type GenesetEnrichmentRequest = {
 	filter_non_coding_genes: boolean
 	/** Genome build */
 	genome: string
-	/** Type of GO to be queried e.g MF, CC, BP */
+	/** The genes ranked by a scan for methylation-expression links that a few samples carry
+	 * (termdb/methylationLinks, mode 'subset'), in the cohort of this filter: every tested gene with its score there.
+	 * Needs `dslabel`. Used when `cacheId` is absent, in place of `genes` and `fold_change`. */
+	linkScan?: { filter?: any; filter0?: any; layer?: string }
+	/** Type of GO to be queried e.g MF, CC, BP; CUSTOM_GENESET_GROUP for the gene sets of `customGeneSets` */
 	geneSetGroup: string
+	/** Gene sets of the request's own, by name, each a list of gene symbols: tested in place of a group of the gene
+	 * set db when geneSetGroup is CUSTOM_GENESET_GROUP. blitzgsea only, which tests sets of 5 ranked genes or more. */
+	customGeneSets?: Record<string, string[]>
 	/** MSigDB release of the gene sets, e.g. '2026.2.Hs', so the request records it; must be the genome's current
 	release (termdbs.msigdb.release) when given */
 	msigdbRelease?: string

@@ -99,13 +99,19 @@ async function getLinks(q: MethylationLinksRequest, genomes: any, req?: any): Pr
 	if (!ds) throw new Error('unknown dataset')
 	const config = ds.queries?.dnaMethylation?.expressionLinks
 	if (!config?.links) throw new Error('This dataset has no links between methylation and expression.')
-	// the links of a subset are the dataset's, of all its samples: no cohort and no groups for them
+	/* The links of a subset are scanned for in the cohort's samples, as those of all samples together. A dataset
+	without a scan file can have them in a file instead: those of all its samples, as they are. No groups for them. */
 	const subset = q.mode == 'subset' && !q.groups
-	if (subset && !config.subsetLinks) throw new Error('This dataset has no links of a subset of its samples.')
-	const scanned = !subset && (q.groups || q.mode == 'scan') ? await scanLinks(q, ds, config.scan) : undefined
+	if (subset && !config.scan && !config.subsetLinks) {
+		throw new Error('This dataset has no links of a subset of its samples.')
+	}
+	const scanned =
+		(subset && config.scan) || (!subset && (q.groups || q.mode == 'scan'))
+			? await scanLinks(q, ds, config.scan, subset)
+			: undefined
 	const known = subset || scanned ? [] : inDirection(config.links, q.direction)
 	const cohort = subset || scanned ? undefined : await linksInCohort(q, ds, known, config.values)
-	const all: MethylationLink[] = subset ? config.subsetLinks : scanned?.links || cohort?.links || known
+	const all: MethylationLink[] = scanned?.links || (subset ? config.subsetLinks : cohort?.links || known)
 	/* Links that say where their region lies are counted by place, and when one place is asked for only its links are
 	drawn. They are tested and scanned before, as without it. A place that none of them has is not asked for: the
 	links of a cohort or a layer can be without one that those of another have. */
@@ -242,14 +248,73 @@ export function mostDifferentGroup(
 
 /** The links that a scan of the genome finds in the request's samples: those of its cohort (all of the scan file's
  * samples without a filter), or those of its two groups together, each link then with the groups' difference. */
-async function scanLinks(q: MethylationLinksRequest, ds: any, scan?: { file: string; layers: Record<string, string> }) {
+/** A new scan in the request's samples: for the links of all of them together, or with `subset` for those that a
+ * few of them carry (the engine's subset mode, which has no direction and no groups) */
+async function scanLinks(
+	q: MethylationLinksRequest,
+	ds: any,
+	scan?: { file: string; layers: Record<string, string> },
+	subset = false
+) {
+	const input = await scanInput(q, ds, scan, subset)
+	const layer: string = input.layer
+	const out = await runScan(input)
+	if (!out.links.length) {
+		throw new Error(
+			`The scan found no link ${subset ? 'that a few of' : 'in'} the ${out.samples} samples ` +
+				`${subset ? 'carry ' : ''}at a false-discovery rate of ` +
+				`${Math.round(scanFdr * 100)}%. Fewer samples give fewer links.`
+		)
+	}
+	const links: MethylationLink[] = out.links.map((l: any) => ({
+		...{ chr: l.chr, start: l.start, stop: l.stop, gene: l.gene, rho: l.rho, deltaBeta: l.deltaBeta },
+		...{ score: l.score, nCpg: l.nCpg, ccre: l.ccre, distance: l.distance },
+		...(l.genePart ? { genePart: l.genePart } : {}),
+		// the same as the gene in a layer of genes
+		...(l.feature != l.gene ? { feature: l.feature } : {}),
+		...(l.featureClass ? { featureClass: l.featureClass } : {}),
+		...mostDifferentGroup(l.groupDiffs),
+		...(q.groups ? { methDiff: l.methDiff, methQ: l.methQ, featureDiff: l.featureDiff, featureQ: l.featureQ } : {}),
+		...(q.groups && higherIn(l) ? { higherIn: higherIn(l) } : {}),
+		// of a subset against the other samples, which are the first group; the names stay on the server
+		...(subset
+			? {
+					...{ subsetSamples: l.subsetSamples, subsetSampleNames: l.subsetSampleNames },
+					...{ methDiff: l.methDiff, featureDiff: l.featureDiff },
+					higherIn: l.featureDiff > 0 ? ('second' as const) : ('first' as const)
+			  }
+			: {})
+	}))
+	return {
+		links,
+		scan: {
+			...{ layer, samples: out.samples as number, pairs: out.pairs as number, fdr: out.fdr as number },
+			...(out.screen_reached ? { screenReached: true } : {}),
+			// the genes that the scan ranks, for a test of gene sets
+			...(out.ranked ? { rankedGenes: new Set(out.ranked.genes).size } : {}),
+			...(out.feature_class_column ? { featureClass: out.feature_class_column } : {}),
+			...(q.groups ? { groups: q.groups.map((g, i) => ({ name: g.name, samples: out.group_sizes[i] as number })) } : {})
+		}
+	}
+}
+
+/** What the engine is asked: the same request gives the same input, which a scan is kept by (runScan) */
+async function scanInput(
+	q: MethylationLinksRequest,
+	ds: any,
+	scan: { file: string; layers: Record<string, string> } | undefined,
+	subset: boolean
+) {
 	if (!scan) throw new Error('This dataset cannot scan for links in a cohort.')
 	const layer = q.layer || Object.keys(scan.layers)[0]
 	// the layer names a group of the file: only one that the dataset lists
 	if (!Object.hasOwn(scan.layers, layer)) throw new Error('unknown layer')
 	const direction = q.direction || 'both'
 	if (!['negative', 'positive', 'both'].includes(direction)) throw new Error('unknown direction')
-	const input: any = { file: path.join(serverconfig.tpmasterdir, scan.file), layer, direction }
+	const input: any = {
+		...{ file: path.join(serverconfig.tpmasterdir, scan.file), layer },
+		...(subset ? { mode: 'subset' } : { direction })
+	}
 	if (q.groups) {
 		if (q.groups.length != 2) throw new Error('two groups are required')
 		input.groups = []
@@ -263,33 +328,27 @@ async function scanLinks(q: MethylationLinksRequest, ds: any, scan?: { file: str
 		const names = await sampleNames(q, ds)
 		if (names) input.samples = names
 	}
-	const out = await runScan(input)
-	if (!out.links.length) {
-		throw new Error(
-			`The scan found no link in the ${out.samples} samples at a false-discovery rate of ` +
-				`${Math.round(scanFdr * 100)}%. Fewer samples give fewer links.`
-		)
-	}
-	const links: MethylationLink[] = out.links.map((l: any) => ({
-		...{ chr: l.chr, start: l.start, stop: l.stop, gene: l.gene, rho: l.rho, deltaBeta: l.deltaBeta },
-		...{ score: l.score, nCpg: l.nCpg, ccre: l.ccre, distance: l.distance },
-		...(l.genePart ? { genePart: l.genePart } : {}),
-		// the same as the gene in a layer of genes
-		...(l.feature != l.gene ? { feature: l.feature } : {}),
-		...(l.featureClass ? { featureClass: l.featureClass } : {}),
-		...mostDifferentGroup(l.groupDiffs),
-		...(q.groups ? { methDiff: l.methDiff, methQ: l.methQ, featureDiff: l.featureDiff, featureQ: l.featureQ } : {}),
-		...(q.groups && higherIn(l) ? { higherIn: higherIn(l) } : {})
-	}))
-	return {
-		links,
-		scan: {
-			...{ layer, samples: out.samples as number, pairs: out.pairs as number, fdr: out.fdr as number },
-			...(out.screen_reached ? { screenReached: true } : {}),
-			...(out.feature_class_column ? { featureClass: out.feature_class_column } : {}),
-			...(q.groups ? { groups: q.groups.map((g, i) => ({ name: g.name, samples: out.group_sizes[i] as number })) } : {})
-		}
-	}
+	return input
+}
+
+/** Every gene that a scan for the links of a few samples tested, with its score there (rust/src/link_subset.rs):
+ * what a test of gene sets ranks the genes by. The scan is the one that the chart draws for the same cohort, kept
+ * from then or run again. A gene with several features has its highest score. */
+export async function subsetGeneScores(
+	q: Pick<MethylationLinksRequest, 'genome' | 'dslabel' | 'filter' | 'filter0' | 'layer'> & { __protected__?: any },
+	genomes: any
+): Promise<{ genes: string[]; fold_change: number[] }> {
+	const ds = genomes[q.genome]?.datasets?.[q.dslabel]
+	if (!ds) throw new Error('unknown dataset')
+	const scan = ds.queries?.dnaMethylation?.expressionLinks?.scan
+	const { filter, filter0, layer } = q
+	const cohort: any = { genome: q.genome, dslabel: q.dslabel, filter, filter0, layer, __protected__: q.__protected__ }
+	const out = await runScan(await scanInput(cohort, ds, scan, true))
+	const best = new Map<string, number>()
+	out.ranked.genes.forEach((gene: string, i: number) => {
+		best.set(gene, Math.max(best.get(gene) ?? -Infinity, out.ranked.scores[i]))
+	})
+	return { genes: [...best.keys()], fold_change: [...best.values()] }
 }
 
 /** the false-discovery rate that a scan calls its links at */
@@ -317,7 +376,7 @@ again. */
 const scans = new Map<string, Promise<any>>()
 const finished = new WeakSet<Promise<any>>()
 const maxScans = 20
-/* A scan reads the whole file and takes a minute or more: a few at a time, the others wait, and past that a request
+/* A scan reads the whole file and can take a minute or more: a few at a time, the others wait, and past that a request
 is turned away (429). No time limit: a slow scan is not a hung one */
 const scanLimiter = createConcurrencyLimiter({
 	maxConcurrent: 2,

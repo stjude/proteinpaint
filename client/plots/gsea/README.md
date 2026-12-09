@@ -32,7 +32,7 @@ controls, view-model processing, and rendering.
 
 ## `gsea_params` shapes
 
-The component accepts three validated parameter shapes:
+The component accepts four validated parameter shapes:
 
 - **Proteome DAP mode**
 	- `genome`, `dslabel`, `dapParams`
@@ -40,6 +40,12 @@ The component accepts three validated parameter shapes:
 	- `genome`, `genes[]`, `fold_change[]`, `genes_length`
 - **Other term types (cached DA output)**
 	- `genome`, `cacheId`, `daRequest`, `genes_length`, `dslabel`
+- **Methylation-expression link scan (ranking read on the server)**
+	- `genome`, `dslabel`, `linkScan` (`filter`, `filter0`), `genes_length`
+	- valid for any term type; the Methylation-Expression Links chart opens the plot with it
+
+Any shape can also have `customGeneSets` (`{ name: gene symbols[] }`): gene sets of the plot's own, offered in the
+pathway dropdown before the groups of the gene set db, and tested with blitzgsea only.
 
 The model resolves missing values automatically when possible.
 

@@ -16,6 +16,7 @@
 //                                      index into the names of parts, such as "promoter" and "gene body"
 //   layers/<layer>/class, class_column optional: what each feature is, in the dataset's words (empty for a feature
 //                                      without one), and the name and the description of the column that shows it
+//   layers/<layer>/copy_number    optional, for the subset mode: the copy number of each feature (log2 ratio)
 //
 // Per pair: the rank correlation, across the samples given, of the region's methylation and the feature, adjusted for
 // the covariates and for the methylation of the region's domain (a partial correlation; ranks, covariates and domain
@@ -38,6 +39,7 @@
 //             covariate marks (one with the values 0 and 1 only, such as a subtype): groupDiffs
 //   fdr       default 0.05
 //   direction "negative" (the default), "positive" or "both"
+//   mode      "subset" for the links carried by a few of the samples: link_subset.rs, which has its own output
 // Output, JSON on stdout: {samples, df, pairs, null_pairs, rho_threshold, null_at_threshold, fdr, links: [...],
 // seconds, peak_memory_mb}, or {error}. rho_threshold and null_at_threshold are of the negative links, with
 // rho_threshold_positive and null_at_threshold_positive for the positive ones; fdr is the larger of the two reached.
@@ -55,6 +57,7 @@ use std::io;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::Instant;
 
+mod link_subset;
 mod peak_rss;
 mod stats_functions;
 use peak_rss::peak_rss_mb;
@@ -90,7 +93,13 @@ fn main() {
         Ok(v) => v,
         Err(e) => bail!("Invalid JSON: {}", e),
     };
-    match scan(&p) {
+    // the links of all samples together, or those carried by a few of them
+    let found = if p["mode"] == "subset" {
+        link_subset::scan(&p)
+    } else {
+        scan(&p)
+    };
+    match found {
         Ok(mut out) => {
             out["seconds"] = json!((t0.elapsed().as_secs_f64() * 10.0).round() / 10.0);
             out["peak_memory_mb"] = json!((peak_rss_mb() * 10.0).round() / 10.0);
@@ -140,16 +149,7 @@ fn scan(p: &Value) -> Result<Value, String> {
 
     // ---- the samples: their columns in the file, and the group of each when two groups are given ----
     let names = strings(&file, "samples")?;
-    let column: HashMap<&str, usize> = names.iter().enumerate().map(|(i, s)| (s.as_str(), i)).collect();
-    let pick = |v: &Value| -> Vec<usize> {
-        let mut c: Vec<usize> = v
-            .as_array()
-            .map(|a| a.iter().filter_map(|s| column.get(s.as_str()?).copied()).collect())
-            .unwrap_or_default();
-        c.sort_unstable();
-        c.dedup();
-        c
-    };
+    let pick = |v: &Value| sample_columns(&names, v);
     // cols: the samples, in the order of the file. group: 0 or 1 per sample, empty without groups
     let (cols, group): (Vec<usize>, Vec<u8>) = if p["groups"].is_array() {
         let (a, b) = (pick(&p["groups"][0]), pick(&p["groups"][1]));
@@ -601,6 +601,18 @@ fn called_at_fdr(
         }
     }
     (called, null_at, fdr_at)
+}
+
+/// the columns of the file's samples that an array of names gives, in the order of the file
+fn sample_columns(names: &[String], v: &Value) -> Vec<usize> {
+    let column: HashMap<&str, usize> = names.iter().enumerate().map(|(i, s)| (s.as_str(), i)).collect();
+    let mut c: Vec<usize> = v
+        .as_array()
+        .map(|a| a.iter().filter_map(|s| column.get(s.as_str()?).copied()).collect())
+        .unwrap_or_default();
+    c.sort_unstable();
+    c.dedup();
+    c
 }
 
 fn strings(file: &File, name: &str) -> Result<Vec<String>, String> {

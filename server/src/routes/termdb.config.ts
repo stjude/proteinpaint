@@ -510,8 +510,10 @@ export function addNonDictionaryQueries(c, ds: Mds3, genome): void {
 		if (q.dnaMethylation.expressionLinks?.scan) {
 			q2.dnaMethylation.linkScanLayers = q.dnaMethylation.expressionLinks.scan.layers
 		}
-		// the chart can also show the links that a few samples carry
-		if (q.dnaMethylation.expressionLinks?.subsetLinks) q2.dnaMethylation.linkSubsets = true
+		// the chart can also show the links that a few samples carry: scanned for as the others, or from a file
+		if (q.dnaMethylation.expressionLinks?.scan || q.dnaMethylation.expressionLinks?.subsetLinks) {
+			q2.dnaMethylation.linkSubsets = true
+		}
 		// what the chart says of its links: how the dataset found them, and what their correlations are adjusted for
 		if (q.dnaMethylation.expressionLinks) {
 			q2.dnaMethylation.linkAbout = {

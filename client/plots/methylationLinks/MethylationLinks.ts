@@ -6,6 +6,7 @@ import { getCombinedTermFilter, getNormalRoot } from '#filter'
 import { getLoneTermByType } from '#plots/regression/Regression.ts'
 import { makeDNAMethRegionTerm } from '#tw/dnaMethylation'
 import { fillQWithMedianBin } from '#tw/numeric'
+import { DNA_METHYLATION, CUSTOM_GENESET_GROUP } from '#types'
 import type { MethylationLink, MethylationLinksResponse } from '#types'
 import type { ControlInputEntry } from '#mass/types/mass'
 import { controlsInit } from '../controls'
@@ -228,6 +229,18 @@ const controlInputs: ControlInputEntry[] = [
 		step: 1
 	},
 	{
+		label: 'Highlighted genes',
+		type: 'text',
+		chartType: 'methylationLinks',
+		settingsKey: 'highlightGenes',
+		title:
+			'Gene symbols, separated by commas or spaces. A gene with a link has its name on the plot in bold, and ' +
+			'the genes are a gene set of "Gene set enrichment".',
+		placeholder: 'gene, gene, ...',
+		width: 220,
+		processInput: parseGenes
+	},
+	{
 		label: 'Expression line',
 		type: 'number',
 		chartType: 'methylationLinks',
@@ -259,6 +272,8 @@ export class MethylationLinks extends PlotBase implements RxComponent {
 	partPressed?: string
 	/** the links are those that a few samples carry */
 	subset = false
+	/** how many genes the scan that is drawn gives a score, for a test of gene sets: 0 when it gives none */
+	rankedGenes = 0
 	/** the plot that is drawn: its menus are in <body>, and go with it */
 	manhattan?: ManhattanHandle
 	/** the link whose scatter is drawn, with its samples, whether its drawing finished, and whether a person has just
@@ -441,7 +456,8 @@ export class MethylationLinks extends PlotBase implements RxComponent {
 		const what = groups
 			? { groups, layer: view, ...direction, ...part }
 			: view == subsetView
-			? { mode: 'subset' }
+			? // scanned for in the cohort's samples, where the dataset can scan
+			  { mode: 'subset', filter: getNormalRoot(filter), filter0 }
 			: {
 					...{ filter: getNormalRoot(filter), filter0, ...direction, ...part },
 					...(s.colorBy == 'genePart' && this.about.geneParts ? { colorBy: 'genePart' } : {}),
@@ -481,11 +497,12 @@ export class MethylationLinks extends PlotBase implements RxComponent {
 		const filtered = !!(getNormalRoot(filter).lst.length || filter0)
 		// a link of a subset has the differences that a link of two groups has: of the subset minus the other samples
 		this.subset = !groups && view == subsetView
+		this.rankedGenes = (this.subset && data.scan?.rankedGenes) || 0
 		this.groupNames = this.subset ? subsetSides : data.scan?.groups?.map(g => g.name)
 		this.featureClass = data.scan?.featureClass
 		this.dom.cohort.text(
 			this.subset
-				? subsetText(this.linkedTo, filtered)
+				? subsetText(this.linkedTo, filtered, data.scan, links.length)
 				: data.scan
 				? scanText(data.scan, links, this.linkedTo, data.parts?.links)
 				: cohortText(data.cohort, data.parts?.links ?? links.length, filtered)
@@ -556,7 +573,30 @@ export class MethylationLinks extends PlotBase implements RxComponent {
 						}
 					})
 				)
+			/* a scan for the links of a few samples scores every gene that it tests: gene sets are tested on that
+			ranking, which needs no link to be called. The chart's highlighted genes are a set of their own. */
+			this.dom.gseaButton = this.dom.actions
+				.append('button')
+				.attr('type', 'button')
+				.attr('class', 'sja_menuoption')
+				.style('margin', '3px')
+				.style('padding', '3px')
+				.attr('title', "Test gene sets on the scan's score of every gene, with or without a link")
+				.text('Gene set enrichment')
+				.on('click', () => {
+					const { genome, dslabel } = this.app.vocabApi.vocab
+					const { filter, filter0 } = this.state.termfilter
+					const highlight = this.state.config.settings.methylationLinks.highlightGenes
+					this.app.dispatch({
+						type: 'plot_create',
+						config: linksGseaConfig({
+							...{ genome, dslabel, filter: getNormalRoot(filter), filter0 },
+							...{ rankedGenes: this.rankedGenes, highlight }
+						})
+					})
+				})
 		}
+		this.dom.gseaButton.style('display', this.rankedGenes ? '' : 'none')
 		this.dom.geneCount.text(`${this.genes.length.toLocaleString()} genes with a link:`)
 		this.dom.tableButton.text(showTable ? 'Hide gene table' : 'Show gene table')
 	}
@@ -912,8 +952,11 @@ export function aboutLinks(o: {
 			term: mark('Links in a few samples', 'subset'),
 			text:
 				"Links that a correlation across all samples is weak for: in a few samples the region's methylation " +
-				`is apart from that of the others, and the ${o.linkedTo} too, the other way. Found once in all ` +
-				'samples, outside the portal, and not tested in a cohort.'
+				`is apart from that of the others, and the ${o.linkedTo} too, the other way. ` +
+				(o.canScan
+					? 'Run when asked for, in the samples of the cohort, or in all samples without a cohort filter. ' +
+					  'The few samples are at least 5, and at most 15% of the samples.'
+					: 'Found once in all samples, outside the portal, and not tested in a cohort.')
 		})
 	}
 	if (o.shown == 'subset') return [...entries, { term: 'Score', text: `${subsetScoreIs(o.linkedTo)}.` }]
@@ -1005,6 +1048,11 @@ export function groupByGene(links: LinkPoint[]): GeneRow[] {
 	return genes.sort((a, b) => b.links[0].score - a.links[0].score)
 }
 
+/** The gene symbols of a typed or pasted list, each once */
+export function parseGenes(text: string): string[] {
+	return [...new Set(text.split(/[\s,;]+/).filter(Boolean))]
+}
+
 /** The names to write on the plot, each at the gene's strongest link: first those of `highlight`, in bold, so that
  * no other name crowds them out, then of the n genes with the strongest link. Not of the links under the zero line,
  * whose region follows the gene less than the regions around it do: a name would present one as a finding. The genes
@@ -1014,7 +1062,9 @@ export function geneNameLabels(
 	n: number,
 	highlight: string[] = []
 ): { point: LinkPoint; text: string; bold?: boolean }[] {
-	const named = genes.filter(g => highlight.includes(g.gene))
+	// in any case, since the names may be typed
+	const asked = new Set(highlight.map(g => g.toUpperCase()))
+	const named = genes.filter(g => asked.has(g.gene.toUpperCase()))
 	return [
 		...named.map(g => ({ point: g.links[0], text: g.gene, bold: true })),
 		...genes
@@ -1051,13 +1101,49 @@ export function scanText(
 	)
 }
 
-/** What the links of a few samples are colored by, and that they are not of the cohort */
-export function subsetText(linkedTo: string, filtered: boolean): string {
-	return (
+/** The gene set enrichment plot of the genes that a scan for the links of a few samples ranks, in the cohort of the
+ * filter. Highlighted genes are a gene set of the plot's own, which it opens on. */
+export function linksGseaConfig(o: {
+	genome: string
+	dslabel: string
+	filter?: any
+	filter0?: any
+	rankedGenes: number
+	highlight: string[]
+}) {
+	const custom = o.highlight.length > 0
+	return {
+		chartType: 'gsea',
+		// the plot asks for a term type; this ranking has none of its own
+		termType: DNA_METHYLATION,
+		// the ranking is of the cohort that the scan ran in: a filter of the plot's own would not change it
+		hidePlotFilter: true,
+		gsea_params: {
+			...{ genome: o.genome, dslabel: o.dslabel, genes_length: o.rankedGenes },
+			linkScan: { filter: o.filter, filter0: o.filter0 },
+			...(custom ? { customGeneSets: { 'Highlighted genes': o.highlight } } : {})
+		},
+		...(custom ? { settings: { gsea: { pathway: CUSTOM_GENESET_GROUP } } } : {})
+	}
+}
+
+/** What a scan for the links of a few samples found, and what they are colored by. Without a scan they are the
+ * dataset's, of all its samples: not of the cohort */
+export function subsetText(
+	linkedTo: string,
+	filtered: boolean,
+	scan?: Pick<NonNullable<LinksData['scan']>, 'samples' | 'pairs' | 'fdr'>,
+	links = 0
+): string {
+	const colors =
 		`Each link is colored by where the ${linkedTo} is higher: in the few samples whose methylation is apart, the ` +
 		`subset, or in the other samples. The methylation goes the other way: a subset with more ${linkedTo} is less ` +
-		'methylated.' +
-		(filtered ? ' The links are those of all samples: they are not tested in a cohort.' : '')
+		'methylated.'
+	if (!scan) return colors + (filtered ? ' The links are those of all samples: they are not tested in a cohort.' : '')
+	return (
+		`New scan in ${scan.samples} samples: ${links.toLocaleString()} links to ${linkedTo} that a few of them ` +
+		`carry, at a false-discovery rate of ${Math.round(scan.fdr * 100)}% (${scan.pairs.toLocaleString()} pairs ` +
+		`tested). ${colors}`
 	)
 }
 

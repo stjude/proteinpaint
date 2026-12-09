@@ -1,5 +1,6 @@
 import type { GSEA } from '../GSEA'
 import { roundValueAuto } from '#shared/roundValue.js'
+import { CUSTOM_GENESET_GROUP } from '#types'
 
 type PathwayOpt = { label: string; value: string; selected?: boolean }
 
@@ -27,6 +28,15 @@ function formatStat(v: number | string | null | undefined) {
 	if (v === 'Infinity') return '∞'
 	if (v === '-Infinity') return '−∞' // minus sign, not hyphen, to match the axis labels
 	return typeof v == 'number' ? roundValueAuto(v) : v
+}
+
+/** The choice of a plot's own gene sets among the groups to test: named by the one set, with its size, or by how
+ * many there are. Nothing without such sets. */
+export function customGeneSetsOption(sets?: Record<string, string[]>): PathwayOpt | undefined {
+	const names = Object.keys(sets || {})
+	if (!names.length) return
+	const label = names.length == 1 ? `${names[0]} (${sets![names[0]].length} genes)` : `${names.length} custom gene sets`
+	return { label, value: CUSTOM_GENESET_GROUP }
 }
 
 type RankedDE = {
@@ -123,6 +133,9 @@ export class GSEAViewModel {
 				{ label: 'WikiPathways (blitzgsea)', value: 'WikiPathways--blitzgsea' }
 			)
 		}
+		const custom = customGeneSetsOption(this.gsea.gsea_params.customGeneSets)
+		// after the '-' of no choice, before the groups of the db
+		if (custom) pathwayOpts.splice(1, 0, custom)
 		if (settings.pathway) {
 			//Note: in the ds file, `{ label: '-', value: '-' }` is analysisGenesetGroups[0]
 			pathwayOpts.shift()
@@ -150,10 +163,14 @@ export class GSEAViewModel {
 		} else if (p.dapParams) {
 			body.dapParams = p.dapParams
 			body.dslabel = p.dslabel
+		} else if (p.linkScan) {
+			body.linkScan = p.linkScan
+			body.dslabel = p.dslabel
 		} else {
 			body.genes = p.genes
 			body.fold_change = p.fold_change
 		}
+		if (settings.pathway == CUSTOM_GENESET_GROUP) body.customGeneSets = p.customGeneSets
 
 		if (settings.gsea_method == 'blitzgsea') {
 			body.num_permutations = settings.num_permutations
@@ -326,7 +343,7 @@ export class GSEAViewModel {
 		const cacheKey = this.getRankedDECacheKey()
 		if (this.rankedDE && this.rankedDEKey == cacheKey) return this.rankedDE
 
-		if (!this.gsea.gsea_params.cacheId && !this.gsea.gsea_params.dapParams) {
+		if (!this.gsea.gsea_params.cacheId && !this.gsea.gsea_params.dapParams && !this.gsea.gsea_params.linkScan) {
 			const rankedDE = {
 				genes: this.gsea.gsea_params.genes,
 				fold_change: this.gsea.gsea_params.fold_change
@@ -348,6 +365,8 @@ export class GSEAViewModel {
 						cacheId: this.gsea.gsea_params.cacheId,
 						daRequest: this.gsea.gsea_params.daRequest
 				  }
+				: this.gsea.gsea_params.linkScan
+				? { linkScan: this.gsea.gsea_params.linkScan }
 				: { dapParams: this.gsea.gsea_params.dapParams })
 		})
 		if (response?.error) throw Object.assign(new Error(response.error), { code: response.code })
@@ -361,6 +380,7 @@ export class GSEAViewModel {
 	getRankedDECacheKey() {
 		if (this.gsea.gsea_params.cacheId) return `cache:${this.gsea.gsea_params.cacheId}`
 		if (this.gsea.gsea_params.dapParams) return `dap:${JSON.stringify(this.gsea.gsea_params.dapParams)}`
+		if (this.gsea.gsea_params.linkScan) return `linkScan:${JSON.stringify(this.gsea.gsea_params.linkScan)}`
 		const genes = this.gsea.gsea_params.genes || []
 		return `inline:${genes.length}:${genes[0] || ''}:${genes[genes.length - 1] || ''}`
 	}

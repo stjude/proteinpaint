@@ -1,5 +1,12 @@
 import tape from 'tape'
-import { isValidGseaParams, isProteomeDAPGseaParams, isScctGseaParams, isOtherTermTypesGseaParams } from '../model/GseaParams'
+import {
+	isValidGseaParams,
+	isValidGseaParamsForTermType,
+	isProteomeDAPGseaParams,
+	isScctGseaParams,
+	isOtherTermTypesGseaParams,
+	isLinkScanGseaParams
+} from '../model/GseaParams'
 
 /*
 Tests:
@@ -52,7 +59,6 @@ Tests:
 	- isValidGseaParams: undefined value
 	- isValidGseaParams: non-object value
  */
-
 
 /**************
  test sections
@@ -379,7 +385,7 @@ tape('isOtherTermTypesGseaParams: daRequest can be any type', function (test) {
 		dslabel: 'dataset-label'
 	}
 	test.ok(isOtherTermTypesGseaParams(validWithNull), 'should return true when daRequest is null')
-	
+
 	const validWithString = {
 		genome: 'hg38',
 		cacheId: 'cache-123',
@@ -465,4 +471,16 @@ tape('isValidGseaParams: non-object value', function (test) {
 	test.end()
 })
 
-
+tape('isLinkScanGseaParams: the ranking of a scan for methylation-expression links', function (test) {
+	const valid = { genome: 'hg38', dslabel: 'ds', linkScan: { filter: undefined }, genes_length: 100 }
+	test.ok(isLinkScanGseaParams(valid), 'should accept genome, dslabel, linkScan and genes_length')
+	test.ok(isValidGseaParams(valid), 'should be valid params')
+	test.ok(
+		isValidGseaParamsForTermType(valid, 'dnaMethylation'),
+		'should be complete for any term type: the ranking is not an analysis of one'
+	)
+	test.notOk(isLinkScanGseaParams({ ...valid, linkScan: undefined }), 'should need linkScan')
+	test.notOk(isLinkScanGseaParams({ ...valid, dslabel: undefined }), 'should need dslabel')
+	test.notOk(isLinkScanGseaParams({ ...valid, genes_length: undefined }), 'should need genes_length')
+	test.end()
+})

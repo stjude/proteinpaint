@@ -14,8 +14,9 @@ export type MethylationLinksRequest = {
 	filter0?: any
 	/** What to draw. 'known', the default: the dataset's links, tested again in the cohort when there is one. 'scan':
 	 * the links of `layer` that a new scan of the genome finds in the cohort's samples, or in all samples without a
-	 * cohort (needs expressionLinks.scan). 'subset': the dataset's links that a few of its samples carry, as they
-	 * are (needs expressionLinks.subsetFile). */
+	 * cohort (needs expressionLinks.scan). 'subset': the links that a few samples carry, which a new scan finds in
+	 * the cohort's samples, or in all samples without a cohort; a dataset without expressionLinks.scan gives those
+	 * of expressionLinks.subsetFile instead, as they are. Not with groups. */
 	mode?: 'known' | 'scan' | 'subset'
 	/** Only the links of one direction, by the sign of their correlation: of the known links, or of those that a scan
 	 * looks for. Absent: both. */
@@ -75,8 +76,8 @@ export type MethylationLink = {
 	 * of the other samples, and the linked feature too, the other way. Such a link has methDiff and featureDiff, of
 	 * these samples minus the others, and higherIn, with these samples as the second group. */
 	subsetSamples?: number
-	/** On the server only, from the file's column subset_sample_names (comma-separated): the names of these samples.
-	 * Never sent: a response has subsetSampleIds instead, for a request that may see sample ids. */
+	/** On the server only, from a scan or the file's column subset_sample_names (comma-separated): the names of these
+	 * samples. Never sent: a response has subsetSampleIds instead, for a request that may see sample ids. */
 	subsetSampleNames?: string[]
 	/** in a response: the dataset's ids of these samples, for a request that may see sample ids */
 	subsetSampleIds?: number[]
@@ -133,6 +134,9 @@ export type MethylationLinksResponse =
 				/** set when every pair of a direction that passed the scan's first screen (P < 0.001) is a link: the
 				 * threshold stopped at the screen, and weaker pairs might be links too */
 				screenReached?: boolean
+				/** of a scan for the links of a few samples: how many genes it gives a score, which the gene set
+				 * enrichment route can rank them by (its linkScan) */
+				rankedGenes?: number
 				/** set when the links say what their feature is (featureClass): the column that shows it */
 				featureClass?: { label: string; tooltip: string }
 				/** with two groups: each with its samples among those scanned */

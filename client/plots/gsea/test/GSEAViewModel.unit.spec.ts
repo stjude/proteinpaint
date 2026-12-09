@@ -1,6 +1,6 @@
 import tape from 'tape'
 import { roundValueAuto } from '#shared/roundValue.js'
-import { GSEAViewModel } from '../viewModel/GSEAViewModel'
+import { GSEAViewModel, customGeneSetsOption } from '../viewModel/GSEAViewModel'
 import {
 	getMockBlitzOutputMap,
 	getMockCernoOutputMap,
@@ -15,6 +15,8 @@ Tests:
 	- init GSEAViewModel
 	- getPathwayOpts should append blitz options in test mode and mark selected pathway
 	- getRequestBody should include cache params and blitz permutations
+	- getRequestBody should ask for the ranking of a link scan, and send the custom gene sets when they are chosen
+	- customGeneSetsOption should name the choice of the plot's own gene sets
 	- getOutputMap should parse blitz and cerno responses and reject invalid cerno response
 	- getTableData should keep top rows sorted by FDR and honor size cutoffs
 	- getTableData should populate the P value column in both modes
@@ -107,6 +109,44 @@ tape('getRequestBody should include cache params and blitz permutations', functi
 	test.equal(body.geneset_name, 'SET_A', 'Optional geneset_name should be included when provided')
 	test.equal(body.method, 'blitzgsea', 'Request method should match configured gsea_method')
 	test.equal(body.filter_non_coding_genes, false, 'filter_non_coding_genes should be propagated to the request body')
+	test.end()
+})
+
+tape(
+	'getRequestBody should ask for the ranking of a link scan, and send the custom gene sets when they are chosen',
+	function (test) {
+		const linkScan = { filter: { type: 'tvslst', in: true, join: '', lst: [] } }
+		const customGeneSets = { 'Highlighted genes': ['GPRC5D', 'FCRL5'] }
+		const mockGsea = getMockGSEA({
+			gsea_params: { genome: 'hg38', dslabel: 'TermdbTest', linkScan, genes_length: 100, customGeneSets }
+		})
+		const viewModel = new GSEAViewModel(mockGsea as any)
+		const custom = viewModel.getRequestBody(
+			getMockGseaSettings({ pathway: 'custom--request', gsea_method: 'blitzgsea' })
+		)
+		test.deepEqual(custom.linkScan, linkScan, 'should ask for the ranking of the scan in its cohort')
+		test.equal(custom.dslabel, 'TermdbTest', 'should name the dataset of the scan')
+		test.equal(custom.genes, undefined, 'should send no genes of its own')
+		test.deepEqual(custom.customGeneSets, customGeneSets, 'should send the gene sets when they are what is tested')
+		const group = viewModel.getRequestBody(getMockGseaSettings({ pathway: 'H: hallmark gene sets' }))
+		test.equal(group.customGeneSets, undefined, 'should not send them for a group of the gene set db')
+		test.equal(
+			viewModel.getPathwayOpts(getMockGseaSettings({ pathway: 'custom--request' })).find(o => o.selected)?.label,
+			'Highlighted genes (2 genes)',
+			'should offer the gene sets among the groups, and mark them when chosen'
+		)
+		test.end()
+	}
+)
+
+tape("customGeneSetsOption should name the choice of the plot's own gene sets", function (test) {
+	test.equal(customGeneSetsOption(undefined), undefined, 'should give no choice without gene sets')
+	test.equal(customGeneSetsOption({}), undefined, 'should give no choice for no gene set')
+	test.deepEqual(
+		customGeneSetsOption({ A: ['X'], B: ['Y'] }),
+		{ label: '2 custom gene sets', value: 'custom--request' },
+		'should count several gene sets'
+	)
 	test.end()
 })
 

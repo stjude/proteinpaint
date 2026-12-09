@@ -36,6 +36,33 @@ export function validMsigdbRelease(genome: any, release: any) {
 	if (release !== current) throw new Error(`the gene sets are now MSigDB ${current}, please reload the page`)
 }
 
+/** the most gene sets a request can bring, and the most genes in one */
+export const MAX_CUSTOM_GENESETS = 50
+export const MAX_CUSTOM_GENESET_SIZE = 5000
+
+/**
+ * A request's own gene sets, { name: gene symbols }: a copy with each set's symbols trimmed and without repeats.
+ * Throws on anything else. They are passed to gsea.py as data, and are part of the cache key.
+ */
+export function validCustomGeneSets(sets: any): Record<string, string[]> {
+	if (!sets || typeof sets != 'object' || Array.isArray(sets)) throw new Error('customGeneSets must be an object')
+	const names = Object.keys(sets)
+	if (!names.length || names.length > MAX_CUSTOM_GENESETS)
+		throw new Error(`customGeneSets must have 1 to ${MAX_CUSTOM_GENESETS} gene sets`)
+	const valid: Record<string, string[]> = {}
+	for (const name of names) {
+		if (!name.trim() || name.length > 100) throw new Error('a custom gene set needs a name of 1 to 100 characters')
+		const genes = sets[name]
+		if (!Array.isArray(genes) || !genes.every(g => typeof g == 'string' && g.length <= 50))
+			throw new Error(`custom gene set ${name} must be a list of gene symbols`)
+		const symbols = [...new Set(genes.map(g => g.trim()).filter(Boolean))]
+		if (!symbols.length || symbols.length > MAX_CUSTOM_GENESET_SIZE)
+			throw new Error(`custom gene set ${name} must have 1 to ${MAX_CUSTOM_GENESET_SIZE} genes`)
+		valid[name] = symbols
+	}
+	return valid
+}
+
 export function validNumPermutations(value: any) {
 	// a GET request has a string value
 	const n = typeof value == 'string' && value ? Number(value) : value
