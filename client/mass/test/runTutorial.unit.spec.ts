@@ -1,6 +1,6 @@
 import tape from 'tape'
 import { select } from 'd3-selection'
-import type { Tutorial } from '#types'
+import type { TutorialEntry } from '#types'
 import { runTutorial } from '../tutorial/runTutorial.ts'
 import { appInit } from '../../rx/test/testInit.ts'
 
@@ -68,7 +68,7 @@ tape('info and highlight steps run to the end', async test => {
 	test.timeoutAfter(5000)
 	const holder = getHolder()
 	addTargets(holder, 'a')
-	const tutorial: Tutorial = {
+	const tutorial: TutorialEntry = {
 		title: 't',
 		steps: [
 			{ type: 'info', title: 'Welcome', text: 'first' },
@@ -219,7 +219,7 @@ tape('dispatch steps run a copy of the action, and later plot_ actions get the i
 	test.timeoutAfter(5000)
 	const app = await getApp()
 	const createAction = { type: 'plot_create', config: { chartType: 'summary' } }
-	const tutorial: Tutorial = {
+	const tutorial: TutorialEntry = {
 		title: 't',
 		steps: [
 			{ type: 'dispatch', action: { type: 'app_refresh', state: { appWait: 7 } } },

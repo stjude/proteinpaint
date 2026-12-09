@@ -1,7 +1,7 @@
 import { getId } from './nav'
 import { type AppApi, getCompInit } from '#rx'
 import type { Elem, Div, H2 } from '../types/d3'
-import type { MassNavAboutTabEntry, SelectCohortEntry, Tutorial } from '#types'
+import type { MassNavAboutTabEntry, SelectCohortEntry, TutorialEntry } from '#types'
 import { renderTable, type TableRow, Menu, sayerror } from '#dom'
 import { importPlot } from '#plots/importPlot.js'
 import { select } from 'd3-selection'
@@ -400,9 +400,9 @@ export class MassAbout {
 	}
 
 	// a section's centered heading and text, from the dataset; nothing if neither is given
-	sectionHeading = (holder, title?: string, description?: string) => {
+	sectionHeading = (holder, title?: string, description?: string, align: 'center' | 'left' = 'center') => {
 		if (!title && !description) return
-		const div = holder.append('div').style('text-align', 'center').style('margin', '24px 0 12px 0')
+		const div = holder.append('div').style('text-align', align).style('margin', '24px 0 12px 0')
 		if (title)
 			div
 				.append('div')
@@ -470,6 +470,8 @@ export class MassAbout {
 			cardTestId: string
 			items: { title: string; subtitle?: string; icon?: string }[]
 			onActivate: (item: any, card: Element) => void
+			/** where the cards start in a row. default 'center' */
+			align?: 'center' | 'left'
 		}
 	) => {
 		const holder = parent
@@ -477,9 +479,10 @@ export class MassAbout {
 			.attr('data-testid', o.holderTestId)
 			.style('display', 'flex')
 			.style('flex-wrap', 'wrap')
-			.style('justify-content', 'center')
+			.style('justify-content', o.align == 'left' ? 'flex-start' : 'center')
 			.style('gap', '24px')
-			.style('padding', '20px 20px 30px 20px')
+			// left aligned cards start at the left edge of the section, like its heading
+			.style('padding', o.align == 'left' ? '20px 20px 30px 0' : '20px 20px 30px 20px')
 
 		for (const item of o.items) {
 			const card = holder.append('div').attr('class', 'sjpp-about-card').attr('data-testid', o.cardTestId)
@@ -504,8 +507,11 @@ export class MassAbout {
 		for (const e of errors) console.error(`about tab: ${e}`)
 		if (!tutorials.length) return
 		const section = this.subheader.append('div').attr('data-testid', 'sjpp-about-tutorials')
-		this.sectionHeading(section, config.title, config.description)
+		// the section is left aligned, with the text of the tab, unlike the centered sections of the examples and the sunburst
+		section.style('margin-left', '10px')
+		this.sectionHeading(section, config.title, config.description, 'left')
 		this.renderCards(section, {
+			align: 'left',
 			holderTestId: 'sjpp-about-tutorial-cards',
 			cardTestId: 'sjpp-about-tutorial-card',
 			items: tutorials,
@@ -515,7 +521,7 @@ export class MassAbout {
 	}
 
 	// starts a tour, one at a time. the code of the tour, and of the library that draws it, loads on the first start
-	launchTutorial = async (tutorial: Tutorial) => {
+	launchTutorial = async (tutorial: TutorialEntry) => {
 		if (this.runningTutorial) return
 		this.runningTutorial = true
 		const msg = this.dom.tutorialMsg!

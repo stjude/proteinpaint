@@ -1,4 +1,4 @@
-import type { Tutorial } from '#types'
+import type { TutorialEntry } from '#types'
 
 /*
 Checks the massNav.tabs.about.tutorials config of a dataset, which is JSON from the server and not checked
@@ -12,7 +12,7 @@ Each step type has its own validator in stepValidators. Add one for each step ty
 
 export type ValidatedTutorials = {
 	/** the tours that have no problems */
-	tutorials: Tutorial[]
+	tutorials: TutorialEntry[]
 	/** one message for each problem, each starting with where it is, such as `tutorials.items[1] steps[2]` */
 	errors: string[]
 }
