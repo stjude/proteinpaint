@@ -461,7 +461,6 @@ class DEinputPlot extends PlotBase implements RxComponent {
 			filterInit({
 				holder: row[4].__td,
 				vocabApi: this.app.vocabApi,
-				header_mode: 'hide_search',
 				callback: f => {
 					if (!f || f.lst.length == 0) {
 						// blank filter (user removed last tvs from this filter), delete this element from groups[]
