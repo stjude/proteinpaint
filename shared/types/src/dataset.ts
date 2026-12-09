@@ -511,6 +511,13 @@ type SingleSampleMutationQuery = {
 	https://github.com/stjude/proteinpaint/blob/master/server/test/tp/files/hg38/TermdbTest/mutationpersample/3318
 	*/
 	folder?: string
+	/** (server-side) names of the samples that an analysis of a cohort reads the mutations of (GRIN2), for a
+	 * dataset without a sample db. Each is a name that get() takes. Of a cohort, the listed samples that its
+	 * filter selects are analyzed, and where the filter selects a patient, the listed samples under that patient.
+	 * GRIN2 counts a lesion once per sample, so a dataset with several samples of a patient lists the one that
+	 * stands for the patient; get() still reads any sample. Without it, such a dataset gives the samples of a
+	 * cohort from cohort.termdb.filterSamples(), by the names that get() takes. */
+	allSampleSet?: Set<string>
 }
 
 type NIdataQuery = {
