@@ -1,4 +1,5 @@
 import type { Tutorial, TutorialStep } from '#types'
+import type { AppApi } from '#rx'
 import { createTourDriver, type TourDriver } from './tourDriver.ts'
 
 /*
@@ -15,25 +16,40 @@ export type TutorialResult =
 	| { status: 'error'; stepIndex: number; message: string }
 
 type RunOpts = {
+	/** the mass app. Needed by the steps that dispatch an action or look at the plots */
+	app?: AppApi
 	/** how long a highlighted element may take to appear, such as after the click that opens its menu. default 3000 */
 	targetTimeoutMs?: number
 }
 
-type StepCtx = { driver: TourDriver; isLast: boolean; targetTimeoutMs: number }
+/** what a step handler gets. plotId changes as the steps run: the plot that the tour is about */
+type StepCtx = {
+	driver: TourDriver
+	app?: AppApi
+	isLast: boolean
+	targetTimeoutMs: number
+	plotId?: string
+}
 type StepOutcome = 'next' | 'closed'
 type StepHandler<T extends TutorialStep> = (step: T, ctx: StepCtx) => Promise<StepOutcome>
 
 const defaultTargetTimeoutMs = 3000
+const defaultWaitForTimeoutMs = 5000
 
 export async function runTutorial(tutorial: Tutorial, opts: RunOpts = {}): Promise<TutorialResult> {
-	const targetTimeoutMs = opts.targetTimeoutMs ?? defaultTargetTimeoutMs
+	const ctx: Omit<StepCtx, 'driver' | 'isLast'> = {
+		app: opts.app,
+		targetTimeoutMs: opts.targetTimeoutMs ?? defaultTargetTimeoutMs
+	}
 	let driver: TourDriver | undefined
 	let stepIndex = 0
 	try {
 		driver = await createTourDriver()
 		for (; stepIndex < tutorial.steps.length; stepIndex++) {
 			const isLast = stepIndex == tutorial.steps.length - 1
-			const outcome = await runStep(tutorial.steps[stepIndex], { driver, isLast, targetTimeoutMs })
+			// the same ctx object for every step, so that a step can leave something for the next ones
+			Object.assign(ctx, { driver, isLast })
+			const outcome = await runStep(tutorial.steps[stepIndex], ctx as StepCtx)
 			if (outcome == 'closed') return { status: 'closed', stepIndex }
 		}
 		return { status: 'done' }
@@ -54,7 +70,9 @@ function runStep(step: TutorialStep, ctx: StepCtx): Promise<StepOutcome> {
 
 const stepHandlers: { [type: string]: StepHandler<any> } = {
 	info: runInfoStep,
-	highlight: runHighlightStep
+	highlight: runHighlightStep,
+	dispatch: runDispatchStep,
+	waitFor: runWaitForStep
 }
 
 function runInfoStep(step: Extract<TutorialStep, { type: 'info' }>, ctx: StepCtx) {
@@ -92,17 +110,76 @@ async function runHighlightStep(step: Extract<TutorialStep, { type: 'highlight' 
 	})
 }
 
+// the action is a copy, since the app may change what it is given, and the config is shared by every run of the tour
+async function runDispatchStep(step: Extract<TutorialStep, { type: 'dispatch' }>, ctx: StepCtx): Promise<StepOutcome> {
+	const app = getApp(ctx, 'dispatch')
+	const action = structuredClone(step.action)
+	if (action.type == 'plot_create') {
+		// the app gives the new plot its id, so find it by what is new
+		const before = new Set(getPlots(app).map(p => p.id))
+		await app.dispatch(action)
+		const created = getPlots(app).find(p => !before.has(p.id) && !p.parentId)
+		if (!created) throw new Error('the plot_create action did not create a plot')
+		ctx.plotId = created.id
+	} else {
+		if (action.type.startsWith('plot_') && !action.id) {
+			if (!ctx.plotId) throw new Error(`the ${action.type} action has no id, and no earlier step made or found a plot`)
+			action.id = ctx.plotId
+		}
+		await app.dispatch(action)
+	}
+	return 'next'
+}
+
+async function runWaitForStep(step: Extract<TutorialStep, { type: 'waitFor' }>, ctx: StepCtx): Promise<StepOutcome> {
+	if (!step.target && !step.chartType) throw new Error('a waitFor step needs a target or a chartType')
+	const timeoutMs = step.timeoutMs ?? defaultWaitForTimeoutMs
+	if (step.target) await findTarget(step.target, timeoutMs)
+	if (step.chartType) {
+		const app = getApp(ctx, 'waitFor chartType')
+		const plot = await waitUntil(
+			() =>
+				getPlots(app)
+					.filter(p => p.chartType == step.chartType)
+					.pop(),
+			timeoutMs,
+			`a plot of chartType '${step.chartType}'`
+		)
+		ctx.plotId = plot.id
+	}
+	return 'next'
+}
+
+function getApp(ctx: StepCtx, what: string): AppApi {
+	if (!ctx.app) throw new Error(`${what} needs the app, which runTutorial() did not get`)
+	return ctx.app
+}
+
+function getPlots(app: AppApi): { id: string; chartType?: string; parentId?: string }[] {
+	return app.getState()?.plots || []
+}
+
 /** the visible element with this data-tutorial value. Waits for it to appear, then throws if it did not in time */
-export async function findTarget(target: string, timeoutMs: number): Promise<Element> {
+export function findTarget(target: string, timeoutMs: number): Promise<Element> {
 	const selector = `[data-tutorial="${CSS.escape(target)}"]`
+	return waitUntil(
+		() => {
+			const element = document.querySelector(selector)
+			// an element that is hidden, such as in a closed tab, has no box to highlight
+			return element?.getClientRects().length ? element : undefined
+		},
+		timeoutMs,
+		`a visible element with data-tutorial="${target}"`
+	)
+}
+
+/** the first truthy result of check(), which is called until then. Throws if there is none in time */
+async function waitUntil<T>(check: () => T | undefined, timeoutMs: number, what: string): Promise<T> {
 	const start = Date.now()
 	while (true) {
-		const element = document.querySelector(selector)
-		// an element that is hidden, such as in a closed tab, has no box to highlight
-		if (element && element.getClientRects().length) return element
-		if (Date.now() - start >= timeoutMs) {
-			throw new Error(`no visible element with data-tutorial="${target}" appeared within ${timeoutMs} ms`)
-		}
+		const result = check()
+		if (result) return result
+		if (Date.now() - start >= timeoutMs) throw new Error(`${what} did not appear within ${timeoutMs} ms`)
 		await new Promise(r => setTimeout(r, 50))
 	}
 }

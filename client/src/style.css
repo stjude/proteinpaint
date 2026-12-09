@@ -1012,8 +1012,9 @@ button.sja_filter_join_label {
 
 /* "about" tab activeItems rendered as large square tiles (cards layout) */
 .sjpp-about-card {
-    width: 200px;
-    min-height: 200px;
+    /* a page or dataset can resize the cards by setting these variables, such as on the cards' holder */
+    width: var(--sjpp-about-card-width, 200px);
+    min-height: var(--sjpp-about-card-min-height, 200px);
     box-sizing: border-box;
     display: flex;
     flex-direction: column;
