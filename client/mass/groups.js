@@ -213,6 +213,7 @@ class MassGroups {
 		return this.lastId
 	}
 
+	// resolves when the menu is drawn to the counts of the groups' samples with data
 	showGroupsMenu(event, tw, deleteCallback) {
 		const samplelstTW = structuredClone(tw)
 		this.tip.clear().showunder(event.target)
@@ -242,8 +243,14 @@ class MassGroups {
 			if (Number.isFinite(n)) c2.text(`${n.toLocaleString()} ${sampleLabel}`)
 		}
 
-		// the analyses of the groups and how many of their samples have each kind of data
-		renderGroupMenu({ holder: menuDiv.append('div'), host: this, mode: 'compare', samplelstTW, insertBefore: id })
+		// the options of the groups and how many of their samples have each kind of data
+		const drawn = renderGroupMenu({
+			holder: menuDiv.append('div'),
+			host: this,
+			mode: 'compare',
+			samplelstTW,
+			insertBefore: id
+		})
 
 		//show option to delete custom variable
 		menuDiv
@@ -255,6 +262,7 @@ class MassGroups {
 				deleteCallback()
 				this.tip.hide()
 			})
+		return drawn
 	}
 }
 
@@ -329,19 +337,6 @@ export function compareMutations(self, samplelstTW) {
 		subMds3Tks: [{ filterObj: f2 }] // code filter in 2nd tk
 	}
 	launchPlot(self, config)
-}
-
-export function mayAddBrainImagingOption(menuDiv, self, samplelstTW) {
-	// offered when the ds has neuroimaging data (e.g. tumor masks on a brain template)
-	const NIdata = self.app.vocabApi.termdbConfig?.queries?.NIdata
-	if (!NIdata) return
-	const d = menuDiv
-		.append('div')
-		.attr('class', 'sja_menuoption sja_sharp_border')
-		.attr('data-testid', 'sjpp-brain-imaging-option')
-		.text('Compare brain imaging')
-		.on('click', () => showBrainImagingMenu(self, samplelstTW, d.node()))
-	d.insert('div').html('›').style('float', 'right')
 }
 
 // the brain templates, each with the number of the groups' samples with an image on it, under the anchor
@@ -511,36 +506,6 @@ export function mayAddSamplescatterOption(menuDiv, self, samplelstTW) {
 	}
 }
 
-export function addDiffAnalysisPlotMenuItem(div, self, samplelstTW) {
-	// DA app can be applied to multiple datatypes. show options based on availability for each datatype
-	for (const a of getDiffAnalyses(self)) {
-		const itemDiv = div
-			.append('div')
-			.attr('class', 'sja_menuoption sja_sharp_border')
-			.attr('data-testid', a.testid)
-			.text(a.label)
-			.on('click', () => a.show(self, samplelstTW, itemDiv.node()))
-	}
-
-	if (self.app.vocabApi.termdbConfig.allowedTermTypes?.includes(TermTypes.METABOLITE_INTENSITY)) {
-		div.append('div').text('DA should support metabolite')
-	}
-
-	if (self.app.vocabApi.termdbConfig.allowedTermTypes?.includes(TermTypes.PROTEOME_ABUNDANCE)) {
-		div.append('div').text('DA should support whole proteome abundance')
-	}
-	// small text to explain which is case/control. always show this for all DA
-	addDiffAnalysisNote(
-		div
-			.append('div')
-			.attr('data-testid', 'sjpp-da-note')
-			.style('font-size', '0.8em')
-			.style('opacity', 0.8)
-			.style('padding', '3px 3px 3px 10px'),
-		samplelstTW
-	)
-}
-
 /* which of the two groups is the case of a differential analysis, and which the control */
 export function addDiffAnalysisNote(holder, samplelstTW) {
 	for (const [role, i] of [
@@ -553,9 +518,9 @@ export function addDiffAnalysisNote(holder, samplelstTW) {
 	}
 }
 
-/* The differential analyses of two groups that the dataset supports, each with:
-dataType: the kind of data of the counts table of the groups (termdb/dataAvailability) that it analyzes
-testid: the data-testid of its menu option
+/* The differential analyses of two groups that the dataset supports, each opened from the row of its data in the
+counts table of the groups (groupMenu.ts), with:
+dataType: the kind of data of the counts table (termdb/dataAvailability) that it analyzes
 label
 show(self, samplelstTW, anchor): opens its pre-analysis panel, the samples with data and the run button, in self.tip2
 	under the anchor */
@@ -564,14 +529,13 @@ export function getDiffAnalyses(self) {
 	const lst = []
 	/* differential expression of genes and of isoforms: the same analysis, on the gene counts or the transcript
 	counts of the dataset. The term type of the run selects the counts */
-	for (const { query, termType, testid } of [
-		{ query: 'rnaseqGeneCount', termType: TermTypes.GENE_EXPRESSION, testid: 'sjpp-da-option' },
-		{ query: 'isoformExpressionCount', termType: TermTypes.ISOFORM_EXPRESSION, testid: 'sjpp-da-isoform-option' }
+	for (const { query, termType } of [
+		{ query: 'rnaseqGeneCount', termType: TermTypes.GENE_EXPRESSION },
+		{ query: 'isoformExpressionCount', termType: TermTypes.ISOFORM_EXPRESSION }
 	]) {
 		if (!queries[query]) continue
 		lst.push({
 			dataType: query,
-			testid,
 			label: `Differential ${termType2label(termType)} Analysis`,
 			show: (self, samplelstTW, anchor) => showExpressionPreAnalysis(self, samplelstTW, termType, anchor)
 		})
@@ -585,7 +549,6 @@ export function getDiffAnalyses(self) {
 	if (dmQuery?.promoter || dmQuery?.elementTypes?.length)
 		lst.push({
 			dataType: 'dnaMethylation',
-			testid: 'sjpp-da-dnaMeth-option',
 			label: `Differential ${termType2label(TermTypes.DNA_METHYLATION)} Analysis`,
 			show: showMethylationPreAnalysis
 		})
@@ -593,7 +556,6 @@ export function getDiffAnalyses(self) {
 	if (queries.junction?.cluster)
 		lst.push({
 			dataType: 'junction',
-			testid: 'sjpp-da-splicing-option',
 			label: `Differential ${termType2label(TermTypes.JUNCTION)} Analysis`,
 			show: showSplicingPreAnalysis
 		})
@@ -601,7 +563,6 @@ export function getDiffAnalyses(self) {
 	if (getDefaultLRFeatureType(self.app.vocabApi.termdbConfig))
 		lst.push({
 			dataType: 'ligandReceptor',
-			testid: 'sjpp-da-ligandReceptor-option',
 			label: `Differential ${termType2label(TermTypes.LIGAND_RECEPTOR)} Analysis`,
 			show: showLigandReceptorPreAnalysis
 		})

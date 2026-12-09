@@ -5,23 +5,8 @@ import type { DataAvailabilityGroup, DataAvailabilityResponse, DataAvailabilityT
 The samples with data of sample groups, from termdb/dataAvailability, in sections (availabilitySections()):
 the kinds of data, the assays of mutation data and the survival terms. For the shared menu of sample groups
 (groupMenu.ts), used by a custom variable and by the sunburst: a table of how many samples of each group have
-each kind of data, whose rows may open a plot of the groups, and the menu options of an analysis of that data
-removed where the groups lack it.
+each kind of data, whose rows may open a plot or an analysis of the groups.
 */
-
-/** the menu options of an analysis of a kind of data, by data-testid: `every` for an analysis that compares
- *  the groups, which needs the data in each of them, `some` for one that shows them side by side */
-const optionsByDataType: { [dataType in DataAvailabilityType]?: { testid: string; need: 'every' | 'some' }[] } = {
-	geneExpression: [{ testid: 'sjpp-hiercluster-option', need: 'some' }],
-	rnaseqGeneCount: [{ testid: 'sjpp-da-option', need: 'every' }],
-	isoformExpressionCount: [{ testid: 'sjpp-da-isoform-option', need: 'every' }],
-	/* its count is of the samples with methylation data of any element class, so 0 means none in every class that
-	differential methylation offers */
-	dnaMethylation: [{ testid: 'sjpp-da-dnaMeth-option', need: 'every' }],
-	junction: [{ testid: 'sjpp-da-splicing-option', need: 'every' }],
-	ligandReceptor: [{ testid: 'sjpp-da-ligandReceptor-option', need: 'every' }],
-	NIdata: [{ testid: 'sjpp-brain-imaging-option', need: 'some' }]
-}
 
 /** a line of the available data: a kind of data and the count of each group */
 export type AvailabilityRow = {
@@ -84,11 +69,9 @@ export function availabilitySections(
 	return sections.filter(s => s.rows.length)
 }
 
-/** what a row of the counts table does when clicked, if anything; the option that it stands in for is removed
- *  from the menu, also when the row cannot be clicked */
+/** what a row of the counts table does when clicked, if anything */
 export type RowAction = {
 	run?: (anchor: HTMLElement) => void
-	replaces?: string
 	/** the tooltip of the row: what it opens, or why it cannot be clicked */
 	title?: string
 }
@@ -102,11 +85,17 @@ export type SectionAction = {
 	render?: (cell: any) => void
 }
 
+/** what the counts tell of the data of the groups */
+export type AvailabilityCounts = {
+	/** the kinds of data that the server counted, also those that no group has */
+	counted: DataAvailabilityType[]
+	/** the rows drawn */
+	sections: AvailabilitySection[]
+}
+
 type DataAvailabilityArg = {
 	/** the table is drawn here, replacing its content */
 	holder: any
-	/** the menu with the options to remove where the groups lack their data */
-	menuDiv: any
 	vocabApi: any
 	groups: DataAvailabilityGroup[]
 	/** colors of the groups, by name, for the column headers */
@@ -124,18 +113,20 @@ type DataAvailabilityArg = {
 	sectionActions?: (section: AvailabilitySection) => SectionAction[]
 }
 
-/** draw the counts of the groups' samples with data, for the kinds of data that a group has, and remove the
- *  options that the groups lack data for; nothing is drawn when no group has data. Resolves when done */
-export async function renderDataAvailability(arg: DataAvailabilityArg): Promise<void> {
-	const { holder, menuDiv, vocabApi } = arg
+/** draw the counts of the groups' samples with data, for the kinds of data that a group has, under "Loading..."
+ *  until they arrive; nothing is drawn when no group has data. Resolves when done, to the counts, or to undefined
+ *  when there are none: without groups, or when the request failed, whose error is then shown */
+export async function renderDataAvailability(arg: DataAvailabilityArg): Promise<AvailabilityCounts | undefined> {
+	const { holder, vocabApi } = arg
 	holder.selectAll('*').remove()
 	if (!arg.groups.length) return
 	holder.attr('data-testid', 'sjpp-group-data-availability').style('padding', '5px 8px')
 	const wait = holder
 		.append('div')
+		.attr('data-testid', 'sjpp-group-data-loading')
 		.style('opacity', 0.6)
 		.style('font-size', '.85em')
-		.text('Loading samples with data ...')
+		.text('Loading...')
 	let res: DataAvailabilityResponse
 	try {
 		res = await fetchDataAvailability(vocabApi, arg.groups, arg.filter0, arg.cohort)
@@ -148,19 +139,9 @@ export async function renderDataAvailability(arg: DataAvailabilityArg): Promise<
 	}
 	wait.remove()
 
-	// an option of an analysis is removed when the groups lack its data
-	for (const { type } of res.dataTypes) {
-		const counts = res.groups.map(g => g.data[type])
-		for (const o of optionsByDataType[type] || []) {
-			const ok = o.need == 'every' ? counts.every(n => n && n > 0) : counts.some(n => n && n > 0)
-			if (!ok) menuDiv.select(`[data-testid="${o.testid}"]`).remove()
-		}
-	}
 	const sections = availabilitySections(res, arg.exclude)
-	if (!sections.length) {
-		removeUnusedDiffAnalysisNote(menuDiv)
-		return
-	}
+	const counts: AvailabilityCounts = { counted: res.dataTypes.map(d => d.type), sections }
+	if (!sections.length) return counts
 	const table = holder
 		.append('table')
 		.style('width', '100%')
@@ -219,7 +200,6 @@ export async function renderDataAvailability(arg: DataAvailabilityArg): Promise<
 			}
 			const action = arg.rowAction?.(row)
 			if (!action) continue
-			if (action.replaces) menuDiv.select(`[data-testid="${action.replaces}"]`).remove()
 			if (!action.run) {
 				if (action.title) tr.attr('title', action.title)
 				continue
@@ -227,8 +207,6 @@ export async function renderDataAvailability(arg: DataAvailabilityArg): Promise<
 			label.append('span').style('margin-left', '6px').text('›')
 			makeClickable(tr, action.title || `Open the ${row.label} of the groups`, action.run)
 		}
-		// the rows may have replaced the options of the differential analyses, which then need no note above
-		removeUnusedDiffAnalysisNote(menuDiv)
 		for (const a of arg.sectionActions?.(section) || []) {
 			const tr = table.append('tr').attr('data-testid', a.testid)
 			const td = cell(tr)
@@ -242,20 +220,7 @@ export async function renderDataAvailability(arg: DataAvailabilityArg): Promise<
 			makeClickable(tr, a.label || '', a.run)
 		}
 	}
-}
-
-/** the note of which group is the case of a differential analysis, removed once no such analysis is offered in
- *  the menu: where the groups lack the data, or where a row of the counts opens the analysis */
-function removeUnusedDiffAnalysisNote(menuDiv: any) {
-	const analyses = [
-		'sjpp-da-option',
-		'sjpp-da-isoform-option',
-		'sjpp-da-dnaMeth-option',
-		'sjpp-da-splicing-option',
-		'sjpp-da-ligandReceptor-option'
-	]
-	if (menuDiv.select(analyses.map(id => `[data-testid="${id}"]`).join(',')).empty())
-		menuDiv.select('[data-testid="sjpp-da-note"]').remove()
+	return counts
 }
 
 /** a row that runs `run` on a click or on Enter or Space */

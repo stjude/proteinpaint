@@ -822,7 +822,7 @@ export class SunburstChart {
 							samplelstTW: this.compareTW(),
 							labels: Object.fromEntries(groups.map(g => [g.name, g.letter]))
 					  })
-			// the options are drawn at once; in the narrow card, at the size of the count rows
+			// the options, drawn at once or when the counts arrive; in the narrow card, at the size of the count rows
 			holder.select('[data-testid=sjpp-group-menu-options]').style('font-size', '0.85em')
 			await drawn
 			this.fitCounts(holder)
