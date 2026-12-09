@@ -1,10 +1,11 @@
 import { getId } from './nav'
 import { type AppApi, getCompInit } from '#rx'
 import type { Elem, Div, H2 } from '../types/d3'
-import type { MassNavAboutTabEntry, SelectCohortEntry } from '#types'
-import { renderTable, type TableRow, Menu } from '#dom'
+import type { MassNavAboutTabEntry, SelectCohortEntry, Tutorial } from '#types'
+import { renderTable, type TableRow, Menu, sayerror } from '#dom'
 import { importPlot } from '#plots/importPlot.js'
 import { select } from 'd3-selection'
+import { validateTutorials } from './tutorial/validateTutorials.ts'
 
 /* 
 "about" tab will display following contents inside this.subheader:
@@ -16,6 +17,7 @@ import { select } from 'd3-selection'
 - sunburst of the dataset's default rings, if massNav.about.showSunburst; in the custom html element
   that showSunburst.holderSelector selects, if given
 - active items to launch demo plots; in the custom html element that activeItems.holderSelector selects, if given
+- tutorial cards, if massNav.tabs.about.tutorials; each starts a guided tour
 - server info
 */
 
@@ -47,6 +49,8 @@ type MassAboutDom = {
 	cohortTable?: Div
 	/** Title above the cohort introduction/content */
 	cohortTitle?: H2
+	/** Message under the tutorial cards, such as why a tutorial stopped */
+	tutorialMsg?: Div
 }
 //TODO: Make a validate opts fn
 export class MassAbout {
@@ -65,6 +69,8 @@ export class MassAbout {
 	chartMenu?: Menu
 	/** the sunburst on this tab, once its module is loaded (initSunburst) */
 	sunburst?: Promise<any>
+	/** true while a tutorial runs, so that a second one does not start over it */
+	runningTutorial = false
 
 	constructor(opts: MassAboutOpts) {
 		this.opts = opts
@@ -117,6 +123,7 @@ export class MassAbout {
 		this.initGeomap(appState)
 		this.initSunburst(appState)
 		this.initActiveItems()
+		this.initTutorials()
 		this.initDisclaimer()
 		//Always show the release version and server launch date at the bottom
 		this.showServerInfo()
@@ -446,21 +453,36 @@ export class MassAbout {
 
 	// render activeItems as large square tiles (homepage style) that lift on hover
 	initActiveItemCards = parent => {
-		const items = this.aboutOverrides!.activeItems!.items
+		this.renderCards(parent, {
+			holderTestId: 'sjpp-custom-about-activeItems',
+			cardTestId: 'sjpp-custom-active-item-card',
+			items: this.aboutOverrides!.activeItems!.items,
+			onActivate: (item, card) => this.launchActiveItem(item, card)
+		})
+	}
+
+	// render items as large square tiles (homepage style) that lift on hover. an item has a title, and optionally
+	// an icon and a subtitle. the size of the tiles follows the css variables of .sjpp-about-card
+	renderCards = (
+		parent,
+		o: {
+			holderTestId: string
+			cardTestId: string
+			items: { title: string; subtitle?: string; icon?: string }[]
+			onActivate: (item: any, card: Element) => void
+		}
+	) => {
 		const holder = parent
 			.append('div')
-			.attr('data-testid', 'sjpp-custom-about-activeItems')
+			.attr('data-testid', o.holderTestId)
 			.style('display', 'flex')
 			.style('flex-wrap', 'wrap')
 			.style('justify-content', 'center')
 			.style('gap', '24px')
 			.style('padding', '20px 20px 30px 20px')
 
-		for (const item of items) {
-			const card = holder
-				.append('div')
-				.attr('class', 'sjpp-about-card')
-				.attr('data-testid', 'sjpp-custom-active-item-card')
+		for (const item of o.items) {
+			const card = holder.append('div').attr('class', 'sjpp-about-card').attr('data-testid', o.cardTestId)
 			if (item.icon) card.append('div').attr('class', 'sjpp-about-card-icon').html(item.icon)
 			card.append('div').attr('class', 'sjpp-about-card-title').html(item.title)
 			// always render the subtitle div (even when empty) so its reserved height keeps every card the same size
@@ -468,7 +490,47 @@ export class MassAbout {
 				.append('div')
 				.attr('class', 'sjpp-about-card-subtitle')
 				.text(item.subtitle || '')
-			this.makeActivatable(card, () => this.launchActiveItem(item, card.node()))
+			this.makeActivatable(card, () => o.onActivate(item, card.node()))
+		}
+		return holder
+	}
+
+	// a section of cards that each start a guided tour. a tour that is not valid is left out and reported
+	// to the console, so that the dataset developer can fix it, and the others still show
+	initTutorials = () => {
+		const config = this.aboutOverrides?.tutorials
+		if (!config) return
+		const { tutorials, errors } = validateTutorials(config)
+		for (const e of errors) console.error(`about tab: ${e}`)
+		if (!tutorials.length) return
+		const section = this.subheader.append('div').attr('data-testid', 'sjpp-about-tutorials')
+		this.sectionHeading(section, config.title, config.description)
+		this.renderCards(section, {
+			holderTestId: 'sjpp-about-tutorial-cards',
+			cardTestId: 'sjpp-about-tutorial-card',
+			items: tutorials,
+			onActivate: tutorial => this.launchTutorial(tutorial)
+		})
+		this.dom.tutorialMsg = section.append('div').attr('data-testid', 'sjpp-about-tutorial-msg')
+	}
+
+	// starts a tour, one at a time. the code of the tour, and of the library that draws it, loads on the first start
+	launchTutorial = async (tutorial: Tutorial) => {
+		if (this.runningTutorial) return
+		this.runningTutorial = true
+		const msg = this.dom.tutorialMsg!
+		msg.selectAll('*').remove()
+		try {
+			const { runTutorial } = await import('./tutorial/runTutorial.ts')
+			const result = await runTutorial(tutorial, { app: this.app })
+			if (result.status == 'error') {
+				sayerror(msg, `The tutorial stopped at step ${result.stepIndex + 1}: ${result.message}`)
+			}
+		} catch (e: any) {
+			console.error(e)
+			sayerror(msg, `The tutorial could not start: ${e?.message || e}`)
+		} finally {
+			this.runningTutorial = false
 		}
 	}
 
