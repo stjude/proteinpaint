@@ -765,6 +765,9 @@ tape(
 	}
 )
 
+// the cache subdir that CacheManager creates when a server launches: the samples of a filter are kept in it
+fs.mkdirSync(path.join(serverconfig.cachedir, 'samplelst'), { recursive: true })
+
 /** A dataset without a db, whose own method gives the ids of the samples of a filter, and records its calls. */
 function cohortDs(allSampleSet?: Set<string>) {
 	const calls: { filter0: any; returnAllSamples: any }[] = []
