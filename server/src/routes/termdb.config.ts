@@ -622,7 +622,10 @@ export function addNonDictionaryQueries(c, ds: Mds3, genome): void {
 				JSON.stringify({
 					dimensions: ref.dimensions,
 					parameters: ref.parameters,
-					sampleColumns: ref.sampleColumns
+					sampleColumns: ref.sampleColumns,
+					// present when the dataset has a laterality table, which tells the client to offer the mirror option.
+					// only the cutoff that the chart starts with is sent
+					laterality: ref.laterality && { cutoff: ref.laterality.cutoff }
 				})
 			)
 		}

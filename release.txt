@@ -1,1 +1,5 @@
-
+Features:
+- BrainImaging plot: 
+    Add a new checkbox "Mirror lateralized tumors", when checked tumors on the patient's right are flipped across the midline, so all one-sided tumors stack on the left. 
+    Add direction letters on the images.
+    Add a new checkbox "Color scale in percent", shown when a divide-by or colour-by term is set, when checked, each category colored based on percentage of its own samples.
