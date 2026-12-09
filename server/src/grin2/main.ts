@@ -24,6 +24,7 @@ import {
 import { processSampleMlst, buildLesionTypeMap } from './lesions.ts'
 import type { CnvType, Grin2CacheResult, Grin2Processing, Lesion } from './types.ts'
 import { resolveSampleMapping } from '../termdb.matrix.js'
+import { samplesOfRequest } from '../utils/sampleGroups.ts'
 /* Re-exported because the GRIN2 unit spec and callers import it from here. The definition moved to
 utils/regionMask.ts once DMR analysis needed the same selector -- one copy, two consumers. */
 export { resolveExcludeBeds } from '../utils/regionMask.ts'
@@ -498,30 +499,7 @@ async function runGrin2Fresh(
 
 	// Acquire the cohort's samples, then convert their per-sample mutation data to lesions. Per-sample mlst
 	// comes from the general data getter ds.queries.singleSampleMutation.get() inside processSampleData.
-	// sqlite datasets resolve the cohort via get_samples(); API-backed datasets (e.g. GDC) have no db and
-	// instead supply ds.cohort.termdb.filterSamples(), which returns a Set of sample ids (case uuids for
-	// GDC) or undefined when no filter is applied (matching get_samples()'s "no filter => all samples").
-	let samples: { name: any }[]
-	if (ds.cohort?.db) {
-		samples = await get_samples(
-			request,
-			ds,
-			true // must set to true to return sample name to be able to access data. FIXME this can let names revealed to grin2 client, may need to apply access control
-		)
-	} else if (typeof ds.cohort?.termdb?.filterSamples === 'function') {
-		// Pass returnAllSamples=true: grin2 must enumerate the cohort explicitly, so an unfiltered
-		// cohort should yield all samples (mirroring the sqlite "no filter => all samples" path) rather
-		// than undefined. The dataset owns how "all samples" is sourced (and throws if it cannot).
-		samples = [
-			...((await ds.cohort.termdb.filterSamples(
-				{ filter: request.filter, filter0: request.filter0, __abortSignal: signal },
-				ds,
-				true
-			)) ?? [])
-		].map(name => ({ name }))
-	} else {
-		throw new Error('no method available to get the sample list for this dataset')
-	}
+	const samples = await getCohortSamples(request, ds, signal)
 
 	const cohortTime = Date.now() - startTime
 	mayLog(`[GRIN2] Retrieved ${samples.length.toLocaleString()} samples in ${formatElapsedTime(cohortTime)}`)
@@ -607,6 +585,39 @@ async function runGrin2Fresh(
 }
 
 // ─── helpers ─── //
+
+/** The samples of the cohort of a request, by the names that ds.queries.singleSampleMutation.get() takes.
+ * sqlite datasets resolve the cohort via get_samples(); API-backed datasets (e.g. GDC) have no db and
+ * instead supply ds.cohort.termdb.filterSamples(), which returns a Set of sample ids (case uuids for
+ * GDC) or undefined when no filter is applied (matching get_samples()'s "no filter => all samples").
+ * An API-backed dataset whose filterSamples() gives other ids than the names that the getter takes (e.g.
+ * those of patients, above the samples with mutation data) lists these names instead, in
+ * ds.queries.singleSampleMutation.allSampleSet: the cohort is the listed samples that the filter selects. */
+export async function getCohortSamples(request: GRIN2Request, ds: any, signal?: AbortSignal): Promise<{ name: any }[]> {
+	if (ds.cohort?.db) {
+		return await get_samples(
+			request,
+			ds,
+			true // must set to true to return sample name to be able to access data. FIXME this can let names revealed to grin2 client, may need to apply access control
+		)
+	}
+	if (ds.queries.singleSampleMutation.allSampleSet) {
+		const names = await samplesOfRequest(request, ds, ds.queries.singleSampleMutation.allSampleSet)
+		return [...names].map(name => ({ name }))
+	}
+	if (typeof ds.cohort?.termdb?.filterSamples === 'function') {
+		// Pass returnAllSamples=true: grin2 must enumerate the cohort explicitly, so an unfiltered
+		// cohort should yield all samples (mirroring the sqlite "no filter => all samples" path) rather
+		// than undefined. The dataset owns how "all samples" is sourced (and throws if it cannot).
+		const ids = await ds.cohort.termdb.filterSamples(
+			{ filter: request.filter, filter0: request.filter0, __abortSignal: signal },
+			ds,
+			true
+		)
+		return [...(ids ?? [])].map(name => ({ name }))
+	}
+	throw new Error('no method available to get the sample list for this dataset')
+}
 
 /** The table of every gene of the displayed run, for the client's "download all genes". request.fullTableId is the
  * id the analysis response gave; the README in client/plots/grin2 explains how tables are named and kept. */
