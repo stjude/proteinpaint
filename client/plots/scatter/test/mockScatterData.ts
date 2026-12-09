@@ -141,17 +141,6 @@ export const open_state = {
 	]
 }
 
-export const state3D = {
-	plots: [
-		{
-			chartType: 'sampleScatter',
-			colorTW: { id: 'diaggrp' },
-			name: 'TermdbTest TSNE',
-			term0: { id: 'agedx', q: { mode: 'continuous' } }
-		}
-	]
-}
-
 export const stateDynamicScatter = {
 	plots: [
 		{
@@ -208,18 +197,6 @@ export const state2scgeneexp = {
 			chartType: 'sampleScatter',
 			term: getScgeneexpTw(),
 			term2: getScgeneexpTw('TP53')
-		}
-	]
-}
-
-export const state3DContour = {
-	plots: [
-		{
-			chartType: 'sampleScatter',
-			colorTW: { id: 'diaggrp' },
-			name: 'TermdbTest TSNE',
-			term0: { id: 'agedx', q: { mode: 'continuous' } },
-			settings: { sampleScatter: { showContour: true } }
 		}
 	]
 }

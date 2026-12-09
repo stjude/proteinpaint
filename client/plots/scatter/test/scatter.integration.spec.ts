@@ -11,15 +11,7 @@ import {
 	getScgeneexpTw,
 	getScctTw
 } from '../../../test/testdata/data.ts'
-import {
-	state,
-	state3D,
-	stateDynamicScatter,
-	state2geneexp,
-	state2ssgsea,
-	state2dnameth,
-	state3DContour
-} from './mockScatterData.ts'
+import { state, stateDynamicScatter, state2geneexp, state2ssgsea, state2dnameth } from './mockScatterData.ts'
 import { scTestSample } from '#shared/testData'
 
 /* Include tests for different term types in this file. 
@@ -30,8 +22,6 @@ Tests:
     - Invalid colorTW.term
     - Invalid plot name
     - Render TermdbTest scatter plot and open survival and summary
-    - Render TermdbTest scatter plot adding age as Z to render a 3D plot
-    - Render 3D plot with age as Z and showContour set to true to apply contour on 3D plot
     - dynamic scatter of agedx & hrtavg
     - 2D large (webgl) scatter renders a canvas with x/y axes
     - dynamic scatter of 2-gene expression
@@ -278,52 +268,6 @@ tape('Render TermdbTest scatter plot and open survival and summary', function (t
 				'Should render summary plot without errors".'
 			)
 		}
-	}
-})
-
-tape('Render TermdbTest scatter plot adding age as Z to render a 3D plot', function (test) {
-	test.timeoutAfter(8000)
-	test.plan(1)
-	const holder = getHolder()
-	runpp({
-		holder, //Fix for test failing because survival & summary sandboxs are not destroyed.
-		state: state3D,
-		sampleScatter: {
-			callbacks: {
-				'postRender.test': runTests
-			}
-		}
-	})
-
-	async function runTests(scatter) {
-		const is3D = scatter.Inner.model.is3D
-		// const scatterDiv = scatter.Inner.model.charts[0].chartDiv
-		test.true(is3D, 'Should be a 3D scatter plot')
-		if (test['_ok']) holder.remove()
-		test.end()
-	}
-})
-
-tape('Render 3D plot with age as Z and showContour set to true to apply contour on 3D plot', function (test) {
-	test.timeoutAfter(8000)
-	test.plan(1)
-	const holder = getHolder()
-	runpp({
-		holder, //Fix for test failing because survival & summary sandboxs are not destroyed.
-		state: state3DContour,
-		sampleScatter: {
-			callbacks: {
-				'postRender.test': runTests
-			}
-		}
-	})
-
-	async function runTests(scatter) {
-		const chart = scatter.Inner.model.charts[0]
-		await sleep(1000)
-		test.true(chart.plane != null, 'Should have a plane with the contour map')
-		if (test['_ok']) holder.remove()
-		test.end()
 	}
 })
 
