@@ -62,6 +62,9 @@ RUN --mount=type=bind,source=deps/checkSharedLibs.sh,target=/tmp/checkSharedLibs
     apt-get update && apt-get upgrade -y && \
     apt-get clean && \
     rm -rf /var/lib/apt/lists/* && \
+    # an r-base-core update would restore the tcltk R package, which deps/Dockerfile removes with the Tcl/Tk
+    # libraries that it loads
+    rm -rf /usr/lib/R/library/tcltk && \
     sh /tmp/checkSharedLibs.sh /usr/local/bin /usr/local/lib /usr/lib/R /usr/local/lib/R /opt/venv \
       /home/root/pp/tools /usr/bin/h5dump && \
     python3 -c 'import h5py, numpy, scipy.linalg, scipy.special'
