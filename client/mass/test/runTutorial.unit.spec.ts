@@ -28,9 +28,9 @@ function getHolder() {
 	return select('body').append('div')
 }
 
-/** the target elements of a tour, each with its data-tutorial value */
+/** the target elements of a tour, each with its data-testid value */
 function addTargets(holder, ...names: string[]) {
-	for (const name of names) holder.append('button').attr('data-tutorial', name).text(name)
+	for (const name of names) holder.append('button').attr('data-testid', name).text(name)
 }
 
 /** resolves when fn() returns something truthy, so that a test waits for what the tour draws */
@@ -102,7 +102,7 @@ tape("a highlight step with advanceOn 'click' moves on when the element is click
 	})
 
 	await until(() => popoverTitle() == 'Click it', 'the highlight step')
-	;(holder.select('[data-tutorial=a]').node() as HTMLElement).click()
+	;(holder.select('[data-testid=a]').node() as HTMLElement).click()
 
 	test.deepEqual(await result, { status: 'done' }, 'Should end with status done after the click')
 	if (test['_ok']) holder.remove()
@@ -150,7 +150,7 @@ tape('a highlight target that appears after the step starts is found', async tes
 tape('a missing or hidden highlight target ends the tour with an error', async test => {
 	test.timeoutAfter(5000)
 	const holder = getHolder()
-	holder.append('button').attr('data-tutorial', 'hidden').style('display', 'none')
+	holder.append('button').attr('data-testid', 'hidden').style('display', 'none')
 
 	const missing = await runTutorial(
 		{ title: 't', steps: [{ type: 'highlight', target: 'nope', title: 'x', text: 'x' }] },
@@ -158,7 +158,7 @@ tape('a missing or hidden highlight target ends the tour with an error', async t
 	)
 	test.equal(missing.status, 'error', 'Should end with an error for a target that is not in the page')
 	test.true(
-		missing.status == 'error' && missing.message.includes('data-tutorial="nope"'),
+		missing.status == 'error' && missing.message.includes('data-testid="nope"'),
 		'Should name the target in the message'
 	)
 
@@ -167,6 +167,25 @@ tape('a missing or hidden highlight target ends the tour with an error', async t
 		{ targetTimeoutMs: 150 }
 	)
 	test.equal(hidden.status, 'error', 'Should end with an error for a target that is not visible')
+	if (test['_ok']) holder.remove()
+	test.end()
+})
+
+tape('a highlight step uses the first visible element with the testid', async test => {
+	test.timeoutAfter(5000)
+	const holder = getHolder()
+	// like a hidden tab that has an element with the same testid as the one on the shown tab
+	holder.append('button').attr('data-testid', 'twin').style('display', 'none')
+	holder.append('button').attr('data-testid', 'twin').attr('id', 'shown').text('shown')
+	const result = runTutorial({ title: 't', steps: [{ type: 'highlight', target: 'twin', title: 'Twin', text: 'x' }] })
+
+	await until(
+		() => document.querySelector('.driver-active-element')?.id == 'shown',
+		'the shown element to be highlighted'
+	)
+	test.pass('Should highlight the visible element, not the hidden one')
+	;(document.querySelector('.driver-popover-close-btn') as HTMLElement).click()
+	await result
 	if (test['_ok']) holder.remove()
 	test.end()
 })
@@ -222,6 +241,46 @@ tape('dispatch steps run a copy of the action, and later plot_ actions get the i
 		'Should create the plot, and edit it by the id that the edit action did not have'
 	)
 	test.false('id' in createAction, 'Should not change the action in the tour config')
+	test.end()
+})
+
+tape('a highlight step with advanceOn a chartType moves on when the user makes a new plot of it', async test => {
+	test.timeoutAfter(5000)
+	const holder = getHolder()
+	addTargets(holder, 'tree')
+	const app = await getApp()
+	// a plot of that chartType from before the step does not move the tour on
+	await app.dispatch({ type: 'plot_create', config: { chartType: 'summary' } })
+	const result = runTutorial(
+		{
+			title: 't',
+			steps: [
+				{ type: 'highlight', target: 'tree', title: 'Pick one', text: 'x', advanceOn: { chartType: 'summary' } },
+				{ type: 'dispatch', action: { type: 'plot_edit', config: { settings: { size: 4 } } } }
+			]
+		},
+		{ app }
+	)
+	await until(() => popoverTitle() == 'Pick one', 'the highlight step')
+	test.equal(
+		getComputedStyle(document.querySelector('.driver-popover-next-btn') as Element).display,
+		'none',
+		'Should not show a next button'
+	)
+	await new Promise(r => setTimeout(r, 300))
+	test.equal(popoverTitle(), 'Pick one', 'Should not move on for a plot that was there before')
+
+	await app.dispatch({ type: 'plot_create', config: { chartType: 'summary' } })
+	test.deepEqual(await result, { status: 'done' }, 'Should move on when a new plot is made')
+	test.deepEqual(
+		app.getState().plots.map(p => [p.id, p.settings?.size]),
+		[
+			['plot_1', undefined],
+			['plot_2', 4]
+		],
+		'Should make the new plot the plot of the tour'
+	)
+	if (test['_ok']) holder.remove()
 	test.end()
 })
 
@@ -290,7 +349,7 @@ tape('waitFor steps end the tour with an error on a timeout or without a conditi
 
 	const target = await runTutorial({ title: 't', steps: [{ type: 'waitFor', target: 'never', timeoutMs: 100 }] })
 	test.equal(
-		target.status == 'error' && target.message.includes('data-tutorial="never" did not appear within 100 ms'),
+		target.status == 'error' && target.message.includes('data-testid="never" did not appear within 100 ms'),
 		true,
 		'Should name the target and the time it waited'
 	)

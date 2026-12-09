@@ -3227,14 +3227,16 @@ export type TutorialStep =
 	| {
 			/** highlights an element and shows a popover next to it */
 			type: 'highlight'
-			/** the value of the element's data-tutorial attribute. not a css selector or a data-testid,
-			 * so that renaming either does not break the tour */
+			/** the data-testid of the element to highlight, such as sjpp-chart-btn-summary. The first visible
+			 * element with it is used. An e2e test of the tour fails if a testid is renamed */
 			target: string
 			title: string
 			text: string
 			/** how the tour moves on: 'next' (default) when the user clicks the popover's next button,
-			 * 'click' when the user clicks the highlighted element */
-			advanceOn?: 'next' | 'click'
+			 * 'click' when the user clicks the highlighted element, or {chartType} when the user makes
+			 * a plot of that chartType during this step, such as by picking a variable. The popover has no
+			 * next button for the last two. The plot becomes the tour's plot */
+			advanceOn?: 'next' | 'click' | { chartType: string }
 	  }
 	| {
 			/** runs an app action (e.g. tab_set, plot_create) on behalf of the user. The plot that the tour made
@@ -3247,7 +3249,7 @@ export type TutorialStep =
 			/** pauses the tour until all the given conditions hold. gives up after timeoutMs (default 5000)
 			 * and ends the tour with a message. Needs at least one condition */
 			type: 'waitFor'
-			/** a visible element with this data-tutorial value exists */
+			/** a visible element with this data-testid exists */
 			target?: string
 			/** a plot of this chartType exists, such as one that the user created. It becomes the tour's plot */
 			chartType?: string
