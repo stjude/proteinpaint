@@ -7,7 +7,8 @@ import {
 	setCorsHeaders,
 	getCacheControl,
 	jsonErrorHandler,
-	getFrontPublicFallback
+	getFrontPublicFallback,
+	maySetAltGenome
 } from '../app.middlewares.js'
 import express from 'express'
 import fs from 'fs'
@@ -300,6 +301,45 @@ tape('jsonErrorHandler()', test => {
 	const sent = respond(clientErr, true)
 	test.equal(sent.nextErr, clientErr, 'should pass the error on when the response has already started')
 	test.equal(sent.status, undefined, 'should not set a status when the response has already started')
+	test.end()
+})
+
+tape('maySetAltGenome()', test => {
+	const altByDs = { DsA: 'alt-a', DsB: 'alt-b' }
+
+	const q: any = { genome: 'g', dslabel: 'DsA', daRequest: { genome: 'g', dslabel: 'DsA' } }
+	test.equal(maySetAltGenome(q, 'DsA', altByDs), 'alt-a', 'should return the alternate genome of the dataset')
+	test.equal(q.genome, 'alt-a', 'should set the alternate genome on the query')
+	test.equal(q.daRequest.genome, 'alt-a', 'should set the alternate genome on a daRequest for the same dataset')
+
+	const other: any = { genome: 'g', dslabel: 'DsA', daRequest: { genome: 'g', dslabel: 'DsB' } }
+	maySetAltGenome(other, 'DsA', altByDs)
+	test.equal(other.daRequest.genome, 'g', 'should not change a daRequest for another dataset')
+
+	for (const daRequest of [undefined, null, 'DsA', 1]) {
+		const scalar: any = { genome: 'g', dslabel: 'DsA', daRequest }
+		test.equal(maySetAltGenome(scalar, 'DsA', altByDs), 'alt-a', `should accept a daRequest of ${daRequest}`)
+		test.equal(scalar.daRequest, daRequest, `should not change a daRequest of ${daRequest}`)
+	}
+
+	const none: any = { genome: 'g', dslabel: 'DsC', daRequest: { genome: 'g', dslabel: 'DsC' } }
+	for (const [dslabel, alt] of [
+		['DsC', altByDs],
+		[undefined, altByDs],
+		['toString', altByDs],
+		['DsC', undefined]
+	] as [any, any][]) {
+		test.equal(
+			maySetAltGenome(none, dslabel, alt),
+			undefined,
+			`should return undefined for dslabel=${dslabel} with${alt ? '' : 'out'} a mapping`
+		)
+	}
+	test.deepEqual(
+		none,
+		{ genome: 'g', dslabel: 'DsC', daRequest: { genome: 'g', dslabel: 'DsC' } },
+		'should not change the query of a dataset without an alternate genome'
+	)
 	test.end()
 })
 

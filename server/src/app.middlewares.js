@@ -169,12 +169,8 @@ export function setAppMiddlewares(app, genomes, doneLoading, routes, hasServerWi
 			// Object.hasOwn guards below so that a dslabel or genome that names an inherited property
 			// (e.g. 'toString', 'constructor') selects nothing instead of an Object.prototype member;
 			// findForbiddenName() above already rejects such values, this is defense in depth
-			const altByDs = serverconfig.features?.altGenomeByDslabel
-			const altGenome = dslabel && altByDs && Object.hasOwn(altByDs, dslabel) ? altByDs[dslabel] : undefined
-			if (altGenome) {
-				req.query.genome = altGenome
-				genome = altGenome
-			}
+			const altGenome = maySetAltGenome(req.query, dslabel)
+			if (altGenome) genome = altGenome
 
 			// TODO: all server routes handlers that check for valid genome, dslabel
 			// should be edited to only check for prefilled req.query.[__protected__??].genome/ds instead,
@@ -230,6 +226,18 @@ export function setAppMiddlewares(app, genomes, doneLoading, routes, hasServerWi
 	app.catch = validator.floodCatch
 	// augen.setRoutes will use this default if there is no route api.methods[?].request.checker
 	validator.setRouteLevelMiddleware({ routes })
+}
+
+/* Sets the genome that features.altGenomeByDslabel gives a dataset, on the query and on its daRequest for
+the same dataset: the request of an earlier analysis, which a route runs again and so must name the genome
+that the analysis ran on. Returns the genome, or undefined for a dataset without one. */
+export function maySetAltGenome(q, dslabel, altByDs = serverconfig.features?.altGenomeByDslabel) {
+	const altGenome = dslabel && altByDs && Object.hasOwn(altByDs, dslabel) ? altByDs[dslabel] : undefined
+	if (!altGenome) return
+	q.genome = altGenome
+	const daRequest = q.daRequest
+	if (daRequest && typeof daRequest == 'object' && daRequest.dslabel === dslabel) daRequest.genome = altGenome
+	return altGenome
 }
 
 // not logged: credentials, and the request info that the server adds
