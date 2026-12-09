@@ -436,7 +436,10 @@ pub fn scan(p: &Value) -> Result<Value, String> {
         }));
     }
     Ok(json!({
-        "samples": n, "subsets": out.subsets, "regions_with_subset": out.regions_with_subset,
+        "samples": n,
+        // the samples that were scanned: a subset's other samples are the rest of these
+        "sampleNames": cols.iter().map(|&c| names[c].as_str()).collect::<Vec<&str>>(),
+        "subsets": out.subsets, "regions_with_subset": out.regions_with_subset,
         "pairs": out.pairs.len(), "null_pairs": null_pairs, "fdr": fdr_at, "bands": bands, "calls": called.len(),
         "left_out": {"copy_number": by_copy_number, "small_difference": small_difference},
         "copy_number": copy_number.is_some(), "links": links,

@@ -73,7 +73,7 @@ export type ManhattanCustom<T = any> = {
 	getRowKey?: (d: T) => string
 	/** Names to write beside some of the points, the first ones first: a name that would cover one already written
 	 * is left out, see placeLabels(). */
-	/** names beside some points, placed in this order; a bold one is set in bold */
+	/** names beside some points, placed in this order; a bold one is larger and in bold, with a ring around its point */
 	labels?: { point: { pixel_x: number; pixel_y: number }; text: string; bold?: boolean }[]
 	/** see DataPointInteractionsOpts.onHover */
 	onHover?: (dots: T[]) => void
@@ -93,14 +93,15 @@ export type ManhattanHandle = {
 /** Where the names of some points go, in the plot's pixels: each to the right of its point, or to its left where
  * that is free and the right is not. The names are taken in order, and one is left out when on either side it would
  * leave the plot, or cover a name already placed or another of the points to name. A name's width is taken as 0.6 of
- * the font size a letter, which is about that of the plot's font. */
+ * the font size a letter, which is about that of the plot's font. A bold name is larger by boldGrow, has wider
+ * letters, and starts past the ring around its point. */
+const boldGrow = 3
 export function placeLabels(
 	labels: { point: { pixel_x: number; pixel_y: number }; text: string; bold?: boolean }[],
 	layout: { plotWidth: number; gap: number; fontSize: number }
 ) {
 	type Box = [number, number, number, number]
 	const overlap = (a: Box, b: Box) => a[0] < b[2] && b[0] < a[2] && a[1] < b[3] && b[1] < a[3]
-	const half = layout.fontSize / 2
 	// the points themselves, each the size of the gap that a name keeps from its own
 	const dots = labels.map(
 		({ point: p }): Box => [
@@ -112,9 +113,12 @@ export function placeLabels(
 	)
 	const placed: { text: string; bold?: boolean; x: number; y: number; anchor: 'start' | 'end'; box: Box }[] = []
 	for (const [i, { point, text, bold }] of labels.entries()) {
-		const width = text.length * layout.fontSize * 0.6
+		const size = layout.fontSize + (bold ? boldGrow : 0)
+		const gap = layout.gap + (bold ? boldGrow : 0)
+		const width = text.length * size * (bold ? 0.65 : 0.6)
+		const half = size / 2
 		for (const anchor of ['start', 'end'] as const) {
-			const left = anchor == 'start' ? point.pixel_x + layout.gap : point.pixel_x - layout.gap - width
+			const left = anchor == 'start' ? point.pixel_x + gap : point.pixel_x - gap - width
 			const box: Box = [left, point.pixel_y - half, left + width, point.pixel_y + half]
 			if (box[0] < 0 || box[2] > layout.plotWidth) continue
 			if (placed.some(p => overlap(box, p.box)) || dots.some((d, j) => j != i && overlap(box, d))) continue
@@ -278,6 +282,17 @@ export function plotManhattan(
 			gap: settings.pngDotRadius + 3,
 			fontSize
 		})
+		// a ring around the point of each bold name, also of one that has no room: not by weight or color alone
+		for (const { point } of custom.labels.filter(l => l.bold)) {
+			names
+				.append('circle')
+				.attr('cx', point.pixel_x)
+				.attr('cy', point.pixel_y)
+				.attr('r', settings.pngDotRadius + boldGrow)
+				.attr('fill', 'none')
+				.attr('stroke', 'black')
+				.attr('stroke-width', 1.5)
+		}
 		for (const l of placed) {
 			names
 				.append('text')
@@ -291,6 +306,7 @@ export function plotManhattan(
 				.attr('stroke-width', 3)
 				.attr('fill', 'black')
 				.attr('font-weight', l.bold ? 'bold' : null)
+				.attr('font-size', l.bold ? `${fontSize + boldGrow}px` : null)
 				.text(l.text)
 		}
 	}

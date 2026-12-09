@@ -127,6 +127,8 @@ export type MethylationLinksResponse =
 				layer: string
 				/** samples of the scan file that were scanned */
 				samples: number
+				/** those samples, of a scan for the links of a few samples: only for a request that may see sample ids */
+				sampleIds?: number[]
 				/** pairs of a region and a feature tested */
 				pairs: number
 				/** the share of the links expected by chance, estimated from pairs that cannot be links */

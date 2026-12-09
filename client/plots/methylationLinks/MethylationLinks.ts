@@ -3,6 +3,7 @@ import { PlotBase } from '../PlotBase'
 import { Menu, table2col, openActionMenu, type ActionMenuItem } from '#dom'
 import { dofetch3 } from '#common/dofetch'
 import { getCombinedTermFilter, getNormalRoot } from '#filter'
+import { getSamplelstFilter, isGroupsDisabled } from '#mass/groups'
 import { getLoneTermByType } from '#plots/regression/Regression.ts'
 import { makeDNAMethRegionTerm } from '#tw/dnaMethylation'
 import { fillQWithMedianBin } from '#tw/numeric'
@@ -59,8 +60,8 @@ type Settings = {
 	dotRadius: number
 	/** how many genes have their name on the plot: those with the strongest link */
 	geneNames: number
-	/** genes always named on the plot, in bold and before those of geneNames, such as the genes a figure is about;
-	 * a gene without a link drawn is ignored */
+	/** genes always named on the plot, larger and in bold with a ring around their point, and before those of
+	 * geneNames, such as the genes a figure is about; a gene without a link drawn is ignored */
 	highlightGenes: string[]
 	/** a dashed line across the scatter of a link at this expression, in the dataset's unit: 0 for none */
 	expressionLine: number
@@ -234,8 +235,8 @@ const controlInputs: ControlInputEntry[] = [
 		chartType: 'methylationLinks',
 		settingsKey: 'highlightGenes',
 		title:
-			'Gene symbols, separated by commas or spaces. A gene with a link has its name on the plot in bold, and ' +
-			'the genes are a gene set of "Gene set enrichment".',
+			'Gene symbols, separated by commas or spaces. A gene with a link has a ring around its point and its name ' +
+			'on the plot larger and in bold, and the genes are a gene set of "Gene set enrichment".',
 		placeholder: 'gene, gene, ...',
 		width: 220,
 		processInput: parseGenes
@@ -274,6 +275,8 @@ export class MethylationLinks extends PlotBase implements RxComponent {
 	subset = false
 	/** how many genes the scan that is drawn gives a score, for a test of gene sets: 0 when it gives none */
 	rankedGenes = 0
+	/** the samples of a scan for the links of a few samples, when the server gave them */
+	scanSampleIds?: number[]
 	/** the plot that is drawn: its menus are in <body>, and go with it */
 	manhattan?: ManhattanHandle
 	/** the link whose scatter is drawn, with its samples, whether its drawing finished, and whether a person has just
@@ -498,6 +501,7 @@ export class MethylationLinks extends PlotBase implements RxComponent {
 		// a link of a subset has the differences that a link of two groups has: of the subset minus the other samples
 		this.subset = !groups && view == subsetView
 		this.rankedGenes = (this.subset && data.scan?.rankedGenes) || 0
+		this.scanSampleIds = this.subset ? data.scan?.sampleIds : undefined
 		this.groupNames = this.subset ? subsetSides : data.scan?.groups?.map(g => g.name)
 		this.featureClass = data.scan?.featureClass
 		this.dom.cohort.text(
@@ -739,7 +743,20 @@ export class MethylationLinks extends PlotBase implements RxComponent {
 			which not every dataset can filter by yet (MMRF cannot); launchSurvival() handles the groups for when it can */
 			...(this.state.config.groups
 				? []
-				: [{ label: 'Survival by methylation of the region', onClick: () => this.launchSurvival(region) }])
+				: [{ label: 'Survival by methylation of the region', onClick: () => this.launchSurvival(region) }]),
+			/* a link of a few samples, for a user who may see sample ids: its subset and the other samples that were
+			scanned, as two groups for any other chart */
+			...(d.subsetSampleIds && this.scanSampleIds && !isGroupsDisabled(this.app.vocabApi.termdbConfig)
+				? [
+						{
+							label: 'Add the subset and the other samples as groups',
+							onClick: () => {
+								const groups = withSubsetGroups(this.app.getState().groups, d, this.scanSampleIds!)
+								this.app.dispatch({ type: 'app_refresh', state: { groups } })
+							}
+						}
+				  ]
+				: [])
 		]
 	}
 
@@ -866,9 +883,12 @@ export const componentInit = getCompInit(MethylationLinks)
 
 export function getPlotConfig(opts: any, app: any) {
 	// no plot-local sample filter: the links are of the whole cohort
-	const config = copyMerge({ hidePlotFilter: true, settings: { methylationLinks: { ...defaultSettings } } }, opts)
+	const q = app.vocabApi.termdbConfig?.queries?.dnaMethylation
+	// the links that a few samples carry are shown first where the dataset has them, unless a view is asked for
+	const view = q?.linkSubsets ? subsetView : defaultSettings.view
+	const config = copyMerge({ hidePlotFilter: true, settings: { methylationLinks: { ...defaultSettings, view } } }, opts)
 	// two groups are scanned: in the dataset's first layer, unless one is asked for
-	const layers = Object.keys(app.vocabApi.termdbConfig?.queries?.dnaMethylation?.linkScanLayers || {})
+	const layers = Object.keys(q?.linkScanLayers || {})
 	const settings = config.settings.methylationLinks
 	if (config.groups && !layers.includes(settings.view)) settings.view = layers[0]
 	return config
@@ -1046,6 +1066,23 @@ export function groupByGene(links: LinkPoint[]): GeneRow[] {
 	}
 	const genes = [...byGene].map(([gene, links]) => ({ gene, links: links.sort((a, b) => b.score - a.score) }))
 	return genes.sort((a, b) => b.links[0].score - a.links[0].score)
+}
+
+/** The groups of the app with two more: the subset of a link and the other samples of its scan, in the colors that the
+ * link's scatter draws them in. Groups that have their names are replaced, so that adding a link again changes nothing.
+ * ponytail: named by the gene alone, so a second link of the same gene replaces the groups of the first; add the
+ * region to the names if both are wanted at once. */
+export function withSubsetGroups(
+	groups: { name: string }[],
+	link: { gene: string; color?: string; subsetSampleIds?: number[] },
+	scanSampleIds: number[]
+) {
+	const subset = new Set(link.subsetSampleIds)
+	const added = [
+		{ name: `${link.gene} subset`, color: link.color, ids: [...subset] },
+		{ name: `${link.gene} other samples`, color: otherSamplesColor, ids: scanSampleIds.filter(i => !subset.has(i)) }
+	].map(g => ({ name: g.name, color: g.color, filter: getSamplelstFilter(g.ids) }))
+	return [...groups.filter(g => !added.some(a => a.name == g.name)), ...added]
 }
 
 /** The gene symbols of a typed or pasted list, each once */

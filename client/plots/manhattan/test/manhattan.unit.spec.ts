@@ -53,6 +53,21 @@ tape(
 		)
 		test.deepEqual(place(at(10, 20, 'A'.repeat(40))), [], 'should leave out a name that the plot has no room for')
 		test.deepEqual(placeLabels([], layout), [], 'should place nothing for no name')
+		// 13 px letters, 0.65 of that wide: 42.25 px, and 8 px from the point
+		test.deepEqual(
+			placeLabels(
+				[
+					{ ...at(50, 20), bold: true },
+					{ ...at(180, 60), bold: true }
+				],
+				layout
+			).map(l => [l.text, l.x, l.anchor]),
+			[
+				['ABCDE', 58, 'start'],
+				['ABCDE', 172, 'end']
+			],
+			'should write a bold name further from its point, past its ring, and wider'
+		)
 		test.end()
 	}
 )

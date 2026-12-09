@@ -3,5 +3,11 @@ Features:
 - Methylation track: opened for a region and its gene, it shows the gene too when the two are within 100 kb
 - Methylation-Expression Links chart: the scatter of a link that a few samples carry draws those samples apart, when the links file lists them (subset_sample_names) and the user may see sample ids
 - Methylation-Expression Links chart: the scatter of a link has a dashed line at an expression, 10 TPM by default (Expression line, 0 for none); each choice of links in the menu explains in a tooltip what it shows
+- Methylation track: a dataset can configure reference methylation profiles from outside the cohort (queries.dnaMethylation.referenceProfiles, bigWig files per profile); the locus view draws each as a dashed line beside the mean lines of the cohort, with its values on hover
+- Methylation-Expression Links chart: the links that a few samples carry ("Links in a few samples") come from a new scan in the samples of the cohort, for a dataset with a scan file; a dataset without one still shows those of its file
+- Methylation-Expression Links chart: "Gene set enrichment" on the gene scores of the scan for links of a few samples, with the highlighted genes as a gene set of their own
+- Methylation-Expression Links chart: a "Highlighted genes" control in the menu, for a typed or pasted list of genes
+- Methylation-Expression Links chart: opens on "Links in a few samples" where the dataset has such links; a highlighted gene has a ring around its point and a larger name in bold
+- Methylation-Expression Links chart: a link that a few samples carry offers "Add the subset and the other samples as groups", for a user who may see sample ids: the two groups of the Groups tab can then be compared in any other chart
 Fixes:
 - Methylation-Expression Links chart: in the scatter of a link, a point at 0 is no longer drawn over an axis

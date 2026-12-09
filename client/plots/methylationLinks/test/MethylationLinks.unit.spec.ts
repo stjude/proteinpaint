@@ -4,6 +4,7 @@ import {
 	groupByGene,
 	geneNameLabels,
 	parseGenes,
+	withSubsetGroups,
 	partLegend,
 	cohortText,
 	scanText,
@@ -12,6 +13,7 @@ import {
 	eitherGroup,
 	aboutLinks,
 	directionText,
+	getPlotConfig,
 	MethylationLinks
 } from '../MethylationLinks'
 
@@ -20,6 +22,8 @@ Tests:
 	groupByGene() gives the genes by their strongest link, each with its links strongest first
 	geneNameLabels() names the genes with the strongest link, and highlighted genes first
 	parseGenes() reads a typed list of gene symbols
+	getPlotConfig() opens on the links of a few samples where the dataset has them
+	withSubsetGroups() adds the subset of a link and the other scanned samples as two groups
 	partLegend() lists where the regions of the links lie, with the number of links of each
 	aboutLinks() explains the views that the dataset offers, and the numbers of the links that are drawn
 	aboutLinks() explains the two directions and the gene part, for a dataset that has them
@@ -95,6 +99,24 @@ tape('geneNameLabels() names the genes with the strongest link, and highlighted 
 	test.end()
 })
 
+tape('getPlotConfig() opens on the links of a few samples where the dataset has them', test => {
+	const view = (dnaMethylation: any, opts: any = {}) =>
+		getPlotConfig(opts, { vocabApi: { termdbConfig: { queries: { dnaMethylation } } } }).settings.methylationLinks.view
+	test.equal(view({ linkSubsets: true }), 'subset', 'should open on the links of a few samples')
+	test.equal(view({}), 'known', "should open on the dataset's links where it has no others")
+	test.equal(
+		view({ linkSubsets: true }, { settings: { methylationLinks: { view: 'known' } } }),
+		'known',
+		'should keep a view that is asked for'
+	)
+	test.equal(
+		view({ linkSubsets: true, linkScanLayers: { expression: 'Gene expression' } }, { groups: [{}, {}] }),
+		'expression',
+		"should scan the dataset's first layer for two groups"
+	)
+	test.end()
+})
+
 tape('parseGenes() reads a typed list of gene symbols', test => {
 	test.deepEqual(
 		parseGenes(' GPRC5D, CD38;C1orf112\nCD38  '),
@@ -102,6 +124,26 @@ tape('parseGenes() reads a typed list of gene symbols', test => {
 		'should split at commas, semicolons and spaces, keep the case, and give each gene once'
 	)
 	test.deepEqual(parseGenes('  '), [], 'should give no gene for an empty input')
+	test.end()
+})
+
+tape('withSubsetGroups() adds the subset of a link and the other scanned samples as two groups', test => {
+	const link = { gene: 'G', color: '#d6604d', subsetSampleIds: [2, 5] }
+	const ids = (g: any) => g.filter.lst[0].tvs.term.values.group.list.map((v: any) => v.sampleId)
+	const groups: any[] = withSubsetGroups([{ name: 'Mine' }], link, [1, 2, 3, 5, 8])
+	test.deepEqual(
+		groups.map(g => g.name),
+		['Mine', 'G subset', 'G other samples'],
+		'should keep the groups there are and add the two after them'
+	)
+	test.deepEqual(ids(groups[1]), [2, 5], 'should list the samples of the subset')
+	test.deepEqual(ids(groups[2]), [1, 3, 8], 'should list the scanned samples that are not in the subset')
+	test.equal(groups[1].color, '#d6604d', 'should give the subset the color of the link')
+	test.equal(
+		withSubsetGroups(groups, link, [1, 2, 3, 5, 8]).length,
+		3,
+		'should replace the two groups when added again'
+	)
 	test.end()
 })
 

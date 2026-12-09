@@ -168,7 +168,12 @@ async function getLinks(q: MethylationLinksRequest, genomes: any, req?: any): Pr
 		png,
 		plotData: plot_data,
 		cohort: cohort?.cohort,
-		scan: scanned?.scan,
+		// with the samples of a scan for subsets, as ids and under the same condition as a subset's: a subset's other
+		// samples are the rest of them
+		scan: scanned?.scan && {
+			...scanned.scan,
+			...(toId && scanned.sampleNames ? { sampleIds: sampleIdsOf(scanned.sampleNames, toId) } : {})
+		},
 		parts: counts.length ? { links: all.length, colors: directionColors, counts } : undefined
 	}
 }
@@ -287,6 +292,8 @@ async function scanLinks(
 	}))
 	return {
 		links,
+		// of a scan for subsets; the names stay on the server
+		sampleNames: subset ? (out.sampleNames as string[] | undefined) : undefined,
 		scan: {
 			...{ layer, samples: out.samples as number, pairs: out.pairs as number, fdr: out.fdr as number },
 			...(out.screen_reached ? { screenReached: true } : {}),
