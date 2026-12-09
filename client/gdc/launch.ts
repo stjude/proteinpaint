@@ -122,15 +122,20 @@ export async function mayLaunchGdcPlotFromUrlparam(urlp, arg) {
 		/* for local testing, not used in gdc portal. urlmap() lower-cases the keys, so the url can spell them as
 		?gdcGeneExpClustering=1&maxGenes=5&filter0={...}
 		same launch as runpp({launchGdcHierCluster:true}): the top variably expressed genes of the filter0
-		cohort, up to maxGenes, are loaded and clustered */
+		cohort, up to maxGenes, are loaded and clustered
+		a non-gdc ds that has adopted this launcher adds &dslabel=MMRF, and &genome= when not hg38
+		&showEditUI=1 first shows the gene set edit ui, to select the genes before clustering */
 		const _ = await import('./geneExpClustering.js')
 		const p: any = {
 			debug: arg.debugmode,
 			// init() looks up .sja_root_holder inside its arg.holder; here arg.holder is the root holder itself
 			holder: arg.holder.node().parentNode
 		}
+		if (urlp.has('genome')) p.genome = urlp.get('genome')
+		if (urlp.has('dslabel')) p.dslabel = urlp.get('dslabel')
 		if (urlp.has('filter0')) p.filter0 = urlp.get('filter0')
 		if (urlp.has('maxgenes')) p.settings = { hierCluster: { maxGenes: urlp.get('maxgenes') } }
+		if (urlp.has('showeditui')) p.opts = { geneset: { showEditUI: true } }
 		await _.init(p, arg.holder, arg.genomes)
 		return true
 	}
