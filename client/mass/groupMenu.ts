@@ -3,17 +3,14 @@ import { TermTypes } from '#types'
 import type { DataAvailabilityGroup, DataAvailabilityType, Filter } from '#types'
 import { dtsnvindel, dtcnv, dtfusionrna, dtsv } from '#shared/common.js'
 import { isNumericTerm } from '#shared/terms.js'
-import { getActiveCohortStr } from './charts'
 import {
 	renderDataAvailability,
 	type AvailabilityCounts,
 	type AvailabilityRow,
-	type AvailabilitySection,
 	type RowAction,
-	type SectionAction
+	type TableAction
 } from './groupDataAvailability.ts'
 import {
-	addDiffAnalysisNote,
 	addPlotMenuItem,
 	canCompareMutations,
 	closeGroupMenus,
@@ -25,7 +22,6 @@ import {
 	mayAddHierClusterPlotMenuItem,
 	mayAddMatrixMenuItems,
 	mayAddSamplescatterOption,
-	plotConfig,
 	showBrainImagingMenu,
 	showHierClusterMenu,
 	showTree,
@@ -105,7 +101,7 @@ type Route = {
 	/** draws the options at once, or returns what draws them once the counts arrive */
 	addOptions: (div: any, ctx: Ctx) => AddCountedOptions | void
 	rowAction: (row: AvailabilityRow, ctx: Ctx) => RowAction | undefined
-	sectionActions?: (section: AvailabilitySection, ctx: Ctx) => SectionAction[]
+	endActions?: (rows: AvailabilityRow[], ctx: Ctx) => TableAction[]
 }
 
 /** draw the menu of the groups in arg.holder; resolves when the counts are drawn */
@@ -123,9 +119,8 @@ export async function renderGroupMenu(arg: GroupMenuArg): Promise<void> {
 		labels: arg.labels,
 		exclude: route.exclude,
 		filter0: termfilter.filter0,
-		cohort: getActiveCohortStr(arg.host.app.getState()),
 		rowAction: row => route.rowAction(row, ctx),
-		sectionActions: route.sectionActions ? section => route.sectionActions!(section, ctx) : undefined
+		endActions: route.endActions ? rows => route.endActions!(rows, ctx) : undefined
 	})
 	if (addCountedOptions) addCountedOptions(counts)
 }
@@ -149,8 +144,8 @@ const exploreRoute: Route = {
 		addSummarizeOption(div, ctx)
 	},
 	rowAction: exploreRowAction,
-	sectionActions: (section, ctx) => {
-		if (section.key != 'mutations' || !canRunGrin2(section, ctx)) return []
+	endActions: (rows, ctx) => {
+		if (!canRunGrin2(rows, ctx)) return []
 		return [{ testid: 'sjpp-grin2-option', label: 'Run GRIN2', run: () => launch(ctx, exploreConfig(ctx, 'grin2')) }]
 	}
 }
@@ -160,7 +155,6 @@ function exploreRowAction(row: AvailabilityRow, ctx: Ctx): RowAction | undefined
 	if (ctx.mode != 'explore') return
 	const q = ctx.queries
 	const open = (config: any) => ({ run: () => launch(ctx, config) })
-	if (row.kind == 'survival') return open(exploreConfig(ctx, 'survival', { term: { id: row.key } }))
 	// the mutations of the group, in the genome browser after a gene is entered
 	if (row.kind == 'assay')
 		return q.snvindel || q.svfusion || q.cnv
@@ -184,10 +178,11 @@ function exploreRowAction(row: AvailabilityRow, ctx: Ctx): RowAction | undefined
 }
 
 /** GRIN2 is enabled for the cohort, and the group has a kind of mutation data that it analyzes */
-function canRunGrin2(section: AvailabilitySection, ctx: Ctx): boolean {
+function canRunGrin2(rows: AvailabilityRow[], ctx: Ctx): boolean {
 	if (!ctx.chartTypes.includes('grin2')) return false
 	const q = ctx.queries
-	return section.rows.some(row => {
+	return rows.some(row => {
+		if (row.kind != 'assay') return false
 		const dt = Number(row.key.split('.')[0])
 		if (dt == dtsnvindel) return !!q.snvindel
 		if (dt == dtcnv) return !!(q.cnv || q.singleSampleMutation?.cnvTypes?.length)
@@ -249,32 +244,20 @@ const compareRoute: Route = {
 			? Object.fromEntries(Object.entries(ctx.samplelstTW.term.values).map(([k, v]: [string, any]) => [k, v.color]))
 			: {},
 	addOptions: addCompareOptions,
-	rowAction: compareRowAction,
-	// which group is the case of the differential analyses of the rows above
-	sectionActions: (section, ctx) => {
-		if (ctx.mode != 'compare') return []
-		if (!section.rows.some(row => diffAnalysisOf(row, ctx) && compareRowAction(row, ctx)?.run)) return []
-		const { samplelstTW } = ctx
-		return [
-			{
-				testid: 'sjpp-da-note',
-				render: cell => addDiffAnalysisNote(cell.style('font-size', '0.85em').style('opacity', 0.8), samplelstTW)
-			}
-		]
-	}
+	rowAction: compareRowAction
 }
 
 /** The plots of the groups that are not of a row of the counts, drawn once the counts arrive. A differential
- *  analysis and brain imaging are opened from the row of their data only. Survival, gene expression and mutations
- *  are too where the counts list them; where they do not, e.g. for a dataset without survival data in its db,
- *  without a list of its samples with gene expression, or without assay availability, each has an option */
+ *  analysis and brain imaging are opened from the row of their data only. Gene expression and mutations are too
+ *  where the counts list them; where they do not, e.g. for a dataset without a list of its samples with gene
+ *  expression, or without assay availability, each has an option. Survival is not in the counts, and has an option */
 function addCompareOptions(div: any, ctx: Ctx): AddCountedOptions | void {
 	if (ctx.mode != 'compare') return
 	const { host, samplelstTW, insertBefore: id, chartTypes } = ctx
 	return counts => {
-		const hasSection = (key: string) => !!counts?.sections.some(s => s.key == key)
+		const hasAssays = !!counts?.rows.some(row => row.kind == 'assay')
 		addSummarizeOption(div, ctx)
-		if (chartTypes.includes('survival') && !hasSection('survival'))
+		if (chartTypes.includes('survival'))
 			addPlotMenuItem('survival', div, 'Compare survival', host.tip2, samplelstTW, id, host, true)
 		if (chartTypes.includes('cuminc'))
 			addPlotMenuItem('cuminc', div, 'Compare cumulative incidence', host.tip2, samplelstTW, id, host, true)
@@ -282,7 +265,7 @@ function addCompareOptions(div: any, ctx: Ctx): AddCountedOptions | void {
 			mayAddHierClusterPlotMenuItem('geneExpression', div, 'Gene expression', host.tip2, samplelstTW, id, host, true)
 		mayAddMatrixMenuItems(div, 'Matrix', host.tip2, samplelstTW, id, host, host.state, true, newIdOf(host))
 		mayAddSamplescatterOption(div, host, samplelstTW)
-		if (!hasSection('mutations')) mayAddGenomebrowserOption(div, host, samplelstTW)
+		if (!hasAssays) mayAddGenomebrowserOption(div, host, samplelstTW)
 		mayAddMethylationLinksOption(div, ctx)
 	}
 }
@@ -333,10 +316,6 @@ function compareRowPlot(row: AvailabilityRow, ctx: Ctx): RowAction | undefined {
 			run: anchor => analysis.show(host, samplelstTW, anchor)
 		}
 	}
-	if (row.kind == 'survival' && chartTypes.includes('survival'))
-		return {
-			run: () => launch(ctx, plotConfig('survival', { id: row.key }, samplelstTW, ctx.insertBefore, newIdOf(host)))
-		}
 	if (row.kind == 'assay' && canCompareMutations(host, samplelstTW))
 		return { run: () => compareMutations(host, samplelstTW) }
 	if (row.kind != 'data') return
