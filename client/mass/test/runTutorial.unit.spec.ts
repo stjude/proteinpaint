@@ -185,6 +185,17 @@ tape('a step type without a handler ends the tour with an error', async test => 
 	test.end()
 })
 
+tape('a step type that is a property of Object is not a step type', async test => {
+	test.timeoutAfter(5000)
+	const result = await runTutorial({ title: 't', steps: [{ type: 'constructor' } as any] })
+	test.deepEqual(
+		result,
+		{ status: 'error', stepIndex: 0, message: "unsupported tutorial step type 'constructor'" },
+		'Should end with an error instead of calling Object as a handler'
+	)
+	test.end()
+})
+
 tape('dispatch steps run a copy of the action, and later plot_ actions get the id of the plot', async test => {
 	test.timeoutAfter(5000)
 	const app = await getApp()

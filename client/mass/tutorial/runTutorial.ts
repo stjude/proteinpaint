@@ -63,9 +63,10 @@ export async function runTutorial(tutorial: Tutorial, opts: RunOpts = {}): Promi
 
 // routes a step to the handler of its type
 function runStep(step: TutorialStep, ctx: StepCtx): Promise<StepOutcome> {
-	const handler = stepHandlers[step.type] as StepHandler<TutorialStep> | undefined
-	if (!handler) throw new Error(`unsupported tutorial step type '${step.type}'`)
-	return handler(step, ctx)
+	// own keys only, so that a type such as 'constructor' is not a step type
+	if (!Object.prototype.hasOwnProperty.call(stepHandlers, step.type))
+		throw new Error(`unsupported tutorial step type '${step.type}'`)
+	return (stepHandlers[step.type] as StepHandler<TutorialStep>)(step, ctx)
 }
 
 const stepHandlers: { [type: string]: StepHandler<any> } = {
@@ -74,6 +75,9 @@ const stepHandlers: { [type: string]: StepHandler<any> } = {
 	dispatch: runDispatchStep,
 	waitFor: runWaitForStep
 }
+
+/** the step types that the runner has a handler for */
+export const stepTypes = Object.keys(stepHandlers)
 
 function runInfoStep(step: Extract<TutorialStep, { type: 'info' }>, ctx: StepCtx) {
 	return new Promise<StepOutcome>(resolve => {
