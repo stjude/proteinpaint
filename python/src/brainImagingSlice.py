@@ -72,7 +72,7 @@ def count_sides(file_path):
 		raise ValueError(f'the first axis is not aligned to left-right: {file_path}')
 	centre = (img.shape[0] - 1) / 2
 	midline = -affine[0, 3] / affine[0, 0]
-	if abs(midline - centre) > 0.5:
+	if not np.isclose(midline, centre, rtol=0, atol=1e-5):
 		raise ValueError(f'the midline (x={midline:g}) is not the centre of the x axis (x={centre:g}): {file_path}')
 	mask = np.asanyarray(img.dataobj) != 0
 	low = int(np.count_nonzero(mask[: int(np.ceil(centre))]))
