@@ -2,17 +2,17 @@ import { dofetch3 } from '#common/dofetch'
 import type { DataAvailabilityGroup, DataAvailabilityResponse, DataAvailabilityType } from '#types'
 
 /*
-The samples with data of sample groups, from termdb/dataAvailability, in sections (availabilitySections()):
-the kinds of data, the assays of mutation data and the survival terms. For the shared menu of sample groups
-(groupMenu.ts), used by a custom variable and by the sunburst: a table of how many samples of each group have
-each kind of data, whose rows may open a plot or an analysis of the groups.
+The samples with data of sample groups, from termdb/dataAvailability: the kinds of data, then the assays of
+mutation data (availabilityRows()). For the shared menu of sample groups (groupMenu.ts), used by a custom variable
+and by the sunburst: a table of how many samples of each group have each kind of data, whose rows may open a plot
+or an analysis of the groups.
 */
 
 /** a line of the available data: a kind of data and the count of each group */
 export type AvailabilityRow = {
-	/** what the row is of: a kind of data (DataAvailabilityType), an assay or a survival term */
-	kind: 'data' | 'assay' | 'survival'
-	/** the data type, the assay key or the survival term id */
+	/** what the row is of: a kind of data (DataAvailabilityType) or an assay */
+	kind: 'data' | 'assay'
+	/** the data type or the assay key */
 	key: string
 	label: string
 	/** of the counts, when not the unit of the groups, e.g. "patients" */
@@ -21,16 +21,12 @@ export type AvailabilityRow = {
 	counts: (number | undefined)[]
 }
 
-/** rows of a kind of data, under a title unless they are the kinds of data at the top */
-export type AvailabilitySection = { key: string; title?: string; rows: AvailabilityRow[] }
-
-/** the rows of the counts, in sections: the kinds of data, the assays of mutation data, then the survival
- *  terms. A row is left out when no group has a sample with the data, and a section without rows */
-export function availabilitySections(
+/** the rows of the counts: the kinds of data, then the assays of mutation data. A row is left out when no group
+ *  has a sample with the data */
+export function availabilityRows(
 	res: DataAvailabilityResponse,
 	exclude: DataAvailabilityType[] = []
-): AvailabilitySection[] {
-	const first = res.groups[0]
+): AvailabilityRow[] {
 	const data: AvailabilityRow[] = res.dataTypes
 		.filter(d => !exclude.includes(d.type))
 		.map(d => ({
@@ -40,33 +36,13 @@ export function availabilitySections(
 			...(d.unit ? { unit: d.unit } : {}),
 			counts: res.groups.map(g => g.data[d.type])
 		}))
-	const assays: AvailabilityRow[] = (first?.assays || []).map(a => ({
+	const assays: AvailabilityRow[] = (res.groups[0]?.assays || []).map(a => ({
 		kind: 'assay',
 		key: a.key,
 		label: a.label,
 		counts: res.groups.map(g => g.assays?.find(b => b.key == a.key)?.count)
 	}))
-	const hasData = (r: AvailabilityRow) => r.counts.some(n => n && n > 0)
-	const survival: AvailabilityRow[] = (first?.survival || [])
-		.map(t => ({
-			kind: 'survival' as const,
-			key: t.termid,
-			label: t.name,
-			...(t.unit ? { unit: t.unit } : {}),
-			counts: res.groups.map(g => g.survival?.find(u => u.termid == t.termid)?.count)
-		}))
-		.filter(hasData)
-	/* the unit of a survival term is of its sample type: in the section title when the shown terms share it, else
-	in each row */
-	const units = new Set(survival.map(r => r.unit))
-	const survivalUnit = units.size == 1 ? [...units][0] : undefined
-	if (survivalUnit) for (const r of survival) delete r.unit
-	const sections: AvailabilitySection[] = [
-		{ key: 'data', rows: data.filter(hasData) },
-		{ key: 'mutations', title: 'Mutations · samples assayed', rows: assays.filter(hasData) },
-		{ key: 'survival', title: `Survival${survivalUnit ? ' · ' + survivalUnit : ''}`, rows: survival }
-	]
-	return sections.filter(s => s.rows.length)
+	return [...data, ...assays].filter(r => r.counts.some(n => n && n > 0))
 }
 
 /** what a row of the counts table does when clicked, if anything */
@@ -76,13 +52,12 @@ export type RowAction = {
 	title?: string
 }
 
-/** a line at the end of a section that is not a count: an action of the section's data, e.g. Run GRIN2 under the
- *  mutations, with its label and run(); or a note, drawn by render() in the line */
-export type SectionAction = {
+/** a line at the end of the table that is not a count: an action of the data of the rows, e.g. Run GRIN2 under
+ *  the assays of mutation data, with its label and run() */
+export type TableAction = {
 	testid: string
-	label?: string
-	run?: (anchor: HTMLElement) => void
-	render?: (cell: any) => void
+	label: string
+	run: (anchor: HTMLElement) => void
 }
 
 /** what the counts tell of the data of the groups */
@@ -90,7 +65,7 @@ export type AvailabilityCounts = {
 	/** the kinds of data that the server counted, also those that no group has */
 	counted: DataAvailabilityType[]
 	/** the rows drawn */
-	sections: AvailabilitySection[]
+	rows: AvailabilityRow[]
 }
 
 type DataAvailabilityArg = {
@@ -103,14 +78,12 @@ type DataAvailabilityArg = {
 	/** labels of the column headers, by group name; the group name by default */
 	labels?: { [name: string]: string | undefined }
 	filter0?: any
-	/** the active cohort string, whose survival terms are counted */
-	cohort?: string
 	/** kinds of data that are not listed */
 	exclude?: DataAvailabilityType[]
 	/** the action of a row, if any */
 	rowAction?: (row: AvailabilityRow) => RowAction | undefined
-	/** the action lines at the end of a section, if any */
-	sectionActions?: (section: AvailabilitySection) => SectionAction[]
+	/** the action lines at the end of the table, if any */
+	endActions?: (rows: AvailabilityRow[]) => TableAction[]
 }
 
 /** draw the counts of the groups' samples with data, for the kinds of data that a group has, under "Loading..."
@@ -125,11 +98,10 @@ export async function renderDataAvailability(arg: DataAvailabilityArg): Promise<
 		.append('div')
 		.attr('data-testid', 'sjpp-group-data-loading')
 		.style('opacity', 0.6)
-		.style('font-size', '.85em')
 		.text('Loading...')
 	let res: DataAvailabilityResponse
 	try {
-		res = await fetchDataAvailability(vocabApi, arg.groups, arg.filter0, arg.cohort)
+		res = await fetchDataAvailability(vocabApi, arg.groups, arg.filter0)
 	} catch (e: any) {
 		wait
 			.attr('class', 'sja_errorbar')
@@ -139,14 +111,10 @@ export async function renderDataAvailability(arg: DataAvailabilityArg): Promise<
 	}
 	wait.remove()
 
-	const sections = availabilitySections(res, arg.exclude)
-	const counts: AvailabilityCounts = { counted: res.dataTypes.map(d => d.type), sections }
-	if (!sections.length) return counts
-	const table = holder
-		.append('table')
-		.style('width', '100%')
-		.style('border-collapse', 'collapse')
-		.style('font-size', '.85em')
+	const rows = availabilityRows(res, arg.exclude)
+	const counts: AvailabilityCounts = { counted: res.dataTypes.map(d => d.type), rows }
+	if (!rows.length) return counts
+	const table = holder.append('table').style('width', '100%').style('border-collapse', 'collapse')
 	const cell = (tr: any) => tr.append('td').style('padding', '2px 6px')
 	if (res.groups.length > 1) {
 		const tr = table.append('tr')
@@ -172,53 +140,33 @@ export async function renderDataAvailability(arg: DataAvailabilityArg): Promise<
 			td.append('span').text(arg.labels?.[g.name] || g.name)
 		}
 	}
-	for (const section of sections) {
-		if (section.title) {
-			const tr = table.append('tr').attr('data-testid', `sjpp-group-section-${section.key}`)
+	for (const row of rows) {
+		const tr = table.append('tr').attr('data-testid', `sjpp-group-${row.kind}-${row.key}`)
+		const label = cell(tr)
+			.style('white-space', 'nowrap')
+			.text(row.label + (row.unit ? ` (${row.unit})` : ''))
+		for (const n of row.counts) {
 			cell(tr)
-				.attr('colspan', res.groups.length + 1)
-				.style('padding-top', '6px')
-				.style('font-size', '.85em')
-				.style('font-weight', 'bold')
-				.style('letter-spacing', '.04em')
-				.style('text-transform', 'uppercase')
-				.style('opacity', 0.6)
-				.text(section.title)
+				.style('text-align', 'right')
+				.style('opacity', n ? 1 : 0.45)
+				.text(n === undefined ? '' : n.toLocaleString())
 		}
-		const indent = section.title ? '16px' : '6px'
-		for (const row of section.rows) {
-			const tr = table.append('tr').attr('data-testid', `sjpp-group-${row.kind}-${row.key}`)
-			const label = cell(tr)
-				.style('white-space', 'nowrap')
-				.style('padding-left', indent)
-				.text(row.label + (row.unit ? ` (${row.unit})` : ''))
-			for (const n of row.counts) {
-				cell(tr)
-					.style('text-align', 'right')
-					.style('opacity', n ? 1 : 0.45)
-					.text(n === undefined ? '' : n.toLocaleString())
-			}
-			const action = arg.rowAction?.(row)
-			if (!action) continue
-			if (!action.run) {
-				if (action.title) tr.attr('title', action.title)
-				continue
-			}
-			label.append('span').style('margin-left', '6px').text('›')
-			makeClickable(tr, action.title || `Open the ${row.label} of the groups`, action.run)
+		const action = arg.rowAction?.(row)
+		if (!action) continue
+		if (!action.run) {
+			if (action.title) tr.attr('title', action.title)
+			continue
 		}
-		for (const a of arg.sectionActions?.(section) || []) {
-			const tr = table.append('tr').attr('data-testid', a.testid)
-			const td = cell(tr)
-				.attr('colspan', res.groups.length + 1)
-				.style('padding-left', indent)
-			// a note draws itself; an action is its label
-			if (a.render) a.render(td)
-			else td.text(a.label || '')
-			if (!a.run) continue
-			td.append('span').style('margin-left', '6px').text('›')
-			makeClickable(tr, a.label || '', a.run)
-		}
+		label.append('span').style('margin-left', '6px').text('›')
+		makeClickable(tr, action.title || `Open the ${row.label} of the groups`, action.run)
+	}
+	for (const a of arg.endActions?.(rows) || []) {
+		const tr = table.append('tr').attr('data-testid', a.testid)
+		const td = cell(tr)
+			.attr('colspan', res.groups.length + 1)
+			.text(a.label)
+		td.append('span').style('margin-left', '6px').text('›')
+		makeClickable(tr, a.label, a.run)
 	}
 	return counts
 }
@@ -239,16 +187,13 @@ function makeClickable(tr: any, title: string, run: (anchor: HTMLElement) => voi
 		})
 }
 
-/** cohort: the active cohort string (getActiveCohortStr()), whose survival terms are counted */
 export async function fetchDataAvailability(
 	vocabApi: any,
 	groups: DataAvailabilityGroup[],
-	filter0?: any,
-	cohort?: string
+	filter0?: any
 ): Promise<DataAvailabilityResponse> {
 	const body: any = { genome: vocabApi.vocab.genome, dslabel: vocabApi.vocab.dslabel, groups }
 	if (filter0 !== undefined) body.filter0 = filter0
-	if (cohort) body.cohort = cohort
 	const res: any = await dofetch3('termdb/dataAvailability', { body })
 	if (res?.error) throw res.error
 	if (!Array.isArray(res?.groups)) throw 'invalid response from termdb/dataAvailability'

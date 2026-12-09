@@ -147,6 +147,7 @@ class MassGroups {
 	updateLaunchButton() {
 		// turn both off by default; selectively turn on
 		this.dom.newTermSpan.style('display', 'none')
+		this.dom.newTermError.text('')
 		this.dom.noGroupSelected.style('display', 'none')
 
 		if (this.state.groups.length == 0) return // no groups
@@ -472,49 +473,57 @@ function makeFiltersFromTwoSampleGroups(tw) {
 	})
 }
 
+/* The premade scatterplots (maps) of the dataset, colored by the groups of the samplelst tw. One map has its own
+option; more are listed in the submenu of a single option, so that they do not crowd the menu */
 export function mayAddSamplescatterOption(menuDiv, self, samplelstTW) {
-	// this is only for pre-made scatterplots
-	if (!self.app.vocabApi.termdbConfig.scatterplots) return
-	for (const plot of self.app.vocabApi.termdbConfig.scatterplots) {
-		if (plot.colorTW)
-			//the plot supports overlay by a color term
-			menuDiv
-				.append('div')
-				.attr('class', 'sja_menuoption sja_sharp_border')
-				.attr('data-testid', `sjpp-samplescatter-option-${plot.name.toLowerCase()}`)
-				.text(`Overlay on ${plot.name}`)
-				.on('click', () => {
-					self.tip2.hide() // in case tip2 is already opened through another option
-					let config = {
-						chartType: 'sampleScatter',
-						name: plot.name
-					}
-					if (plot.sampleCategory)
-						//if the plot filters by a sample category, like D1, R1
-						config.sampleCategory = {
-							tw: structuredClone(plot.sampleCategory.tw),
-							order: plot.sampleCategory.order,
-							defaultValue: plot.sampleCategory.defaultValue
-						}
-					if (plot.sampleType) config.sampleType = plot.sampleType //if the plot specifies the sample type to customize the legend
-					config.colorTW = structuredClone(samplelstTW)
+	// a plot of the samples of the cohort can be colored by a term, with or without a default color term.
+	// not one that is colored by a column of its file, or that is made for a single sample
+	const plots = (self.app.vocabApi.termdbConfig.scatterplots || []).filter(p => !p.colorColumn && !p.bySample)
+	if (!plots.length) return
 
-					if (plot.settings) config.settings = structuredClone(plot.settings) //if the plot specifies settings
-					closeGroupMenus(self)
-					launchPlot(self, config)
-				})
+	if (plots.length == 1) {
+		addOption(menuDiv, plots[0], `Overlay on ${plots[0].name}`)
+		return
 	}
-}
 
-/* which of the two groups is the case of a differential analysis, and which the control */
-export function addDiffAnalysisNote(holder, samplelstTW) {
-	for (const [role, i] of [
-		['CASE', 1],
-		['CONTROL', 0]
-	]) {
-		holder.append('span').style('font-size', '.8em').style('font-weight', 'bold').text(role)
-		// group name is set as text, see addGroupCountRow()
-		holder.append('span').style('margin', '0 10px 0 4px').text(samplelstTW.q.groups[i].name)
+	const d = menuDiv
+		.append('div')
+		.attr('class', 'sja_menuoption sja_sharp_border')
+		.attr('data-testid', 'sjpp-samplescatter-maps-option')
+		.text('Overlay on map')
+		.on('click', () => {
+			self.picker?.destroy()
+			self.picker = undefined
+			self.tip2.clear().showunderoffset(d.node())
+			for (const plot of plots) addOption(self.tip2.d, plot, plot.name)
+		})
+	d.insert('div').html('›').style('float', 'right')
+
+	function addOption(holder, plot, text) {
+		holder
+			.append('div')
+			.attr('class', 'sja_menuoption sja_sharp_border')
+			.attr('data-testid', `sjpp-samplescatter-option-${plot.name.toLowerCase()}`)
+			.text(text)
+			.on('click', () => {
+				const config = {
+					chartType: 'sampleScatter',
+					name: plot.name
+				}
+				if (plot.sampleCategory)
+					//if the plot filters by a sample category, like D1, R1
+					config.sampleCategory = {
+						tw: structuredClone(plot.sampleCategory.tw),
+						order: plot.sampleCategory.order,
+						defaultValue: plot.sampleCategory.defaultValue
+					}
+				if (plot.sampleType) config.sampleType = plot.sampleType //if the plot specifies the sample type to customize the legend
+				config.colorTW = structuredClone(samplelstTW)
+
+				if (plot.settings) config.settings = structuredClone(plot.settings) //if the plot specifies settings
+				closeGroupMenus(self)
+				launchPlot(self, config)
+			})
 	}
 }
 
@@ -1087,13 +1096,23 @@ function initUI(self) {
 	// btn 2: patch of controls to create new term
 	self.dom.newTermSpan = btnRow.append('span') // contains "create button" and <input>, so they can toggle on/off together
 	self.dom.newTermSpan.append('span').style('padding-left', '15px').text('Add variable:')
-	self.dom.newTermNameInput = self.dom.newTermSpan.append('input').attr('type', 'text')
+	self.dom.newTermNameInput = self.dom.newTermSpan
+		.append('input')
+		.attr('type', 'text')
+		.on('input', () => self.dom.newTermError.text(''))
 
 	self.dom.launchButton = self.dom.newTermSpan
-		.append('span')
-		.attr('class', 'sja_menuoption')
+		.append('button')
+		.style('margin-left', '5px')
 		.attr('data-testid', 'sjpp-create-new-variable-btn')
 		.on('click', () => clickLaunchBtn(self))
+
+	// msg: why the variable is not created
+	self.dom.newTermError = self.dom.newTermSpan
+		.append('span')
+		.attr('data-testid', 'sjpp-create-new-variable-error')
+		.style('margin-left', '10px')
+		.style('color', 'red')
 
 	// msg: none selected
 	self.dom.noGroupSelected = btnRow.append('span').text('No groups selected').style('opacity', 0.5)
@@ -1271,15 +1290,28 @@ async function clickLaunchBtn(self) {
 
 	if (groups.length == 0) throw 'No groups, should not happen'
 
-	const name = self.dom.newTermNameInput.property('value')
+	const name = self.dom.newTermNameInput.property('value').trim()
+	// a custom variable is found and deleted by its name
+	if (self.state.customTerms.some(t => t.name == name)) {
+		self.dom.newTermError.text(`A variable named "${name}" already exists`)
+		return
+	}
+	self.dom.newTermError.text('')
 
-	// 1 or more groups are in use, generate samplelst tw and save it to state
-	const tw = await self.groups2samplelst(groups)
-	if (!tw) return
-	tw.term.name = name
-	self.app.vocabApi.addCustomTerm({ name, tw })
+	// disable the button while waiting for the sample counts of the groups
+	const label = self.dom.launchButton.text()
+	self.dom.launchButton.property('disabled', true).text('Creating...')
+	try {
+		// 1 or more groups are in use, generate samplelst tw and save it to state
+		const tw = await self.groups2samplelst(groups)
+		if (!tw) return
+		tw.term.name = name
+		self.app.vocabApi.addCustomTerm({ name, tw })
 
-	self.dom.newTermSpan.style('display', 'none')
+		self.dom.newTermSpan.style('display', 'none')
+	} finally {
+		self.dom.launchButton.property('disabled', false).text(label)
+	}
 }
 
 /*
