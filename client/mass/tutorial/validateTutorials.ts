@@ -71,8 +71,10 @@ function validateInfoStep(step: any) {
 
 function validateHighlightStep(step: any) {
 	const errors = requireStrings(step, ['target', 'title', 'text'])
-	if (step.advanceOn !== undefined && step.advanceOn != 'next' && step.advanceOn != 'click') {
-		errors.push(`advanceOn is '${step.advanceOn}', not 'next' or 'click'`)
+	const a = step.advanceOn
+	const isPlot = isObject(a) && isNonEmptyString(a.chartType)
+	if (a !== undefined && a != 'next' && a != 'click' && !isPlot) {
+		errors.push(`advanceOn is ${JSON.stringify(a)}, not 'next', 'click' or {chartType}`)
 	}
 	return errors
 }

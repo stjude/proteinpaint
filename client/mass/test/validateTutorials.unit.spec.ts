@@ -49,6 +49,7 @@ tape('a valid config keeps every tour', test => {
 			steps: [
 				info,
 				{ type: 'highlight', target: 'charts-tab', title: 'Charts', text: 'x', advanceOn: 'click' },
+				{ type: 'highlight', target: 'tree', title: 'Pick', text: 'x', advanceOn: { chartType: 'summary' } },
 				{ type: 'dispatch', action: { type: 'tab_set', activeTab: 1 } },
 				{ type: 'waitFor', target: 'a', chartType: 'summary', timeoutMs: 1000 }
 			]
@@ -128,9 +129,14 @@ tape('the problems of each step type, with where they are', test => {
 		[
 			'tutorials.items[0] steps[0]: has no target',
 			'tutorials.items[0] steps[0]: has no title',
-			"tutorials.items[0] steps[0]: advanceOn is 'hover', not 'next' or 'click'"
+			"tutorials.items[0] steps[0]: advanceOn is \"hover\", not 'next', 'click' or {chartType}"
 		],
 		'Should report all the problems of a highlight step'
+	)
+	test.deepEqual(
+		errorsOf({ type: 'highlight', target: 'a', title: 'x', text: 'x', advanceOn: { chartType: '' } }),
+		['tutorials.items[0] steps[0]: advanceOn is {"chartType":""}, not \'next\', \'click\' or {chartType}'],
+		'Should need a chartType in an advanceOn object'
 	)
 	test.deepEqual(
 		errorsOf({ type: 'dispatch' }, { type: 'dispatch', action: {} }, { type: 'dispatch', action: { type: 'tab_set' } }),

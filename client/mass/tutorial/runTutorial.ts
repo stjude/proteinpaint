@@ -94,19 +94,30 @@ function runInfoStep(step: Extract<TutorialStep, { type: 'info' }>, ctx: StepCtx
 async function runHighlightStep(step: Extract<TutorialStep, { type: 'highlight' }>, ctx: StepCtx) {
 	const element = await findTarget(step.target, ctx.targetTimeoutMs)
 	const advanceOnClick = step.advanceOn == 'click'
+	const advanceOnPlot = typeof step.advanceOn == 'object' ? step.advanceOn.chartType : undefined
+	// a plot that is already there does not count, only the one that the user makes during this step
+	const app = advanceOnPlot ? getApp(ctx, 'advanceOn chartType') : undefined
+	const plotsBefore = new Set(app ? getPlots(app).map(p => p.id) : [])
 	return new Promise<StepOutcome>(resolve => {
-		// removes the click listener once the step is over, whichever way it ends
+		// stops the click listener and the plot check once the step is over, whichever way it ends
 		const listener = new AbortController()
 		const finish = (outcome: StepOutcome) => {
 			listener.abort()
 			resolve(outcome)
 		}
 		if (advanceOnClick) element.addEventListener('click', () => finish('next'), { signal: listener.signal })
+		if (app && advanceOnPlot) {
+			void watchForNewPlot(app, advanceOnPlot, plotsBefore, listener.signal).then(plot => {
+				if (!plot) return
+				ctx.plotId = plot.id
+				finish('next')
+			})
+		}
 		ctx.driver.show({
 			element,
 			title: step.title,
 			text: step.text,
-			showNext: !advanceOnClick,
+			showNext: !advanceOnClick && !advanceOnPlot,
 			isLast: ctx.isLast,
 			onNext: () => finish('next'),
 			onClose: () => finish('closed')
@@ -154,6 +165,15 @@ async function runWaitForStep(step: Extract<TutorialStep, { type: 'waitFor' }>, 
 	return 'next'
 }
 
+/** the first plot of this chartType that is not one of the ids before, or undefined if the signal aborts first */
+async function watchForNewPlot(app: AppApi, chartType: string, before: Set<string>, signal: AbortSignal) {
+	while (!signal.aborted) {
+		const plot = getPlots(app).find(p => p.chartType == chartType && !before.has(p.id))
+		if (plot) return plot
+		await new Promise(r => setTimeout(r, 100))
+	}
+}
+
 function getApp(ctx: StepCtx, what: string): AppApi {
 	if (!ctx.app) throw new Error(`${what} needs the app, which runTutorial() did not get`)
 	return ctx.app
@@ -163,17 +183,16 @@ function getPlots(app: AppApi): { id: string; chartType?: string; parentId?: str
 	return app.getState()?.plots || []
 }
 
-/** the visible element with this data-tutorial value. Waits for it to appear, then throws if it did not in time */
+/** the first visible element with this data-testid. Waits for it to appear, then throws if it did not in time */
 export function findTarget(target: string, timeoutMs: number): Promise<Element> {
-	const selector = `[data-tutorial="${CSS.escape(target)}"]`
+	const selector = `[data-testid="${CSS.escape(target)}"]`
 	return waitUntil(
 		() => {
-			const element = document.querySelector(selector)
 			// an element that is hidden, such as in a closed tab, has no box to highlight
-			return element?.getClientRects().length ? element : undefined
+			return [...document.querySelectorAll(selector)].find(e => e.getClientRects().length)
 		},
 		timeoutMs,
-		`a visible element with data-tutorial="${target}"`
+		`a visible element with data-testid="${target}"`
 	)
 }
 
