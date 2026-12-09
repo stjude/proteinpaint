@@ -3198,10 +3198,8 @@ export type MassNavAboutTabEntry = MassNavTabEntry & {
 	disclaimer?: {
 		text?: string
 	}
-	/** guided tours, listed in a section of the about tab. clicking a tour starts it */
+	/** guided tours, shown as cards in a section of the about tab. clicking a card starts the tour */
 	tutorials?: {
-		/** how to render the tours. same as activeItems.layout */
-		layout?: 'buttons' | 'cards'
 		/** optional heading and text above the tours */
 		title?: string
 		description?: string
@@ -3209,17 +3207,17 @@ export type MassNavAboutTabEntry = MassNavTabEntry & {
 	}
 }
 
-type Tutorial = {
-	/** string or html shown in the button for the tour */
+export type Tutorial = {
+	/** string or html shown as the title of the tour's card */
 	title: string
-	/** optional secondary text shown under the title (cards layout) */
+	/** optional secondary text shown under the title on the card */
 	subtitle?: string
 	/** the steps of the tour, in order */
 	steps: TutorialStep[]
 }
 
 /** a step is one of the following, told apart by .type */
-type TutorialStep =
+export type TutorialStep =
 	| {
 			/** shows a popover that is not attached to an element */
 			type: 'info'
