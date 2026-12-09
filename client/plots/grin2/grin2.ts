@@ -161,7 +161,9 @@ class GRIN2 extends PlotBase implements RxComponent {
 				maxCappedPoints: manhattan?.maxCappedPoints,
 				hardCap: manhattan?.hardCap,
 				binSize: manhattan?.binSize,
-				...configValues
+				...configValues,
+				// of a comparison of two groups, launched with them; undefined for a run on the cohort
+				groups: this.state.config.groups
 			}
 
 			const response = await this.model.fetchGrin2Data(requestData, this.api!.getAbortSignal())
@@ -169,7 +171,7 @@ class GRIN2 extends PlotBase implements RxComponent {
 			// A filter update invalidates this response even if the request could not be aborted in time.
 			if (runFilterSignature !== this.cohortFilterSignature) return
 
-			const vm = new GRIN2ViewModel(response, manhattan, dtUsage)
+			const vm = new GRIN2ViewModel(response, manhattan, dtUsage, requestData.groups)
 			// the table of every gene is exported with the request that made these results and the id of their run's
 			// table, so the download matches what is shown; no id means the server cannot export it (no file cache)
 			const { fullTableId } = response

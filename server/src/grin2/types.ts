@@ -2,6 +2,8 @@
  * Request/response shapes shared with the client live in #types (shared/types/src/routes/grin2.ts);
  * this file holds the server-internal types. */
 
+import type { GroupSubjects } from './groups.ts'
+
 /** How a dataset quantifies cnv values; declared at ds.queries.cnv.type. See CnvSegmentQuery in #types. */
 export type CnvType = 'log2ratio' | 'segmean' | 'category' | 'copyNumber'
 
@@ -54,6 +56,8 @@ export interface Grin2Processing {
 		total: number
 		byType: Record<string, { count: number; samples: number }>
 	}
+	/** of a comparison of two groups (request.groups): what groupSubjects() found, without the subjects */
+	comparison?: Omit<GroupSubjects, 'sampleGroup'>
 }
 
 /** grin2/{cacheid}.json. Self-contained: the per-gene rows that

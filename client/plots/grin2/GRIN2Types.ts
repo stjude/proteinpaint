@@ -41,6 +41,8 @@ export interface GRIN2Opts {
 	[key: string]: any
 }
 
+import type { ManhattanCustom } from '#plots/manhattan/manhattan.ts'
+
 /** Per-data-type usage flag carried in config.settings.dtUsage. Keyed by dt numeric id. */
 export type DtUsage = Record<number, { checked: boolean; label: string }>
 
@@ -77,6 +79,8 @@ export interface GRIN2RequestData {
 	svOptions?: Record<string, any>
 	itdOptions?: Record<string, any>
 	excludeOptions?: { blacklists?: string[]; overlapFrac?: number }
+	/** the two groups to compare, the reference then the case (config.groups); none for a run on the cohort */
+	groups?: { name: string; [key: string]: any }[]
 }
 
 /** Raw response from vocabApi.getGrin2Data. */
@@ -84,6 +88,8 @@ export interface GRIN2Response {
 	status: 'success' | 'error'
 	error?: string
 	pngImg?: any
+	/** of the plot: the dots to hover and click, among others; see plotManhattan() */
+	plotData?: { points: any[]; [key: string]: any }
 	/** every gene's row, as TSV text; only for a request with exportFullTable */
 	fullTableTsv?: string
 	/** names this run's table of every gene; absent when the server cannot export it (no file cache) */
@@ -98,7 +104,13 @@ export interface GRIN2Response {
 /** Display-ready data shaped by the ViewModel and consumed by GRIN2ResultsView. */
 export interface GRIN2ViewData {
 	/** Pass-through payload for plotManhattan plus the manhattan settings slice. */
-	manhattan: { plotData: GRIN2Response; settings: any } | null
+	manhattan: {
+		plotData: GRIN2Response
+		settings: any
+		custom?: ManhattanCustom
+		/** of a comparison of two groups: the rows of the tooltip of a dot, as label and value */
+		hoverRows?: (d: any) => [string, string][]
+	} | null
 	topGenes: {
 		headerText: string
 		/** total genes GRIN2 tested, formatted for display; the number of rows of the full table */

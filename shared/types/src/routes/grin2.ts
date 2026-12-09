@@ -1,4 +1,5 @@
 import type { Filter } from '../filter.ts'
+import type { SampleLstGroup } from '../terms/samplelst.ts'
 
 /** A gain/loss threshold pair for one cnv value type. Both interpreted in that type's units
  * (log2 ratio baseline 0, or absolute copy number baseline 2). */
@@ -129,6 +130,12 @@ export type GRIN2Request = {
 	}
 
 	maxGenesToShow?: number // Default: 500
+
+	/** Compare two groups of the cohort instead of analyzing it as one: the reference, then the case, each defined
+	 * by a filter or by a list of samples. Per gene and lesion type, the subjects with a lesion in each group are
+	 * compared by Fisher's exact test, beside the GRIN2 test of each group. A positive log2 odds ratio is a lesion
+	 * more frequent in the case. Only for a dataset with a sample db. */
+	groups?: [SampleLstGroup, SampleLstGroup]
 
 	/** Send the table of every gene as TSV text (response.fullTableTsv) instead of the plot and the top genes.
 	 * The request must otherwise equal the request of the analysis to export, and carry its fullTableId. */

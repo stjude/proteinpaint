@@ -12,8 +12,13 @@ Input (stdin, JSON):
     excludeEnabled      default true
     excludeBeds         BED files (plain or bgzip) of regions; a gene mostly inside them is dropped before the test
     excludeOverlapFrac  masked fraction of a gene's span at which it is dropped, default 0.5
+    groups              optional, for a comparison of two groups (see below):
+                        names [reference, case], sampleGroup {sample: 0 | 1}, and sizes {type: [n0, n1]}, the
+                        samples of each group that could have a lesion of the type, with or without one
 
-Output (stdout, JSON): topGeneTable, totalGenes, showingTop, lesionCounts, maskReport, memory, geneHits.
+Output (stdout, JSON): topGeneTable, totalGenes, showingTop, lesionCounts, maskReport, memory, geneHits; with groups
+also groupComparison, and in each row of geneHits group0.nsubj.<type>, group0.q.<type> (the reference) and
+group1.nsubj.<type>, group1.q.<type> (the case): the samples with a hit and the GRIN2 q-value of each group.
 
 Steps:
 1. A gene is hit by a lesion of the same chromosome when their closed intervals overlap. nsubj is the number
@@ -38,8 +43,20 @@ a number, and a coordinate a float (truncated) or a numeric string. Four differe
 - every lesion type and chromosome is its own block. The Python split blocks by chromosome only, so when one lesion
   type's last chromosome with a hit was the next type's first, the genes of the second type there kept p = 1.
 - genes that share a name are separate rows. The Python joined hits to genes by name, which added up their counts.
+
+Two groups (run_two_groups). Steps 1 to 4 run on the lesions of each group, without the constellation test, which
+gives each group's samples with a hit and the q-values that a run on that group alone reports. Then, per gene and
+lesion type:
+5. Fisher's exact test, two-sided, of the samples with and without a hit in each group. A sample without a hit is
+   one of the group's size for the type that has none, so the sizes decide what counts as not hit.
+6. A gene is testable when its number of samples with a hit, placed in one group as far as that group's size
+   allows, can give p < 0.05. Only testable genes get a q-value, BH over them per lesion type (Tarone 1990,
+   Biometrics 46:515; Gilbert 2005, Appl Statist 54:143). The number of hits does not depend on which group a
+   sample is in, so the selection does not bias the test.
+7. The log2 odds ratio of a hit, case over reference, with 0.5 added to each count.
 */
 
+use fishers_exact::fishers_exact;
 use flate2::read::MultiGzDecoder;
 use r_mathlib::beta_cdf;
 use rayon::prelude::*;
@@ -65,6 +82,8 @@ use stats_functions::bh_adjust;
 const APPROX_THRESHOLD: f64 = 0.05;
 // constellation columns shown in the top-gene table
 const MAX_CONSTELLATION_COLUMNS: usize = 5;
+// in a comparison of two groups, a gene is tested when its hits can give a p-value below this
+const TESTABLE_P: f64 = 0.05;
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -79,6 +98,16 @@ struct Input {
     #[serde(default)]
     exclude_beds: Vec<String>,
     exclude_overlap_frac: Option<f64>,
+    groups: Option<Groups>,
+}
+
+/// The two groups of a comparison: the reference, then the case
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Groups {
+    names: [String; 2],
+    sample_group: HashMap<String, usize>, // 0 or 1, for every sample of the lesions
+    sizes: HashMap<String, [u32; 2]>,     // per lesion type, the samples of each group that could have a hit
 }
 
 struct Gene {
@@ -99,9 +128,10 @@ struct Lesion {
 /// The lesions, with their sample, chromosome and type as ranks of the sorted names
 struct Lesions {
     list: Vec<Lesion>,
-    chroms: Vec<String>, // sorted, with the chr prefix
-    types: Vec<String>,  // sorted
-    counts: Vec<usize>,  // lesions of each type
+    chroms: Vec<String>,  // sorted, with the chr prefix
+    types: Vec<String>,   // sorted
+    counts: Vec<usize>,   // lesions of each type
+    samples: Vec<String>, // sorted; a lesion's subj is an index into it
 }
 
 fn main() {
@@ -148,12 +178,18 @@ fn run(input: Input) -> Result<(), String> {
     // genes sorted by chromosome name, start, end; ties keep the gene db order
     genes.sort_by(|a, b| (&a.chrom, a.start, a.end).cmp(&(&b.chrom, b.start, b.end)));
 
+    // a comparison of two groups has its own statistics and table
+    if input.groups.is_some() {
+        return run_two_groups(input, genes, mask_report);
+    }
+
     let (nsubj, p) = gene_stats(&genes, &input.lesion, &input.chromosomelist);
     let Lesions {
         list,
         chroms,
         types,
         counts,
+        ..
     } = input.lesion;
     // not needed past the statistics, so freed before the q-values and the output are built
     drop((list, chroms));
@@ -199,17 +235,6 @@ fn run(input: Input) -> Result<(), String> {
     }
     let by_type: BTreeMap<&str, usize> = types.iter().map(|t| t.as_str()).zip(counts).collect();
 
-    // geneHits reports nsubj and q for each lesion type of lesionTypeMap present in the data
-    let hit_types = input
-        .lesion_type_map
-        .keys()
-        .filter_map(|k| {
-            types
-                .iter()
-                .position(|t| t == k)
-                .map(|t| (format!("nsubj.{k}"), format!("q.nsubj.{k}"), t))
-        })
-        .collect();
     let output = Output {
         top_gene_table: table,
         total_genes: g,
@@ -217,19 +242,238 @@ fn run(input: Input) -> Result<(), String> {
         lesion_counts: json!({ "byType": by_type }),
         mask_report,
         memory: json!({ "peak": (peak_rss_mb() * 100.0).round() / 100.0 }),
+        group_comparison: Value::Null,
         gene_hits: GeneHits {
             genes: &genes,
             order: &order,
-            hit_types,
+            hit_types: hit_types(&input.lesion_type_map, &types),
             nsubj: &nsubj,
             q: &q,
+            groups: None,
             nt,
         },
     };
+    write_output(&output)
+}
+
+fn write_output(output: &Output) -> Result<(), String> {
     // streamed: a JSON tree of every gene's row would cost several times the data it holds
     let mut out = BufWriter::new(io::stdout().lock());
-    serde_json::to_writer(&mut out, &output).map_err(|e| e.to_string())?;
+    serde_json::to_writer(&mut out, output).map_err(|e| e.to_string())?;
     writeln!(out).and_then(|_| out.flush()).map_err(|e| e.to_string())
+}
+
+/// The comparison of two groups: per gene and lesion type, Fisher's exact test of the samples with a hit in each
+/// group, beside the GRIN2 test of each group's own lesions (steps 5 to 7 of the header).
+fn run_two_groups(input: Input, genes: Vec<Gene>, mask_report: Value) -> Result<(), String> {
+    // each field on its own: a closure of this edition borrows all of a struct for one of its fields
+    let Input {
+        groups,
+        lesion,
+        lesion_type_map,
+        chromosomelist,
+        max_genes_to_show,
+        full_table_path,
+        ..
+    } = input;
+    let groups = groups.unwrap();
+    let (types, counts) = (lesion.types.clone(), lesion.counts.clone());
+    let (nt, g) = (types.len(), genes.len());
+    let group_of = lesion
+        .samples
+        .iter()
+        .map(|s| match groups.sample_group.get(s) {
+            Some(&x) if x < 2 => Ok(x),
+            _ => Err(format!("Sample {s} is in neither group")),
+        })
+        .collect::<Result<Vec<usize>, String>>()?;
+    let sizes = types
+        .iter()
+        .map(|t| {
+            groups
+                .sizes
+                .get(t)
+                .copied()
+                .ok_or_else(|| format!("No group sizes for lesion type {t}"))
+        })
+        .collect::<Result<Vec<[u32; 2]>, String>>()?;
+
+    // GRIN2 on the lesions of each group
+    let round_all = |v: &[f64]| v.iter().map(|&x| sig_round(x)).collect::<Vec<f64>>();
+    let (mut nsubj, mut grin_q) = (Vec::new(), Vec::new());
+    for lesions in split_by_group(lesion, &group_of) {
+        let (n, p) = gene_stats(&genes, &lesions, &chromosomelist);
+        grin_q.push(round_all(&q_values(&p, g, nt)));
+        nsubj.push(n);
+    }
+
+    let cmp = compare_groups(&genes, &types, &nsubj[0], &nsubj[1], &sizes)?;
+    let (p, q) = (round_all(&cmp.p), round_all(&cmp.q));
+
+    // genes by their smallest tested p across lesion types, then those not tested by their smallest p
+    let smallest = |i: usize, tested: bool| {
+        (i * nt..(i + 1) * nt)
+            .filter(|&k| !p[k].is_nan() && (!tested || !q[k].is_nan()))
+            .map(|k| p[k])
+            .fold(f64::INFINITY, f64::min)
+    };
+    let mut order: Vec<usize> = (0..g).collect();
+    order.sort_by(|&a, &b| {
+        smallest(a, true)
+            .total_cmp(&smallest(b, true))
+            .then(smallest(a, false).total_cmp(&smallest(b, false)))
+    });
+
+    let lesion_label = |ty: &String| lesion_type_map.get(ty).unwrap_or(ty).clone();
+    let mut labels = vec!["Gene".to_string(), "Chromosome".to_string()];
+    for (t, ty) in types.iter().enumerate() {
+        let l = lesion_label(ty);
+        labels.push(format!("P-value ({l})"));
+        labels.push(format!("Q-value ({l})"));
+        for (name, n) in groups.names.iter().zip(sizes[t]) {
+            labels.push(format!("Subjects in {name}, of {n} ({l})"));
+        }
+        labels.push(format!("log2 odds ratio ({l})"));
+        for name in &groups.names {
+            labels.push(format!("GRIN2 Q-value in {name} ({l})"));
+        }
+    }
+    let row = |i: usize| {
+        let mut row = vec![json!({"value": genes[i].name}), json!({"value": genes[i].chrom})];
+        for t in 0..nt {
+            let k = i * nt + t;
+            row.push(json!({"value": table_num(p[k])}));
+            row.push(json!({"value": table_num(q[k])}));
+            row.push(json!({"value": nsubj[0][k]}));
+            row.push(json!({"value": nsubj[1][k]}));
+            row.push(json!({"value": table_num(cmp.log2or[k])}));
+            row.push(json!({"value": table_num(grin_q[0][k])}));
+            row.push(json!({"value": table_num(grin_q[1][k])}));
+        }
+        row
+    };
+    let num_rows = g.min(max_genes_to_show.unwrap_or(500));
+    if let Some(path) = &full_table_path {
+        write_table(path, &labels, &order, row)?;
+    }
+
+    let total: Vec<u32> = nsubj[0].iter().zip(&nsubj[1]).map(|(a, b)| a + b).collect();
+    let by_type = |v: Vec<Value>| -> BTreeMap<&str, Value> { types.iter().map(|t| t.as_str()).zip(v).collect() };
+    let output = Output {
+        top_gene_table: table_json(&labels, &order[..num_rows], row),
+        total_genes: g,
+        showing_top: num_rows,
+        lesion_counts: json!({ "byType": by_type(counts.iter().map(|&c| json!(c)).collect()) }),
+        mask_report,
+        memory: json!({ "peak": (peak_rss_mb() * 100.0).round() / 100.0 }),
+        group_comparison: json!({
+            "names": groups.names,
+            "sizes": by_type(sizes.iter().map(|s| json!(s)).collect()),
+            "testable": by_type(cmp.testable.iter().map(|&n| json!(n)).collect()),
+        }),
+        gene_hits: GeneHits {
+            genes: &genes,
+            order: &order,
+            hit_types: hit_types(&lesion_type_map, &types),
+            nsubj: &total,
+            q: &q,
+            groups: Some((&nsubj, &grin_q)),
+            nt,
+        },
+    };
+    write_output(&output)
+}
+
+/// The lesions of the reference and of the case, group_of giving the group of each sample. A group's lesions keep
+/// their order, and its samples the order of their ranks, so its statistics are those of a run on the group alone.
+fn split_by_group(lesions: Lesions, group_of: &[usize]) -> [Lesions; 2] {
+    let Lesions {
+        list, chroms, types, ..
+    } = lesions;
+    let (reference, case): (Vec<Lesion>, Vec<Lesion>) = list.into_iter().partition(|l| group_of[l.subj as usize] == 0);
+    [reference, case].map(|list| Lesions {
+        list,
+        chroms: chroms.clone(),
+        types: types.clone(),
+        // not read by the statistics
+        counts: Vec::new(),
+        samples: Vec::new(),
+    })
+}
+
+/// The comparison of two groups, per gene (row) and lesion type (column); NaN where there is none
+struct Comparison {
+    p: Vec<f64>,          // Fisher's exact test, for a gene with a hit when both groups have samples for the type
+    q: Vec<f64>,          // BH of p over the testable genes of the type
+    log2or: Vec<f64>,     // log2 odds ratio of a hit, case over reference
+    testable: Vec<usize>, // testable genes per lesion type
+}
+
+/// reference, case: the samples with a hit in each group; sizes: per lesion type, the samples of each group that
+/// could have one
+fn compare_groups(
+    genes: &[Gene],
+    types: &[String],
+    reference: &[u32],
+    case: &[u32],
+    sizes: &[[u32; 2]],
+) -> Result<Comparison, String> {
+    let (g, nt) = (genes.len(), types.len());
+    let mut c = Comparison {
+        p: vec![f64::NAN; g * nt],
+        q: vec![f64::NAN; g * nt],
+        log2or: vec![f64::NAN; g * nt],
+        testable: vec![0; nt],
+    };
+    for t in 0..nt {
+        let [n0, n1] = sizes[t];
+        // the smallest p that a number of hits can give, which is the same for every gene with that many
+        let mut smallest_p: HashMap<u32, f64> = HashMap::new();
+        let mut tested = vec![f64::NAN; g];
+        for i in 0..g {
+            let k = i * nt + t;
+            let (h0, h1) = (reference[k], case[k]);
+            if h0 > n0 || h1 > n1 {
+                return Err(format!(
+                    "{}: more samples with a hit of type {} ({h0}, {h1}) than the groups have ({n0}, {n1})",
+                    genes[i].name, types[t]
+                ));
+            }
+            if h0 + h1 == 0 || n0 == 0 || n1 == 0 {
+                continue;
+            }
+            c.p[k] = fisher(h1, n1 - h1, h0, n0 - h0)?;
+            let odds = |hit: u32, n: u32| (hit as f64 + 0.5) / ((n - hit) as f64 + 0.5);
+            c.log2or[k] = (odds(h1, n1) / odds(h0, n0)).log2();
+            let m = h0 + h1;
+            let floor = match smallest_p.get(&m) {
+                Some(&x) => x,
+                None => {
+                    // every hit in one group, as far as its size allows; the two tables differ when the sizes do
+                    let (a, b) = (m.min(n1), m.min(n0));
+                    let x = fisher(a, n1 - a, m - a, n0 - (m - a))?.min(fisher(m - b, n1 - (m - b), b, n0 - b)?);
+                    smallest_p.insert(m, x);
+                    x
+                }
+            };
+            if floor < TESTABLE_P {
+                tested[i] = c.p[k];
+                c.testable[t] += 1;
+            }
+        }
+        for (i, q) in bh_adjust(&tested).into_iter().enumerate() {
+            c.q[i * nt + t] = q;
+        }
+    }
+    Ok(c)
+}
+
+/// The two-sided p-value of Fisher's exact test on the table [[a, b], [c, d]]: the total probability of the tables
+/// no more likely than this one, as R's fisher.test gives it
+fn fisher(a: u32, b: u32, c: u32, d: u32) -> Result<f64, String> {
+    fishers_exact(&[a, b, c, d])
+        .map(|r| r.two_tail_pvalue.min(1.0))
+        .map_err(|e| format!("Fisher's exact test failed on [{a}, {b}, {c}, {d}]: {e:?}"))
 }
 
 #[derive(Serialize)]
@@ -241,16 +485,36 @@ struct Output<'a> {
     lesion_counts: Value,
     mask_report: Value,
     memory: Value,
+    // of a comparison of two groups: their names, their sizes and the number of testable genes per lesion type
+    #[serde(skip_serializing_if = "Value::is_null")]
+    group_comparison: Value,
     gene_hits: GeneHits<'a>,
 }
 
-/// geneHits rows in result order: gene, chrom, loc.start, loc.end, then nsubj.<type> and q.nsubj.<type>
+/// geneHits reports nsubj and q for each lesion type of lesionTypeMap present in the data: the keys of a type's
+/// nsubj and q, its name and its index
+fn hit_types(lesion_type_map: &BTreeMap<String, String>, types: &[String]) -> Vec<(String, String, String, usize)> {
+    lesion_type_map
+        .keys()
+        .filter_map(|k| {
+            types
+                .iter()
+                .position(|t| t == k)
+                .map(|t| (format!("nsubj.{k}"), format!("q.nsubj.{k}"), k.clone(), t))
+        })
+        .collect()
+}
+
+/// geneHits rows in result order: gene, chrom, loc.start, loc.end, then nsubj.<type> and q.nsubj.<type>, and for a
+/// comparison of two groups group<0|1>.nsubj.<type> and group<0|1>.q.<type>
 struct GeneHits<'a> {
     genes: &'a [Gene],
     order: &'a [usize],
-    hit_types: Vec<(String, String, usize)>, // nsubj key, q key, type index
+    hit_types: Vec<(String, String, String, usize)>,
     nsubj: &'a [u32],
     q: &'a [f64],
+    // of a comparison: per group, the reference then the case, the samples with a hit and the GRIN2 q-values
+    groups: Option<(&'a [Vec<u32>], &'a [Vec<f64>])>,
     nt: usize,
 }
 
@@ -273,15 +537,22 @@ impl Serialize for GeneHit<'_> {
     fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
         let (h, i) = (self.hits, self.i);
         let gn = &h.genes[i];
-        let mut m = s.serialize_map(Some(4 + 2 * h.hit_types.len()))?;
+        let per_type = if h.groups.is_some() { 6 } else { 2 };
+        let mut m = s.serialize_map(Some(4 + per_type * h.hit_types.len()))?;
         m.serialize_entry("gene", &gn.name)?;
         m.serialize_entry("chrom", &gn.chrom)?;
         m.serialize_entry("loc.start", &gn.start)?;
         m.serialize_entry("loc.end", &gn.end)?;
-        for (nkey, qkey, t) in &h.hit_types {
+        for (nkey, qkey, ty, t) in &h.hit_types {
             m.serialize_entry(nkey, &h.nsubj[i * h.nt + t])?;
             // serde_json writes a non-finite number as null
             m.serialize_entry(qkey, &h.q[i * h.nt + t])?;
+            if let Some((nsubj, q)) = h.groups {
+                for g in 0..2 {
+                    m.serialize_entry(&format!("group{g}.nsubj.{ty}"), &nsubj[g][i * h.nt + t])?;
+                    m.serialize_entry(&format!("group{g}.q.{ty}"), &q[g][i * h.nt + t])?;
+                }
+            }
         }
         m.end()
     }
@@ -365,7 +636,7 @@ impl<'de> Visitor<'de> for LesionsVisitor {
             });
         }
         // then renumbered by sorted name, the order in which the statistics group and visit them
-        let (_, subj) = samples.sorted();
+        let (samples, subj) = samples.sorted();
         let (chroms, chrom) = chroms.sorted();
         let (types, ty) = types.sorted();
         let mut counts = vec![0; types.len()];
@@ -380,6 +651,7 @@ impl<'de> Visitor<'de> for LesionsVisitor {
             chroms,
             types,
             counts,
+            samples,
         })
     }
 }
@@ -898,18 +1170,21 @@ fn top_gene_table(
     constellation: &Option<(Vec<f64>, Vec<f64>)>,
 ) -> Value {
     let nt = types.len();
-    let top = &order[..num_rows];
     let n_const = constellation_columns(nt, constellation);
+    table_json(
+        &table_labels(types, lesion_type_map, n_const),
+        &order[..num_rows],
+        |i| table_row(i, genes, nt, n_const, nsubj, p, q, constellation),
+    )
+}
 
-    let columns: Vec<Value> = table_labels(types, lesion_type_map, n_const)
-        .into_iter()
+/// The gene table of the response: its columns, and the row of each gene given
+fn table_json(labels: &[String], genes: &[usize], row: impl Fn(usize) -> Vec<Value>) -> Value {
+    let columns: Vec<Value> = labels
+        .iter()
         .map(|label| json!({"label": label, "sortable": true}))
         .collect();
-
-    let rows: Vec<Value> = top
-        .iter()
-        .map(|&i| Value::Array(table_row(i, genes, nt, n_const, nsubj, p, q, constellation)))
-        .collect();
+    let rows: Vec<Value> = genes.iter().map(|&i| Value::Array(row(i))).collect();
     json!({"columns": columns, "rows": rows})
 }
 
@@ -932,12 +1207,24 @@ fn write_full_table(
 ) -> Result<(), String> {
     let nt = types.len();
     let n_const = constellation_columns(nt, constellation);
+    write_table(path, &table_labels(types, lesion_type_map, n_const), order, |i| {
+        table_row(i, genes, nt, n_const, nsubj, p, q, constellation)
+    })
+}
+
+/// write_full_table for any gene table: its columns, and the row of each gene given
+fn write_table(
+    path: &str,
+    labels: &[String],
+    genes: &[usize],
+    row: impl Fn(usize) -> Vec<Value>,
+) -> Result<(), String> {
     let tmp = format!("{path}.tmp");
     let err = |e: io::Error| format!("Cannot write the full gene table {tmp}: {e}");
     let mut out = BufWriter::new(File::create(&tmp).map_err(err)?);
-    writeln!(out, "{}", table_labels(types, lesion_type_map, n_const).join("\t")).map_err(err)?;
-    for &i in order {
-        let cells: Vec<String> = table_row(i, genes, nt, n_const, nsubj, p, q, constellation)
+    writeln!(out, "{}", labels.join("\t")).map_err(err)?;
+    for &i in genes {
+        let cells: Vec<String> = row(i)
             .iter()
             .map(|c| match &c["value"] {
                 Value::String(s) => s.clone(),
@@ -1187,6 +1474,90 @@ mod tests {
             !std::path::Path::new(&format!("{path}.tmp")).exists(),
             "no temporary file is left"
         );
+    }
+
+    #[test]
+    fn fisher_is_two_sided_as_in_r() {
+        // fisher.test(matrix(c(5, 0, 1, 6), 2))$p.value: the two tables with every hit in one group, 2 * 6 / choose(12, 5)
+        assert!((fisher(5, 1, 0, 6).unwrap() - 12.0 / 792.0).abs() < 1e-12);
+        // fisher.test(matrix(c(3, 1, 1, 3), 2))$p.value
+        assert!((fisher(3, 1, 1, 3).unwrap() - 0.4857142857142857).abs() < 1e-12);
+        assert_eq!(fisher(0, 6, 0, 6).unwrap(), 1.0);
+    }
+
+    #[test]
+    fn groups_are_compared_per_gene_and_lesion_type() {
+        let gene = |name: &str| Gene {
+            name: name.into(),
+            chrom: "chr1".into(),
+            start: 1,
+            end: 2,
+        };
+        let genes = [gene("A"), gene("B"), gene("C"), gene("D")];
+        let types = ["mutation".to_string()];
+        // samples with a hit in the reference and in the case, of 6 samples each
+        let c = compare_groups(&genes, &types, &[0, 1, 0, 5], &[5, 0, 0, 1], &[[6, 6]]).unwrap();
+        // A: 5 of 6 in the case and none in the reference
+        assert!((c.p[0] - 12.0 / 792.0).abs() < 1e-12);
+        assert!(c.log2or[0] > 0.0, "more frequent in the case");
+        // D: the same table with the groups exchanged
+        assert!((c.p[3] - fisher(1, 5, 5, 1).unwrap()).abs() < 1e-12);
+        assert!(
+            (c.log2or[3] + ((5.5 / 1.5) / (1.5 / 5.5) as f64).log2()).abs() < 1e-12,
+            "less frequent in the case"
+        );
+        // B: one hit can give no p below 1, so the gene has a p-value and is left out of the q-values
+        assert_eq!(c.p[1], 1.0);
+        assert!(c.q[1].is_nan());
+        // C: no hit, nothing to compare
+        assert!(c.p[2].is_nan() && c.q[2].is_nan() && c.log2or[2].is_nan());
+        // BH over the two testable genes: A at rank 1 of 2, D at rank 2
+        assert_eq!(c.testable, [2]);
+        assert!((c.q[0] - (c.p[0] * 2.0).min(c.p[3])).abs() < 1e-12);
+        assert!((c.q[3] - c.p[3]).abs() < 1e-12);
+
+        // 3 hits are testable when a group of 5 can hold them all against a group of 300, and are not for 6 and 6
+        let c = compare_groups(&genes[..1], &types, &[0], &[3], &[[300, 5]]).unwrap();
+        assert_eq!(c.testable, [1]);
+        assert!(c.q[0] < 1e-4);
+        let c = compare_groups(&genes[..1], &types, &[0], &[3], &[[6, 6]]).unwrap();
+        assert_eq!(c.testable, [0]);
+        // a group without samples for the type has nothing to compare
+        let c = compare_groups(&genes[..1], &types, &[2], &[0], &[[6, 0]]).unwrap();
+        assert!(c.p[0].is_nan());
+        // more samples with a hit than the group has
+        assert!(compare_groups(&genes[..1], &types, &[7], &[0], &[[6, 6]]).is_err());
+    }
+
+    #[test]
+    fn a_groups_statistics_are_those_of_a_run_on_it_alone() {
+        let gene = |start, end| Gene {
+            name: String::new(),
+            chrom: "chrA".into(),
+            start,
+            end,
+        };
+        let genes = [gene(100, 149), gene(500, 509)];
+        let sizes = HashMap::from([("chrA".to_string(), 1000)]);
+        let parse = |rows: &[&str]| serde_json::from_str::<Lesions>(&format!("[{}]", rows.join(","))).unwrap();
+        // samples b and d are the reference, a and c the case
+        let rows = [
+            r#"["a", "chrA", 120, 130, "gain"]"#,
+            r#"["b", "chrA", 140, 145, "gain"]"#,
+            r#"["c", "chrA", 505, 505, "gain"]"#,
+            r#"["d", "chrA", 300, 310, "gain"]"#,
+            r#"["b", "chrA", 507, 507, "mutation"]"#,
+            r#"["a", "chrA", 101, 101, "mutation"]"#,
+            r#"["d", "chrA", 508, 600, "gain"]"#,
+        ];
+        let [reference, case] = split_by_group(parse(&rows), &[1, 0, 1, 0]);
+        let alone = |keep: &[usize]| parse(&keep.iter().map(|&i| rows[i]).collect::<Vec<_>>());
+        for (group, alone) in [(reference, alone(&[1, 3, 4, 6])), (case, alone(&[0, 2, 5]))] {
+            let (n, p) = gene_stats(&genes, &group, &sizes);
+            let (n_alone, p_alone) = gene_stats(&genes, &alone, &sizes);
+            assert_eq!(n, n_alone);
+            assert_eq!(p, p_alone);
+        }
     }
 
     #[test]

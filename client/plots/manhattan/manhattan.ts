@@ -74,6 +74,9 @@ export type ManhattanCustom<T = any> = {
 	/** Names to write beside some of the points, the first ones first: a name that would cover one already written
 	 * is left out, see placeLabels(). */
 	labels?: { point: { pixel_x: number; pixel_y: number }; text: string }[]
+	/** Larger circles over some of the points, for the few that stand for many: filled with their color, or open
+	 * when `hollow` */
+	marks?: { point: { pixel_x: number; pixel_y: number }; color: string; hollow?: boolean }[]
 	/** see DataPointInteractionsOpts.onHover */
 	onHover?: (dots: T[]) => void
 }
@@ -257,6 +260,27 @@ export function plotManhattan(
 		.attr('height', settings.plotHeight + 2 * settings.pngDotRadius)
 		.attr('href', `data:image/png;base64,${data.pngImg || data.png}`)
 
+	// Larger circles over some points, under their names and the hover layer
+	const markRadius = settings.pngDotRadius + 2
+	if (custom.marks?.length) {
+		const marks = svg
+			.append('g')
+			.attr('data-testid', 'sjpp-manhattan-marks')
+			.attr('transform', `translate(${settings.yAxisX + settings.yAxisSpace},${settings.yAxisY})`)
+			.style('pointer-events', 'none')
+		for (const m of custom.marks) {
+			marks
+				.append('circle')
+				.attr('cx', m.point.pixel_x)
+				.attr('cy', m.point.pixel_y)
+				.attr('r', markRadius)
+				// the white of an open circle, and the white edge of a filled one, keep it apart from the dots under it
+				.attr('fill', m.hollow ? 'white' : m.color)
+				.attr('stroke', m.hollow ? m.color : 'white')
+				.attr('stroke-width', m.hollow ? 1.5 : 1)
+		}
+	}
+
 	// Names beside some points, under the hover layer
 	if (custom.labels?.length) {
 		const fontSize = settings.fontSize
@@ -267,7 +291,8 @@ export function plotManhattan(
 			.style('pointer-events', 'none')
 		const placed = placeLabels(custom.labels, {
 			plotWidth: settings.plotWidth + 2 * settings.pngDotRadius,
-			gap: settings.pngDotRadius + 3,
+			// clear of a mark, which is larger than its point
+			gap: (custom.marks?.length ? markRadius + 1 : settings.pngDotRadius) + 3,
 			fontSize
 		})
 		for (const l of placed) {
@@ -521,35 +546,55 @@ export function plotManhattan(
 
 	// Add legend
 	if (settings.showLegend && legendData.length > 0) {
-		const legendY = settings.yAxisY / 2
-		const totalWidth = legendData.length * settings.legendItemWidth
-		const legendX =
-			settings.yAxisX +
-			settings.yAxisSpace +
-			(settings.plotWidth + 2 * settings.pngDotRadius) -
-			totalWidth -
-			settings.legendRightOffset
-
-		legendData.forEach((item, i) => {
-			const x = legendX + i * settings.legendItemWidth
-
-			// Legend dot
-			svg
-				.append('circle')
-				.attr('cx', x + 8)
-				.attr('cy', legendY)
+		const plotLeft = settings.yAxisX + settings.yAxisSpace
+		const plotWidth = settings.plotWidth + 2 * settings.pngDotRadius
+		const rowHeight = settings.legendFontSize + 8
+		const legend = svg.append('g').attr('data-testid', 'sjpp-manhattan-legend')
+		let x = 0
+		let row = 0
+		let width = 0
+		for (const item of legendData) {
+			const g = legend.append('g')
+			g.append('circle')
+				.attr('cx', 8)
 				.attr('r', settings.legendDotRadius)
 				.attr('fill', item.hollow ? 'none' : item.color)
 				.attr('stroke', item.hollow ? item.color : 'none')
-
-			// Legend text
-			svg
+			const text = g
 				.append('text')
-				.attr('x', x + 8 + settings.legendTextOffset)
-				.attr('y', legendY + settings.legendVerticalOffset)
+				.attr('x', 8 + settings.legendTextOffset)
+				.attr('y', settings.legendVerticalOffset)
 				.attr('font-size', `${settings.legendFontSize + 2}px`)
 				.text(item.type)
-		})
+			// a name longer than the width of an item takes the room that it needs
+			const textWidth = (text.node() as SVGTextElement).getBBox?.().width || 0
+			const itemWidth = Math.max(settings.legendItemWidth, 8 + settings.legendTextOffset + textWidth + 8)
+			// on the next row, when the plot is not wide enough for one row
+			if (x > 0 && x + itemWidth > plotWidth) {
+				x = 0
+				row++
+			}
+			g.attr('transform', `translate(${x},${row * rowHeight})`)
+			x += itemWidth
+			width = Math.max(width, x)
+		}
+		// right of the title; under the x-axis label when the title leaves it no room
+		if (row == 0 && titleWidth + 30 + width + settings.legendRightOffset <= plotWidth)
+			legend.attr(
+				'transform',
+				`translate(${plotLeft + plotWidth - width - settings.legendRightOffset},${settings.yAxisY / 2})`
+			)
+		else {
+			const top =
+				settings.plotHeight +
+				2 * settings.pngDotRadius +
+				settings.yAxisY +
+				settings.xAxisLabelPad +
+				(oneChrom ? 14 : 0) +
+				24
+			legend.attr('transform', `translate(${plotLeft + Math.max(0, (plotWidth - width) / 2)},${top})`)
+			svg.attr('height', Math.max(Number(svg.attr('height')), top + row * rowHeight + 12))
+		}
 	}
 	return handle
 }

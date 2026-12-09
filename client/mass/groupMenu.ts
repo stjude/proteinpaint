@@ -253,15 +253,32 @@ const compareRoute: Route = {
 	// which group is the case of the differential analyses of the rows above
 	sectionActions: (section, ctx) => {
 		if (ctx.mode != 'compare') return []
-		if (!section.rows.some(row => diffAnalysisOf(row, ctx) && compareRowAction(row, ctx)?.run)) return []
+		const grin2 = compareGrin2Action(section, ctx)
+		if (!section.rows.some(row => diffAnalysisOf(row, ctx) && compareRowAction(row, ctx)?.run)) return grin2
 		const { samplelstTW } = ctx
 		return [
+			...grin2,
 			{
 				testid: 'sjpp-da-note',
 				render: cell => addDiffAnalysisNote(cell.style('font-size', '0.85em').style('opacity', 0.8), samplelstTW)
 			}
 		]
 	}
+}
+
+/** GRIN2 of two groups, under their mutation data: the genes whose lesions are more frequent in one of them. The
+ *  first group is the reference and the second the case, as in the differential analyses. */
+function compareGrin2Action(section: AvailabilitySection, ctx: Ctx): SectionAction[] {
+	if (ctx.mode != 'compare' || section.key != 'mutations' || !canRunGrin2(section, ctx)) return []
+	const groups = getAvailabilityGroups(ctx.samplelstTW, ctx.host.state.termfilter)
+	if (groups.length != 2) return []
+	return [
+		{
+			testid: 'sjpp-grin2-compare-option',
+			label: 'Compare with GRIN2',
+			run: () => launch(ctx, { chartType: 'grin2', groups })
+		}
+	]
 }
 
 /** The plots of the groups that are not of a row of the counts, drawn once the counts arrive. A differential

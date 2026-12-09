@@ -57,7 +57,18 @@ export class GRIN2ResultsView {
 
 	render(viewData: GRIN2ViewData) {
 		if (viewData.manhattan) {
-			this.manhattan = plotManhattan(this.holder, viewData.manhattan.plotData, viewData.manhattan.settings, this.app)
+			const { plotData, settings, custom, hoverRows } = viewData.manhattan
+			const renderSingleHoverTooltip = (d: any, container: any) => {
+				const table = table2col({ holder: container.append('div'), margin: '10px' })
+				for (const [label, value] of hoverRows!(d)) table.addRow(label, value)
+			}
+			this.manhattan = plotManhattan(
+				this.holder,
+				plotData,
+				settings,
+				this.app,
+				hoverRows ? { ...custom, renderSingleHoverTooltip } : custom
+			)
 		}
 
 		if (viewData.topGenes) {

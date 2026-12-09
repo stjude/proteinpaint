@@ -124,6 +124,9 @@ export const dt2lesion = {
 	}
 }
 
+// In the GRIN2 plot of a comparison of two groups: a gene and lesion type that does not differ between them
+export const grin2NotSignificantColor = '#c9ced6'
+
 // Maps GRIN2 option types to their corresponding dt values
 export const optionToDt = {
 	snvindelOptions: dtsnvindel,

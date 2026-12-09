@@ -211,6 +211,11 @@ tape('a variable made from groups is defined by their filters', test => {
 			// survival and mutations are sections of the table, whose rows open their plots of the groups
 			test.ok(menu.querySelector('[data-testid="sjpp-group-section-survival"]'), 'should list survival as a section')
 			test.ok(menu.querySelector('[data-testid="sjpp-group-section-mutations"]'), 'should list mutations as a section')
+			test.equal(
+				menu.querySelector('[data-testid="sjpp-grin2-compare-option"]')?.getAttribute('role'),
+				'button',
+				'should offer GRIN2 of two groups under their mutation data'
+			)
 			test.notOk(
 				menu.querySelector('[data-testid="sjpp-survival-option"]'),
 				'should open survival from its rows, not from a menu option'

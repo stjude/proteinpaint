@@ -4,7 +4,7 @@ import path from 'path'
 import fs from 'fs'
 import crypto from 'crypto'
 import { run_rust } from '@sjcrh/proteinpaint-rust'
-import { renderManhattan } from '../renderManhattan.ts'
+import { renderManhattan, renderManhattanPoints } from '../renderManhattan.ts'
 import { mayLog } from '../helpers.ts'
 import { get_samples } from '../termdb.sql.js'
 import { dtsnvindel, dtcnv, dtfusionrna, dtsv, dtitd, dt2lesion, optionToDt, formatElapsedTime } from '#shared'
@@ -24,7 +24,8 @@ import {
 import { processSampleMlst, buildLesionTypeMap } from './lesions.ts'
 import type { CnvType, Grin2CacheResult, Grin2Processing, Lesion } from './types.ts'
 import { resolveSampleMapping } from '../termdb.matrix.js'
-import { samplesOfRequest } from '../utils/sampleGroups.ts'
+import { samplesOfRequest, canonicalizeSamplelst } from '../utils/sampleGroups.ts'
+import { resolveComparison, groupSubjects, comparisonPoints } from './groups.ts'
 /* Re-exported because the GRIN2 unit spec and callers import it from here. The definition moved to
 utils/regionMask.ts once DMR analysis needed the same selector -- one copy, two consumers. */
 export { resolveExcludeBeds } from '../utils/regionMask.ts'
@@ -160,19 +161,30 @@ async function runGrin2(g: any, ds: any, request: GRIN2Request, signal?: AbortSi
 	// `geneHits` is read straight from the cached statistics result rather than
 	// re-parsed from the cache JSON file.
 	const manhattanPlotStart = Date.now()
-	const manhattanPlotData = await renderManhattan({
-		geneHits: resultData?.geneHits ?? [],
+	const geneHits = resultData?.geneHits ?? []
+	const qValueThreshold = request.qValueThreshold ?? 0.05
+	const plot = {
 		chrSizes: chromosomelist,
 		plotWidth: request.width!,
 		plotHeight: request.height!,
 		devicePixelRatio: request.devicePixelRatio ?? 1,
 		pngDotRadius: request.pngDotRadius ?? 2,
-		qValueThreshold: request.qValueThreshold ?? 0.05,
 		maxCappedPoints: request.maxCappedPoints,
 		hardCap: request.hardCap,
-		binSize: request.binSize,
-		lesionTypeColors: request.lesionTypeColors
-	})
+		binSize: request.binSize
+	}
+	/* A comparison of two groups is drawn by the difference between them in the subjects with a lesion, which is
+	bounded and mostly above or mostly below zero: the whole range, each side as far as its farthest dot */
+	const manhattanPlotData = resultData?.groupComparison
+		? await renderManhattanPoints({
+				...plot,
+				points: comparisonPoints(geneHits, resultData.groupComparison.sizes, qValueThreshold, request.lesionTypeColors),
+				interactive: p => p.significant,
+				signed: true,
+				symmetric: false,
+				capping: false
+		  })
+		: await renderManhattan({ ...plot, geneHits, qValueThreshold, lesionTypeColors: request.lesionTypeColors })
 	const manhattanPlotTime = Date.now() - manhattanPlotStart
 	mayLog(`[GRIN2] Manhattan plot generation took ${formatElapsedTime(manhattanPlotTime)}`)
 
@@ -193,18 +205,20 @@ async function runGrin2(g: any, ds: any, request: GRIN2Request, signal?: AbortSi
 
 	// Build lesion type display rows
 	const lesionTypeRows: string[][] = []
-	if (processing.lesionCounts?.byType) {
-		const typeLabels: Record<string, string> = {}
-		Object.values(dt2lesion).forEach(config => {
-			config.lesionTypes.forEach(lt => {
-				typeLabels[lt.lesionType] = lt.name
-			})
+	const typeLabels: Record<string, string> = {}
+	Object.values(dt2lesion).forEach(config => {
+		config.lesionTypes.forEach(lt => {
+			typeLabels[lt.lesionType] = lt.name
 		})
+	})
+	if (processing.lesionCounts?.byType) {
 		for (const [type, data] of Object.entries(processing.lesionCounts.byType)) {
 			const { count, samples } = data as { count: number; samples: number }
 			lesionTypeRows.push([typeLabels[type] || type, `${count.toLocaleString()} (${samples.toLocaleString()} samples)`])
 		}
 	}
+
+	const comparisonRows = getComparisonRows(resultData?.groupComparison, processing.comparison, typeLabels)
 
 	// Build region-mask report rows (artifact-region exclude mask). Only shown
 	// when the mask actually ran (resultData.maskReport is non-null).
@@ -342,6 +356,7 @@ async function runGrin2(g: any, ds: any, request: GRIN2Request, signal?: AbortSi
 						['Processed Lesions', processing.processedLesions!.toLocaleString()]
 					]
 				},
+				...(comparisonRows.length > 0 ? [{ name: 'Group Comparison', rows: comparisonRows }] : []),
 				{
 					name: 'Lesion Counts',
 					rows: lesionTypeRows
@@ -371,6 +386,57 @@ async function runGrin2(g: any, ds: any, request: GRIN2Request, signal?: AbortSi
 	return response
 }
 
+/** The rows of the summary for a comparison of two groups: which group is which, and per lesion type the subjects
+ * compared, how many lesions they have, and the genes tested. fromBinary: groupComparison of the grin2 binary. */
+export function getComparisonRows(
+	fromBinary: { names: [string, string]; testable: Record<string, number> } | undefined,
+	comparison: Grin2Processing['comparison'],
+	typeLabels: Record<string, string>
+): string[][] {
+	if (!fromBinary || !comparison) return []
+	const [reference, cas] = fromBinary.names
+	const both = (v: [number, number], digits = 0) =>
+		`${reference}: ${v[0].toLocaleString(undefined, { maximumFractionDigits: digits })}, ` +
+		`${cas}: ${v[1].toLocaleString(undefined, { maximumFractionDigits: digits })}`
+	const rows: string[][] = [
+		['Reference group', reference],
+		['Case group', cas],
+		['Positive log2 odds ratio', `More frequent in ${cas}`]
+	]
+	for (const [type, sizes] of Object.entries(comparison.sizes)) {
+		const label = typeLabels[type] || type
+		rows.push([`${label}: subjects compared`, both(sizes)])
+		// these count as without a lesion; all or most of a group here means its data is missing, not that it has none
+		if (comparison.noData[type].some(n => n > 0))
+			rows.push([`${label}: of them, without a data file`, both(comparison.noData[type])])
+		rows.push(
+			// a difference in the number of lesions between the groups shows up as a difference at many genes
+			[`${label}: mean lesions per subject`, both(comparison.lesionsPerSubject[type], 1)],
+			[`${label}: genes tested`, (fromBinary.testable[type] ?? 0).toLocaleString()]
+		)
+	}
+	rows.push([
+		'Note',
+		'A gene is tested, and has a Q-value, when its subjects with a lesion are enough to give P < 0.05. ' +
+			'A subject is a patient: the samples of one patient count once.'
+	])
+	if (comparison.inBothGroups)
+		rows.push([
+			'Note',
+			`${comparison.inBothGroups.toLocaleString()} patient${
+				comparison.inBothGroups == 1 ? ' has' : 's have'
+			} samples in both groups and ${comparison.inBothGroups == 1 ? 'is' : 'are'} left out.`
+		])
+	if (comparison.undeclared.length)
+		rows.push([
+			'Note',
+			`The dataset does not tell which samples were assayed for ${comparison.undeclared
+				.map(dt => dt2lesion[dt]?.uilabel || `data type ${dt}`)
+				.join(', ')}: every subject whose data was read is counted as one that could have such a lesion.`
+		])
+	return rows
+}
+
 /** Data-determining inputs for the GRIN2 cache key. Passed to
  * cacheOrRecompute as the computeArgument. View/render params (width,
  * height, devicePixelRatio, pngDotRadius, lesionTypeColors,
@@ -396,7 +462,9 @@ export function grin2KeyInputs(req: GRIN2Request) {
 		svOptions: req.svOptions ?? null,
 		itdOptions: req.itdOptions ?? null,
 		excludeOptions: normalizeExcludeOptions(req.excludeOptions),
-		maxGenesToShow: req.maxGenesToShow ?? null
+		maxGenesToShow: req.maxGenesToShow ?? null,
+		// only of a comparison of two groups, so that the key of a run without groups is what it was
+		...(req.groups ? { groups: canonicalizeSamplelst({ groups: req.groups }).groups } : {})
 	}
 }
 
@@ -499,7 +567,10 @@ async function runGrin2Fresh(
 
 	// Acquire the cohort's samples, then convert their per-sample mutation data to lesions. Per-sample mlst
 	// comes from the general data getter ds.queries.singleSampleMutation.get() inside processSampleData.
-	const samples = await getCohortSamples(request, ds, signal)
+	let samples = await getCohortSamples(request, ds, signal)
+	// a comparison of two groups reads the samples of the groups only
+	const comparison = request.groups ? await resolveComparison(request, ds, samples) : undefined
+	if (comparison) samples = comparison.samples
 
 	const cohortTime = Date.now() - startTime
 	mayLog(`[GRIN2] Retrieved ${samples.length.toLocaleString()} samples in ${formatElapsedTime(cohortTime)}`)
@@ -516,7 +587,13 @@ async function runGrin2Fresh(
 		// from the cohort retrieval above so the two costs are reported as distinct stats — for API-backed
 		// datasets (GDC) the retrieval is a real network step, whereas for sqlite it's a fast local query.
 		const processStart = Date.now()
-		const { lesions, processing } = await processSampleData(samples, ds, request, maxLesions, signal)
+		const { lesions, processing, loaded, hyperMutated } = await processSampleData(
+			samples,
+			ds,
+			request,
+			maxLesions,
+			signal
+		)
 
 		// Guard against undefined processing summary so eslint doesn't complain
 		if (!processing) throw new Error('Processing summary is missing')
@@ -540,6 +617,28 @@ async function runGrin2Fresh(
 		// Step 3: Prepare input for the grin2 binary. Per-gene rows come back
 		// in the stdout JSON (geneHits) and get embedded in the cache result.
 		const availableDataTypes = Object.keys(optionToDt).filter(key => key in request)
+		const lesionTypeMap = buildLesionTypeMap(availableDataTypes)
+
+		let groups
+		if (comparison) {
+			/* The cap keeps the samples that were read first, whichever group they are of, so the groups of a run that
+			reached it are not the groups that were asked for */
+			if (lesionCapHit(processing))
+				throw new Error(
+					`The groups have more lesions than one run can analyze (${maxLesions.toLocaleString()}). ` +
+						`Compare smaller groups, or lower the hypermutator cutoffs.`
+				)
+			const { sampleGroup, ...summary } = groupSubjects(
+				comparison,
+				loaded,
+				hyperMutated,
+				lesions,
+				Object.keys(lesionTypeMap)
+			)
+			if (lesions.length === 0) throw new Error('No lesions found in the samples that the two groups compare.')
+			processing.comparison = summary
+			groups = { names: comparison.names, sampleGroup, sizes: summary.sizes }
+		}
 
 		// normalized once so the input matches the cache key (and never carries a non-finite overlapFrac)
 		const excludeOpts = normalizeExcludeOptions(request.excludeOptions)
@@ -558,10 +657,11 @@ async function runGrin2Fresh(
 			maxGenesToShow: request.maxGenesToShow,
 			// the binary also writes every gene's row here; not when results are not kept on disk
 			fullTablePath: serverconfig.features?.disableFileCache ? undefined : grin2FullTablePath(fullTableId),
-			lesionTypeMap: buildLesionTypeMap(availableDataTypes),
+			lesionTypeMap,
 			excludeEnabled,
 			excludeBeds,
-			excludeOverlapFrac: excludeOpts?.overlapFrac ?? 0.5
+			excludeOverlapFrac: excludeOpts?.overlapFrac ?? 0.5,
+			groups
 		}
 
 		// Step 4: Run GRIN2 analysis. run_rust rejects with the binary's stderr when it fails.
@@ -727,8 +827,17 @@ async function processSampleData(
 	request: GRIN2Request,
 	maxLesions: number,
 	signal?: AbortSignal
-): Promise<{ lesions: Lesion[]; processing: Grin2Processing }> {
+): Promise<{
+	lesions: Lesion[]
+	processing: Grin2Processing
+	/** the samples whose data was read */
+	loaded: Set<string>
+	/** per data type, the samples left out of it by the hypermutator cutoff */
+	hyperMutated: Map<number, Set<string>>
+}> {
 	const lesions: Lesion[] = []
+	const loaded = new Set<string>()
+	const hyperMutated = new Map<number, Set<string>>()
 	// How this ds quantifies cnv values; drives gain/loss classification. The ds-level default is used for
 	// file-based datasets; else 'log2ratio' (legacy default, diploid baseline 0). GDC's batched cnv records
 	// carry their own valueType:'category' per segment, so they classify correctly regardless of this default.
@@ -858,6 +967,8 @@ async function processSampleData(
 				// Tally per-dt hypermutator exclusions (a sample can be hypermutated for snvindel, cnv, both,
 				// or neither). Synchronous like the counters below, so concurrent workers can't interleave.
 				for (const dt of hyperMutatedDt) {
+					if (!hyperMutated.has(dt)) hyperMutated.set(dt, new Set())
+					hyperMutated.get(dt)!.add(sample.name)
 					if (dt === dtsnvindel) processing.ssmSamplesHypermutated = (processing.ssmSamplesHypermutated ?? 0) + 1
 					else if (dt === dtcnv) processing.cnvSamplesHypermutated = (processing.cnvSamplesHypermutated ?? 0) + 1
 				}
@@ -890,6 +1001,7 @@ async function processSampleData(
 				}
 
 				processing.processedSamples! += 1
+				loaded.add(sample.name)
 				processing.totalLesions! += filteredLesions.length
 
 				const done = processing.processedSamples! + processing.failedSamples!
@@ -955,5 +1067,5 @@ async function processSampleData(
 	}
 	processing.samplesWithData = samplesWithData.size
 
-	return { lesions, processing }
+	return { lesions, processing, loaded, hyperMutated }
 }

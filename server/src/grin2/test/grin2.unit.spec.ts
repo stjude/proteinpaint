@@ -15,10 +15,13 @@ import {
 	resolveExcludeBeds,
 	getMaxLesions,
 	getCohortSamples,
+	getComparisonRows,
 	lesionCapHit,
 	CEILING_LESIONS,
 	init
 } from '../main.ts'
+import { groupSubjects, resolveComparison, comparisonPoints, type GroupSample } from '../groups.ts'
+import type { Lesion } from '../types.ts'
 import serverconfig from '../../serverconfig.js'
 import { getAuthApi, authApi } from '../../auth.js'
 import { generateHash } from '../../utils/cacheOrRecompute.ts'
@@ -55,6 +58,11 @@ grin2KeyInputs + normalizeExcludeOptions
 resolveExcludeBeds
 getMaxLesions
 lesionCapHit
+grin2KeyInputs: two groups
+groupSubjects: the subjects and the sizes of two groups
+resolveComparison: a dataset whose mutations are read in batches
+getComparisonRows
+comparisonPoints: the dots of the plot of two groups
 exportFullTable: serves the table of the displayed run, named by its fullTableId, without computing again
 */
 
@@ -624,6 +632,142 @@ tape('grin2KeyInputs + normalizeExcludeOptions', test => {
 	test.end()
 })
 
+tape('grin2KeyInputs: two groups', test => {
+	const request = { genome: 'hg38', dslabel: 'TermdbTest' } as unknown as GRIN2Request
+	const group = (name: string, ids: number[]) => ({ name, in: true, values: ids.map(sampleId => ({ sampleId })) })
+	const key = (groups: any) => generateHash(grin2KeyInputs({ ...request, groups }))
+	test.notOk('groups' in grin2KeyInputs(request), 'a run without groups keeps the key that it had')
+	const ab = key([group('A', [1, 2]), group('B', [3])])
+	test.notEqual(ab, generateHash(grin2KeyInputs(request)), 'a comparison is not the run of the cohort')
+	test.equal(ab, key([group('A', [2, 1]), group('B', [3])]), 'the order of the samples of a group does not matter')
+	test.notEqual(ab, key([group('B', [3]), group('A', [1, 2])]), 'which group is the reference matters')
+	test.notEqual(ab, key([group('A', [1]), group('B', [3])]), 'the samples of a group matter')
+	test.end()
+})
+
+tape('groupSubjects: the subjects and the sizes of two groups', test => {
+	const sample = (name: string, group: 0 | 1, root = name): GroupSample => ({ name, group, root })
+	const lesion = (name: string, type: string): Lesion => [name, 'chr1', 1, 2, type]
+	const types = ['mutation', 'gain', 'loss']
+	const names = (list: GroupSample[]) => new Set(list.map(s => s.name))
+
+	{
+		// a1 and a2 are two samples of patient P; c is not assayed for cnv; d is over the snvindel cutoff
+		const samples = [sample('a1', 0, 'P'), sample('a2', 0, 'P'), sample('b', 0), sample('c', 1), sample('d', 1)]
+		const assayed = new Map([
+			[dtsnvindel, names(samples)],
+			[dtcnv, new Set(['a1', 'a2', 'b', 'd'])]
+		])
+		const lesions = [
+			lesion('a1', 'mutation'),
+			lesion('a2', 'mutation'),
+			lesion('a2', 'gain'),
+			lesion('c', 'mutation'),
+			lesion('c', 'loss'), // of a sample that is not assayed for cnv
+			lesion('d', 'gain')
+		]
+		const r = groupSubjects(
+			{ samples, assayed },
+			new Set(['a1', 'a2', 'c', 'd']), // b has no file
+			new Map([[dtsnvindel, new Set(['d'])]]),
+			lesions,
+			types
+		)
+		test.deepEqual(
+			r.sizes,
+			{ mutation: [2, 1], gain: [2, 1], loss: [2, 1] },
+			'a patient counts once; an assayed sample without a file counts; one that is not assayed, or is over the cutoff, does not'
+		)
+		test.deepEqual(
+			lesions,
+			[
+				lesion('P', 'mutation'),
+				lesion('P', 'mutation'),
+				lesion('P', 'gain'),
+				lesion('c', 'mutation'),
+				lesion('d', 'gain')
+			],
+			'lesions are named by their subject, and those of a sample that is not a subject of the data type are removed'
+		)
+		test.deepEqual(r.sampleGroup, { P: 0, b: 0, c: 1, d: 1 }, 'the group of each subject')
+		test.deepEqual(
+			r.noData,
+			{ mutation: [1, 0], gain: [1, 0], loss: [1, 0] },
+			'the subjects with no sample whose data was read'
+		)
+		test.deepEqual(
+			r.lesionsPerSubject,
+			{ mutation: [1, 1], gain: [0.5, 1], loss: [0, 0] },
+			'the mean number of lesions of a subject'
+		)
+		test.deepEqual([r.inBothGroups, r.undeclared], [0, []], 'no patient in both groups, every data type declared')
+	}
+
+	{
+		// no assay is declared: the subjects are the samples whose data was read
+		const samples = [sample('a', 0), sample('b', 0), sample('c', 1)]
+		const r = groupSubjects({ samples, assayed: new Map() }, new Set(['a', 'c']), new Map(), [], ['mutation', 'fusion'])
+		test.deepEqual(r.sizes, { mutation: [1, 1], fusion: [1, 1] }, 'a sample without a file is not counted')
+		test.deepEqual(r.undeclared, [dtsnvindel, dtfusionrna], 'the data types that are not declared')
+	}
+
+	{
+		// patient P has a sample in each group
+		const samples = [sample('p1', 0, 'P'), sample('p2', 1, 'P'), sample('b', 0), sample('c', 1)]
+		const lesions = [lesion('p1', 'mutation'), lesion('b', 'mutation')]
+		const r = groupSubjects({ samples, assayed: new Map() }, names(samples), new Map(), lesions, ['mutation'])
+		test.equal(r.inBothGroups, 1, 'a patient with samples in both groups is counted')
+		test.deepEqual(r.sizes, { mutation: [1, 1] }, 'and is of neither group')
+		test.deepEqual(lesions, [lesion('b', 'mutation')], 'with its lesions removed')
+		test.notOk('P' in r.sampleGroup, 'and no group')
+	}
+	test.end()
+})
+
+tape('resolveComparison: a dataset whose mutations are read in batches', async test => {
+	const groups = [{ name: 'A' }, { name: 'B' }] as any
+	const ds = { cohort: { db: {} }, queries: { singleSampleMutation: { batchGet: async () => ({}) } } }
+	try {
+		await resolveComparison({ groups } as any, ds, [])
+		test.fail('should refuse the comparison')
+	} catch (e: any) {
+		test.match(e.message, /not supported for this dataset/, 'the comparison is refused')
+	}
+	test.end()
+})
+
+tape('getComparisonRows', test => {
+	test.deepEqual(getComparisonRows(undefined, undefined, {}), [], 'no rows for a run without groups')
+	const rows = getComparisonRows(
+		{ names: ['WT', 'Mutated'], testable: { mutation: 1234 } },
+		{
+			sizes: { mutation: [300, 100], fusion: [250, 90] },
+			noData: { mutation: [0, 0], fusion: [12, 90] },
+			lesionsPerSubject: { mutation: [2.04, 11.26], fusion: [0.5, 0] },
+			inBothGroups: 1,
+			undeclared: [dtfusionrna]
+		},
+		{ mutation: 'Mutation', fusion: 'Fusion' }
+	)
+	const valueOf = (label: string) => rows.find(r => r[0] == label)?.[1]
+	test.equal(valueOf('Positive log2 odds ratio'), 'More frequent in Mutated', 'the direction is named by the case')
+	test.equal(valueOf('Mutation: subjects compared'), 'WT: 300, Mutated: 100', 'the sizes by group name')
+	test.equal(valueOf('Mutation: of them, without a data file'), undefined, 'no row when every subject has data')
+	test.equal(valueOf('Fusion: of them, without a data file'), 'WT: 12, Mutated: 90', 'the subjects without data')
+	test.equal(valueOf('Mutation: mean lesions per subject'), 'WT: 2, Mutated: 11.3', 'the lesions per subject')
+	test.equal(valueOf('Mutation: genes tested'), '1,234', 'the genes tested')
+	const notes = rows.filter(r => r[0] == 'Note').map(r => r[1])
+	test.ok(
+		notes.some(n => n.startsWith('1 patient has samples in both groups')),
+		'the patients left out'
+	)
+	test.ok(
+		notes.some(n => n.includes('Fusion')),
+		'the data types without declared assays'
+	)
+	test.end()
+})
+
 tape('resolveExcludeBeds', test => {
 	const g = {
 		blacklists: [
@@ -835,5 +979,63 @@ tape('getCohortSamples: a dataset without a db', async test => {
 	} catch (e: any) {
 		test.match(e.message, /no method available/, 'a dataset with neither is refused')
 	}
+	test.end()
+})
+
+tape('comparisonPoints: the dots of the plot of two groups', test => {
+	// loss in 100 reference and 50 case subjects
+	const gene = (gene: string, start: number, n: [number, number], q: number | null, grin2Q: [number, number]) => ({
+		gene,
+		chrom: 'chr1',
+		'loc.start': start,
+		'loc.end': start + 10,
+		'q.nsubj.loss': q,
+		'group0.nsubj.loss': n[0],
+		'group1.nsubj.loss': n[1],
+		'group0.q.loss': grin2Q[0],
+		'group1.q.loss': grin2Q[1]
+	})
+	const points = comparisonPoints(
+		[
+			gene('A', 100, [10, 30], 0.001, [1, 0.5]), // 10% and 60%: the lead of the event, not significant within the case
+			gene('B', 300, [10, 20], 0.04, [1, 0.01]), // 10% and 40%: of the same event
+			gene('C', 500, [50, 5], 0.01, [0.001, 1]), // 50% and 10%: the other direction, an event of its own
+			gene('D', 700, [20, 10], 0.9, [1, 1]), // the same frequency
+			gene('E', 900, [1, 0], null, [1, 1]), // not tested
+			gene('F', 950, [0, 0], null, [1, 1]), // no lesion: not compared
+			gene('G', 20_000_000, [10, 25], 0.01, [1, 0.01]) // as A and B, but far from them: another event
+		],
+		{ loss: [100, 50] },
+		0.05,
+		{ loss: 'blue' }
+	)
+	const by = Object.fromEntries(points.map(p => [p.gene, p]))
+	test.deepEqual(
+		points.map(p => p.gene),
+		['D', 'E', 'A', 'B', 'C', 'G'],
+		'a gene without a lesion has no dot, and the dots that are not significant come first'
+	)
+	test.deepEqual(
+		['A', 'C', 'D'].map(g => by[g].y),
+		[50, -40, 0],
+		'y is the difference in the percentage of subjects, the case minus the reference'
+	)
+	test.deepEqual(
+		['A', 'D', 'E'].map(g => by[g].color == 'blue'),
+		[true, false, false],
+		'only a significant dot has the color of its lesion type'
+	)
+	test.deepEqual(
+		by.A.event,
+		{ genes: 2, start: 100, end: 310, within: false },
+		'the largest difference leads the event of its chromosome, type and direction'
+	)
+	test.notOk(by.B.event, 'the other dots of an event do not')
+	test.equal(by.G.event.genes, 1, 'a dot beyond a long gap is of another event')
+	test.deepEqual(
+		by.C.event,
+		{ genes: 1, start: 500, end: 510, within: true },
+		'the other direction is another event, with the GRIN2 q-value of the reference'
+	)
 	test.end()
 })

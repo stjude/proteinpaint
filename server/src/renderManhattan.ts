@@ -53,7 +53,7 @@ function finiteAtLeast(value: number, min: number, name: string): number {
 // Default lesion-type colors, derived from the shared dt2lesion source of truth so every
 // GRIN2 data type (mutation/loss/gain/fusion/sv/itd, and any future dt) is covered without a
 // parallel hardcoded list here. Overridable per-request via `lesionTypeColors`.
-const DEFAULT_COLORS: Record<string, string> = Object.fromEntries(
+export const DEFAULT_COLORS: Record<string, string> = Object.fromEntries(
 	Object.values(dt2lesion).flatMap((d: any) => d.lesionTypes.map((lt: any) => [lt.lesionType, lt.color]))
 )
 const DEFAULT_FALLBACK_COLOR = '#888888'

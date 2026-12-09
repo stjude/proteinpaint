@@ -231,7 +231,7 @@ type Assay = Omit<DataAvailabilityAssay, 'count'> & { yesSamples: Set<number | s
 
 /** the kinds of mutation data that the dataset tells the assayed samples of (ds.assayAvailability.byDt), one
  *  per data type and origin; the assayed samples of an origin are those of all its sample types */
-function getAssays(ds: any): Assay[] {
+export function getAssays(ds: any): Assay[] {
 	const byDt = ds.assayAvailability?.byDt
 	if (!byDt) return []
 	const assays: Assay[] = []
