@@ -118,4 +118,20 @@ export async function mayLaunchGdcPlotFromUrlparam(urlp, arg) {
 		_.init(p, arg.holder, arg.genomes)
 		return true
 	}
+	if (urlp.has('gdcgeneexpclustering')) {
+		/* for local testing, not used in gdc portal. urlmap() lower-cases the keys, so the url can spell them as
+		?gdcGeneExpClustering=1&maxGenes=5&filter0={...}
+		same launch as runpp({launchGdcHierCluster:true}): the top variably expressed genes of the filter0
+		cohort, up to maxGenes, are loaded and clustered */
+		const _ = await import('./geneExpClustering.js')
+		const p: any = {
+			debug: arg.debugmode,
+			// init() looks up .sja_root_holder inside its arg.holder; here arg.holder is the root holder itself
+			holder: arg.holder.node().parentNode
+		}
+		if (urlp.has('filter0')) p.filter0 = urlp.get('filter0')
+		if (urlp.has('maxgenes')) p.settings = { hierCluster: { maxGenes: urlp.get('maxgenes') } }
+		await _.init(p, arg.holder, arg.genomes)
+		return true
+	}
 }
