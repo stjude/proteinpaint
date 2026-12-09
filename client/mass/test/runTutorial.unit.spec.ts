@@ -2,6 +2,7 @@ import tape from 'tape'
 import { select } from 'd3-selection'
 import type { Tutorial } from '#types'
 import { runTutorial } from '../tutorial/runTutorial.ts'
+import { appInit } from '../../rx/test/testInit.ts'
 
 /* Tests
 
@@ -11,8 +12,12 @@ import { runTutorial } from '../tutorial/runTutorial.ts'
 	a highlight target that appears after the step starts is found
 	a missing or hidden highlight target ends the tour with an error
 	a step type without a handler ends the tour with an error
+	dispatch steps: run a copy of the action, the plot that plot_create makes gets later plot_ actions without an id
+	dispatch steps: errors for no app, no plot to edit, and a plot_create that makes no plot
+	waitFor steps: a target or a plot of a chartType that appears later, a timeout, no condition
 
-These use the real driver.js, so a test looks for the popover that it draws.
+These use the real driver.js, so a test looks for the popover that it draws. The steps that need the mass app get
+the test app of the rx tests (rx/test/testInit.ts), which has stand-ins for plot_create and plot_edit.
 */
 
 /**************
@@ -37,6 +42,11 @@ async function until<T>(fn: () => T, what: string, timeoutMs = 2000): Promise<No
 		if (Date.now() - start > timeoutMs) throw new Error(`timed out waiting for ${what}`)
 		await new Promise(r => setTimeout(r, 20))
 	}
+}
+
+/** the test app of the rx tests, with no plots */
+function getApp() {
+	return appInit({ state: {} })
 }
 
 const popoverTitle = () => document.querySelector('.driver-popover-title')?.textContent
@@ -165,12 +175,130 @@ tape('a step type without a handler ends the tour with an error', async test => 
 	test.timeoutAfter(5000)
 	const result = await runTutorial({
 		title: 't',
-		steps: [{ type: 'waitFor', target: 'a' }]
+		steps: [{ type: 'bogus' } as any]
 	})
 	test.deepEqual(
 		result,
-		{ status: 'error', stepIndex: 0, message: "unsupported tutorial step type 'waitFor'" },
+		{ status: 'error', stepIndex: 0, message: "unsupported tutorial step type 'bogus'" },
 		'Should end with an error that names the step type and index'
+	)
+	test.end()
+})
+
+tape('dispatch steps run a copy of the action, and later plot_ actions get the id of the plot', async test => {
+	test.timeoutAfter(5000)
+	const app = await getApp()
+	const createAction = { type: 'plot_create', config: { chartType: 'summary' } }
+	const tutorial: Tutorial = {
+		title: 't',
+		steps: [
+			{ type: 'dispatch', action: { type: 'app_refresh', state: { appWait: 7 } } },
+			{ type: 'dispatch', action: createAction },
+			{ type: 'dispatch', action: { type: 'plot_edit', config: { settings: { size: 2 } } } },
+			// an id that is given is kept, so this edits no plot of the tour
+			{ type: 'dispatch', action: { type: 'plot_edit', id: 'other', config: { settings: { size: 99 } } } }
+		]
+	}
+
+	const result = await runTutorial(tutorial, { app })
+
+	test.deepEqual(result, { status: 'done' }, 'Should end with status done')
+	const state = app.getState()
+	test.equal(state.appWait, 7, 'Should dispatch the first action')
+	test.deepEqual(
+		state.plots,
+		[{ id: 'plot_1', chartType: 'summary', settings: { size: 2 } }],
+		'Should create the plot, and edit it by the id that the edit action did not have'
+	)
+	test.false('id' in createAction, 'Should not change the action in the tour config')
+	test.end()
+})
+
+tape('dispatch steps end the tour with an error when they cannot run', async test => {
+	test.timeoutAfter(5000)
+	const noApp = await runTutorial({ title: 't', steps: [{ type: 'dispatch', action: { type: 'tab_set' } }] })
+	test.equal(noApp.status == 'error' && noApp.message.includes('needs the app'), true, 'Should need the app')
+
+	const app = await getApp()
+	const noPlot = await runTutorial(
+		{ title: 't', steps: [{ type: 'dispatch', action: { type: 'plot_edit', config: {} } }] },
+		{ app }
+	)
+	test.equal(
+		noPlot.status == 'error' && noPlot.message.includes('no earlier step made or found a plot'),
+		true,
+		'Should not edit a plot when there is none for the tour'
+	)
+
+	// the app does not reject a dispatch that fails, such as for a chart type it cannot create, so this one just does nothing
+	const none: any = { getState: () => ({ plots: [] }), dispatch: async () => {} }
+	const noCreate = await runTutorial(
+		{ title: 't', steps: [{ type: 'dispatch', action: { type: 'plot_create', config: { chartType: 'x' } } }] },
+		{ app: none }
+	)
+	test.equal(
+		noCreate.status == 'error' && noCreate.message.includes('did not create a plot'),
+		true,
+		'Should end with an error when plot_create makes no plot'
+	)
+	test.end()
+})
+
+tape('waitFor steps wait for a target and for a plot of a chartType', async test => {
+	test.timeoutAfter(5000)
+	const holder = getHolder()
+	const app = await getApp()
+	const result = runTutorial(
+		{
+			title: 't',
+			steps: [
+				{ type: 'waitFor', target: 'later' },
+				{ type: 'waitFor', chartType: 'summary' },
+				{ type: 'dispatch', action: { type: 'plot_edit', config: { settings: { size: 3 } } } }
+			]
+		},
+		{ app }
+	)
+	// like the user opening a menu and then picking a term
+	setTimeout(() => addTargets(holder, 'later'), 150)
+	setTimeout(() => app.dispatch({ type: 'plot_create', config: { chartType: 'summary' } }), 400)
+
+	test.deepEqual(await result, { status: 'done' }, 'Should continue once the target and the plot are there')
+	test.deepEqual(
+		app.getState().plots,
+		[{ id: 'plot_1', chartType: 'summary', settings: { size: 3 } }],
+		'Should make the plot that the user created the plot of the tour'
+	)
+	if (test['_ok']) holder.remove()
+	test.end()
+})
+
+tape('waitFor steps end the tour with an error on a timeout or without a condition', async test => {
+	test.timeoutAfter(5000)
+	const app = await getApp()
+
+	const target = await runTutorial({ title: 't', steps: [{ type: 'waitFor', target: 'never', timeoutMs: 100 }] })
+	test.equal(
+		target.status == 'error' && target.message.includes('data-tutorial="never" did not appear within 100 ms'),
+		true,
+		'Should name the target and the time it waited'
+	)
+
+	const plot = await runTutorial(
+		{ title: 't', steps: [{ type: 'waitFor', chartType: 'summary', timeoutMs: 100 }] },
+		{ app }
+	)
+	test.equal(
+		plot.status == 'error' && plot.message.includes("chartType 'summary' did not appear"),
+		true,
+		'Should name the chartType'
+	)
+
+	const none = await runTutorial({ title: 't', steps: [{ type: 'waitFor' }] })
+	test.equal(
+		none.status == 'error' && none.message.includes('needs a target or a chartType'),
+		true,
+		'Should need a condition'
 	)
 	test.end()
 })

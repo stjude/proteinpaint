@@ -3237,17 +3237,19 @@ export type TutorialStep =
 			advanceOn?: 'next' | 'click'
 	  }
 	| {
-			/** runs an app action (e.g. tab_set, plot_create) on behalf of the user */
+			/** runs an app action (e.g. tab_set, plot_create) on behalf of the user. The plot that the tour made
+			 * with plot_create, or found with waitFor.chartType, is the tour's plot: a plot_ action that has no
+			 * id, such as plot_edit to change a setting, applies to it */
 			type: 'dispatch'
 			action: { type: string; [key: string]: any }
 	  }
 	| {
-			/** pauses the tour until the condition holds. gives up after timeoutMs (default 5000) and
-			 * ends the tour with a message */
+			/** pauses the tour until all the given conditions hold. gives up after timeoutMs (default 5000)
+			 * and ends the tour with a message. Needs at least one condition */
 			type: 'waitFor'
-			/** an element with this data-tutorial value exists */
+			/** a visible element with this data-tutorial value exists */
 			target?: string
-			/** a plot of this chartType has rendered */
+			/** a plot of this chartType exists, such as one that the user created. It becomes the tour's plot */
 			chartType?: string
 			timeoutMs?: number
 	  }
