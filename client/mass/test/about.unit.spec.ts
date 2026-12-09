@@ -541,7 +541,7 @@ tape('.initTutorials() - a click starts a tour, and a tour that fails shows a me
 		true,
 		'Should show a message when the tutorial fails'
 	)
-	test.true(msg.text().includes('data-tutorial="never-there"'), 'Should say why')
+	test.true(msg.text().includes('data-testid="never-there"'), 'Should say why')
 
 	cards[0].click()
 	test.equal(
