@@ -474,6 +474,20 @@ tape('.initTutorials()', test => {
 		'Should render the section heading'
 	)
 
+	const section = mockAbout.subheader.select('[data-testid="sjpp-about-tutorials"]')
+	test.equal(
+		mockAbout.subheader.select('[data-testid="sjpp-about-section-title"]').node() &&
+			getComputedStyle(section.select('div').node() as Element).textAlign,
+		'left',
+		'Should left align the section heading'
+	)
+	test.equal(
+		getComputedStyle(mockAbout.subheader.select('[data-testid="sjpp-about-tutorial-cards"]').node() as Element)
+			.justifyContent,
+		'flex-start',
+		'Should left align the cards'
+	)
+
 	const none = getHolder() as any
 	getAbout({ holder: none, aboutOverrides: { tutorials: { items: [{ title: 'x', steps: [] }] } } }).initTutorials()
 	test.equal(

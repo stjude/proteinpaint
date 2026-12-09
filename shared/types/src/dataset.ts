@@ -3203,11 +3203,11 @@ export type MassNavAboutTabEntry = MassNavTabEntry & {
 		/** optional heading and text above the tours */
 		title?: string
 		description?: string
-		items: Tutorial[]
+		items: TutorialEntry[]
 	}
 }
 
-export type Tutorial = {
+export type TutorialEntry = {
 	/** string or html shown as the title of the tour's card */
 	title: string
 	/** optional secondary text shown under the title on the card */

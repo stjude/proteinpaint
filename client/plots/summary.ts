@@ -56,6 +56,8 @@ class SummaryPlot extends PlotBase implements RxComponent {
 
 	getDom(opts) {
 		const holder = opts.holder
+		// like mass/plot.js does for the other plots of the mass ui, so that tests and tutorials can find the sandbox
+		holder.app_div.attr('data-testid', 'sjpp-massplot-sandbox-summary')
 		holder.header.style('padding', 0)
 
 		const paneTitleDiv = holder.header

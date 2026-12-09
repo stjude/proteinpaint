@@ -1,4 +1,4 @@
-import type { Tutorial, TutorialStep } from '#types'
+import type { TutorialEntry, TutorialStep } from '#types'
 import type { AppApi } from '#rx'
 import { createTourDriver, type TourDriver } from './tourDriver.ts'
 
@@ -36,7 +36,7 @@ type StepHandler<T extends TutorialStep> = (step: T, ctx: StepCtx) => Promise<St
 const defaultTargetTimeoutMs = 3000
 const defaultWaitForTimeoutMs = 5000
 
-export async function runTutorial(tutorial: Tutorial, opts: RunOpts = {}): Promise<TutorialResult> {
+export async function runTutorial(tutorial: TutorialEntry, opts: RunOpts = {}): Promise<TutorialResult> {
 	const ctx: Omit<StepCtx, 'driver' | 'isLast'> = {
 		app: opts.app,
 		targetTimeoutMs: opts.targetTimeoutMs ?? defaultTargetTimeoutMs
