@@ -153,7 +153,7 @@ tape('a variable made from groups is defined by their filters', test => {
 			test.equal(confirms, 0, 'should not report an overlap for two groups that share no sample')
 
 			// the menu of the variable shows the size of each group, and is drawn to its last option
-			groups.showGroupsMenu({ target: document.body }, tw, () => {})
+			const drawn = groups.showGroupsMenu({ target: document.body }, tw, () => {})
 			const menu = groups.tip.d.node()
 			test.deepEqual(
 				[...menu.querySelectorAll('[data-testid="sjpp-groups-menu"] tr')].map(tr => /\d+ samples/.test(tr.textContent)),
@@ -164,8 +164,26 @@ tape('a variable made from groups is defined by their filters', test => {
 				menu.querySelector('[data-testid="sjpp-delete-variable"]'),
 				'should draw the menu of the variable to its last option'
 			)
+			// until the counts arrive, the menu shows Loading... in place of the options, some of which the counts decide
+			const options = () => menu.querySelectorAll('[data-testid="sjpp-group-menu-options"] .sja_menuoption')
+			test.equal(
+				menu.querySelector('[data-testid="sjpp-group-data-loading"]')?.textContent,
+				'Loading...',
+				'should show Loading... until the counts arrive'
+			)
+			test.equal(options().length, 0, 'should draw no option before the counts, so that none is removed after them')
+			await drawn
+			test.notOk(
+				menu.querySelector('[data-testid="sjpp-group-data-loading"]'),
+				'should remove Loading... once the counts arrive'
+			)
+			test.equal(
+				options()[0]?.getAttribute('data-testid'),
+				'sjpp-summarize-option',
+				'should draw the options once the counts arrive'
+			)
 			// then how many samples of each group have each kind of data
-			const row = await detectOne({ elem: menu, selector: '[data-testid="sjpp-group-data-geneExpression"]' })
+			const row = menu.querySelector('[data-testid="sjpp-group-data-geneExpression"]')
 			test.ok(
 				[...row.querySelectorAll('td')].slice(1).every(td => Number(td.textContent) > 0),
 				'should show the samples of each group with gene expression data in the menu of the variable'
@@ -252,9 +270,12 @@ tape('a variable made from groups is defined by their filters', test => {
 				{ ...male, filter: filterJoin([male.filter, groups.state.termfilter.filter]) },
 				{ ...none, filter: filterJoin([none.filter, groups.state.termfilter.filter]) }
 			])
-			groups.showGroupsMenu({ target: document.body }, twNone, () => {})
+			await groups.showGroupsMenu({ target: document.body }, twNone, () => {})
 			const menu2 = groups.tip.d.node()
-			await detectOne({ elem: menu2, selector: '[data-testid="sjpp-group-data-geneExpression"]' })
+			test.ok(
+				menu2.querySelector('[data-testid="sjpp-group-data-geneExpression"]'),
+				'should list a kind of data that one group has'
+			)
 			test.notOk(
 				menu2.querySelector('[data-testid="sjpp-da-option"]'),
 				'should not offer differential expression when a group has no samples with data'

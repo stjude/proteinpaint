@@ -407,6 +407,15 @@ async function validate_junction_cluster(ds: any, junctionQ: any) {
 	const samples = await getH5samples(q.file, 'samples')
 	q.allSampleSet = new Set(samples)
 	console.log(q.allSampleSet.size, `junction cluster samples from ${ds.label}`)
+	/* a sample of the h5 that the dataset does not know is in no sample group, so it is never analyzed, and with
+	only such samples differential splicing is not offered. Not an error, as the rest are analyzed */
+	const tq = ds.cohort?.termdb?.q
+	const unknown = tq?.sampleName2id ? samples.filter(n => tq.sampleName2id(n) === undefined) : []
+	if (unknown.length)
+		console.log(
+			`WARNING: ${unknown.length} of ${samples.length} junction cluster samples are not samples of ${ds.label}, ` +
+				`e.g. ${unknown[0]}: they are left out of differential splicing`
+		)
 }
 
 export async function getJunctionData(

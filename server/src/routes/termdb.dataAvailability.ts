@@ -51,10 +51,12 @@ request may not read is left out of every group.
 /** the label of each kind of data, which the client shows */
 const dataTypeLabels: { [dataType in DataAvailabilityType]: string } = {
 	geneExpression: termType2label(TermTypes.GENE_EXPRESSION),
-	rnaseqGeneCount: 'RNA-seq gene counts',
-	isoformExpressionCount: 'RNA-seq isoform counts',
+	/* the data that only a differential analysis reads, named by that analysis, which is what a user knows it by:
+	the counts of genes and of transcripts, and the intron clusters of splicing (queries.junction.cluster) */
+	rnaseqGeneCount: 'Differential Gene Expression',
+	isoformExpressionCount: 'Differential Isoform Expression',
 	dnaMethylation: termType2label(TermTypes.DNA_METHYLATION),
-	junction: termType2label(TermTypes.JUNCTION),
+	junction: 'Differential Splicing',
 	ligandReceptor: termType2label(TermTypes.LIGAND_RECEPTOR),
 	NIdata: 'Brain imaging',
 	longitudinal: 'Longitudinal data'

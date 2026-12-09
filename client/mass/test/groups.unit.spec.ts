@@ -791,7 +791,7 @@ tape('groups renderPreAnalysisData() by data type', test => {
 
 tape('groups getDiffAnalyses()', test => {
 	const analyses = (queries?: any) =>
-		getDiffAnalyses({ app: { vocabApi: { termdbConfig: { queries } } } }).map((a: any) => [a.dataType, a.testid])
+		getDiffAnalyses({ app: { vocabApi: { termdbConfig: { queries } } } }).map((a: any) => a.dataType)
 	test.deepEqual(analyses(), [], 'no analysis for a dataset without queries')
 	test.deepEqual(
 		analyses({
@@ -801,13 +801,7 @@ tape('groups getDiffAnalyses()', test => {
 			junction: { cluster: {} },
 			singleCell: { LR: { featureTypes: ['pathway'] } }
 		}),
-		[
-			['rnaseqGeneCount', 'sjpp-da-option'],
-			['isoformExpressionCount', 'sjpp-da-isoform-option'],
-			['dnaMethylation', 'sjpp-da-dnaMeth-option'],
-			['junction', 'sjpp-da-splicing-option'],
-			['ligandReceptor', 'sjpp-da-ligandReceptor-option']
-		],
+		['rnaseqGeneCount', 'isoformExpressionCount', 'dnaMethylation', 'junction', 'ligandReceptor'],
 		'the analyses of the data that the dataset has, each with the data type of its counts'
 	)
 	test.deepEqual(
