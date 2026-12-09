@@ -478,7 +478,7 @@ tape('renderCategoricalTable()', test => {
 	)
 	const dots = getNodes(holder, 'dot')
 	test.equal(dots[0].style.background, 'rgb(255, 127, 14)', 'Should fill the dot of a term of a shown category')
-	test.equal(dots[2].style.background, 'transparent', 'Should not fill the dot of a term of another category')
+	test.equal(dots[2].style.backgroundColor, 'transparent', 'Should not fill the dot of a term of another category')
 	if (test['_ok']) holder.remove()
 	test.end()
 })
