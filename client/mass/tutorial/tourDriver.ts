@@ -15,6 +15,8 @@ export type TourPopoverOpts = {
 	text: string
 	/** whether to show the next button. false for a step where the user must click the highlighted element */
 	showNext?: boolean
+	/** true for the last step, whose next button reads 'Done' */
+	isLast?: boolean
 	/** called when the user clicks the next button */
 	onNext: () => void
 	/** called when the user closes the tour with the close button, Escape or by clicking outside */
@@ -52,6 +54,7 @@ export async function createTourDriver(): Promise<TourDriver> {
 					title: opts.title,
 					description: opts.text,
 					showButtons: opts.showNext === false ? ['close'] : ['next', 'close'],
+					nextBtnText: opts.isLast ? 'Done' : 'Next',
 					onNextClick: () => opts.onNext()
 				}
 			})
