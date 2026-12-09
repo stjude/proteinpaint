@@ -43,6 +43,17 @@ export type MethylationLocusBin = {
 	qWithin?: number
 }
 
+/** A reference methylation profile from outside the cohort, e.g. sorted normal plasma cells: one mean-beta curve
+across the same bins, drawn beside the cohort's group means. Configured on queries.dnaMethylation.referenceProfiles */
+export type MethylationLocusReference = {
+	name: string
+	color: string
+	/** per bin, aligned with bins[]: the mean of the profile's bigWig values over the bin, null where it has none */
+	values: (number | null)[]
+	/** how many bigWig files were averaged, e.g. donors of a reference cohort */
+	nFiles: number
+}
+
 /** A sample of the locus */
 export type MethylationLocusSample = {
 	name: string
@@ -89,6 +100,8 @@ export type MethylationLocusResponse =
 			samples: MethylationLocusSample[]
 			/** the requested groups that have samples here, in request order; with two, the difference is the second minus the first */
 			groups?: string[]
+			/** reference profiles the dataset configures, when any could be read */
+			references?: MethylationLocusReference[]
 			bins: MethylationLocusBin[]
 	  }
 	| { error: string }

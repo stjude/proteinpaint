@@ -4,7 +4,8 @@ import type {
 	MethylationLocusRequest,
 	MethylationLocusResponse,
 	MethylationLocusBin,
-	MethylationLocusSample
+	MethylationLocusSample,
+	MethylationLocusReference
 } from '#types'
 import { getData } from '#src/termdb.matrix.js'
 import { authApi } from '#src/auth.js'
@@ -17,6 +18,9 @@ import { chiSquareLogSf, logBH } from '#src/utils/pValues.ts'
 import { getStdDev } from './termdb.descrstats.ts'
 import { hasDnaMethylationDs } from '#src/diffMeth/elementQuery.ts'
 import { genomes } from '#src/initGenomesDs.js'
+import { readBigwigBins } from '#src/bigwig.ts'
+import serverconfig from '#src/serverconfig.js'
+import path from 'path'
 
 /* Per-sample CpG methylation along one gene, next to that gene's expression in the same samples.
 
@@ -174,7 +178,8 @@ async function getLocus(q: MethylationLocusRequest, ds: any, genome: any): Promi
 		bins = []
 	}
 
-	if (!q.gene) return { region, samples, ...groupsOf(q), bins }
+	const references = await referenceProfiles(ds, region, bins)
+	if (!q.gene) return { region, samples, ...groupsOf(q), ...references, bins }
 	const withValue = samples as { value: number; group?: string }[]
 
 	for (const [i, r] of (await correlateBins(bins, withValue, () => true)).entries()) {
@@ -205,8 +210,81 @@ async function getLocus(q: MethylationLocusRequest, ds: any, genome: any): Promi
 			: {}),
 		samples,
 		...groupsOf(q),
+		...references,
 		bins
 	}
+}
+
+/* Reference methylation profiles from outside the cohort, e.g. sorted normal plasma cells, as one mean-beta curve
+each across the same bins. Configured on queries.dnaMethylation.referenceProfiles as
+[{ name, color, files: [bigWig paths under tpmasterdir] }]; several files of a profile are its donors and are
+averaged. A bin's value is the mean of the bigWig over the bin's own span, which for a per-CpG methylation bigWig is
+the mean beta of the CpGs in it, the same quantity the cohort's bin carries.
+
+A profile that cannot be read at all is left out rather than failing the request: a reference is context, and the
+locus view is still worth drawing without it. */
+export async function referenceProfiles(
+	ds: any,
+	region: { chr: string; start: number; stop: number },
+	bins: MethylationLocusBin[]
+): Promise<{ references?: MethylationLocusReference[] }> {
+	const configured = ds?.queries?.dnaMethylation?.referenceProfiles
+	if (!Array.isArray(configured) || !configured.length || !bins.length) return {}
+	const out: MethylationLocusReference[] = []
+	for (const p of configured) {
+		const files: string[] = Array.isArray(p.files) ? p.files : p.file ? [p.file] : []
+		if (!p.name || !files.length) continue
+		// one row per file, one column per bin; a file that cannot be read drops out of the mean
+		const rows: (number | null)[][] = []
+		for (const f of files) {
+			try {
+				rows.push(await binMeans(path.join(serverconfig.tpmasterdir, f), region.chr, bins))
+			} catch (e: any) {
+				console.log(`methylationLocus reference "${p.name}": ${f}: ${e?.message || e}`)
+			}
+		}
+		if (!rows.length) continue
+		out.push({
+			name: p.name,
+			color: p.color || '#999',
+			values: meanAcrossFiles(rows, bins.length),
+			nFiles: rows.length
+		})
+	}
+	return out.length ? { references: out } : {}
+}
+
+/* One value per bin: the mean across the profile's files, over the files that have a value there. A bin no file
+covers is null rather than 0, so that the line breaks instead of dropping to the floor. */
+export function meanAcrossFiles(rows: (number | null)[][], nBins: number): (number | null)[] {
+	const out: (number | null)[] = []
+	for (let i = 0; i < nBins; i++) {
+		let sum = 0,
+			n = 0
+		for (const r of rows) {
+			const v = r[i]
+			if (v === null || v === undefined || !Number.isFinite(v)) continue
+			sum += v
+			n++
+		}
+		out.push(n ? sum / n : null)
+	}
+	return out
+}
+
+/* The mean of a bigWig over each bin's own span. The bins are not contiguous -- each runs from its first CpG to its
+last -- so each is read on its own rather than as a uniform grid over the region, which would average the gaps
+between them in. */
+async function binMeans(file: string, chr: string, bins: MethylationLocusBin[]): Promise<(number | null)[]> {
+	return await Promise.all(
+		bins.map(async b => {
+			// a bin of one CpG has start == stop; readBigwigBins needs end > start
+			const stop = b.stop > b.start ? b.stop : b.start + 1
+			const r = await readBigwigBins(file, chr, b.start, stop, 1)
+			const v = r?.[0]
+			return v === undefined || v === null || !Number.isFinite(v) ? null : v
+		})
+	)
 }
 
 /* Sets samples[].annotation, the value of q.annotationTw, e.g. a breakpoint class: read with the request's filters, so

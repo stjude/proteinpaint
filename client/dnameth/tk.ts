@@ -371,10 +371,16 @@ function render(tk: any, block: any): number {
 	patient. */
 	const stats: LocusHeatmapStat[] = []
 	const means = series.map(sr => bins.map(b => seriesMean(b, sr)))
+	/* reference profiles from outside the cohort (e.g. sorted normal plasma cells), dashed so that they read as
+	context rather than as a group of these samples */
+	const references = data.references || []
 	stats.push({
 		label: 'Mean β',
 		domain: [0, 1],
-		lines: series.map((sr, k) => ({ color: sr.color, values: means[k] })),
+		lines: [
+			...series.map((sr, k) => ({ color: sr.color, values: means[k] })),
+			...references.map(r => ({ color: r.color, values: r.values, dash: true }))
+		],
 		...(twoGroups ? { fill: { values: [means[0], means[1]], colors: [HYPO_COLOR, HYPER_COLOR] } } : {})
 	})
 	if (hasGene) {
@@ -529,6 +535,10 @@ function render(tk: any, block: any): number {
 				const m = seriesMean(b, sr)
 				table.addRow(`Mean β, ${sr.label}`, m === null ? 'no data' : round(m))
 			}
+			for (const r of data.references || []) {
+				const v = r.values[col]
+				table.addRow(`Mean β, ${r.name}`, v === null || v === undefined ? 'no data' : round(v))
+			}
 			if (twoGroups) {
 				const d = diff(b, series)
 				table.addRow('Δβ', d === null ? 'no data' : round(d))
@@ -549,7 +559,7 @@ function render(tk: any, block: any): number {
 			launchViolin(tk, region.chr, bins[col])
 		}
 	})
-	renderLegend(tk, data, series, isoforms, usage, annotation)
+	renderLegend(tk, block, data, series, isoforms, usage, annotation)
 	return height
 }
 
@@ -792,6 +802,7 @@ function diff(bin: MethylationLocusBin, series: Series[]): number | null {
 
 function renderLegend(
 	tk: any,
+	block: any,
 	data: LocusData,
 	series: Series[],
 	isoforms?: ReturnType<typeof isoformParts>,
@@ -800,7 +811,16 @@ function renderLegend(
 ) {
 	if (!tk.legendTd) return
 	tk.legendTd.selectAll('*').remove()
-	const div = tk.legendTd.append('div').style('font-size', '.8em').style('padding', '5px')
+	/* the legend sits in a table cell, which sizes to its content, and inherits white-space: nowrap, so a long row
+	(several reference profiles) ran off the page instead of wrapping and the last items were never seen. Both are
+	needed: a cap at the width the track is drawn at, and normal white-space so the row may break. Each item sets
+	its own nowrap, so breaks fall between items, never inside a label. */
+	const div = tk.legendTd
+		.append('div')
+		.style('font-size', '.8em')
+		.style('padding', '5px')
+		.style('max-width', block.width + 'px')
+		.style('white-space', 'normal')
 	const item = (swatch: string, text: string) => {
 		const s = div.append('span').style('margin-right', '15px').style('white-space', 'nowrap')
 		s.append('span').attr('style', `display:inline-block;vertical-align:middle;margin-right:4px;${swatch}`)
@@ -810,6 +830,11 @@ function renderLegend(
 	item(`width:80px;height:12px;background:linear-gradient(to right,${stops})`, 'β 0 to 1')
 	item(`width:12px;height:12px;background:${missingColor}`, 'too few reads')
 	for (const s of series) item(`width:16px;height:2px;background:${s.color}`, `mean β, ${s.label}`)
+	for (const r of data.references || [])
+		item(
+			`width:16px;height:0;border-top:2px dashed ${r.color}`,
+			`${r.name}${r.nFiles > 1 ? ` (${r.nFiles} samples)` : ''}`
+		)
 	if (data.groups?.length == 2) {
 		item(`width:12px;height:12px;background:${HYPER_COLOR};opacity:.35`, `${data.groups[1]} higher`)
 		item(`width:12px;height:12px;background:${HYPO_COLOR};opacity:.35`, `${data.groups[1]} lower`)

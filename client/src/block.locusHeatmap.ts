@@ -24,8 +24,9 @@ export type LocusHeatmapStat = {
 	domain: [number, number]
 	/** a bar per column, from 0 or from the bottom of a domain above 0; null for none */
 	bars?: ({ v: number; color: string; opacity?: number } | null)[]
-	/** lines across the columns, e.g. the mean of a group of rows */
-	lines?: { color: string; values: (number | null)[] }[]
+	/** lines across the columns, e.g. the mean of a group of rows; dash sets them apart from the rest, e.g. a
+	 * reference profile from outside the cohort */
+	lines?: { color: string; values: (number | null)[]; dash?: boolean }[]
 	/** the gap between two series of values shaded in each column, colors[1] where the second is higher, else colors[0],
 	 * e.g. between the means of two groups */
 	fill?: { values: [(number | null)[], (number | null)[]]; colors: [string, string] }
@@ -204,7 +205,12 @@ export function renderLocusHeatmap(tk: any, block: any, data: LocusHeatmapData):
 				else d += `${pen}${(i + 0.5) * cw},${sy(v)}`
 				pen = 'L'
 			})
-			g.append('path').attr('d', d).attr('fill', 'none').attr('stroke', l.color).attr('stroke-width', 1.5)
+			g.append('path')
+				.attr('d', d)
+				.attr('fill', 'none')
+				.attr('stroke', l.color)
+				.attr('stroke-width', 1.5)
+				.attr('stroke-dasharray', l.dash ? '4,2' : null)
 		}
 		leftLabel(
 			k * (statRowHeight + statGap) + statRowHeight / 2 + (k ? 0 : 6),
