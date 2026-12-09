@@ -129,6 +129,9 @@ async function getBrainImage(query: BrainImagingRequest, genomes: any, plane: st
 		/* mirror mode: per divide-by category, the number of samples that are not lateralized. they are
 		left out, or with includeNonLateralized rendered as they are */
 		const notLateralizedNum: { [key: string]: number } = {}
+		/* the number of samples that mirror mode allows to be drawn, before the legend filter is applied: the
+		lateralized ones, or all with includeNonLateralized. not counted outside mirror mode */
+		let mirrorEligibleNum = 0
 		const uniqueOverlayTwCats = new Set()
 		for (const sampleName of selectedSampleNames) {
 			const sampleId = ds.cohort.termdb.q.sampleName2id(sampleName)
@@ -165,6 +168,7 @@ async function getBrainImage(query: BrainImagingRequest, genomes: any, plane: st
 				if (categories.length == 1) overlayCat = categories[0]
 				uniqueOverlayTwCats.add(overlayCategory)
 			}
+			if (side || query.includeNonLateralized) mirrorEligibleNum++
 			for (const divideCategory of divideCategories) {
 				if (!divideByCat[divideCategory]) divideByCat[divideCategory] = {}
 
@@ -189,16 +193,16 @@ async function getBrainImage(query: BrainImagingRequest, genomes: any, plane: st
 		if (!Object.keys(divideByCat).length) throw 'no selected samples have data for the divide-by or overlay term'
 
 		const k2c = getColors(uniqueOverlayTwCats.size)
-		let sampleNum = 0
 		for (const dcategory in divideByCat) {
 			for (const category in divideByCat[dcategory]) {
 				const overlayCat = divideByCat[dcategory][category]
-				sampleNum += overlayCat.samples.length
 				if (!overlayCat.color) overlayCat.color = category == 'default' ? 'red' : k2c(category)
 				overlayCat.color = getLayerColor(overlayCat.color)
 			}
 		}
-		if (mirrorCutoff != undefined && !sampleNum)
+		/* only when no selected tumor is lateralized. when the lateralized tumors are all in categories that are
+		hidden in the legend, no image is returned, and the legend is, so that the categories can be shown again */
+		if (mirrorCutoff != undefined && !mirrorEligibleNum)
 			throw `none of the selected tumors has at least ${mirrorCutoff}% of its voxels on one side`
 		const percentScale = !!query.percentScale
 		const largestGroupNum = setScaleMax(divideByCat, percentScale)
@@ -251,7 +255,8 @@ async function getBrainImage(query: BrainImagingRequest, genomes: any, plane: st
 		if (query.legendFilter) {
 			for (const cat of query.legendFilter) {
 				legend[cat] = {
-					...getLegendItem('white', largestGroupNum, percentScale),
+					// at least 1, for when no sample is drawn
+					...getLegendItem('white', largestGroupNum || 1, percentScale),
 					crossedOut: true
 				}
 			}

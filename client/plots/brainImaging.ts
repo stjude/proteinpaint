@@ -216,6 +216,7 @@ class BrainImaging extends PlotBase implements RxComponent {
 		if (!this.imagesData) return
 		const planes = Object.values(this.imagesData)
 		const categories = Object.keys(planes[0].dataUrls)
+		if (!categories.length) return
 		// rows[category index][plane index]
 		const rows = await Promise.all(
 			categories.map(category => Promise.all(planes.map(plane => loadImage(plane.dataUrls[category].url))))
@@ -441,6 +442,20 @@ class BrainImaging extends PlotBase implements RxComponent {
 	renderImages(planes: ImgData[]) {
 		const body = this.dom.imagesBody
 		body.selectAll('*').remove()
+		/* no image when every sample that could be drawn is in a category hidden in the legend, such as the
+		lateralized tumors in mirror mode. the legend stays, to show the categories again */
+		if (!Object.keys(planes[0].dataUrls).length)
+			body
+				.append('tr')
+				.append('td')
+				.attr('colspan', planes.length)
+				.append('div')
+				.style('color', 'white')
+				.style('padding', '20px')
+				.style('white-space', 'nowrap')
+				.text(
+					'No tumor to draw in the categories that are shown. Click a crossed-out legend label to show its category.'
+				)
 		for (const category of Object.keys(planes[0].dataUrls)) {
 			const label = getRowLabel(category, planes[0].dataUrls[category], !!this.state.config.divideByTW)
 			if (label)
