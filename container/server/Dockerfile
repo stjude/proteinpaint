@@ -6,7 +6,7 @@ ARG VERSION=2.228.0
 # not ppserver, which already has an app installed, so that this build does not ship its app layer twice
 ARG BASE_IMAGE=ghcr.io/stjude/ppdepsruntime:$VERSION
 # the same as NODE_IMAGE in deps/Dockerfile, whose node install is in the base image
-ARG NODE_IMAGE=node:24.22.0-trixie-slim@sha256:7f486cabe892bff8fef04c0f7da8dba84a560be3e4e2740b7a86afc57ebec315
+ARG NODE_IMAGE=node:24.24.0-trixie-slim@sha256:dba4ec110a0d6a2f5c030319586a231e634325e344b80577e25f9cbf303aa6f7
 
 #########################
 # Server-only app install

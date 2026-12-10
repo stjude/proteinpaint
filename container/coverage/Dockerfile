@@ -1,6 +1,6 @@
 # the same as NODE_IMAGE in server/Dockerfile, used only to copy npm into this image
 ARG registry=docker.io/library
-ARG NODE_IMAGE=node:24.22.0-trixie-slim@sha256:7f486cabe892bff8fef04c0f7da8dba84a560be3e4e2740b7a86afc57ebec315
+ARG NODE_IMAGE=node:24.24.0-trixie-slim@sha256:dba4ec110a0d6a2f5c030319586a231e634325e344b80577e25f9cbf303aa6f7
 
 FROM ${registry}/${NODE_IMAGE} AS node
 
