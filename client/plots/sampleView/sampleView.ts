@@ -13,7 +13,7 @@ import { showSamplePicker } from './samplePicker.ts'
  * All available data of a sample, as a grid of tiles: the dictionary
  * plus one tile per tool (disco, driver alterations, term collections, methylation array, brain
  * imaging, swimmer, genome browser, single cell, whole slide images, ssGSEA, gene expression
- * , prebuilt scatter plots). The shown samples are a patient's related
+ * , RNA splicing, prebuilt scatter plots). The shown samples are a patient's related
  * samples (or the samples passed in config.samples); a switcher picks
  * the sample whose tiles are shown, while patient-level tiles (swimmer)
  * and the expanded dictionary cover all shown samples.

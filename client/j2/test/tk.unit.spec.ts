@@ -1,6 +1,7 @@
 import tape from 'tape'
+import { select } from 'd3-selection'
 import { setGroupTest, addJunctionPsi, psiJunctionsFromClusters, filterByPsi, getParameter } from '../tk'
-import { makeJunctionTerm } from '../render'
+import { makeJunctionTerm, setDiscRadius } from '../render'
 import { getTkName } from '../legend'
 
 /**
@@ -14,6 +15,8 @@ import { getTkName } from '../legend'
  *   - filterByPsi: removes the junctions with a PSI lower than the cutoff
  *   - getParameter: a track of one sample requests its junctions, without the group test and the sample heatmap
  *   - getTkName: a track of one sample is named by the sample, unless it has a name
+ *   - setDiscRadius: the discs of a track of one sample are sized by read count, those of the samples of the dataset
+ *     by sample count
  */
 
 tape('\n', test => {
@@ -194,5 +197,41 @@ tape('getTkName: a track of one sample', test => {
 	test.equal(getTkName({ dslabel: 'T', name: 'x' }), 'T', 'whatever its name')
 	test.equal(getTkName({ dslabel: 'T', sampleName: 'S1' }), 'S1', 'a track of one sample is named by the sample')
 	test.equal(getTkName({ dslabel: 'T', sampleName: 'S1', name: 'S1 RNA-seq' }), 'S1 RNA-seq', 'or by its own name')
+	test.end()
+})
+
+tape('setDiscRadius: the discs of a track of one sample are sized by read count', test => {
+	// in the page: the text of a sample count is measured there
+	const svg = select('body').append('svg')
+	const mg = svg.append('g')
+	// as the server gives the junctions of one sample: each of one sample, at its read count
+	const ofOneSample = () => [5, 20, 80].map(rc => ({ sampleCount: 1, medianReadCount: rc }))
+	{
+		const tk: any = { dslabel: 'T', sampleName: 'S1', data: ofOneSample() }
+		setDiscRadius(tk, mg)
+		const [r1, r2, r3] = tk.data.map(j => j.radius)
+		test.ok(r1 < r2 && r2 < r3, 'in a track of one sample, a junction with more reads has a larger disc')
+		test.equal(tk.maxradius, r3, 'and the largest radius of the track is that of the junction with the most reads')
+	}
+	{
+		const tk: any = { dslabel: 'T', data: ofOneSample() }
+		setDiscRadius(tk, mg)
+		const [r1, r2, r3] = tk.data.map(j => j.radius)
+		test.ok(
+			r1 == r2 && r2 == r3,
+			'in a track of the samples of the dataset, junctions of one sample have discs of one size, whatever their reads'
+		)
+	}
+	{
+		const data = [
+			{ sampleCount: 1, medianReadCount: 80 },
+			{ sampleCount: 30, medianReadCount: 5 }
+		]
+		const tk: any = { dslabel: 'T', data }
+		setDiscRadius(tk, mg)
+		test.ok(data[0]['radius'] < data[1]['radius'], 'and a junction of more samples has a larger disc')
+	}
+	test.equal(mg.selectAll('*').size(), 0, 'the text measured is not left in the page')
+	if (test['_ok']) svg.remove()
 	test.end()
 })

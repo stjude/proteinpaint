@@ -270,6 +270,7 @@ export function getSampleTools(termdbConfig: any): SampleTool[] {
 	const outliers = termdbConfig?.sampleView?.outliers
 	if (outliers?.ssGSEA) tools.push(getOutlierTool('ssGSEA', 'ssGSEA'))
 	if (outliers?.geneExpression) tools.push(getOutlierTool('geneExpression', 'Gene expression'))
+	if (q.junction) tools.push(getSplicingTool())
 	for (const plot of termdbConfig?.scatterplots || []) {
 		// per-sample plots (bySample) are named by their sample: added below as one tile for the chosen sample
 		if (termdbConfig.scatterplotsBySample) break
@@ -317,6 +318,57 @@ async function getGbConfig(sample: Sample) {
 		filter: getSampleFilter(sample.sampleId),
 		// the cohort methylation track, of the samples of the filter, does not start on after a gene search
 		noDefaultMethylationTrack: true
+	}
+}
+
+/** the sample's RNA splicing (queries.junction). The face is blank for now; expanded is the genome browser with the
+ * junction track of the sample as its only track, as a child plot of sample view. Left out when the sample has no
+ * junction data */
+function getSplicingTool(): SampleTool<object> {
+	return {
+		key: 'rnaSplicing',
+		title: 'RNA splicing',
+		scope: 'sample',
+		load: async ([sample], ctx) => ((await hasJunctions(sample, ctx)) ? {} : null),
+		renderFace: () => {},
+		// as a child plot keyed by the sample, each sample keeps its own browser
+		renderExpanded: (holder, _data, [sample], ctx) =>
+			ctx.mountChildPlot(holder, 'rnaSplicing:' + sample.sampleName, getSplicingGbConfig(sample))
+	}
+}
+
+/** whether the sample has junctions that the request may read. Asked as the junction track of the sample asks for
+ * its junctions (termdb/junctions with sampleName), at one base, as only whether it answers matters: the route
+ * reports a sample that is not in the junction file, or that the request may not read, as an error */
+async function hasJunctions(sample: Sample, ctx: ToolContext): Promise<boolean> {
+	const { chr, start } = ctx.termdbConfig.queries.defaultCoord
+	const body = {
+		genome: ctx.vocab.genome,
+		dslabel: ctx.vocab.dslabel,
+		sampleName: sample.sampleName,
+		rglst: [{ chr, start, stop: start + 1 }]
+	}
+	const data = await dofetch3('termdb/junctions', { body })
+	return !data.error
+}
+
+/** the config of the genome browser of the junctions of a sample: its junction track (client/j2 with sampleName)
+ * is the only track */
+function getSplicingGbConfig(sample: Sample) {
+	return {
+		chartType: 'genomeBrowser',
+		tracks: [{ type: 'j2', sampleName: sample.sampleName }],
+		/* without what the browser has of the samples of the dataset: the tracks of their mutations (svfusion: that of a
+		dataset without snvindel), junctions and methylation, the track table, the LD maps, and the sample type row and
+		the local filter that choose the samples */
+		snvindel: null,
+		svfusion: { shown: false },
+		junction: null,
+		trackLst: null,
+		ld: null,
+		noDefaultMethylationTrack: true,
+		hideSampleTypeSelect: true,
+		hidePlotFilter: true
 	}
 }
 

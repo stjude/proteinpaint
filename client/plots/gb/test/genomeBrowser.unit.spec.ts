@@ -264,7 +264,10 @@ tape('sample type row of the genome browser', test => {
 	const noData = draw(undefined, { sampleTypes: sampleTypeConfig.sampleTypes, queries: {} })
 	test.equal(noData.boxes.length, 0, 'should draw no row without query sample types')
 
-	if (test['_ok']) for (const d of [first, again, one, junctionOnly, noData]) d.sampleTypeDiv.remove()
+	const hidden = draw(undefined, sampleTypeConfig, { hideSampleTypeSelect: true })
+	test.equal(hidden.boxes.length, 0, 'should draw no row in a plot that hides it, e.g. a browser of one sample')
+
+	if (test['_ok']) for (const d of [first, again, one, junctionOnly, noData, hidden]) d.sampleTypeDiv.remove()
 	test.end()
 })
 
@@ -459,6 +462,67 @@ tape('junction tracks of the groups of an analysis are apart from the junction t
 	test.end()
 })
 
+tape('the junction track of one sample is apart from the junction track of the dataset', async test => {
+	const app = { dispatch() {} }
+	const vocabApi = { termdbConfig: { ...sampleTypeConfig, queries: { junction: {} } } }
+	const block = {
+		tklst: [] as any[],
+		block_addtk_template(tk) {
+			const t = { ...tk }
+			this.tklst.push(t)
+			return t
+		},
+		tk_load() {},
+		tk_remove(i) {
+			this.tklst.splice(i, 1)
+		}
+	}
+	const getView = (shown: boolean) =>
+		new View(
+			{
+				config: { junction: { shown }, tracks: [{ type: 'j2', sampleName: 'S1' }] },
+				vocab: { dslabel: 'ds' },
+				sampleTypes: [2]
+			},
+			block,
+			null,
+			{},
+			{ app, vocabApi },
+			{}
+		)
+	const names = () => block.tklst.map((t: any) => t.sampleName || t.dslabel)
+
+	const tklst = await getView(true).generateTracks()
+	test.deepEqual(
+		tklst.map(t => [t.type, t.dslabel, t.sampleName]),
+		[
+			['j2', 'ds', undefined],
+			['j2', 'ds', 'S1']
+		],
+		'should make the track of the dataset and that of the sample, both of the dataset'
+	)
+	const sampleTk = tklst[1]
+	test.deepEqual(
+		[sampleTk.massApp, sampleTk.vocabApi, sampleTk.termdbConfig],
+		[app, vocabApi, vocabApi.termdbConfig],
+		'should give the track of the sample the app and the dataset config, as the track of the dataset'
+	)
+	test.notOk('sampleTypes' in sampleTk, 'should not limit the track of the sample to the chosen sample types')
+
+	await getView(true).launchBlockWithTracks(tklst)
+	test.deepEqual(names(), ['ds', 'S1'], 'should add the track of the sample beside that of the dataset')
+
+	await getView(false).launchBlockWithTracks(await getView(false).generateTracks())
+	test.deepEqual(names(), ['S1'], 'should remove only the track of the dataset when it is hidden')
+
+	await getView(false).launchBlockWithTracks(await getView(false).generateTracks())
+	test.deepEqual(names(), ['S1'], 'should keep the track of the sample on a redraw without that of the dataset')
+
+	await getView(true).launchBlockWithTracks(await getView(true).generateTracks())
+	test.deepEqual(names(), ['ds', 'S1'], 'should add back the track of the dataset beside that of the sample')
+	test.end()
+})
+
 tape('sample types chosen for the genome browser', test => {
 	const termdbConfig = {
 		sampleTypes: {
@@ -478,6 +542,11 @@ tape('sample types chosen for the genome browser', test => {
 		getGbSampleTypes({ sampleTypes: [2] }, { ...termdbConfig, hideSampleTypeSelect: true }),
 		undefined,
 		'should read every sample when the dataset hides the sample type row'
+	)
+	test.deepEqual(
+		getGbSampleTypes({ sampleTypes: [2], hideSampleTypeSelect: true }, termdbConfig),
+		undefined,
+		'should read every sample when the plot hides the sample type row'
 	)
 	test.end()
 })
