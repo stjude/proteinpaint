@@ -3,15 +3,13 @@ import { getSelectedCheckboxValues, renderCheckboxSelect } from './checkboxSelec
 import { table2col } from './table2col.js'
 
 /** renders a "Sample Type" row holding the sample type checkboxes, for a query
- * (e.g. queries.geneExpression or queries.dnaMethylation) that offers a choice of sample types. Returns the
- * sample type select, undefined when disabled or there is nothing to choose.
+ * (e.g. queries.geneExpression or queries.dnaMethylation) that has sample types. Returns the
+ * sample type select, undefined when there is nothing to render, see canRenderSampleTypes().
  * chosen: sample type ids to draw as selected, from getChosenSampleTypes(); every one when absent */
 export function mayRenderSampleTypeRow(holder: any, query: any, termdbConfig: any, chosen?: number[]) {
 	holder.selectAll('*').remove()
-	if (termdbConfig?.hideSampleTypeSelect) return
 	const sampleTypes = query?.sampleTypes
-	// fewer than two leaves nothing to choose
-	if (!Array.isArray(sampleTypes) || sampleTypes.length < 2) return
+	if (!canRenderSampleTypes(sampleTypes, termdbConfig)) return
 	const table = table2col({ holder, margin: '0px 0px 15px 0px' })
 	const [td1, td2] = table.addRow()
 	td1.text('Sample Type')
@@ -52,11 +50,13 @@ export function getSampleTypeLabel(sampleTypes: number[], termdbConfig: any) {
 }
 
 // renders sample type checkboxes, all checked by default. At least one sample
-// type always stays checked: a click that would uncheck the last checked box is cancelled
+// type always stays checked: a click that would uncheck the last checked box is cancelled.
+// Nothing is rendered for a dataset without sample ancestry, see canRenderSampleTypes().
+// A single sample type is checked and disabled
 export function renderSampleTypeSelect(holder: any, querySampleTypes?: any, termdbConfig?: any, selected?: string[]) {
 	holder.selectAll('*').remove()
 
-	if (!Array.isArray(querySampleTypes) || querySampleTypes.length < 2) return
+	if (!canRenderSampleTypes(querySampleTypes, termdbConfig)) return
 
 	const sampleTypeConfig: SampleTypes = {}
 	for (const sampleType of querySampleTypes) {
@@ -72,6 +72,14 @@ export function renderSampleTypeSelect(holder: any, querySampleTypes?: any, term
 			selected
 		}
 	)
+}
+
+/** whether checkboxes are rendered for these sample types: only for a dataset with sample ancestry
+ * (termdbConfig.hasSampleAncestry), and then for any number of them. A single one leaves nothing to
+ * choose, and is rendered to show which of the dataset's sample types is used */
+function canRenderSampleTypes(sampleTypes: any, termdbConfig: any): boolean {
+	if (!termdbConfig?.hasSampleAncestry) return false
+	return Array.isArray(sampleTypes) && sampleTypes.length > 0
 }
 
 /** returns the sample types to assign on the termwrapper: those selected via the

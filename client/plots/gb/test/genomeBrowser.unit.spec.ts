@@ -174,6 +174,7 @@ tape('junction track request sample types', test => {
 })
 
 const sampleTypeConfig = {
+	hasSampleAncestry: true,
 	sampleTypes: {
 		1: { name: 'Patient', plural_name: 'patients', parent_id: null },
 		2: { name: 'Diagnosis', plural_name: 'diagnosis samples', parent_id: 1 },
@@ -249,25 +250,23 @@ tape('sample type row of the genome browser', test => {
 	again.boxes[1].click()
 	test.equal(choices[1], null, 'should dispatch null when every sample type is checked')
 
-	const one = draw(undefined, {
-		sampleTypes: sampleTypeConfig.sampleTypes,
-		queries: { cnv: { sampleTypes: [2] } }
-	})
-	test.equal(one.boxes.length, 0, 'should draw no row when the queries have only one sample type')
+	const one = draw(undefined, { ...sampleTypeConfig, queries: { cnv: { sampleTypes: [2] } } })
+	test.deepEqual(
+		one.boxes.map(b => [b.checked, b.disabled]),
+		[[true, true]],
+		'should draw one checked and disabled checkbox when the queries have only one sample type'
+	)
 
-	const junctionOnly = draw(undefined, {
-		sampleTypes: sampleTypeConfig.sampleTypes,
-		queries: { junction: { sampleTypes: [2, 3] } }
-	})
+	const junctionOnly = draw(undefined, { ...sampleTypeConfig, queries: { junction: { sampleTypes: [2, 3] } } })
 	test.equal(junctionOnly.boxes.length, 2, 'should render sample type choices for a junction-only dataset')
 
-	const noData = draw(undefined, { sampleTypes: sampleTypeConfig.sampleTypes, queries: {} })
+	const noData = draw(undefined, { ...sampleTypeConfig, queries: {} })
 	test.equal(noData.boxes.length, 0, 'should draw no row without query sample types')
 
-	const hidden = draw(undefined, sampleTypeConfig, { hideSampleTypeSelect: true })
-	test.equal(hidden.boxes.length, 0, 'should draw no row in a plot that hides it, e.g. a browser of one sample')
+	const noAncestry = draw(undefined, { ...sampleTypeConfig, hasSampleAncestry: false })
+	test.equal(noAncestry.boxes.length, 0, 'should draw no row for a dataset without sample ancestry')
 
-	if (test['_ok']) for (const d of [first, again, one, junctionOnly, noData, hidden]) d.sampleTypeDiv.remove()
+	if (test['_ok']) for (const d of [first, again, one, junctionOnly, noData, noAncestry]) d.sampleTypeDiv.remove()
 	test.end()
 })
 
@@ -538,16 +537,6 @@ tape('sample types chosen for the genome browser', test => {
 	test.deepEqual(read([2]), [2], 'should read a choice of one sample type')
 	test.deepEqual(read([2, 5]), [2, 5], 'should read a choice of several sample types')
 	test.deepEqual(read([2, 3, 4, 5]), undefined, 'should read every sample for a choice of every sample type')
-	test.deepEqual(
-		getGbSampleTypes({ sampleTypes: [2] }, { ...termdbConfig, hideSampleTypeSelect: true }),
-		undefined,
-		'should read every sample when the dataset hides the sample type row'
-	)
-	test.deepEqual(
-		getGbSampleTypes({ sampleTypes: [2], hideSampleTypeSelect: true }, termdbConfig),
-		undefined,
-		'should read every sample when the plot hides the sample type row'
-	)
 	test.end()
 })
 

@@ -126,9 +126,28 @@ tape('renderCheckboxSelect(): honors an empty selected array', test => {
 	test.end()
 })
 
-tape('renderCheckboxSelect(): omits selectors with fewer than two options', test => {
+tape('renderCheckboxSelect(): renders a single option checked and disabled', test => {
 	const holder = d3s.select('body').append('div')
 	const checkboxes = renderCheckboxSelect(holder, [{ value: 'somatic', label: 'Somatic' }], {
+		className: 'origin-checkboxes',
+		lastCheckedTitle: 'At least one origin must be selected',
+		selected: []
+	})
+
+	const inputs = holder.selectAll('input').nodes() as HTMLInputElement[]
+	test.equal(inputs.length, 1, 'renders the checkbox')
+	test.equal(inputs[0].checked, true, 'checks it, whatever the selected values')
+	test.equal(inputs[0].disabled, true, 'disables it')
+	inputs[0].click()
+	test.deepEqual(getSelectedCheckboxValues(checkboxes), ['somatic'], 'keeps it selected on a click')
+
+	if (test['_ok']) holder.remove()
+	test.end()
+})
+
+tape('renderCheckboxSelect(): omits selectors without an option', test => {
+	const holder = d3s.select('body').append('div')
+	const checkboxes = renderCheckboxSelect(holder, [], {
 		className: 'origin-checkboxes',
 		lastCheckedTitle: 'At least one origin must be selected'
 	})
@@ -136,6 +155,6 @@ tape('renderCheckboxSelect(): omits selectors with fewer than two options', test
 	test.equal(checkboxes, undefined, 'returns no selector')
 	test.equal(holder.selectAll('input').size(), 0, 'renders no checkbox')
 
-	holder.remove()
+	if (test['_ok']) holder.remove()
 	test.end()
 })

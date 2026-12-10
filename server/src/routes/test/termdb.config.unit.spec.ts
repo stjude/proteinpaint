@@ -865,20 +865,6 @@ async function callInit(genome, dslabel) {
 	return sent
 }
 
-tape('init() - exposes the sample type checkbox setting', async function (test) {
-	const genome = getGenomeWithMds3NoTermdb()
-	const ds: any = genome.datasets.NoTermdbDs
-	ds.cohort = { termdb: { hideSampleTypeSelect: true, termtypeByCohort: {} } }
-	const data = await callInit(genome, 'NoTermdbDs')
-	test.equal(data.error, undefined, 'returns the configuration without error')
-	test.equal(data.termdbConfig?.hideSampleTypeSelect, true, 'exposes the setting when enabled')
-	delete ds.cohort.termdb.hideSampleTypeSelect
-	const defaultData = await callInit(genome, 'NoTermdbDs')
-	test.equal(defaultData.error, undefined, 'returns the default configuration without error')
-	test.notOk('hideSampleTypeSelect' in defaultData.termdbConfig, 'omits the setting by default')
-	test.end()
-})
-
 tape('init() - serves the mds3 track settings of a mds3 ds without termdb', async function (test) {
 	const data = await callInit(getGenomeWithMds3NoTermdb(), 'NoTermdbDs')
 	const c = data.termdbConfig

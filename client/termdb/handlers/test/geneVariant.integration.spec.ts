@@ -572,7 +572,7 @@ tape('Sample types are intersected for a multi-DT mutation type', async test => 
 	test.end()
 })
 
-tape('Sample type selection is cleared when changing to a mutation type without a selector', async test => {
+tape('Sample type selection is reset when changing to a mutation type with a single sample type', async test => {
 	let tw
 	const holder = getHolder()
 	const handler = await initializeSearchHandler({
@@ -592,10 +592,13 @@ tape('Sample type selection is cleared when changing to a mutation type without 
 		.selectAll('input[type="radio"]')
 		.nodes()[cnvMutationTypeIdx]
 	cnvRadio.click()
-	test.equal(
-		holder.selectAll('.sjpp-genesearch-sampletype-checkboxes input').size(),
-		0,
-		'should remove stale sample type choices'
+	const cnvCheckboxes = holder
+		.selectAll<HTMLInputElement, unknown>('.sjpp-genesearch-sampletype-checkboxes input')
+		.nodes()
+	test.deepEqual(
+		cnvCheckboxes.map(checkbox => [checkbox.value, checkbox.checked, checkbox.disabled]),
+		[['1', true, true]],
+		'should replace stale sample type choices with the only CNV sample type, checked and disabled'
 	)
 	await pickGene(holder, 'KRAS')
 	test.deepEqual(tw.term.sampleTypes, [1], 'should carry the only available CNV sample type')
