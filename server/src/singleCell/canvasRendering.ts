@@ -5,7 +5,9 @@ import { rgb } from 'd3-color'
 //Note: use .js extension for imports on server side to avoid tsc error about "Cannot find module"
 import { refColor } from '#routes/termdb.sampleScatter.js'
 import { SINGLECELL_GENE_EXPRESSION, SINGLECELL_NUMERIC_VALUE } from '#types'
+import { ImageData } from 'skia-canvas'
 import { makeCanvas, canvasToURL } from '#src/canvas.ts'
+import { rasterizeDiscs, maxDiscImagePixels } from './rasterizeDiscs.ts'
 
 export async function renderCellsImage(
 	q /*:TermdbSingleCellPlotsRequest*/,
@@ -25,7 +27,10 @@ export async function renderCellsImage(
 	const width = settings.width + xAxisOffSet + extraSpaceX + 20
 	const height = settings.height + yAxisOffSet + extraSpaceY + 20
 
-	const { canvas, ctx } = makeCanvas(width, height, dpr)
+	/* the canvas is at the device pixel size, which may be at a lower devicePixelRatio than requested: the one
+	that keeps the image within the size that the cells can be painted into, which makeCanvas() may lower
+	further. The client shows the image at its css size, so a large plot is less sharp instead of failing */
+	const { canvas, ctx, devicePixelRatio } = makeCanvas(width, height, fitDevicePixelRatio(width, height, dpr))
 
 	//This accounts for user defined min and max scales values
 	const xScale = scaleLinear()
@@ -62,14 +67,37 @@ export async function renderCellsImage(
 		const tmp = getCoordinate(sample.y, settings.minYScale, settings.maxYScale)
 		return yScale(tmp)
 	}
-	for (const sample of samples) {
-		// Draw each sample on the canvas
-		const c = rgb(color(sample))
-		c.opacity = settings.opacity
-		ctx.fillStyle = c.toString()
-		ctx.beginPath()
-		ctx.arc(x(sample), y(sample), settings.radius, 0, Math.PI * 2)
-		ctx.fill()
+	/* every cell is drawn, as a disc at its position in device pixels. The discs are painted into the pixels
+	of the image instead of as one canvas path per cell, which takes much longer for a plot of many cells */
+	if (canvas.width >= 1 && canvas.height >= 1) {
+		const xs = new Float64Array(samples.length)
+		const ys = new Float64Array(samples.length)
+		const colors = new Uint32Array(samples.length)
+		const palette: [number, number, number][] = []
+		const color2idx = new Map<string, number>()
+		for (const [i, sample] of samples.entries()) {
+			xs[i] = x(sample) * devicePixelRatio
+			ys[i] = y(sample) * devicePixelRatio
+			const c = color(sample)
+			let idx = color2idx.get(c)
+			if (idx === undefined) {
+				idx = palette.length
+				color2idx.set(c, idx)
+				palette.push(getRgb(c))
+			}
+			colors[i] = idx
+		}
+		const pixels = rasterizeDiscs({
+			width: canvas.width,
+			height: canvas.height,
+			xs,
+			ys,
+			colors,
+			palette,
+			radius: settings.radius * devicePixelRatio,
+			opacity: settings.opacity
+		})
+		ctx.putImageData(new ImageData(pixels, canvas.width, canvas.height), 0, 0)
 	}
 
 	return {
@@ -78,4 +106,19 @@ export async function renderCellsImage(
 		canvasHeight: height,
 		...(labels?.length ? { labels: labels.map(l => ({ text: l.text, x: x(l as any), y: y(l as any) })) } : {})
 	}
+}
+
+/** the devicePixelRatio, lowered as needed for an image of width x height css pixels to have at most
+maxDiscImagePixels device pixels */
+function fitDevicePixelRatio(width: number, height: number, devicePixelRatio: number): number {
+	if (!(width * height > 0)) return devicePixelRatio
+	return Math.min(devicePixelRatio, Math.sqrt(maxDiscImagePixels / (width * height)))
+}
+
+/** the channels of a css color, each an integer from 0 to 255, as in the string that d3 makes of the color:
+a color that it cannot parse is black. The opacity of the color is not used, the cells have the one of the plot */
+function getRgb(color: string): [number, number, number] {
+	const c = rgb(color)
+	const channel = (v: number) => Math.max(0, Math.min(255, Math.round(v) || 0))
+	return [channel(c.r), channel(c.g), channel(c.b)]
 }
