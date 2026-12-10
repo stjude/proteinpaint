@@ -1,2 +1,1 @@
-Features:
-- Single-cell cell type fractions: a meta analysis plot of a dataset can have more than one cell type column (plot.cellTypeColumns[], in place of cellTypeColumn and cellType2label), and the fraction of each cell type of each column among the cells of a sample is a dictionary term. A column without labels gives a term for each of its cell types. A sample without cells of a cell type now has a fraction of 0, in place of no value
+
