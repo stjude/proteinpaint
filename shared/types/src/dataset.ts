@@ -1413,10 +1413,10 @@ export type SingleCellPlot = {
 	 * If .isMetaResult is true, array must include a sample column.
 	 */
 	colorColumns: ColorColumn[]
-	/** Indicates column index in text file containing cell type annotations */
-	cellTypeColumn?: { index: number }
-	/** Map between cell type and cell type label */
-	cellType2label?: Map<string, string>
+	/** Columns in text file containing cell type annotations, of a meta analysis result. The fraction
+	 * of each cell type among the cells of a sample becomes a dictionary term, see
+	 * SingleCellData.addCellTypeFractionTerms() */
+	cellTypeColumns?: CellTypeColumn[]
 	/** if true the plot is shown by default. otherwise hidden.
 	 * Old implementation. Maybe deleted when singleCellPlot is deprecated.*/
 	selected?: boolean
@@ -1428,6 +1428,15 @@ export type SingleCellPlot = {
 	sampleId?: string
 	/** Col index for the cell id. Default 0. */
 	cellIdx?: number
+}
+
+export type CellTypeColumn = {
+	/** 0-based column number in the text file */
+	index: number
+	/** Map between cell type and cell type label. When given, only these cell types become terms, in
+	 * this order and named by the label, and each must be in the column. Otherwise every cell type of
+	 * the column becomes a term, sorted and named by the cell type. */
+	cellType2label?: Map<string, string>
 }
 
 export type CoordColumns = {
@@ -1451,8 +1460,9 @@ export type SingleCellData = {
 	twLst?: object[]
 	/** available tsne type of plots for each sample */
 	plots: SingleCellPlot[]
-	/** function for adding cell type fraction terms to dictionary */
-	addCellTypeFractionTerms?: (terms: any[], ds: any) => void
+	/** function for adding the cell type fraction terms of one cell type column to dictionary. called
+	 * once for each of plot.cellTypeColumns[] */
+	addCellTypeFractionTerms?: (terms: any[], ds: any, column: CellTypeColumn) => void
 	/** created on init for meta analysis plots
 	 * <plotName(i.e metaResultID), <cellId, sampleId >> */
 	metaIdMap?: Map<string, Map<string, string>>
