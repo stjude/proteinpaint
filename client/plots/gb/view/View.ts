@@ -206,14 +206,16 @@ export class View {
 					plotFilter: this.state.config.filter,
 					...this.trackSampleTypes
 				})
-			// a junction track of a sample group, as of a differential splicing volcano, filters its own samples
-			if (tk.type == 'j2' && tk.diffSplice)
+			/* a junction track that is not the dataset's own: of a sample group, as of a differential splicing volcano, which
+			filters its own samples, or of one sample (tk.sampleName), as of the RNA splicing tile of sample view */
+			if (tk.type == 'j2' && (tk.diffSplice || tk.sampleName))
 				Object.assign(tk, {
 					massApp: this.opts.app,
 					dslabel: this.state.vocab.dslabel,
 					vocabApi: this.opts.vocabApi,
 					termdbConfig: this.opts.vocabApi?.termdbConfig,
-					// the cohort filter that its group was made with, if any (null: with none), as the analysis read the group
+					/* of a group: the cohort filter that it was made with, if any (null: with none), as the analysis read the
+					group; else that of the browser */
 					filter0: tk.filter0 !== undefined ? tk.filter0 : this.state.filter0
 				})
 			tklst.push(tk)
@@ -227,8 +229,14 @@ export class View {
 
 	/* The sample type row of the genome browser, above its tabs and search: the sample types that every track of
 	sample-level data reads (mutation, splice junction, facet tracks), kept as ids in config.sampleTypes, which a
-	launcher such as the junction term picker's genome browser search may also set. A change rebuilds the block, see GB.main() */
+	launcher such as the junction term picker's genome browser search may also set. A change rebuilds the block, see GB.main().
+	Not drawn with config.hideSampleTypeSelect, for a browser without a track of the samples of the dataset, e.g. of the
+	junctions of one sample */
 	mayRenderSampleTypes() {
+		if (this.state.config.hideSampleTypeSelect) {
+			this.dom.sampleTypeDiv.selectAll('*').remove()
+			return
+		}
 		const termdbConfig = this.opts.vocabApi?.termdbConfig
 		const query = this.query
 		const chosen = getChosenSampleTypes(query, this.state.config.sampleTypes)
@@ -329,8 +337,13 @@ export class View {
 				let isTk // whether a block track is this tk
 				if (tk.dslabel) {
 					/* Official tracks from the same dataset can have different types (e.g. mds3 and j2). The junction track
-					of a group of an analysis is another track than the dataset's own, and than that of the other group */
-					isTk = i => i.dslabel == tk.dslabel && i.type == tk.type && i.diffSplice?.group == tk.diffSplice?.group
+					of a group of an analysis is another track than the dataset's own, and than that of the other group; so
+					is that of one sample */
+					isTk = i =>
+						i.dslabel == tk.dslabel &&
+						i.type == tk.type &&
+						i.diffSplice?.group == tk.diffSplice?.group &&
+						i.sampleName == tk.sampleName
 				} else if (tk.name) {
 					// identify tk by name
 					isTk = i => i.name == tk.name
@@ -370,7 +383,7 @@ export class View {
 			}
 			if (this.state.config.junction && !this.state.config.junction.shown) {
 				const i = this.blockInstance.tklst.findIndex(
-					t => t.type == 'j2' && t.dslabel == this.state.vocab.dslabel && !t.diffSplice
+					t => t.type == 'j2' && t.dslabel == this.state.vocab.dslabel && !t.diffSplice && !t.sampleName
 				)
 				if (i != -1) this.blockInstance.tk_remove(i)
 			}
@@ -508,9 +521,10 @@ export function getGbSampleTypeQuery(termdbConfig: any) {
 }
 
 /** the sample types chosen for the genome browser, undefined for none or every one. A kept choice (e.g. of a saved
- * session or a launcher) is not applied when the dataset hides the sample type row, which would show and change it */
+ * session or a launcher) is not applied when the dataset hides the sample type row, which would show and change it,
+ * or the plot does (config.hideSampleTypeSelect), e.g. a browser of one sample */
 export function getGbSampleTypes(config: any, termdbConfig: any): number[] | undefined {
-	if (termdbConfig?.hideSampleTypeSelect) return
+	if (termdbConfig?.hideSampleTypeSelect || config.hideSampleTypeSelect) return
 	return getChosenSampleTypes(getGbSampleTypeQuery(termdbConfig), config.sampleTypes)
 }
 

@@ -14,7 +14,8 @@ export type Tk = {
 	/ the name of a sample: only its junctions are shown, each at the sample's read count, instead of those of the
 	/ samples of the dataset. The server sends them to a user who may see the data of the sample, and none when
 	/ filter0 or filterObj leaves the sample out. Not for custom junctions or a track with diffSplice; without the
-	/ group test and the sample heatmap, which are of several samples
+	/ group test and the sample heatmap, which are of several samples. The disc of a junction is sized by its read
+	/ count, instead of by its number of samples, see discCount() in render.js
 	sampleName?: string
 	/ in flight list of junctions, with rendering x/y coordinates 
 	data?: Junction[]
