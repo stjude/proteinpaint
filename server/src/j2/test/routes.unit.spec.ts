@@ -4,7 +4,7 @@ import { genomes } from '#src/initGenomesDs.js'
 import * as junctions from '../junctions.ts'
 import * as AbyB from '../AbyB.ts'
 import * as onesampletk from '../onesampletk.ts'
-import { validate_query_junction, maxJunctionRegion } from '../validate.ts'
+import { validate_query_junction, maxJunctionRegion, maxJunctionGeneRegion } from '../validate.ts'
 
 /*
 Tests:
@@ -12,6 +12,7 @@ Tests:
 	junction routes are set up when a mds3 ds has a junction query
 	onesampletk route is always set up
 	junctions route checks the size of groupRegion before reading
+	junction routes read one sample only when the request may read its data
 	AbyB route reads the span of the junctions of at most maxJunctionRegion
 	AbyB route takes at most maxJunctionAposlst A junctions
 
@@ -89,9 +90,65 @@ tape('junctions route checks the size of groupRegion before reading', async test
 	const groupTw = { q: { groups: [{ name: 'a' }, { name: 'b' }] } }
 	const data = await callRoute(junctions, ds, {
 		groupTw,
-		groupRegion: { chr: 'chr17', start: 0, stop: maxJunctionRegion + 1 }
+		groupRegion: { chr: 'chr17', start: 0, stop: maxJunctionGeneRegion + 1 }
 	})
-	test.equal(data.error, `groupRegion must be at most ${maxJunctionRegion / 1e6} Mb`, 'rejects a groupRegion too wide')
+	test.equal(
+		data.error,
+		`groupRegion must be at most ${maxJunctionGeneRegion / 1e6} Mb`,
+		'rejects a groupRegion too wide'
+	)
+	test.end()
+})
+
+tape('junction routes read one sample only when the request may read its data', async test => {
+	const ds = await getTestJunctionDs()
+	const rglst = [{ chr: 'chr17', start: 0, stop: 10000 }]
+	const junctionB = { chr: 'chr17', start: 1000, stop: 2000, strand: '+' }
+	const junctionAposlst = [[3000, 4000, '+']]
+	const asked: any[] = []
+	const allow = async (req: any) => (asked.push(req.query.sampleName), true)
+	const deny = async (req: any) => (asked.push(req.query.sampleName), false)
+	{
+		// S3 has the junction at 1000 only, with a read count of 5
+		const data = await callRoute(junctions, ds, { rglst, sampleName: 'S3' }, allow)
+		test.deepEqual(
+			data.junctions?.map(j => [j.start, j.sampleCount, j.medianReadCount, j.sampleName]),
+			[[1000, 1, 5, 'S3']],
+			'junctions route lists the junctions of the sample'
+		)
+	}
+	{
+		// S2 has a read count of 6 of junction A, which is 8 over the samples of junction B
+		const data = await callRoute(AbyB, ds, { junctionB, junctionAposlst, sampleName: 'S2' }, allow)
+		test.deepEqual(
+			data.lst?.map(j => [j.start, j.v]),
+			[[3000, 6]],
+			'AbyB route gives the read count of a junction A of the sample'
+		)
+	}
+	{
+		const data = await callRoute(AbyB, ds, { junctionB, junctionAposlst, sampleName: 'S3' }, allow)
+		test.deepEqual(
+			data.lst?.map(j => [j.start, j.v]),
+			[[3000, 0]],
+			'AbyB route gives 0 for a junction A that the sample does not have'
+		)
+	}
+	test.deepEqual(asked.splice(0), ['S3', 'S2', 'S3'], 'each request for a sample is checked')
+	for (const [route, query, name] of [
+		[junctions, { rglst }, 'junctions'],
+		[AbyB, { junctionB, junctionAposlst }, 'AbyB']
+	] as [any, any, string][]) {
+		const denied = await callRoute(route, ds, { ...query, sampleName: 'S3' }, deny)
+		test.deepEqual(
+			denied,
+			{ status: 401, error: 'Requires sign in to access the sample data' },
+			`${name} route does not read a sample for a request that may not read its data`
+		)
+		const cohort = await callRoute(route, ds, query, deny)
+		test.equal(cohort.error, undefined, `${name} route reads all samples for such a request`)
+	}
+	test.deepEqual(asked, ['S3', 'S3'], 'a request without a sample is not checked')
 	test.end()
 })
 
@@ -169,8 +226,9 @@ async function getTestJunctionDs() {
 }
 
 // the response of a route of a ds of genome hg38, for request parameters
-async function callRoute(route, ds, query) {
-	const handler = route.init({ genomes: { hg38: { datasets: { T: ds } } } })
+// canAccess: whether a request may read the junctions of a sample; absent, as the route decides
+async function callRoute(route, ds, query, canAccess?: (req: any, ds: any) => Promise<boolean>) {
+	const handler = route.init({ genomes: { hg38: { datasets: { T: ds } } } }, canAccess)
 	let data
 	await handler({ query: { genome: 'hg38', dslabel: 'T', ...query } }, { send: d => (data = d) })
 	return data

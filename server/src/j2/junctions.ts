@@ -3,7 +3,8 @@ import { genomes } from '#src/initGenomesDs.js'
 import { authApi } from '#src/auth.js'
 import { resolveSampleMapping } from '#src/termdb.matrix.js'
 import { groupOrder, getSampleGroups } from '#src/utils/sampleGroups.ts'
-import { maxJunctionRegion } from './validate.ts'
+import { canGetSampleMutations } from '#routes/termdb.singleSampleMutation.ts'
+import { maxJunctionGeneRegion } from './validate.ts'
 
 /*
 list junctions from a locus
@@ -37,7 +38,14 @@ export function hasJunctionDs(genomes) {
 	)
 }
 
-export function init({ genomes }) {
+/* whether the request may read the junctions of one sample, the sample of q.sampleName of a junction route: as for
+the mutations of a sample, see canGetSampleMutations() */
+export function canGetSampleJunctions(req: any, ds: any): Promise<boolean> {
+	return canGetSampleMutations(req, ds, undefined, String(req.query.sampleName))
+}
+
+/* canAccess: injectable so that unit tests can deny the junctions of a sample */
+export function init({ genomes }, canAccess: (req: any, ds: any) => Promise<boolean> = canGetSampleJunctions) {
 	return async (req, res) => {
 		try {
 			const q: TermdbJunctionsRequest = req.query
@@ -46,6 +54,8 @@ export function init({ genomes }) {
 			const ds = gn.datasets?.[q.dslabel]
 			if (!ds) throw 'invalid dslabel'
 			if (!ds.queries?.junction) throw 'junction query not supported'
+			if (q.sampleName !== undefined && !(await canAccess(req, ds)))
+				throw { status: 401, message: 'Requires sign in to access the sample data' }
 			// assuming genomic data in tk is at sample-level, so setting
 			// sampleMapping=parentToChildren to allow parent-level term data to be mapped
 			// onto tk data (e.g. parent-level terms in variant2sample query or in tk filter)
@@ -70,8 +80,8 @@ async function junctionGroups(q: TermdbJunctionsRequest, ds: any) {
 	const r = q.groupRegion
 	if (r && (typeof r.chr != 'string' || !Number.isInteger(r.start) || !Number.isInteger(r.stop) || r.start > r.stop))
 		throw new Error('groupRegion must be {chr, start, stop}')
-	if (r && r.stop - r.start > maxJunctionRegion)
-		throw new Error(`groupRegion must be at most ${maxJunctionRegion / 1e6} Mb`)
+	if (r && r.stop - r.start > maxJunctionGeneRegion)
+		throw new Error(`groupRegion must be at most ${maxJunctionGeneRegion / 1e6} Mb`)
 	const samples: { name: string | number }[] = ds.queries.junction.samples
 	const nameOf = (id: string | number) => String(ds.cohort?.termdb?.q?.id2sampleName?.(id) ?? id)
 	const byName = (await getSampleGroups(q, ds, new Set(samples.map(s => nameOf(s.name)))))!

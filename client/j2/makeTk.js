@@ -43,6 +43,12 @@ export async function makeTk(tk, block) {
 		if (tk.yAxis == undefined) tk.yAxis = 'psi'
 		else if (tk.yAxis != 'psi' && tk.yAxis != 'medianReadCount') throw new Error('tk.yAxis not psi or medianReadCount')
 	}
+	if ('sampleName' in tk) {
+		// the junctions of one sample, see getParameter() in tk.js
+		if (typeof tk.sampleName != 'string' || !tk.sampleName) throw new Error('tk.sampleName not a non-empty string')
+		if (tk.custom_data) throw new Error('tk.sampleName is not for custom junctions')
+		if (tk.diffSplice) throw new Error('tk.sampleName is not for a track with tk.diffSplice')
+	}
 	if (tk.hiddentypes) {
 		// comma joined type strings to be hidden by default. the property will be assessed by legend and removed
 		if (typeof tk.hiddentypes != 'string') throw new Error('tk.hiddentypes not string')
@@ -339,7 +345,11 @@ function configPanel(tk, block) {
 			.append('div')
 			.style('font-size', '.7em')
 			.style('color', '#858585')
-			.text('For a junction, samples with read count lower than cutoff will not be shown.')
+			.text(
+				tk.sampleName
+					? 'Junctions with read count lower than cutoff will not be shown.'
+					: 'For a junction, samples with read count lower than cutoff will not be shown.'
+			)
 	}
 
 	// PSI cutoff of a track with PSI
@@ -372,7 +382,7 @@ function configPanel(tk, block) {
 	}
 
 	// heatmap of samples by the most frequent junctions; the read counts by sample are from the server
-	if (!tk.custom_data) {
+	if (!tk.custom_data && !tk.sampleName) {
 		const row = holder.append('div').style('margin-bottom', '15px')
 		const id = Math.random()
 		row
@@ -466,10 +476,11 @@ function configPanel(tk, block) {
 /* tk.groupTw, a samplelst tw of two groups, the first the reference: the server tests each junction's share of each
 sample's reads of the junctions of its gene between them (testJunctionGroups() in server/src/j2/validate.ts), and the
 junctions are drawn as custom junctions with groups are, see tk.deltaPsiGroups: at the difference of the groups' mean
-shares, colored by the group with the larger share where q < 0.05. Not for custom junctions, which bring their own. */
+shares, colored by the group with the larger share where q < 0.05. Not for custom junctions, which bring their own,
+or for the junctions of one sample (tk.sampleName). */
 const groupColors = ['#1b9e77', '#d95f02']
 function mayTestGroups(tk) {
-	if (!tk.groupTw || tk.custom_data) return
+	if (!tk.groupTw || tk.custom_data || tk.sampleName) return
 	const groups = (tk.groupTw.q?.groups || []).filter(g => g.in !== false)
 	if (groups.length != 2) throw new Error('tk.groupTw must have two groups')
 	const [control, _case] = groups.map((g, i) => ({

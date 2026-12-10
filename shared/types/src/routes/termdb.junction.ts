@@ -29,6 +29,7 @@ export type Junction = {
 	/**
 	in /junctions route response, if a junction is singleton, its sample name will be attached for showing in j2 tk
 	this avoids making another request to get the sample name
+	with the request's sampleName, every junction is one: sampleCount is 1 and medianReadCount the sample's read count
 	*/
 	sampleName?: string | number
 	/** with the request's groupTw of two groups: the Wilcoxon rank-sum p of the junction's share of each sample's reads
@@ -61,13 +62,17 @@ export type TermdbJunctionsRequest = {
 	/** with groupTw, the region whose junction reads are a sample's total, e.g. the gene the view was opened on, so that
 	the shares and their tests do not change as the view moves; absent, the junctions in view */
 	groupRegion?: { chr: string; start: number; stop: number }
+	/** the name of a sample: only its junctions are listed, each at the sample's read count, when the request may read
+	the data of the sample and the filters do not leave it out. Not with groupTw */
+	sampleName?: string
 }
 export type TermdbJunctionsDataResponse = {
 	junctions: Junction[]
 	/** max read count from all allowed samples */
 	maxReadCount: number
 	/** number of junctions read from the file in rglst, including those not returned in junctions[],
-	e.g. of no sample passing the filter or read count cutoff, or of hidden types; absent when no sample passes the filter */
+	e.g. of no sample passing the filter or read count cutoff, or of hidden types; absent when no sample passes the filter.
+	With sampleName, of the junctions of the sample */
 	totalCount?: number
 	alert?: string
 	/** with groupTw: each group with its number of samples that have junction reads in view, as tested */
@@ -109,6 +114,8 @@ export type TermdbJunctionsAbyBRequest = {
 	}
 	/** each element is one "jA", the canonical junction that accompanies jB */
 	junctionAposlst: [number, number, string][]
+	/** the name of a sample: the read count of each jA is of this sample, see TermdbJunctionsRequest */
+	sampleName?: string
 }
 export type TermdbJunctionsAbyBDataResponse = {
 	/** each item is one jA. */

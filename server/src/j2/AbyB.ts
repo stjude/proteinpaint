@@ -1,11 +1,12 @@
 import type { RouteApi, RoutePayload, TermdbJunctionsAbyBRequest, TermdbJunctionsAbyBResponse } from '#types'
 import computePercentile from '#shared/compute.percentile.js'
 import { genomes } from '#src/initGenomesDs.js'
-import { hasJunctionDs } from './junctions.ts'
+import { hasJunctionDs, canGetSampleJunctions } from './junctions.ts'
 import { resolveSampleMapping } from '#src/termdb.matrix.js'
 
 /*
 get junction A median read count for the same set of samples with junction B
+with q.sampleName, the sample is the only one: the read count of each junction A is its own, see junctions.ts
 */
 
 /* the most A junctions of a request: of an exon skip, one per skipped exon and one more, fewer than the exons of any
@@ -29,7 +30,8 @@ export const api: RouteApi = {
 	}
 }
 
-export function init({ genomes }) {
+/* canAccess: injectable so that unit tests can deny the junctions of a sample */
+export function init({ genomes }, canAccess: (req: any, ds: any) => Promise<boolean> = canGetSampleJunctions) {
 	return async (req, res) => {
 		try {
 			const q: TermdbJunctionsAbyBRequest = req.query
@@ -38,6 +40,8 @@ export function init({ genomes }) {
 			const ds = gn.datasets?.[q.dslabel]
 			if (!ds) throw 'invalid dslabel'
 			if (!ds.queries?.junction) throw 'junction query not supported'
+			if (q.sampleName !== undefined && !(await canAccess(req, ds)))
+				throw { status: 401, message: 'Requires sign in to access the sample data' }
 
 			if (typeof q.junctionB != 'object') throw 'q.junctionB not obj'
 			let start = q.junctionB.start
