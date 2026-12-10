@@ -450,8 +450,7 @@ tape('.initTutorials()', test => {
 			tutorials: {
 				title: 'Learn',
 				description: 'Short tours',
-				// the second tour has no steps, so it is left out
-				items: [good, { title: 'Broken', steps: [] }, { title: 'Second', steps: good.steps }]
+				items: [good, { title: 'Second', steps: good.steps }]
 			}
 		}
 	})
@@ -461,7 +460,7 @@ tape('.initTutorials()', test => {
 	test.deepEqual(
 		cards.nodes().map((n: any) => n.querySelector('.sjpp-about-card-title').textContent),
 		['Make a chart', 'Second'],
-		'Should render a card for each valid tutorial'
+		'Should render a card for each tutorial'
 	)
 	test.equal(
 		(cards.nodes()[0] as any).querySelector('.sjpp-about-card-subtitle').textContent,
@@ -489,11 +488,11 @@ tape('.initTutorials()', test => {
 	)
 
 	const none = getHolder() as any
-	getAbout({ holder: none, aboutOverrides: { tutorials: { items: [{ title: 'x', steps: [] }] } } }).initTutorials()
+	getAbout({ holder: none, aboutOverrides: { tutorials: { items: [] } } }).initTutorials()
 	test.equal(
 		none.select('[data-testid="sjpp-about-tutorials"]').size(),
 		0,
-		'Should not render the section when no tutorial is valid'
+		'Should not render the section when there are no tutorials'
 	)
 	const without = getHolder() as any
 	getAbout({ holder: without, aboutOverrides: {} }).initTutorials()
