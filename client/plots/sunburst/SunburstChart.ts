@@ -1,7 +1,7 @@
 import { dofetch3 } from '#common/dofetch'
 import { select } from 'd3-selection'
 import { escapeHtml, capitalizeFirstLetter, Menu } from '#dom'
-import { getNormalRoot, filterJoin } from '#filter'
+import { getNormalRoot, filterJoin, getWrappedTvslst } from '#filter'
 import {
 	addNewGroup,
 	getGroupFilterOfConditions,
@@ -41,7 +41,8 @@ and keeps the wedge selection. With two or more selected wedges, a toggle choose
   or a new one from its group badge, or by dragging it there, so that one group may have several wedges
 Below the selected wedges, "Show available data" draws the shared menu of sample groups (#mass/groupMenu)
 for the one group or the compared groups: its analyses, and how many of the samples have each kind of data
-of the dataset, whose rows open a plot of the data. The one group can become a group in the GROUPS tab, and
+of the dataset, whose rows open a plot of the data. With no wedge selected, the one group is all samples of
+the plot, including those that the chart does not show. The one group can become a group in the GROUPS tab, and
 the compared groups a custom variable. Used by the sunburst plot (sunburst.ts), which fills the Rings box
 with term pills, and by the About tab (about.ts), which lists the dataset's default rings.
 
@@ -113,7 +114,8 @@ export class SunburstChart {
 	/** number of the latest update(), so that the response of an earlier one that arrives later is dropped */
 	updateId = 0
 	beforeLaunch?: () => Promise<any> | void
-	/** whether the available data of the selection is shown; a change of the selection hides it */
+	/** whether the available data of the selection, or of all samples when no wedge is selected, is shown; a
+	 *  change of the selection hides it */
 	dataShown = false
 	/** explore: the selected wedges are one group; compare: the groups of groupOf are compared */
 	mode: 'explore' | 'compare' = 'explore'
@@ -487,7 +489,7 @@ export class SunburstChart {
 		else for (const [id, d] of this.selected) this.wedgeRow(list, id, d)
 
 		const count = this.selectedCount()
-		if (n) void this.renderData(body, count)
+		void this.renderData(body, count)
 		this.renderFooter(body, count)
 	}
 
@@ -755,7 +757,8 @@ export class SunburstChart {
 	}
 
 	/** "Show available data", then the shared menu of the one group or the compared groups: its analyses, and how
-	 *  many of the samples have each kind of data, whose rows open a plot of the data */
+	 *  many of the samples have each kind of data, whose rows open a plot of the data. With no wedge selected,
+	 *  the one group is all samples of the plot */
 	async renderData(body: any, count: number) {
 		const div = body
 			.append('div')
@@ -792,7 +795,9 @@ export class SunburstChart {
 			.text(
 				mode == 'compare'
 					? `Compare ${this.compareGroups().length} groups`
-					: capitalizeFirstLetter(this.renderer.unitText(count))
+					: this.selected.size
+					? capitalizeFirstLetter(this.renderer.unitText(count))
+					: `All ${this.unit.many}`
 			)
 		// back to the button
 		head
@@ -924,11 +929,13 @@ export class SunburstChart {
 		)
 	}
 
-	/** the filter of the selected samples: the selection with the plot's own filter. A plot that is given it as
-	 *  its own filter joins the global filter to it */
+	/** the filter of the selected samples: the selection with the plot's own filter; with no wedge selected, the
+	 *  plot's own filter alone, which is empty when the plot has none. A plot that is given it as its own filter
+	 *  joins the global filter to it */
 	plotFilter(): Filter {
-		const filters = [selectionFilter(this.selectedPaths(), this.twLst), this.groupFilter]
-		return filterJoin(filters.filter(f => f?.lst?.length)) as Filter
+		const paths = this.selectedPaths()
+		const filters = [paths.length ? selectionFilter(paths, this.twLst) : undefined, this.groupFilter]
+		return filterJoin(filters.filter(f => f?.lst?.length)) || getWrappedTvslst()
 	}
 
 	async launchPlot(config: any) {

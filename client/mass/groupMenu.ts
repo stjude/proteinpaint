@@ -1,4 +1,4 @@
-import { filterJoin } from '#filter'
+import { filterJoin, getWrappedTvslst } from '#filter'
 import { TermTypes } from '#types'
 import type { DataAvailabilityGroup, DataAvailabilityType, Filter } from '#types'
 import { dtsnvindel, dtcnv, dtfusionrna, dtsv } from '#shared/common.js'
@@ -195,11 +195,12 @@ function exploreConfig(ctx: Ctx, chartType: string, more: any = {}) {
 	return { chartType, filter: ctx.filter, ...more }
 }
 
-/** the group's filter with the global filter, as the server resolves the group */
+/** the group's filter with the global filter, as the server resolves the group; an empty filter, of all
+ *  samples, when both are empty */
 function withGlobalFilter(ctx: Ctx): Filter {
 	if (ctx.mode != 'explore') throw new Error('not one group')
 	const filters = [ctx.filter, ctx.host.state.termfilter?.filter]
-	return filterJoin(filters.filter(f => f?.lst?.length)) as Filter
+	return filterJoin(filters.filter(f => f?.lst?.length)) || getWrappedTvslst()
 }
 
 async function showGeneExpression(ctx: Ctx, anchor: HTMLElement) {

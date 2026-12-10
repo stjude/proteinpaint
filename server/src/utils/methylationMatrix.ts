@@ -109,6 +109,22 @@ export function eligibleMethylationSamples(ds: any, elementType: string | undefi
 	return eligible
 }
 
+/* The samples that a methylation term can be read for, by name, as mds3.init.js lists them for the sample types
+of a term: those of .file where it serves terms, else those of every element matrix. A matrix's samples are those
+from before its excludeSampleNamesMatching, which withholds samples from differential methylation alone: a term
+getter reads them, so a plot of a term shows them. For a count of all samples with methylation data. Empty when
+no term can be read: with neither a .file nor an element matrix. */
+export function methylationTermSamples(ds: any): Set<string> {
+	const dm = ds.queries?.dnaMethylation
+	if (!dm) throw new Error('This dataset does not support DNA methylation region analysis.')
+	if (dm.file) {
+		const names: (string | undefined)[] = (dm.samples || []).map((id: number) => ds.cohort.termdb.q.id2sampleName(id))
+		return new Set(names.filter((n): n is string => !!n))
+	}
+	const entries: any[] = [dm.promoter, ...Object.values(dm.elements ?? {})]
+	return new Set(entries.flatMap(e => e?.allSampleNames || []))
+}
+
 /* The samples with methylation data of any element class: the union of eligibleMethylationSamples() of the
 default class and each configured class, as the differential methylation pre-analysis counts each class it
 offers. The de novo scan is not listed: eligibleMethylationSamples() gives it the samples of the default class,

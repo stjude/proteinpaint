@@ -18,7 +18,7 @@ import {
 	samplelstFilter
 } from '#src/utils/sampleGroups.ts'
 import { filterTerms } from '#src/termdb.server.init.ts'
-import { anyMethylationSamples } from '#src/utils/methylationMatrix.ts'
+import { anyMethylationSamples, methylationTermSamples } from '#src/utils/methylationMatrix.ts'
 import { getImagingSampleNames } from '#src/brainImaging/brainImagingSamples.ts'
 import { getSwimmerLanes } from './termdb.swimmer.ts'
 import { mayLog } from '#src/helpers.ts'
@@ -35,8 +35,9 @@ junctions, cell-cell communication and brain imaging. A group is defined by a fi
 sunburst selection are, or lists its samples. A sample counts for a kind of data when the plot or analysis
 of that data would use it, i.e. it is in the data's samples, and the request may read it; for rnaseq
 counts and splicing these are the counts that the pre-analysis of their differential analysis gives for
-two groups. Methylation counts the samples with data of any element class, each of which the pre-analysis
-of differential methylation counts on its own, so that 0 means no methylation data at all. Cell-cell
+two groups. Methylation counts all samples with methylation data: those that a methylation term can be read
+for, which a plot of the term shows. They include the samples that a dataset withholds from differential
+methylation (excludeSampleNamesMatching), so the pre-analysis of differential methylation may count fewer. Cell-cell
 communication counts the samples in a ligand-receptor matrix of any feature type; its differential analysis
 tests one of them per patient by default. Also counted:
 the patients of a group with longitudinal data (the lanes of the swimmer plot of its samples), and the
@@ -306,7 +307,7 @@ async function getEligibleSampleSets(
 		// allSampleSet may be a getter on api-backed datasets, so it is read here
 		['rnaseqGeneCount', () => ds.queries?.rnaseqGeneCount?.allSampleSet],
 		['isoformExpressionCount', () => ds.queries?.isoformExpressionCount?.allSampleSet],
-		['dnaMethylation', () => (ds.queries?.dnaMethylation ? anyMethylationSamples(ds) : undefined)],
+		['dnaMethylation', () => methylationSamples(ds)],
 		['junction', () => ds.queries?.junction?.cluster?.allSampleSet],
 		['ligandReceptor', () => ligandReceptorSamples(ds)],
 		['NIdata', () => getImagingSamples(q, ds)]
@@ -320,6 +321,15 @@ async function getEligibleSampleSets(
 		}
 	}
 	return sets
+}
+
+/** all samples with methylation data; undefined without methylation data. They are the samples that a
+ *  methylation term can be read for, withheld from differential methylation or not; where no term can be read,
+ *  the samples of any element class that differential methylation uses */
+function methylationSamples(ds: any): Set<string> | undefined {
+	if (!ds.queries?.dnaMethylation) return
+	const samples = methylationTermSamples(ds)
+	return samples.size ? samples : anyMethylationSamples(ds)
 }
 
 /** the samples in a ligand-receptor matrix of any feature type; undefined without a matrix */
