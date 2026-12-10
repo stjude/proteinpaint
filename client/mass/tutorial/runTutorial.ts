@@ -90,7 +90,8 @@ function runInfoStep(step: Extract<TutorialStep, { type: 'info' }>, ctx: StepCtx
 }
 
 async function runHighlightStep(step: Extract<TutorialStep, { type: 'highlight' }>, ctx: StepCtx) {
-	const element = await findTarget(step.target, ctx.targetTimeoutMs)
+	const testIds = Array.isArray(step.target) ? step.target : [step.target]
+	const elements = await Promise.all(testIds.map(id => findTarget(id, ctx.targetTimeoutMs)))
 	const advanceOnClick = step.advanceOn == 'click'
 	const advanceOnPlot = typeof step.advanceOn == 'object' ? step.advanceOn.chartType : undefined
 	// a plot that is already there does not count, only the one that the user makes during this step
@@ -99,11 +100,17 @@ async function runHighlightStep(step: Extract<TutorialStep, { type: 'highlight' 
 	return new Promise<StepOutcome>(resolve => {
 		// stops the click listener and the plot check once the step is over, whichever way it ends
 		const listener = new AbortController()
+		// several elements are highlighted through a box over all of them, which is removed with the step
+		const region = elements.length > 1 ? addRegion(elements, listener.signal) : undefined
+		if (region) allowInteraction(elements, listener.signal)
 		const finish = (outcome: StepOutcome) => {
 			listener.abort()
+			region?.remove()
 			resolve(outcome)
 		}
-		if (advanceOnClick) element.addEventListener('click', () => finish('next'), { signal: listener.signal })
+		if (advanceOnClick) {
+			for (const e of elements) e.addEventListener('click', () => finish('next'), { signal: listener.signal })
+		}
 		if (app && advanceOnPlot) {
 			void watchForNewPlot(app, advanceOnPlot, plotsBefore, listener.signal).then(plot => {
 				if (!plot) return
@@ -112,7 +119,7 @@ async function runHighlightStep(step: Extract<TutorialStep, { type: 'highlight' 
 			})
 		}
 		ctx.driver.show({
-			element,
+			element: region || elements[0],
 			title: step.title,
 			text: step.text,
 			showNext: !advanceOnClick && !advanceOnPlot,
@@ -175,6 +182,39 @@ async function watchForNewPlot(app: AppApi, chartType: string, before: Set<strin
 function getApp(ctx: StepCtx, what: string): AppApi {
 	if (!ctx.app) throw new Error(`${what} needs the app, which runTutorial() did not get`)
 	return ctx.app
+}
+
+/** driver.js turns off the mouse for everything on the page but the highlighted element and what is inside it. The
+ * elements under the box of addRegion() are neither, so they are allowed back until the signal aborts */
+function allowInteraction(elements: Element[], signal: AbortSignal) {
+	const allowed = 'driver-allowed-element'
+	// an element that was already allowed by something else keeps its class
+	const added = elements.filter(e => !e.classList.contains(allowed))
+	for (const e of added) e.classList.add(allowed)
+	signal.addEventListener('abort', () => added.forEach(e => e.classList.remove(allowed)), { once: true })
+}
+
+/** an empty box over the elements, for the popover to point at, since driver.js highlights one element.
+ * It does not take clicks, and follows the elements when the window is resized, until the signal aborts */
+function addRegion(elements: Element[], signal: AbortSignal): HTMLElement {
+	const box = document.createElement('div')
+	box.setAttribute('data-testid', 'sjpp-tutorial-region')
+	Object.assign(box.style, { position: 'absolute', pointerEvents: 'none' })
+	const place = () => {
+		const rects = elements.map(e => e.getBoundingClientRect())
+		const left = Math.min(...rects.map(r => r.left))
+		const top = Math.min(...rects.map(r => r.top))
+		Object.assign(box.style, {
+			left: `${left + window.scrollX}px`,
+			top: `${top + window.scrollY}px`,
+			width: `${Math.max(...rects.map(r => r.right)) - left}px`,
+			height: `${Math.max(...rects.map(r => r.bottom)) - top}px`
+		})
+	}
+	place()
+	window.addEventListener('resize', place, { signal })
+	document.body.append(box)
+	return box
 }
 
 function getPlots(app: AppApi): { id: string; chartType?: string; parentId?: string }[] {

@@ -436,7 +436,11 @@ function setRenderers(self: any): void {
 			.enter()
 			.append('td')
 			.attr('class', d => `sjpp-nav-tab-col-${d.colNum}`)
-			.attr('data-testid', d => `sjpp-nav-tab-col-${d.label}`)
+			// the top cell is named by its label. the other cells have labels that are empty, or the same in several
+			// tabs, so they are named by the tab, to be found by a tutorial or a test
+			.attr('data-testid', d =>
+				d.key == 'top' ? `sjpp-nav-tab-col-${d.label}` : `sjpp-nav-tab-${d.subheader}-${d.key}`
+			)
 			// hide the about (e.g. cohort tab) until there is termdbConfig.selectCohort or termdbCongfig.massNav.tabs.about
 			.style('display', 'none') // d => (d.colNum === 0 || self.activeCohort !== -1 ? '' : 'none'))
 			.style('width', '100px')

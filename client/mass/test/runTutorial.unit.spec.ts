@@ -8,6 +8,7 @@ import { appInit } from '../../rx/test/testInit.ts'
 
 	info and highlight steps run to the end
 	a highlight step with advanceOn 'click' moves on when the element is clicked
+	a highlight step with several targets covers all of them, and a click on any of them moves on
 	closing the tour ends it at that step
 	a highlight target that appears after the step starts is found
 	a missing or hidden highlight target ends the tour with an error
@@ -105,6 +106,52 @@ tape("a highlight step with advanceOn 'click' moves on when the element is click
 	;(holder.select('[data-testid=a]').node() as HTMLElement).click()
 
 	test.deepEqual(await result, { status: 'done' }, 'Should end with status done after the click')
+	if (test['_ok']) holder.remove()
+	test.end()
+})
+
+tape('a highlight step with several targets covers all of them, and a click on any of them moves on', async test => {
+	test.timeoutAfter(5000)
+	const holder = getHolder()
+	holder.html(
+		`<div style="position:relative;width:300px;height:200px"><button data-testid="a" style="position:absolute;left:0;top:0">a</button><button data-testid="b" style="position:absolute;left:150px;top:100px">b</button></div>`
+	)
+	const result = runTutorial({
+		title: 't',
+		steps: [{ type: 'highlight', target: ['a', 'b'], title: 'Both', text: 'x', advanceOn: 'click' }]
+	})
+
+	await until(() => popoverTitle() == 'Both', 'the highlight step')
+	const region = document.querySelector('[data-testid="sjpp-tutorial-region"]') as HTMLElement
+	const box = region.getBoundingClientRect()
+	const a = (holder.select('[data-testid=a]').node() as HTMLElement).getBoundingClientRect()
+	const b = (holder.select('[data-testid=b]').node() as HTMLElement).getBoundingClientRect()
+	test.ok(
+		Math.abs(box.left - a.left) < 1 &&
+			Math.abs(box.top - a.top) < 1 &&
+			Math.abs(box.right - b.right) < 1 &&
+			Math.abs(box.bottom - b.bottom) < 1,
+		'Should draw a box over both elements'
+	)
+	// hit testing follows pointer-events, unlike click(), so this is what a mouse can reach during the tour
+	const hit = (r: DOMRect) => document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)
+	test.equal(hit(a)?.getAttribute('data-testid'), 'a', 'Should let the mouse reach the first element')
+	test.equal(hit(b)?.getAttribute('data-testid'), 'b', 'Should let the mouse reach the other element')
+	;(hit(b) as HTMLElement).click()
+
+	test.deepEqual(await result, { status: 'done' }, 'Should move on when the other element is clicked')
+	test.equal(hit(b)?.getAttribute('data-testid'), 'b', 'Should still reach the element after the step')
+	test.notOk(holder.select('.driver-allowed-element').node(), 'Should remove the allowed class at the end of the step')
+	test.notOk(
+		document.querySelector('[data-testid="sjpp-tutorial-region"]'),
+		'Should remove the box at the end of the step'
+	)
+
+	const missing = await runTutorial(
+		{ title: 't', steps: [{ type: 'highlight', target: ['a', 'nope'], title: 'x', text: 'x' }] },
+		{ targetTimeoutMs: 200 }
+	)
+	test.equal(missing.status, 'error', 'Should end with an error when one of the targets is missing')
 	if (test['_ok']) holder.remove()
 	test.end()
 })
