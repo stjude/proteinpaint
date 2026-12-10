@@ -24,7 +24,7 @@ tape('getTutorialErrors()', test => {
 	test.deepEqual(getTutorialErrors(wrap()), ['items[0] has no steps'], 'Should require steps')
 	test.deepEqual(
 		getTutorialErrors(wrap(info, { type: 'highlight', title: 't', text: 'x' })),
-		['items[0] steps[1]: has no target'],
+		['items[0] steps[1]: target is not a testid, or a list of testids'],
 		'Should locate the step with a missing field'
 	)
 	test.deepEqual(
@@ -37,6 +37,18 @@ tape('getTutorialErrors()', test => {
 		1,
 		'Should reject an unknown advanceOn'
 	)
+	test.deepEqual(
+		getTutorialErrors(wrap({ type: 'highlight', target: ['a', 'b'], title: 't', text: 'x' })),
+		[],
+		'Should accept a list of targets'
+	)
+	for (const target of [[], [''], ['a', 3], 5, undefined]) {
+		test.deepEqual(
+			getTutorialErrors(wrap({ type: 'highlight', target, title: 't', text: 'x' })),
+			['items[0] steps[0]: target is not a testid, or a list of testids'],
+			`Should reject the target ${JSON.stringify(target)}`
+		)
+	}
 	test.equal(getTutorialErrors(wrap({ type: 'waitFor' })).length, 1, 'Should require a target or chartType in waitFor')
 	test.equal(
 		getTutorialErrors(wrap({ type: 'waitFor', target: 'a', timeoutMs: -1 })).length,

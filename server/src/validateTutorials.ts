@@ -66,7 +66,11 @@ function validateInfoStep(step: any) {
 }
 
 function validateHighlightStep(step: any) {
-	const errors = requireStrings(step, ['target', 'title', 'text'])
+	const errors = requireStrings(step, ['title', 'text'])
+	const t = step.target
+	if (!isNonEmptyString(t) && !(Array.isArray(t) && t.length && t.every(isNonEmptyString))) {
+		errors.push('target is not a testid, or a list of testids')
+	}
 	const a = step.advanceOn
 	const isPlot = isObject(a) && isNonEmptyString(a.chartType)
 	if (a !== undefined && a != 'next' && a != 'click' && !isPlot) {

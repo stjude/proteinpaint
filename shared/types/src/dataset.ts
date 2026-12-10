@@ -3227,9 +3227,11 @@ export type TutorialStep =
 	| {
 			/** highlights an element and shows a popover next to it */
 			type: 'highlight'
-			/** the data-testid of the element to highlight, such as sjpp-chart-btn-summary. The first visible
-			 * element with it is used. An e2e test of the tour fails if a testid is renamed */
-			target: string
+			/** the data-testid of the element to highlight, such as sjpp-chart-btn-summary, or a list of them to
+			 * highlight a box around all of them, for a control that is made of separate elements. The first visible
+			 * element of each testid is used. With advanceOn 'click', a click on any of them counts. An e2e test of
+			 * the tour fails if a testid is renamed */
+			target: string | string[]
 			title: string
 			text: string
 			/** how the tour moves on: 'next' (default) when the user clicks the popover's next button,
