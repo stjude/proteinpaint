@@ -3,7 +3,8 @@
 // What each result kind does lives in ./handlers.
 import { getCompInit, type RxComponent } from '#rx'
 import { dofetch3 } from '#common/dofetch'
-import type { OmnisearchRequest, OmnisearchResult } from '#types'
+import { escapeHtml } from '#dom'
+import type { OmnisearchRequest, OmnisearchResult, ChatRequest, ChatResponse } from '#types'
 import type { MassAppApi } from '../types/mass'
 import debounce from 'debounce'
 import { initHandlers } from './loadHandlers.ts'
@@ -14,6 +15,8 @@ import { Launcher } from './launcher.ts'
 
 /** wait this long after the last keystroke before searching */
 export const SEARCH_DEBOUNCE_MS = 250
+/** Set a minimum prompt length for chat submission */
+const MIN_PROMPT_LENGTH_FOR_CHAT = 5
 
 export type SearchPlan = {
 	prompt: string
@@ -76,6 +79,8 @@ class MassSearch implements RxComponent {
 	id!: string
 	/** one per result kind, initialized once from the dataset config in init() */
 	handlers!: OmnisearchHandler[]
+	/** chat (LLM) is available for this dataset */
+	isChat = false
 	popup!: ResultsPopup
 	launcher!: Launcher
 	/** aborts the in-flight omnisearch request when a newer search, or a clear, supersedes it */
@@ -106,6 +111,7 @@ class MassSearch implements RxComponent {
 		// No server request here: each search resolves dictionary terms, genes, samples and a typed coordinate
 		// in a single request. Everything that depends only on the dataset is decided once, here.
 		this.handlers = await initHandlers({ app: this.app, termdbConfig: appState.termdbConfig })
+		this.isChat = Boolean(appState.termdbConfig?.queries?.chat)
 		await this.initDom()
 	}
 
@@ -119,7 +125,7 @@ class MassSearch implements RxComponent {
 				.append('div')
 				.attr('class', 'sjpp_show_scrollbar')
 				.style('margin', '5px 20px 0px 20px')
-				.style('height', 'auto')
+				.style('height', this.isChat ? '200px' : 'auto')
 				.style('max-height', '200px')
 				.style('overflow', 'auto')
 				.style('scroll-behavior', 'smooth')
@@ -133,7 +139,7 @@ class MassSearch implements RxComponent {
 			.style('padding', '17px')
 			.style('border-radius', '34px')
 			.attr('size', 70)
-			.attr('placeholder', 'Search an item')
+			.attr('placeholder', this.isChat ? 'Ask a question' : 'Search an item')
 		this.dom.inputNode = inputSel.node()
 
 		// tells the user what can be searched; generated from the same handlers that gate the search
@@ -145,7 +151,9 @@ class MassSearch implements RxComponent {
 			.style('opacity', 0.6)
 			.text(describeSearchable(this.handlers))
 
-		this.popup = new ResultsPopup(this.dom.inputNode, { noMatchText: 'No match' })
+		this.popup = new ResultsPopup(this.dom.inputNode, {
+			noMatchText: this.isChat ? 'No match. Using the chatbot...' : 'No match'
+		})
 		this.launcher = new Launcher({
 			app: this.app,
 			popup: this.popup,
@@ -169,9 +177,11 @@ class MassSearch implements RxComponent {
 			})
 			.on('keyup.submit', async (event: KeyboardEvent) => {
 				if (!keyupEnter(event)) return
+				const value = (event.target as HTMLInputElement).value
+				if (this.isChat) return void (await this.submitChat(value.trim()))
 				// Enter runs the full search immediately, including samples
 				this.debouncedSearch.clear()
-				const plan = planSearch(this.handlers, (event.target as HTMLInputElement).value, { enter: true })
+				const plan = planSearch(this.handlers, value, { enter: true })
 				if (plan) await this.runSearch(plan)
 				else this.popup.hide()
 			})
@@ -229,6 +239,84 @@ class MassSearch implements RxComponent {
 		return bubble
 	}
 
+	async submitChat(prompt: string) {
+		if (!prompt) return
+		this.addBubble({ msg: escapeHtml(prompt), me: 1 })
+		this.dom.inputNode.value = ''
+		const serverBubble = this.addBubble({ msg: '...' }) // Keep server bubble always below prompt bubble so that responses are below the prompt always
+		if (prompt.length <= MIN_PROMPT_LENGTH_FOR_CHAT) {
+			serverBubble.text('Your prompt is too short. Enter a longer prompt.')
+			return
+		}
+		const body: ChatRequest = {
+			genome: this.app.vocabApi.vocab.genome,
+			dslabel: this.app.vocabApi.vocab.dslabel,
+			filter: this.app.vocabApi.state.termfilter?.filter,
+			prompt
+		}
+		try {
+			const data = await dofetch3('termdb/chat', { body })
+			if (data.error) throw data.error
+
+			const result: ChatResponse = data
+			if (result.type === 'text') {
+				serverBubble.text(result.text)
+			} else if (result.type === 'html') {
+				serverBubble.html(result.html)
+			} else if (result.type === 'plot') {
+				// A field whose value carries a `possible_options` array means the server could not resolve
+				// that term and is offering the user a choice: show click boxes. Otherwise the plot state is
+				// complete and can be dispatched directly.
+				const optionField = findPossibleOptionsField(result.plot)
+				if (optionField) {
+					this.showPossibleOptions(serverBubble, result.plot, optionField, result.msg)
+				} else {
+					this.app.dispatch({ type: 'plot_create', config: result.plot })
+					serverBubble.text(`${result.msg ? result.msg + '. ' : ''}Please refer to the plot generated below.`)
+				}
+			}
+		} catch (e: any) {
+			if (e.stack) console.log(e.stack)
+			serverBubble.html(`Error: ${escapeHtml(String(e.message || e))}`)
+		}
+	}
+
+	/** Render click boxes for an incomplete plot state. `fieldKey` is the field of `plot` whose value holds
+	 * `possible_options`. Clicking a box completes the plot state and dispatches plot_create. An option
+	 * completes the plot in one of two ways:
+	 *  - opt.config: a config patch merged into the plot (the incomplete field is dropped), e.g. the genome
+	 *    browser view sets blockIsProteinMode
+	 *  - otherwise: the incomplete field is set to { id: opt.id }, e.g. survival term selection -> term:{id} */
+	showPossibleOptions(bubble: any, plot: any, fieldKey: string, msg?: string) {
+		const options = plot[fieldKey].possible_options || []
+		bubble.text(`${msg ? msg + '. ' : ''}Multiple options are available. Please select one:`)
+		const boxDiv = bubble.append('div').style('margin-top', '5px')
+		for (const opt of options) {
+			boxDiv
+				.append('div')
+				.attr('class', 'sja_menuoption')
+				.attr('data-testid', `sjpp-mass-chat-option-${opt.id}`)
+				.style('display', 'inline-block')
+				.style('margin', '3px')
+				.style('padding', '5px 10px')
+				.style('border-radius', '5px')
+				.style('cursor', 'pointer')
+				.text(opt.name)
+				.on('click', () => {
+					const config = JSON.parse(JSON.stringify(plot))
+					if (opt.config) {
+						delete config[fieldKey]
+						Object.assign(config, opt.config)
+					} else {
+						config[fieldKey] = { id: opt.id }
+					}
+					this.app.dispatch({ type: 'plot_create', config })
+					bubble.selectAll('*').remove()
+					bubble.text(`Selected "${opt.name}". Please refer to the plot generated below.`)
+				})
+		}
+	}
+
 	main() {
 		// A hidden subheader means this tab is not visible: don't focus the input (avoids accidental typing)
 		// and dismiss the results popup so it doesn't linger over another tab's content. Also cancel any
@@ -245,3 +333,15 @@ class MassSearch implements RxComponent {
 }
 
 export const searchInit = getCompInit(MassSearch)
+
+/** Scan a plot state for a field whose value carries a `possible_options` array, indicating the server
+ * could not resolve that term and is offering the user a list of choices. Returns the field name (e.g.
+ * 'term') or null if the plot state is complete. */
+export function findPossibleOptionsField(plot: any): string | null {
+	if (!plot || typeof plot !== 'object') return null
+	for (const key of Object.keys(plot)) {
+		const val = plot[key]
+		if (val && typeof val === 'object' && Array.isArray(val.possible_options)) return key
+	}
+	return null
+}

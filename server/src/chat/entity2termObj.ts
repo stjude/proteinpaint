@@ -19,6 +19,7 @@ import { route_to_appropriate_llm_provider } from './routeAPIcall.ts'
 import type Database from 'better-sqlite3'
 import assert from 'assert'
 import { mayLog } from '#src/helpers.ts'
+import { parse_dataset_db } from './utils.ts'
 
 export interface DictTerm {
 	id: string
@@ -615,6 +616,10 @@ return undefined
 			text: `Could not match "${phrase}" to a dataset term: no dictionary term corresponds to the suggested match.`
 		}
 	}
+	if (!matchedRow.id) {
+		mayLog(`findBestMatchLLM: matched row for "${parsedTerm}" has no id`)
+		return { type: 'text', text: `Could not match "${phrase}" to a dataset term: the matched term is missing an id.` }
+	}
 	// db_rows.name is the dictionary term id (see parse_dataset_db in utils.ts).
 	// LLM doesn't produce a native similarity score; use 1 so the downstream threshold treats this as confident.
 	const retVal = {
@@ -624,67 +629,6 @@ return undefined
 		score: 1
 	}
 	return retVal
-}
-
-export async function parse_dataset_db(
-	db: Database.Database
-): Promise<{ db_rows: DbRows[]; rag_docs: string[] } | MsgToUser> {
-	const rag_docs: string[] = []
-	const db_rows: DbRows[] = []
-	try {
-		const rows = db
-			.prepare(
-				'SELECT t.id, t.name, t.type, t.jsondata, h.jsonhtml FROM terms t INNER JOIN termhtmldef h ON t.id = h.id'
-			)
-			.all()
-
-		for (const row of rows as any[]) {
-			let jsonhtml: any
-			try {
-				jsonhtml = JSON.parse(row.jsonhtml)
-			} catch (e) {
-				mayLog(`Failed to parse jsonhtml for row id ${row.id}, name ${row.name}:`, e)
-				// Surface a message to the client instead of crashing on the malformed term definition below.
-				return {
-					type: 'text',
-					text: `Failed to read the dataset dictionary: the definition for term "${row.name}" is malformed.`
-				}
-			}
-			const description: string = jsonhtml.description[0].value
-			let jsondata: any
-			try {
-				jsondata = JSON.parse(row.jsondata)
-			} catch (e) {
-				mayLog(`Failed to parse jsondata for row id ${row.id}, name ${row.name}:`, e)
-				return {
-					type: 'text',
-					text: `Failed to read the dataset dictionary: the data for term "${row.name}" is malformed. Error response: ${e}`
-				}
-			}
-
-			const values: DbValue[] = []
-			if (jsondata.values && Object.keys(jsondata.values).length > 0) {
-				for (const key of Object.keys(jsondata.values)) {
-					const value = jsondata.values[key]
-					const db_val: DbValue = { key: key, value: value }
-					values.push(db_val)
-				}
-			}
-			const db_row: DbRows = {
-				id: row.id,
-				name: row.name,
-				description: description,
-				values: values,
-				term_type: row.type
-			}
-			const stringified_db = parse_db_rows(db_row)
-			rag_docs.push(stringified_db)
-			db_rows.push(db_row)
-		}
-	} catch (error) {
-		throw 'Error in parsing dataset DB:' + error
-	}
-	return { db_rows: db_rows, rag_docs: rag_docs }
 }
 
 export function parse_db_rows(db_row: DbRows) {

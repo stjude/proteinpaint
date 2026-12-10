@@ -1,0 +1,11 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "proteinpaint-server",
+      "runtimeExecutable": "bash",
+      "runtimeArgs": ["-c", "cd server && NODE_OPTIONS=--conditions=sjpp/dev npx tsx watch ./start.js"],
+      "port": 3000
+    }
+  ]
+}

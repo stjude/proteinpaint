@@ -272,9 +272,14 @@ export function checkField(sentence: string) {
 	else return sentence
 }
 
+const JSONFilecache = new Map<string, any>()
 export async function readJSONFile(file: string) {
+	const JSONcached = JSONFilecache.get(file)
+	if (JSONcached) return JSONcached
 	const json_file = await fs.promises.readFile(file)
-	return JSON.parse(json_file.toString())
+	const parsed = JSON.parse(json_file.toString())
+	JSONFilecache.set(file, parsed)
+	return parsed
 }
 
 export function generate_group_name(filters: any[], db_rows: DbRows[]): string {
@@ -460,7 +465,10 @@ export function validate_term(response_term: string, ds: any, geneFeatures: Gene
 	return { term_type, text, category }
 }
 
+const genesetDbCache = new Map<Database.Database, string[]>()
 export async function parse_geneset_db(db: Database.Database) {
+	const genecached = genesetDbCache.get(db)
+	if (genecached) return genecached
 	let genes_list: string[] = []
 	try {
 		// Query the database
@@ -472,17 +480,24 @@ export async function parse_geneset_db(db: Database.Database) {
 	} catch (error) {
 		throw 'Could not parse geneDB' + error
 	}
+	genesetDbCache.set(db, genes_list)
 	return genes_list
 }
+
+const datasetDictCache = new Map<Database.Database, { db_rows: DbRows[]; rag_docs: string[] }>()
 
 export async function parse_dataset_db(
 	db: Database.Database
 ): Promise<{ db_rows: DbRows[]; rag_docs: string[] } | MsgToUser> {
+	const cached = datasetDictCache.get(db)
+	if (cached) return cached
 	const rag_docs: string[] = []
 	const db_rows: DbRows[] = []
 	try {
 		const rows = db
-			.prepare('SELECT t.id, t.type, t.jsondata, h.jsonhtml FROM terms t INNER JOIN termhtmldef h ON t.id = h.id')
+			.prepare(
+				'SELECT t.id, t.name, t.type, t.jsondata, h.jsonhtml FROM terms t INNER JOIN termhtmldef h ON t.id = h.id'
+			)
 			.all()
 
 		for (const row of rows as any[]) {
@@ -517,7 +532,8 @@ export async function parse_dataset_db(
 				}
 			}
 			const db_row: DbRows = {
-				name: row.id,
+				id: row.id,
+				name: row.name,
 				description: description,
 				values: values,
 				term_type: row.type
@@ -529,12 +545,17 @@ export async function parse_dataset_db(
 	} catch (error) {
 		throw 'Error in parsing dataset DB:' + error
 	}
-	return { db_rows: db_rows, rag_docs: rag_docs }
+	const result = { db_rows, rag_docs }
+	datasetDictCache.set(db, result)
+	return result
 }
 
+const survivalCache = new Map<Database.Database, { db_rows: DbRows[]; rag_docs: string[] }>()
 export async function parse_survival_terms_from_db(db: Database.Database) {
 	const rag_docs: string[] = []
 	const db_rows: DbRows[] = []
+	const cached = survivalCache.get(db)
+	if (cached) return cached
 	try {
 		const rows = db.prepare('SELECT * FROM terms WHERE type = ?').all(TermTypes.SURVIVAL)
 
@@ -562,7 +583,9 @@ export async function parse_survival_terms_from_db(db: Database.Database) {
 	} catch (error) {
 		throw new Error('Error in parsing survival terms from dataset DB:' + error)
 	}
-	return { db_rows: db_rows, rag_docs: rag_docs }
+	const result = { db_rows: db_rows, rag_docs: rag_docs }
+	survivalCache.set(db, result)
+	return result
 }
 
 export function parse_db_rows(db_row: DbRows) {
