@@ -28,12 +28,12 @@ each as a card, so a tour is content, and a dataset opts in without any change t
 
 ### Steps
 
-| Type | What it does |
-|---|---|
-| `info` | A popover with no element, for the start or the end of a tour. |
+| Type        | What it does                                                                                                                                                                                                                                                       |
+| ----------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `info`      | A popover with no element, for the start or the end of a tour.                                                                                                                                                                                                     |
 | `highlight` | Highlights the element with a `data-testid`, or a box around a list of them. Moves on by the popover's next button (default), when the user clicks the element (`advanceOn: 'click'`), or when the user makes a plot of a chart type (`advanceOn: { chartType }`). |
-| `dispatch` | Runs an app action, such as `plot_create`, for the user. The plot that the tour made or waited for is the tour's plot, and a later `plot_*` action without an `id` applies to it. |
-| `waitFor` | Waits, without a popover, for an element or a plot of a chart type to appear, such as for a list that takes a moment to load. |
+| `dispatch`  | Runs an app action, such as `plot_create`, for the user. The plot that the tour made or waited for is the tour's plot, and a later `plot_*` action without an `id` applies to it.                                                                                  |
+| `waitFor`   | Waits, without a popover, for an element or a plot of a chart type to appear, such as for a list that takes a moment to load.                                                                                                                                      |
 
 ### Targets are `data-testid`s
 
