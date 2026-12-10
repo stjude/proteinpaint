@@ -12,9 +12,12 @@ import { rankSumP, bh } from '#shared/rankSum.js'
 
 // most junctions that listJunctions() returns read counts by sample for
 const maxMatrixTop = 100
-/* the widest region, in bp, whose junctions a request reads from the file: the total of rglst[] of listJunctions(), the
-group region of its group test, and the region of a term of measure share */
-export const maxJunctionRegion = 10_000_000
+/* the widest view, in bp, whose junctions a request reads from the file: the total of rglst[] of listJunctions(). A
+line of the file has a column per sample, so the time to read a view rises with it and with the number of samples */
+export const maxJunctionRegion = 2_000_000
+/* the widest region, in bp, of the junction reads of a gene: the group region of the group test of listJunctions(), and
+the region of a term of measure share. Wider than a view, for a gene that is */
+export const maxJunctionGeneRegion = 10_000_000
 
 export async function validate_query_junction(ds: any, genome: any) {
 	const tmp = ds.queries?.junction // fixme: tmp-to-q avoids tsc err
@@ -48,6 +51,9 @@ export async function validate_query_junction(ds: any, genome: any) {
 	groups:
 		with the request's groupTw, each sample's group by sample id of the file, and the two groups in order, the first
 		the reference: each junction gets a test between them, see testJunctionGroups(); not with keepLst
+	param.sampleName:
+		only the junctions of this sample, each as a junction of one sample; with keepLst, the sample's read counts.
+		The caller checks that the request may read the data of the sample
 	*/
 	q.listJunctions = async (
 		param: TermdbJunctionsRequest,
@@ -69,6 +75,17 @@ export async function validate_query_junction(ds: any, genome: any) {
 		let limitSamples = await mayLimitSamples(param, q.samples, ds)
 		// with groups, the samples of the groups only: the track's counts and medians are then of the samples compared
 		if (groups) limitSamples = new Set([...groups.groupOf.keys()].filter(id => !limitSamples || limitSamples.has(id)))
+		/* with sampleName, the column of the sample in a line of the file, and the sample is the only one read; none
+		when the filters of the request leave it out */
+		let sampleColumn: number | undefined
+		if (param.sampleName !== undefined) {
+			if (groups) throw new Error('sampleName cannot be used with groupTw')
+			const id = getSampleId(param.sampleName)
+			const i = q.samples.findIndex((s: any) => s.name === id)
+			if (i == -1) throw new Error('no junction data for this sample')
+			sampleColumn = i + 5
+			limitSamples = new Set(!limitSamples || limitSamples.has(id) ? [id] : [])
+		}
 		if (limitSamples?.size == 0) {
 			// got 0 sample after filtering, return blank array for no data
 			return { junctions: [], maxReadCount: 0 }
@@ -116,6 +133,10 @@ export async function validate_query_junction(ds: any, genome: any) {
 				file: q.file,
 				regions: [{ chr: q.nochr ? r.chr.replace('chr', '') : r.chr, start: r.start, stop: r.stop }],
 				callback: (line: string) => {
+					/* not a junction of the sample: it is not counted, and the line is not split or its info parsed, as most
+					junctions of a view are not of any one sample and splitting a line into a column per sample is most of the
+					time of a read. With keepLst, each junction listed is returned, with or without samples */
+					if (sampleColumn && !keepLst?.length && !getColumn(line, sampleColumn)) return
 					const l = line.split('\t')
 					const start = Number(l[1])
 					const stop = Number(l[2])
@@ -298,6 +319,15 @@ export async function validate_query_junction(ds: any, genome: any) {
 			const t = geneTotal.get(gene)!
 			for (const [id, rc] of reads) t.set(id, (t.get(id) || 0) + rc)
 		}
+		// the id that the samples of the file have, of a sample name of a request
+		function getSampleId(name: unknown): string | number {
+			// a name of digits may be a number in a GET request
+			const sampleName = typeof name == 'number' ? String(name) : name
+			if (typeof sampleName != 'string' || !sampleName) throw new Error('sampleName must be a non-empty string')
+			const sampleName2id = ds.cohort?.termdb?.q?.sampleName2id
+			// a dataset without the mapper keeps the names of the file, see validateSampleHeader()
+			return sampleName2id ? sampleName2id(sampleName) : sampleName
+		}
 		// the read counts of a line of the file of the samples in a group that the request covers, all of them
 		function readGroupedSamples(l: string[]): Map<string | number, number> {
 			const reads = new Map<string | number, number>()
@@ -447,7 +477,8 @@ export async function getJunctionData(
 			rglst: [{ chr: term.chr, start: term.start, stop: term.stop }],
 			// a share counts every read, as the group test does
 			readcountCutoff: term.measure == junctionShareMeasure ? 0 : tw.q?.readcountCutoff ?? param.readcountCutoff,
-			skipSampleFiltering: true // defer sample filtering until source samples are mapped (see below)
+			skipSampleFiltering: true, // defer sample filtering until source samples are mapped (see below)
+			sampleName: undefined // the values of a term are of every sample
 		}
 		const keepList = [{ start: term.start, stop: term.stop, strand: term.strand }]
 		const result = await listJunctions(query, keepList)
@@ -506,11 +537,23 @@ function validateShareTerm(term: any) {
 		!Number.isInteger(r.stop) ||
 		r.start > term.start ||
 		r.stop < term.stop ||
-		r.stop - r.start > maxJunctionRegion
+		r.stop - r.start > maxJunctionGeneRegion
 	)
 		throw new Error(
-			`junction.get(): a term of measure share needs .region on its chromosome, around it and at most ${maxJunctionRegion} bp`
+			`junction.get(): a term of measure share needs .region on its chromosome, around it and at most ${maxJunctionGeneRegion} bp`
 		)
+}
+
+/* the value of a column of a tab-separated line, '' when it is blank or the line has fewer columns: found by its tabs,
+without splitting the line, which for a junction has a column per sample */
+export function getColumn(line: string, column: number): string {
+	let i = 0
+	for (let tabs = 0; tabs < column; i++) {
+		if (i >= line.length) return ''
+		if (line.charCodeAt(i) === 9) tabs++
+	}
+	const end = line.indexOf('\t', i)
+	return end == -1 ? line.slice(i) : line.slice(i, end)
 }
 
 /* the index of the IR ratio in the value string of a sample, when the junction has an IR event, of the junction's

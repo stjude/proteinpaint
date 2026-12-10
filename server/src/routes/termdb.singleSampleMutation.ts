@@ -108,8 +108,14 @@ function init({ genomes }) {
  *   credential; a dataset that does not set displaySampleIds only requires the login
  * and when the dataset decides with its hook, or limits the samples of a request with getAdditionalFilter(), only
  * for a sample that termdb/getSamplesByName lists for the request.
- * auth: defaults to the shared authApi, and is injectable so that unit tests can use a protected auth api */
-export async function canGetSampleMutations(req: any, ds: any, auth = authApi): Promise<boolean> {
+ * auth: defaults to the shared authApi, and is injectable so that unit tests can use a protected auth api
+ * sample: the sample name, for a route that has it in another parameter than q.sample */
+export async function canGetSampleMutations(
+	req: any,
+	ds: any,
+	auth = authApi,
+	sample: string = req.query.sample
+): Promise<boolean> {
 	const tdb = ds.cohort?.termdb
 	const canGetSingleSampleData = tdb?.canGetSingleSampleData
 	if (canGetSingleSampleData) {
@@ -120,7 +126,7 @@ export async function canGetSampleMutations(req: any, ds: any, auth = authApi): 
 		return false
 	}
 	if (!canGetSingleSampleData && !tdb?.getAdditionalFilter) return true
-	return await isListedSampleName(req.query, ds, req.query.sample)
+	return await isListedSampleName(req.query, ds, sample)
 }
 
 /* tags the driver events of the response and sorts them first, see driverRank/rank.ts. A ranking error leaves

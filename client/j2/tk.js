@@ -11,6 +11,11 @@ export type Tk = {
 	termdbConfig: any
 	vocabApi: any
 	maxReadCount: number
+	/ the name of a sample: only its junctions are shown, each at the sample's read count, instead of those of the
+	/ samples of the dataset. The server sends them to a user who may see the data of the sample, and none when
+	/ filter0 or filterObj leaves the sample out. Not for custom junctions or a track with diffSplice; without the
+	/ group test and the sample heatmap, which are of several samples
+	sampleName?: string
 	/ in flight list of junctions, with rendering x/y coordinates 
 	data?: Junction[]
 	/ from the server, of the junctions in the file in view including those filtered out; absent for custom junctions
@@ -97,8 +102,10 @@ export function getParameter(tk, block) {
 	if (tk.filterObj?.lst?.length) par.filterObj = tk.filterObj
 	// chosen in the genome browser's sample type row; absent when every sample type is shown
 	if (tk.sampleTypes) par.sampleTypes = tk.sampleTypes
+	// the junctions of one sample
+	if (tk.sampleName) par.sampleName = tk.sampleName
 	// two groups to test each junction between, see mayTestGroups() in makeTk.js
-	if (tk.groupTw && !tk.custom_data) {
+	if (tk.groupTw && !tk.custom_data && !tk.sampleName) {
 		par.groupTw = tk.groupTw
 		// a sample's total junction reads are of this region, e.g. the gene the browser was opened on, not of the view
 		if (tk.groupRegion) par.groupRegion = tk.groupRegion
@@ -110,7 +117,7 @@ export function getParameter(tk, block) {
 
 	if (tk.legend?.type?.hiddenvalues?.size) par.hiddenTypes = [...tk.legend.type.hiddenvalues].join(',')
 	// read counts by sample of the most frequent junctions, see renderHeatmap()
-	if (tk.sampleHeatmap) par.matrixTop = tk.heatmapTop || 20
+	if (tk.sampleHeatmap && !tk.sampleName) par.matrixTop = tk.heatmapTop || 20
 
 	return [par, headers]
 }
