@@ -230,7 +230,11 @@ export function mostDifferentGroup(
 
 /** The links that a scan of the genome finds in the request's samples: those of its cohort (all of the scan file's
  * samples without a filter), or those of its two groups together, each link then with the groups' difference. */
-async function scanLinks(q: MethylationLinksRequest, ds: any, scan?: { file: string; layers: Record<string, string> }) {
+export async function scanLinks(
+	q: MethylationLinksRequest,
+	ds: any,
+	scan?: { file: string; layers: Record<string, string> }
+) {
 	if (!scan) throw new Error('This dataset cannot scan for links in a cohort.')
 	const layer = q.layer || Object.keys(scan.layers)[0]
 	// the layer names a group of the file: only one that the dataset lists
@@ -239,7 +243,9 @@ async function scanLinks(q: MethylationLinksRequest, ds: any, scan?: { file: str
 	if (!['negative', 'positive', 'both'].includes(direction)) throw new Error('unknown direction')
 	const input: any = { file: path.join(serverconfig.tpmasterdir, scan.file), layer, direction }
 	if (q.groups) {
-		if (q.groups.length != 2) throw new Error('two groups are required')
+		if (!Array.isArray(q.groups) || q.groups.length != 2) throw new Error('two groups are required')
+		if (q.groups.some(g => !g || typeof g != 'object' || Array.isArray(g)))
+			throw new Error('each group must be an object')
 		input.groups = []
 		for (const g of q.groups) {
 			const names = await sampleNames({ ...q, filter: g.filter, filter0: g.filter0 }, ds)
