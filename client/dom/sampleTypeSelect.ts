@@ -44,9 +44,33 @@ export function getTermSampleTypes(sampleTypeSelect: any, query: any, termdbConf
 	return { sampleTypes, sampleTypeLabel: mayGetSampleTypeLabel({ ...opts, termdbConfig }) }
 }
 
-/** the label that mayGetSampleTypeLabel() gives the select drawing these sample type ids */
+/** the label that names these sample type ids: their plural names, as mayGetSampleTypeLabel() gives a
+ * select with a subset of its sample types selected */
 export function getSampleTypeLabel(sampleTypes: number[], termdbConfig: any) {
-	return sampleTypes.map(t => termdbConfig.sampleTypes[t].plural_name).join(', ')
+	const names: string[] = []
+	for (const sampleType of sampleTypes) {
+		const config = termdbConfig.sampleTypes[sampleType]
+		if (!config) throw new Error(`sample type '${sampleType}' not found in termdbConfig.sampleTypes`)
+		names.push(config.plural_name)
+	}
+	return names.join(', ')
+}
+
+/** Sets the sample types and the sample type label of a term, for a dataset with sample ancestry.
+ * querySampleTypes: the sample types of the data that the term reads, undefined when they have none.
+ * - a term that states no sample types gets those of its data
+ * - the label is set from the term's sample types, so that it always names the ones that the term has: empty for
+ *   every sample type of its data, since that restricts nothing, as mayGetSampleTypeLabel() does for the select
+ * - a term that still has no sample types has no label */
+export function fillTermSampleTypes(term: any, querySampleTypes: number[] | undefined, termdbConfig: any) {
+	if (!term.sampleTypes && querySampleTypes) term.sampleTypes = querySampleTypes
+	if (!term.sampleTypes) {
+		delete term.sampleTypeLabel
+		return
+	}
+	if (!querySampleTypes) throw new Error('querySampleTypes is missing')
+	const hasEverySampleType = term.sampleTypes.length == querySampleTypes.length
+	term.sampleTypeLabel = hasEverySampleType ? '' : getSampleTypeLabel(term.sampleTypes, termdbConfig)
 }
 
 // renders sample type checkboxes, all checked by default. At least one sample
@@ -110,5 +134,5 @@ export function mayGetSampleTypeLabel(opts: {
 	const selected = getSelectedCheckboxValues(sampleTypeSelect)
 	if (!selected) return
 	if (selected.length == querySampleTypes.length) return ''
-	return selected.map(sampleType => termdbConfig.sampleTypes[sampleType].plural_name).join(', ')
+	return getSampleTypeLabel(selected.map(Number), termdbConfig)
 }

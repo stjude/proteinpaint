@@ -15,7 +15,8 @@ import type {
 	RawGvTerm,
 	GvGroupset,
 	VocabApi,
-	TermValues
+	TermValues,
+	DtAssayAvailabilityTerm
 } from '#types'
 import { TwBase, type TwOpts } from './TwBase.ts'
 import { copyMerge } from '#rx'
@@ -23,6 +24,7 @@ import { set_hiddenvalues } from '#termsetting'
 import { getWrappedTvslst } from '#filter/filter'
 import { getDtTermValues } from '#filter/tvs.dt'
 import { getChildTerms, addParentTerm } from '../termdb/handlers/geneVariant'
+import { fillTermSampleTypes } from '#dom/sampleTypeSelect'
 import { getColors, dtcnv, dtsnvindel, dtTerms, mclass } from '#shared/common.js'
 import {
 	trimGvTermCopy,
@@ -39,6 +41,8 @@ import {
 } from '#shared/terms.js'
 import { validateVariantFilter } from '#shared/geneVariantFilter.js'
 import { rgb } from 'd3-color'
+
+type BySampleType = { [index: number]: DtAssayAvailabilityTerm }
 
 let colorScale = getColors(3)
 
@@ -172,20 +176,78 @@ export class GvBase extends TwBase {
 			3. The filled-in tw, when returned, must be **coerced** to the full GvTW* type, 
 			   in order to match the function signature's return type.
 		*/
+		let fullTw: GvTW
 		switch (tw.type) {
 			case 'GvValuesTW':
-				return await GvValues.fill(tw)
+				fullTw = await GvValues.fill(tw)
+				break
 
 			case 'GvPredefinedGsTW':
-				return await GvPredefinedGS.fill(tw, opts)
+				fullTw = await GvPredefinedGS.fill(tw, opts)
+				break
 
 			case 'GvCustomGsTW':
-				return await GvCustomGS.fill(tw, opts)
+				fullTw = await GvCustomGS.fill(tw, opts)
+				break
 
 			default:
 				throw `tw.type='${tw.type}' is not supported by GvBase.fill()`
 		}
+		// after the fill() above, which sets the dts (q.dtLst) and origins (q.origins) that the tw reads
+		mayFillSampleTypes(fullTw, opts.vocabApi)
+		return fullTw
 	}
+}
+
+// For a dataset with sample ancestry, fills in the sample types of a term that states none, and sets the label
+// from the term's sample types, see fillTermSampleTypes()
+function mayFillSampleTypes(tw: GvTW, vocabApi: VocabApi) {
+	const termdbConfig = vocabApi.termdbConfig
+	if (!termdbConfig?.hasSampleAncestry) return
+	fillTermSampleTypes(tw.term, getQuerySampleTypes(tw, termdbConfig), termdbConfig)
+}
+
+/* The sample types that have samples for the dts and origins that a filled tw reads, undefined for none. Follows
+getQuerySampleTypes() in client/termdb/handlers/geneVariant.ts, which gets them for the mutation type and origins
+that the gene search selects:
+- a groupset of one dt: the sample types of the dt, for the origins of the tw
+- a groupset of several dts: the sample types that every one of them has
+- no groupset: every dt of the term is read, so the sample types of any of them */
+export function getQuerySampleTypes(tw: GvTW, termdbConfig: any): number[] | undefined {
+	const q: any = tw.q
+	const hasGroupset = q.dtLst?.length > 0
+	const dts: number[] = hasGroupset ? q.dtLst : tw.term.childTerms!.map((t: any) => t.dt)
+	const sampleTypeSets = dts.map(dt => getDtSampleTypes(dt, termdbConfig, dts.length == 1 ? q.origins : undefined))
+	const sampleTypes = [...new Set(sampleTypeSets.flatMap(dtSampleTypes => [...(dtSampleTypes || [])]))]
+		.filter(sampleType => !hasGroupset || sampleTypeSets.every(dtSampleTypes => dtSampleTypes?.has(sampleType)))
+		.sort((a, b) => a - b)
+	return sampleTypes.length ? sampleTypes : undefined
+}
+
+/* sample types that have samples for one dt. they may be declared directly on the dt,
+or nested under one or more origins (e.g. somatic and germline each assayed on primary
+and PDX samples). for an origin-split dt, return the union across selected origins.
+returns undefined when the dt declares no sample types */
+export function getDtSampleTypes(dt: number, termdbConfig: any, origins?: string[]): Set<number> | undefined {
+	const dtConfig = termdbConfig?.assayAvailability?.byDt?.[dt]
+	if (!dtConfig) return
+	const bySampleTypes: BySampleType[] = []
+	if (dtConfig.bySampleType) bySampleTypes.push(dtConfig.bySampleType)
+	else if (dtConfig.byOrigin) {
+		for (const origin of origins || Object.keys(dtConfig.byOrigin)) {
+			const o: { bySampleType?: BySampleType } | undefined = dtConfig.byOrigin[origin]
+			if (!o) throw new Error(`unknown origin '${origin}' for dt ${dt}`)
+			if (o.bySampleType) bySampleTypes.push(o.bySampleType)
+		}
+	}
+	if (!bySampleTypes.length) return
+	const sampleTypes = new Set<number>()
+	for (const bySampleType of bySampleTypes) {
+		for (const [k, v] of Object.entries(bySampleType)) {
+			if (v.hasSamples) sampleTypes.add(Number(k))
+		}
+	}
+	return sampleTypes
 }
 
 export class GvValues extends GvBase {

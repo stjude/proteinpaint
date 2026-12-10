@@ -123,6 +123,11 @@ tape('getSampleTypeLabel() names sample type ids', test => {
 		'diagnosis samples, relapse samples',
 		'should name sample types by their plural names'
 	)
+	test.throws(
+		() => getSampleTypeLabel([2, 9], termdbConfig),
+		/sample type '9' not found in termdbConfig.sampleTypes/,
+		'should throw for a sample type that termdbConfig.sampleTypes does not have'
+	)
 	test.end()
 })
 

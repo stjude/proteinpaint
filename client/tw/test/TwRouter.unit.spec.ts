@@ -160,3 +160,66 @@ tape('initRaw() categorical', async test => {
 
 	test.end()
 })
+
+tape('mayFillSampleTypes()', test => {
+	const sampleTypes = {
+		1: { name: 'Patient', plural_name: 'Patients' },
+		2: { name: 'Diagnosis', plural_name: 'Diagnoses', parent_id: 1 },
+		3: { name: 'Relapse', plural_name: 'Relapses', parent_id: 1 }
+	}
+	const termdbConfig = { hasSampleAncestry: true, sampleTypes, queries: { geneExpression: { sampleTypes: [2, 3] } } }
+	function getTw(term = {}): any {
+		return { term: { gene: 'TP53', type: 'geneExpression', ...term }, q: {} }
+	}
+
+	{
+		const tw = getTw()
+		TwRouter.mayFillSampleTypes(tw, termdbConfig)
+		test.deepEqual(tw.term.sampleTypes, [2, 3], 'should fill in the sample types of the query')
+		test.equal(tw.term.sampleTypeLabel, '', 'should use an empty label for every sample type of the query')
+	}
+	{
+		const tw = getTw({ sampleTypes: [3] })
+		TwRouter.mayFillSampleTypes(tw, termdbConfig)
+		test.deepEqual(tw.term.sampleTypes, [3], 'should keep the sample types that a term states')
+		test.equal(tw.term.sampleTypeLabel, 'Relapses', 'should name a subset of the sample types of the query')
+	}
+	{
+		const tw = getTw({ sampleTypes: [3], sampleTypeLabel: 'Diagnoses' })
+		TwRouter.mayFillSampleTypes(tw, termdbConfig)
+		test.equal(tw.term.sampleTypeLabel, 'Relapses', 'should overwrite a label that does not name the sample types')
+	}
+	{
+		const term = { id: 'diaggrp', type: 'categorical' }
+		const tw: any = { term: { ...term }, q: {} }
+		TwRouter.mayFillSampleTypes(tw, termdbConfig)
+		test.deepEqual(tw.term, term, 'should not change a term whose type has no query with sample types')
+		tw.term.sampleTypeLabel = 'Relapses'
+		TwRouter.mayFillSampleTypes(tw, termdbConfig)
+		test.deepEqual(tw.term, term, 'should delete the label of a term without sample types')
+	}
+	{
+		const term = { name: 'TP53', type: 'geneVariant', sampleTypes: [3], sampleTypeLabel: 'Diagnoses' }
+		const tw = { term: { ...term }, q: {} }
+		TwRouter.mayFillSampleTypes(tw, termdbConfig)
+		test.deepEqual(tw.term, term, 'should not change a geneVariant term, which GvBase.fill() fills')
+	}
+	{
+		const tw = { term: { id: 'diaggrp', type: 'categorical', sampleTypes: [3] }, q: {} }
+		test.throws(
+			() => TwRouter.mayFillSampleTypes(tw, termdbConfig),
+			/querySampleTypes is missing/,
+			'should throw for sample types of a term whose data have no sample types'
+		)
+	}
+	{
+		const tw = getTw()
+		const term = { ...tw.term }
+		TwRouter.mayFillSampleTypes(tw, { ...termdbConfig, hasSampleAncestry: false })
+		test.deepEqual(tw.term, term, 'should not change a term of a dataset without sample ancestry')
+		TwRouter.mayFillSampleTypes(tw)
+		test.deepEqual(tw.term, term, 'should not change a term without a termdbConfig')
+	}
+
+	test.end()
+})

@@ -1,6 +1,8 @@
 import type { TermWrapper } from '#types'
 import type { TwOpts, TwBase } from './TwBase'
 import { mayHydrateDictTwLst, get$id } from '#termsetting'
+import { getTermDataSampleTypes } from '#shared/terms.js'
+import { fillTermSampleTypes } from '#dom/sampleTypeSelect'
 // TODO: may convert these to dynamic imports
 import { QualValues, QualPredefinedGS, QualCustomGS } from './qualitative.ts'
 import { GvBase, GvValues, GvPredefinedGS, GvCustomGS } from './geneVariant.ts'
@@ -151,6 +153,17 @@ export class TwRouter {
 		if (!tw.q) tw.q = {}
 		if (!tw.q.isAtomic) tw.q.isAtomic = true
 		TwRouter.reshapeLegacyTw(tw)
+		TwRouter.mayFillSampleTypes(tw, vocabApi?.termdbConfig)
+	}
+
+	// For a dataset with sample ancestry, fills in the sample types of a term that states none, and sets the
+	// label from the term's sample types, see fillTermSampleTypes(). A term picker sets both, but a term stated
+	// in a url or a session may have neither, or a stale label
+	static mayFillSampleTypes(tw, termdbConfig?: any) {
+		if (!termdbConfig?.hasSampleAncestry) return
+		// GvBase.fill() fills these for a geneVariant term, once it has set the dts and origins that the tw reads
+		if (tw.term.type == tt.GENE_VARIANT) return
+		fillTermSampleTypes(tw.term, getTermDataSampleTypes(tw.term, termdbConfig), termdbConfig)
 	}
 
 	// check for legacy tw structure that could be
