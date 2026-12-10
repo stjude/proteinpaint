@@ -15,6 +15,7 @@ interface InitArg {
 	genome?: string
 	dslabel?: string
 	filter0?: object
+	nav?: { activeTab?: number; header_mode?: string }
 	state?: {
 		plots?: Array<{ chartType: string; [key: string]: any }>
 	}
@@ -47,7 +48,10 @@ export async function init(
 			genome: useGenome,
 			dslabel: useDslabel,
 			termfilter: { filter0: arg.filter0 },
-			nav: { activeTab: 1, header_mode: window.location.pathname.includes('example.gdc') ? undefined : 'only_buttons' },
+			nav: arg.nav || {
+				activeTab: 1,
+				header_mode: window.location.pathname.includes('example.gdc') ? undefined : 'only_buttons'
+			},
 			plots: arg.state?.plots || [
 				{ chartType: 'summaryInput' } // default shows summaryInput ui, can change
 				//{ chartType: 'barchart', term: {id: 'case.demographic.gender'} }, // uncomment for quicker testing
