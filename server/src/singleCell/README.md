@@ -153,6 +153,15 @@ behavior. Combining `coordTWs` with `colorTW` is currently not implemented. Nume
 support `auto`, `fixed`, and `percentile` modes. Legend/category formatting is performed in this
 route because it does not reuse the full termdb matrix formatting path.
 
+Two things keep a plot of many cells (over a million) fast:
+
+- `getData()` annotates every cell with the terms of the request, and is only called when its
+  annotations are read: for `coordTWs` and a numeric `colorTW`. It is skipped for a cell-type
+  `colorTW`, whose categories come with the cells from `data.get()`, unless the dataset has a rule
+  that `getData()` applies to a request (see `needsCellAnnotations()`).
+- The image is made by `rasterizeDiscs.ts`, which paints the disc of every cell into the pixels of
+  the image, instead of one canvas path per cell. No cell is sampled out.
+
 
 ### `termdb/singleCell/DEgenes`
 

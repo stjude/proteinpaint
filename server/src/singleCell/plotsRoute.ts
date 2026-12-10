@@ -154,7 +154,7 @@ async function getSingleCellScatter(req, res, ds) {
 			colorData: { plots: Plot[] } = { plots: [] },
 			filteredSamples: Set<string> = new Set()
 
-		const data = await getData(arg, ds)
+		const data = needsCellAnnotations(q, ds) ? await getData(arg, ds) : noCellAnnotations()
 		if (!data || 'error' in data)
 			throw new Error((data as any)?.error || 'No data returned for single cell scatter plot')
 
@@ -262,6 +262,22 @@ async function getSingleCellScatter(req, res, ds) {
 		console.log(e)
 		res.send({ error: e.message || e })
 	}
+}
+
+/* whether to call getData(), which annotates every cell with the terms of the request: for a plot of many
+cells, that takes most of the time of the request. Its annotations are read here for coordTWs, and for the
+values and bins of a numeric colorTW. They are not read for a cell type colorTW, as the category of a cell
+comes with the cell from data.get(), and the groups and hidden values of tw.q are applied in processSamples().
+A ds with a rule that getData() applies to a request, on its filter or on the samples it returns, keeps the call */
+export function needsCellAnnotations(q: TermdbSingleCellPlotsRequest, ds): boolean {
+	if (q.colorTW?.term.type != SINGLECELL_CELLTYPE) return true
+	const termdb = ds.cohort?.termdb
+	return Boolean(termdb?.getAdditionalFilter || termdb?.checkAccessToSampleData || termdb?.getRestrictedTermValues)
+}
+
+/** what getData() returns for a request without a term, for when it is not called */
+function noCellAnnotations(): ValidGetDataResponse {
+	return { samples: {}, refs: { byTermId: {}, bySampleId: {} } }
 }
 
 function getSingleCellDataArgs(q, name, sample) {
