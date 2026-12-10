@@ -200,7 +200,7 @@ export async function resolveToTvs(
 				const dataset_db_output = await parse_dataset_db(db)
 				if (isMsgToUser(dataset_db_output)) return dataset_db_output
 				const { db_rows } = dataset_db_output
-				const dbRow = db_rows.find(r => r.name === (termObj.term as DictTerm).id)
+				const dbRow = db_rows.find(r => r.id === (termObj.term as DictTerm).id)
 				if (dbRow) {
 					for (const dbVal of dbRow.values) {
 						if (dbVal.key.toLowerCase() === categoricalFilterTerm.value.toLowerCase()) cat = dbVal.value?.label

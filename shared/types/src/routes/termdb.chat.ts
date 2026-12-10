@@ -174,6 +174,8 @@ export type NumericFilterTerm = {
 }
 
 export type DbRows = {
+	/** Id of the term */
+	id?: string
 	/** Name of the term */
 	name: string
 	/** Description of the term in plain language */

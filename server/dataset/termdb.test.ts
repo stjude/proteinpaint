@@ -371,6 +371,7 @@ export default function (): Mds3 {
 			}
 		},
 		queries: {
+			chat: true,
 			snvindel: {
 				forTrack: true,
 				byrange: {
@@ -528,6 +529,6 @@ export default function (): Mds3 {
 				facetTwLst: [{ id: 'diaggrp' }, { id: 'agedx' }],
 				activeTracks: ['bw 1', 'bed 1']
 			}
-		}
+		} as any
 	} satisfies Mds3
 }
