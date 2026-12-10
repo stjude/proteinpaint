@@ -160,7 +160,9 @@ Two things keep a plot of many cells (over a million) fast:
   `colorTW`, whose categories come with the cells from `data.get()`, unless the dataset has a rule
   that `getData()` applies to a request (see `needsCellAnnotations()`).
 - The image is made by `rasterizeDiscs.ts`, which paints the disc of every cell into the pixels of
-  the image, instead of one canvas path per cell. No cell is sampled out.
+  the image, instead of one canvas path per cell. No cell is sampled out. Painting takes memory by
+  the pixel, so an image over `maxDiscImagePixels` device pixels is made at a lower
+  `devicePixelRatio`, less sharp at the same size on the page.
 
 
 ### `termdb/singleCell/DEgenes`

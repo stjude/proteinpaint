@@ -1,5 +1,5 @@
 import tape from 'tape'
-import { rasterizeDiscs } from '../rasterizeDiscs.ts'
+import { rasterizeDiscs, maxDiscImagePixels } from '../rasterizeDiscs.ts'
 
 /**
  * Tests
@@ -8,6 +8,7 @@ import { rasterizeDiscs } from '../rasterizeDiscs.ts'
  *  - a disc that is partly or fully outside the image, or has no position
  *  - a large disc
  *  - nothing to paint
+ *  - the size of the image
  */
 
 type Disc = { x: number; y: number; color: number }
@@ -194,5 +195,28 @@ tape('rasterizeDiscs: nothing to paint', test => {
 		)
 	}
 	test.deepEqual(pixelAt(rasterize(disc, 3, 5), 20, 15), [255, 0, 0, 255], 'an opacity over 1 is opaque')
+	test.end()
+})
+
+tape('rasterizeDiscs: the size of the image', test => {
+	const disc = [{ x: 1, y: 1, color: 0 }]
+	const side = Math.floor(Math.sqrt(maxDiscImagePixels))
+	const rgba = rasterize(disc, 3, 1, side, side)
+	test.equal(rgba.length, side * side * 4, 'paints an image up to the limit')
+	test.deepEqual(pixelAt(rgba, 1, 1, side), [255, 0, 0, 255], 'paints a disc in an image at the limit')
+	test.throws(() => rasterize(disc, 3, 1, side + 1, side + 1), /over the limit/, 'throws for an image over the limit')
+	for (const [width, height] of [
+		[40.5, 30],
+		[40, -1],
+		[NaN, 30],
+		[40, Infinity]
+	]) {
+		test.throws(
+			() => rasterize(disc, 3, 1, width, height),
+			/invalid image size/,
+			`throws for an image of ${width} x ${height} pixels`
+		)
+	}
+	test.equal(rasterize(disc, 3, 1, 0, 30).length, 0, 'returns no pixel for an image without a width')
 	test.end()
 })

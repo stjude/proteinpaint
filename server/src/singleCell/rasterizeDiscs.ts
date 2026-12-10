@@ -16,6 +16,9 @@ export type DiscsToRasterize = {
 	opacity: number
 }
 
+/** the largest image, in pixels. Painting takes 20 bytes per pixel, for the pixels as they are blended and
+as they are returned, so about 160 MB for an image of this size */
+export const maxDiscImagePixels = 8_000_000
 /** a disc up to this radius is drawn from a precomputed coverage stamp, a larger one by the distance to its center */
 const maxStampRadius = 16
 /** a pixel with this alpha or more is not changed by what is under it: the change is under 1/4 of a color level */
@@ -30,8 +33,14 @@ const opaque = 1 - 0.25 / 255
  * Every disc is painted, none is sampled out. The discs are blended from the last to the first, each one
  * under what is already painted, which gives the same colors as painting them first to last. This way a
  * pixel that is already opaque is skipped, so the work on discs that are hidden under later ones is small.
+ *
+ * The image can have up to maxDiscImagePixels pixels: the caller makes a larger image at a lower resolution.
  */
 export function rasterizeDiscs(d: DiscsToRasterize): Uint8ClampedArray {
+	if (!Number.isInteger(d.width) || !Number.isInteger(d.height) || d.width < 0 || d.height < 0)
+		throw new Error(`invalid image size: ${d.width} x ${d.height}`)
+	if (d.width * d.height > maxDiscImagePixels)
+		throw new Error(`image of ${d.width} x ${d.height} pixels is over the limit of ${maxDiscImagePixels} pixels`)
 	const rgba = new Uint8ClampedArray(d.width * d.height * 4)
 	const opacity = Math.min(1, Math.max(0, d.opacity))
 	if (!(d.radius > 0) || !(opacity > 0) || !d.xs.length) return rgba

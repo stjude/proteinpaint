@@ -7,7 +7,7 @@ import { refColor } from '#routes/termdb.sampleScatter.js'
 import { SINGLECELL_GENE_EXPRESSION, SINGLECELL_NUMERIC_VALUE } from '#types'
 import { ImageData } from 'skia-canvas'
 import { makeCanvas, canvasToURL } from '#src/canvas.ts'
-import { rasterizeDiscs } from './rasterizeDiscs.ts'
+import { rasterizeDiscs, maxDiscImagePixels } from './rasterizeDiscs.ts'
 
 export async function renderCellsImage(
 	q /*:TermdbSingleCellPlotsRequest*/,
@@ -27,8 +27,10 @@ export async function renderCellsImage(
 	const width = settings.width + xAxisOffSet + extraSpaceX + 20
 	const height = settings.height + yAxisOffSet + extraSpaceY + 20
 
-	// the canvas is at the device pixel size, which may be at a lower devicePixelRatio than requested
-	const { canvas, ctx, devicePixelRatio } = makeCanvas(width, height, dpr)
+	/* the canvas is at the device pixel size, which may be at a lower devicePixelRatio than requested: the one
+	that keeps the image within the size that the cells can be painted into, which makeCanvas() may lower
+	further. The client shows the image at its css size, so a large plot is less sharp instead of failing */
+	const { canvas, ctx, devicePixelRatio } = makeCanvas(width, height, fitDevicePixelRatio(width, height, dpr))
 
 	//This accounts for user defined min and max scales values
 	const xScale = scaleLinear()
@@ -104,6 +106,13 @@ export async function renderCellsImage(
 		canvasHeight: height,
 		...(labels?.length ? { labels: labels.map(l => ({ text: l.text, x: x(l as any), y: y(l as any) })) } : {})
 	}
+}
+
+/** the devicePixelRatio, lowered as needed for an image of width x height css pixels to have at most
+maxDiscImagePixels device pixels */
+function fitDevicePixelRatio(width: number, height: number, devicePixelRatio: number): number {
+	if (!(width * height > 0)) return devicePixelRatio
+	return Math.min(devicePixelRatio, Math.sqrt(maxDiscImagePixels / (width * height)))
 }
 
 /** the channels of a css color, each an integer from 0 to 255, as in the string that d3 makes of the color:
