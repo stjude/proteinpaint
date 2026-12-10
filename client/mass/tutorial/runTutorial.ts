@@ -69,15 +69,13 @@ function runStep(step: TutorialStep, ctx: StepCtx): Promise<StepOutcome> {
 	return (stepHandlers[step.type] as StepHandler<TutorialStep>)(step, ctx)
 }
 
-const stepHandlers: { [type: string]: StepHandler<any> } = {
+// a mapped type, so that a new TutorialStep type fails to compile until it has a handler
+const stepHandlers: { [T in TutorialStep['type']]: StepHandler<Extract<TutorialStep, { type: T }>> } = {
 	info: runInfoStep,
 	highlight: runHighlightStep,
 	dispatch: runDispatchStep,
 	waitFor: runWaitForStep
 }
-
-/** the step types that the runner has a handler for */
-export const stepTypes = Object.keys(stepHandlers)
 
 function runInfoStep(step: Extract<TutorialStep, { type: 'info' }>, ctx: StepCtx) {
 	return new Promise<StepOutcome>(resolve => {

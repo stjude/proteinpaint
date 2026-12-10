@@ -5,7 +5,6 @@ import type { MassNavAboutTabEntry, SelectCohortEntry, TutorialEntry } from '#ty
 import { renderTable, type TableRow, Menu, sayerror } from '#dom'
 import { importPlot } from '#plots/importPlot.js'
 import { select } from 'd3-selection'
-import { validateTutorials } from './tutorial/validateTutorials.ts'
 
 /* 
 "about" tab will display following contents inside this.subheader:
@@ -502,10 +501,9 @@ export class MassAbout {
 	// to the console, so that the dataset developer can fix it, and the others still show
 	initTutorials = () => {
 		const config = this.aboutOverrides?.tutorials
-		if (!config) return
-		const { tutorials, errors } = validateTutorials(config)
-		for (const e of errors) console.error(`about tab: ${e}`)
-		if (!tutorials.length) return
+		// the server validated the config at startup
+		const tutorials = config?.items
+		if (!config || !tutorials?.length) return
 		const section = this.subheader.append('div').attr('data-testid', 'sjpp-about-tutorials')
 		// the section is left aligned, with the text of the tab, unlike the centered sections of the examples and the sunburst
 		section.style('margin-left', '10px')
