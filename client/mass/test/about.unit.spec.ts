@@ -483,7 +483,7 @@ tape('.initTutorials()', test => {
 	test.equal(
 		getComputedStyle(mockAbout.subheader.select('[data-testid="sjpp-about-tutorial-cards"]').node() as Element)
 			.justifyContent,
-		'flex-start',
+		'flow-start',
 		'Should left align the cards'
 	)
 
