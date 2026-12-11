@@ -4,6 +4,7 @@ import { authApi } from '#src/auth.js'
 import { protectedRoutes } from '#src/auth/protectedRoutes.ts'
 import { mayCheckSampleAccess } from '#src/termdb.sampleAccess.ts'
 import { getFilterSampleIdSet } from '#src/termdb.sql.js'
+import { samplesOfRequest } from '#src/utils/sampleGroups.ts'
 import { genomes } from '#src/initGenomesDs.js'
 import { validGenomeDs } from '#routes/common.ts'
 import type {
@@ -174,12 +175,16 @@ async function getSampleOutliers(q: any, ds: any, genome: any): Promise<TermdbSa
 	let members: number[]
 	let groupKey: string
 	if (q.reference == 'custom') {
-		// the samples of the file passing the user's filter, the sample left out of the count
-		const passing = await getFilterSampleIdSet(
-			{ filter: structuredClone(q.referenceFilter), __protected__: q.__protected__ },
-			ds
+		// the samples of the file passing the user's filter, the sample left out of the count; listed as the samples
+		// of a request are, so also on a dataset without a sample db
+		const passing = new Set(
+			await samplesOfRequest(
+				{ filter: q.referenceFilter, __protected__: q.__protected__ },
+				ds,
+				new Set(samples.map(id => tdbq.id2sampleName(id)))
+			)
 		)
-		members = samples.filter(id => passing.has(id))
+		members = samples.filter(id => passing.has(tdbq.id2sampleName(id)))
 		const n = members.filter(id => id != sampleId).length
 		reference = { id: 'custom', label: 'Custom group', n }
 		if (n < (so.minGroupSize ?? MIN_GROUP_SIZE)) reference.unavailable = `only ${n} other samples in the group`
