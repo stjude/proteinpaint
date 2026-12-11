@@ -75,6 +75,20 @@ lineage may disable the rule and add a tier 1 rule of its own in `ds.driverKb.fi
 The cnv thresholds of `match.cnv.calls` are starting values, to be calibrated per value type. Only enhancer rules
 use the `gain` threshold, which is below `amp`, as enhancer duplications are often of one copy.
 
+## Immunoglobulin translocations
+
+A translocation that puts a gene under the enhancers of an immunoglobulin locus, as in multiple myeloma and mantle
+cell lymphoma, is an `sv` rule of the locus and the gene in `curated.txt`, such as `curated:IGH-NSD2` of t(4;14),
+`curated:IGH-CCND1` of t(11;14) and `curated:IGH-MAF` of t(14;16). The breakpoints are outside the gene, so the
+`window` of a rule is as wide as the region of its breakpoints: 150 kb for NSD2, 1 Mb for CCND1, and 1.5 Mb for MAF,
+whose breakpoints are in WWOX.
+
+No rule is of a locus and any gene, such as `IGH::*`: the RNA fusion calls of a plasma cell sample pair the
+immunoglobulin loci with many highly expressed genes, such as B2M and JCHAIN, without a rearrangement. For the same
+reason, a fusion event matches an `sv` rule by the names of its genes only, not by its coordinates. An event of a
+translocation that names a neighbor of the gene needs a `fusion` rule of that name, such as `curated:IGH-FGFR3` of
+t(4;14) and `curated:IGH-MYEOV` of t(11;14).
+
 ## Hypermutated samples
 
 A sample with more snvindel events than `match.hypermutated.minSnvindel` is hypermutated, and its tier 2 snvindel
