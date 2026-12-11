@@ -1,6 +1,7 @@
 import tape from 'tape'
 import { scaleLinear as d3Linear } from 'd3-scale'
 import { select } from 'd3-selection'
+import { rgb } from 'd3-color'
 import { ScatterTooltip, HIT_BUFFER_PX, HOVER_RING_MARGIN_PX } from '../viewmodel/scatterTooltip.ts'
 import { ScatterModel } from '../model/scatterModel.ts'
 import { getDefaultScatterSettings } from '../settings/defaults.ts'
@@ -13,6 +14,7 @@ import { xAxisOffSet, yAxisOffSet } from '#shared'
  * 	- isVisible() excludes hidden dots and the suppressed reference cloud
  * 	- renderSampleRows() labels single-cell samples that only carry sampleId
  * 	- renderSampleRows() and buildTableData() tell the transform of a color term
+ * 	- renderSampleRows() and buildTableData() show a color category as a dot and a text label
  * 	- getActions() gates sample-specific actions for reference dots and anonymized (sampleId-less) samples
  *
  * These cover what the deleted distance() got wrong. It clamped both points into
@@ -305,13 +307,79 @@ tape('renderSampleRows() and buildTableData() tell the transform of a color term
 		test.equal(row.children[0].textContent, name, `the tooltip row should be named '${name}'`)
 		test.equal(row.children[1].textContent, '1.5', 'the tooltip row should show the value as is')
 
-		const { columns } = tooltip.buildTableData([dot])
+		const { columns } = tooltip.buildTableData([dot], chart)
 		test.deepEqual(
 			columns.map(c => c.label),
 			[scatter.settings.itemLabel, name],
 			`the table column should be named '${name}'`
 		)
 	}
+
+	if ((test as any)._ok) holder.remove()
+	test.end()
+})
+
+tape('renderSampleRows() and buildTableData() show a color category as a dot and a text label', function (test) {
+	test.timeoutAfter(100)
+
+	// a label with markup, to tell that it is shown as text
+	const label = '<b>Hyperdiploid</b> & more'
+	const colorTW = { term: { name: 'Subtype', type: 'categorical' }, q: {} }
+	const dot = { sample: 'S1', sampleId: 1, x: 1, y: 2, hidden: {}, category: label, shape: 'Ref' }
+	const dot2 = { sample: 'S2', sampleId: 2, x: 1, y: 2, hidden: {}, category: 'Other', shape: 'Ref' }
+	const holder = select(document.body).append('div')
+
+	const scatter = getScatterStub({}, { colorTW })
+	const tooltip = new ScatterTooltip(scatter)
+	const chart = getChart(scatter)
+	chart.shapeLegend.set('Ref', { shape: 0 })
+	chart.colorLegend.set(label, { color: 'rgb(255, 0, 0)' })
+	chart.colorLegend.set('Other', { color: 'rgb(0, 0, 255)' })
+
+	// one item: a row per term
+	const single = holder.append('div')
+	tooltip.renderSampleRows(dot, chart, single)
+	const td = (single.select('tr').node() as HTMLTableRowElement).children[1]
+	test.equal(td.querySelectorAll('svg').length, 1, 'the color row should have one svg')
+	test.equal(td.querySelector('svg path')?.getAttribute('fill'), 'rgb(255, 0, 0)', 'the dot should have the color')
+	const stroke = td.querySelector('svg path')?.getAttribute('stroke')
+	test.equal(stroke, 'rgb(213, 0, 0)', 'the border of the dot should be the color, slightly darkened')
+	test.equal(td.querySelector('svg')?.textContent, '', 'the svg should not have the label')
+	test.equal(td.querySelector('span')?.textContent, label, 'the label should be text outside of the svg')
+	test.equal(td.querySelector('b'), null, 'the label should not be parsed as html')
+
+	// multiple items: a row per item
+	const { columns, rows } = tooltip.buildTableData([dot, dot2], chart)
+	const i = columns.findIndex(c => c.label == 'Subtype')
+	test.deepEqual(
+		rows.map(r => r[i].value),
+		[label, 'Other'],
+		'the color cells should keep the category as value'
+	)
+	const multi = holder.append('div')
+	for (const [j, color] of ['rgb(255, 0, 0)', 'rgb(0, 0, 255)'].entries()) {
+		const cell = multi.append('div').html(rows[j][i].html).node() as HTMLElement
+		const path = cell.querySelector('svg path')
+		test.equal(path?.getAttribute('fill'), color, `the dot of row ${j} should have its color`)
+		test.equal(
+			path?.getAttribute('stroke'),
+			rgb(color).darker(0.5).toString(),
+			`the border of the dot of row ${j} should be its color, slightly darkened`
+		)
+		test.equal(cell.textContent, rows[j][i].value, `the cell of row ${j} should show the category after the dot`)
+		test.equal(cell.querySelector('b'), null, `the category of row ${j} should not be parsed as html`)
+	}
+	test.true(
+		rows.every(r => r.every((c, k) => k == i || !('html' in c))),
+		'the other cells should not have a dot'
+	)
+
+	// no color term: no dot
+	const plain = new ScatterTooltip(getScatterStub({}, { shapeTW: colorTW }))
+	test.false(
+		plain.buildTableData([dot], chart).rows[0].some(c => 'html' in c),
+		'cells should not have a dot when there is no color term'
+	)
 
 	if ((test as any)._ok) holder.remove()
 	test.end()
