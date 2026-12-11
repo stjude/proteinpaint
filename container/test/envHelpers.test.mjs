@@ -544,11 +544,13 @@ test('smoke: node --watch restarts the command with the credentials', async () =
 	}
 })
 
-test('smoke: a flag in the envHelpers.mjs arguments is rejected with a non-zero exit', () => {
+test('smoke: the script run with the permission model is rejected with a non-zero exit', () => {
 	const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'envHelpers-smoke-'))
 	try {
 		fs.writeFileSync(path.join(dir, 'node.config.json'), '{"nodeOptions":{"permission":true}}')
-		const ps = spawnSync(process.execPath, [SCRIPT, 'node', '--experimental-default-config-file', '-e', '1'], {
+		// the flag is a node option, before the script name, so that every node version applies ./node.config.json
+		// to the script; only some versions also do so for the flag in the script's arguments
+		const ps = spawnSync(process.execPath, ['--experimental-default-config-file', SCRIPT, 'node', '-e', '1'], {
 			cwd: dir,
 			encoding: 'utf8'
 		})
