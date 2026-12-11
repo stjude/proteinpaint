@@ -359,7 +359,7 @@ function getSplicingTool(): SampleTool<SplicingData> {
 			// as a child plot keyed by the sample, each sample keeps its own browser
 			if (!data.events?.length) {
 				if (data.events) renderNoSplicingEvents(holder, data)
-				return ctx.mountChildPlot(holder, 'rnaSplicing:' + sample.sampleName, getSplicingGbConfig(sample))
+				return ctx.mountChildPlot(holder, 'rnaSplicing:' + sample.sampleName, getSplicingGbConfig(sample, ctx))
 			}
 			/* and each event of the sample its own, at the event, as the browser of a child plot is not moved from
 			here. Only that of the shown event is kept: the one of the event shown before is removed first */
@@ -367,8 +367,18 @@ function getSplicingTool(): SampleTool<SplicingData> {
 			return renderSplicingEvents(holder, data, async (browserHolder, event) => {
 				const locus = getEventLocus(event, ctx.genome?.chrlookup?.[event.chr.toUpperCase()]?.len)
 				const key = `${eventKeyPrefix}${locus.chr}:${locus.start}-${locus.stop}`
+				// the mutation track stays on from the browser of the event shown before, which is removed
+				const showMutations = ctx.app
+					.getState()
+					.plots.some(
+						(p: any) =>
+							p.parentId === ctx.config.id &&
+							typeof p.childKey == 'string' &&
+							p.childKey.startsWith(eventKeyPrefix) &&
+							p.snvindel?.shown
+					)
 				await ctx.unmountChildPlots(eventKeyPrefix, key)
-				return ctx.mountChildPlot(browserHolder, key, getSplicingGbConfig(sample, locus))
+				return ctx.mountChildPlot(browserHolder, key, getSplicingGbConfig(sample, ctx, locus, showMutations))
 			})
 		}
 	}
@@ -390,16 +400,29 @@ async function hasJunctions(sample: Sample, ctx: ToolContext): Promise<boolean> 
 }
 
 /** the config of the genome browser of the junctions of a sample: its junction track (client/j2 with sampleName)
- * is the only track. With a locus, the browser starts there, in genomic mode; else with its gene search */
-function getSplicingGbConfig(sample: Sample, locus?: Locus) {
+ * is the only track shown. With a locus, the browser starts there, in genomic mode; else with its gene search. On a
+ * dataset with a mutation track, the Mutation tab of the browser shows that of the sample (client/mds3 with
+ * sampleName), e.g. for the variant at a splice site of an event; showMutations: it is shown to start with */
+export function getSplicingGbConfig(
+	sample: Sample,
+	ctx: Pick<ToolContext, 'termdbConfig'>,
+	locus?: Locus,
+	showMutations = false
+) {
+	const snvindel = ctx.termdbConfig.queries?.snvindel
 	return {
 		chartType: 'genomeBrowser',
 		...(locus ? { geneSearchResult: locus, blockIsProteinMode: false } : {}),
 		tracks: [{ type: 'j2', sampleName: sample.sampleName }],
 		/* without what the browser has of the samples of the dataset: the tracks of their mutations (svfusion: that of a
 		dataset without snvindel), junctions and methylation, the track table, the LD maps, and the sample type row and
-		the local filter that choose the samples */
-		snvindel: null,
+		the local filter that choose the samples. The mutation track of the sample is hidden unless showMutations; not offered
+		on a dataset whose track is of data computed for groups of samples (snvindel.details). The query of the dataset is
+		cloned, as the browser does with its own: the config is edited in the state, and termdbConfig is frozen */
+		snvindel:
+			snvindel && !snvindel.details
+				? { ...structuredClone(snvindel), shown: showMutations, sampleName: sample.sampleName }
+				: null,
 		svfusion: { shown: false },
 		junction: null,
 		trackLst: null,

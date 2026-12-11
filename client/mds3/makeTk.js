@@ -117,6 +117,11 @@ export async function makeTk(tk, block) {
 	this is not mixed into legend.mclass.hiddenvalues as that is updated by user choices through legend
 	this is combined with legend.mclass.hiddenvalues in request payload for data filtering on backend
 	*/
+	if (tk.sampleName !== undefined) {
+		// the track is of one sample of the dataset, as the junction track of a sample (client/j2): each request names it
+		if (typeof tk.sampleName != 'string' || !tk.sampleName) throw new Error('tk.sampleName not a non-empty string')
+		if (!tk.dslabel) throw new Error('tk.sampleName is only for the track of a dataset')
+	}
 	if (!tk.hiddenMclassDt) tk.hiddenMclassDt = new Set()
 	if (!(tk.hiddenMclassDt instanceof Set)) throw new Error('hiddenMclassDt not set')
 	if (tk.snvIndelOnly) {
@@ -187,7 +192,8 @@ export async function makeTk(tk, block) {
 
 	if (tk.filterObj) await Promise.all(rehydrateFilter(tk.filterObj, tk.mds.termdb.vocabApi))
 
-	tk.tklabel.text(tk.mds.label || tk.name)
+	// of one sample: named by the sample
+	tk.tklabel.text(tk.sampleName || tk.mds.label || tk.name)
 
 	tk.clear = () => {
 		// called in loadTk, when uninitialized is true
@@ -278,6 +284,8 @@ export async function makeTk(tk, block) {
 			filter0: tk.filter0,
 			showCloseLeftlabel: true,
 			filterObj: filter || structuredClone(tk.filterObj),
+			// a subtk of the track of one sample is of that sample
+			sampleName: tk.sampleName,
 			allow2selectSamples: tk.allow2selectSamples,
 			onClose: tk.onClose,
 			callbackOnRender: tk.callbackOnRender,
@@ -305,7 +313,7 @@ function loadTk_finish_closure(tk, block) {
 	return data => {
 		// update legend name in case filter has changed
 		// tk.legend{} is missing if tk is not initiated (wrong ds name)
-		tk.legend?.headTd.text(tk.name + (tk.filterObj ? ' - ' + getFilterName(tk.filterObj) : ''))
+		tk.legend?.headTd.text((tk.sampleName || tk.name) + (tk.filterObj ? ' - ' + getFilterName(tk.filterObj) : ''))
 
 		if (tk.cnv) {
 			tk.cnv.g.transition().attr('transform', `translate(0,${tk.subtk2height.skewer})`)
@@ -633,6 +641,7 @@ function addSampleFilterParameters(tk, par, headers, tid2value) {
 	if (tk.token) headers['X-Auth-Token'] = tk.token
 	if (tk.filter0) par.filter0 = tk.filter0
 	if (tk.filterObj) par.filterObj = tk.filterObj
+	if (tk.sampleName) par.sampleName = tk.sampleName
 	if (tk.sampleTypes) par.sampleTypes = tk.sampleTypes
 	if (tid2value) par.tid2value = tid2value
 

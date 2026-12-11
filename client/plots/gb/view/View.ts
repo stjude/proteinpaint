@@ -100,6 +100,10 @@ export class View {
 				}
 				if (this.state.filter0) tk.filter0 = this.state.filter0
 				Object.assign(tk, this.trackSampleTypes)
+				/* the mutations of one sample (snvindel.sampleName), e.g. in the browser of the junctions of that sample of
+				sample view: the track is of that sample, of the samples of the filters */
+				const sampleName = this.state.config.snvindel?.sampleName
+				if (sampleName) tk.sampleName = sampleName
 				if (this.state.config.mclassHiddenValues) {
 					tk.legend = { mclass: { hiddenvalues: new Set(this.state.config.mclassHiddenValues) } }
 				}
@@ -132,6 +136,7 @@ export class View {
 						}
 						if (this.state.filter0) t2.filter0 = this.state.filter0
 						Object.assign(t2, this.trackSampleTypes)
+						if (sampleName) t2.sampleName = sampleName
 						if (subtk.mclassHiddenValues) {
 							t2.legend = { mclass: { hiddenvalues: new Set(subtk.mclassHiddenValues) } }
 						}

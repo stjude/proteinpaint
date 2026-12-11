@@ -1,5 +1,5 @@
 import tape from 'tape'
-import { getSampleTools, getSingleCellItemMap, isOnlyLRPlot } from '../sampleView.tiles.ts'
+import { getSampleTools, getSingleCellItemMap, getSplicingGbConfig, isOnlyLRPlot } from '../sampleView.tiles.ts'
 import { getPlotConfig } from '../../gb/GB.ts'
 import { View, getGbSampleTypes } from '../../gb/view/View.ts'
 import { TabsRenderer } from '../../gb/view/TabsRenderer.ts'
@@ -10,6 +10,7 @@ import { TabsRenderer } from '../../gb/view/TabsRenderer.ts'
 	- the single-cell tile is left out when cell-cell communication is the only single-cell data of a sample
 	- the RNA splicing tile is of a dataset with junctions
 	- the RNA splicing tile expands to a genome browser of the junction track of the sample alone
+	- the browser of the RNA splicing tile offers the mutation track of the sample
  */
 
 tape('\n', function (test) {
@@ -69,7 +70,11 @@ tape(
 		const sample = { sampleId: 1, sampleName: 'S1' }
 		const tool = getSampleTools({ queries: { junction: {} } }).find(t => t.key == 'rnaSplicing')!
 		const mounted: { holder: any; key: string; config: any }[] = []
-		const ctx: any = { mountChildPlot: async (holder, key, config) => void mounted.push({ holder, key, config }) }
+		const termdbConfig = getTermdbConfig()
+		const ctx: any = {
+			termdbConfig,
+			mountChildPlot: async (holder, key, config) => void mounted.push({ holder, key, config })
+		}
 		const holder = document.createElement('div')
 		await tool.renderExpanded(holder, {}, [sample], ctx, sample)
 		test.equal(mounted.length, 1, 'Should mount one child plot.')
@@ -78,45 +83,101 @@ tape(
 		test.equal(key, 'rnaSplicing:S1', 'Should key the child plot by the sample, so that each sample keeps its own.')
 		test.equal(config.chartType, 'genomeBrowser', 'Should be a genome browser.')
 
-		// a dataset with every kind of track and choice of samples that the genome browser has by default
-		const termdbConfig = {
-			sampleTypes: {
-				1: { name: 'Patient', plural_name: 'patients', parent_id: null },
-				2: { name: 'Diagnosis', plural_name: 'diagnosis samples', parent_id: 1 },
-				3: { name: 'Relapse', plural_name: 'relapse samples', parent_id: 1 }
-			},
-			queries: {
-				snvindel: { sampleTypes: [2, 3] },
-				svfusion: { dtLst: [2] },
-				junction: { sampleTypes: [2, 3] },
-				trackLst: { facets: [{ name: 'Tracks' }] },
-				ld: { tracks: [{ name: 'LD', shown: true }] }
-			}
-		}
-		const app = { vocabApi: { termdbConfig, get_variantFilter: async () => ({}) } }
-		const getBrowser = async (config: any) => {
-			const plot = await getPlotConfig(config, app, 0)
-			const state = { config: plot, vocab: { dslabel: 'ds' }, sampleTypes: getGbSampleTypes(plot, termdbConfig) }
-			const tklst = await new View(state, null, null, {}, app, {}).generateTracks()
-			const tabs = new TabsRenderer(state, {}, app, {})
-			tabs.getTabs()
-			return { tklst, tabs: tabs.tabs.map(t => t.label), sampleTypes: state.sampleTypes }
-		}
-
-		const own = await getBrowser({ chartType: 'genomeBrowser', sampleTypes: [2] })
+		const own = await getBrowser({ chartType: 'genomeBrowser', sampleTypes: [2] }, termdbConfig)
 		test.ok(
 			own.tklst.length > 1 && own.tabs.length > 1 && own.sampleTypes,
 			'Should have, in the browser of the dataset, tracks and choices of the samples of the dataset.'
 		)
 
-		const browser = await getBrowser({ ...config, sampleTypes: [2] })
+		const browser = await getBrowser({ ...config, sampleTypes: [2] }, termdbConfig)
 		test.deepEqual(
 			browser.tklst.map(t => [t.type, t.dslabel, t.sampleName]),
 			[['j2', 'ds', 'S1']],
 			'Should have the junction track of the sample as the only track.'
 		)
-		test.deepEqual(browser.tabs, [], 'Should have no tab of a track of the samples of the dataset.')
+		test.deepEqual(
+			browser.tabs,
+			['Mutation'],
+			'Should have no tab of a track of the samples of the dataset, only that of the mutations of the sample.'
+		)
 		test.equal(browser.sampleTypes, undefined, 'Should not choose sample types.')
 		test.end()
 	}
 )
+
+tape('the browser of the RNA splicing tile offers the mutation track of the sample', async function (test) {
+	const sample = { sampleId: 1, sampleName: 'S1' }
+	const termdbConfig = getTermdbConfig()
+	const config = getSplicingGbConfig(sample, { termdbConfig })
+	test.deepEqual(
+		config.snvindel,
+		{ sampleTypes: [2, 3], shown: false, sampleName: 'S1' },
+		'Should have the mutation query of the dataset, hidden, and of the sample.'
+	)
+	config.snvindel!.sampleTypes.push(4)
+	test.deepEqual(termdbConfig.queries.snvindel.sampleTypes, [2, 3], 'Should not share it with the dataset config.')
+
+	const hidden = await getBrowser(config, termdbConfig)
+	test.deepEqual(hidden.tabs, ['Mutation'], 'Should have the Mutation tab, to show the track.')
+	test.deepEqual(
+		hidden.tklst.map(t => t.type),
+		['j2'],
+		'Should not show the mutation track to start with.'
+	)
+
+	const shown = await getBrowser({ ...config, snvindel: { ...config.snvindel, shown: true } }, termdbConfig)
+	test.deepEqual(
+		shown.tklst.map(t => [t.type, t.dslabel, t.sampleName]),
+		[
+			['mds3', 'ds', 'S1'],
+			['j2', 'ds', 'S1']
+		],
+		'Should show the mutation track of the sample, once switched on, with its junction track.'
+	)
+
+	test.equal(
+		getSplicingGbConfig(sample, { termdbConfig }, undefined, true).snvindel?.shown,
+		true,
+		'Should show the mutation track to start with when asked to.'
+	)
+
+	for (const [name, snvindel] of [
+		['without mutations', undefined],
+		['whose mutation track is of data computed for groups', { details: { groups: [] } }]
+	] as [string, any][]) {
+		const c = getSplicingGbConfig(sample, { termdbConfig: { queries: { junction: {}, snvindel } } })
+		test.equal(c.snvindel, null, `Should not offer the mutation track on a dataset ${name}.`)
+		const browser = await getBrowser(c, { queries: { junction: {}, snvindel } })
+		test.deepEqual(browser.tabs, [], `Should have no tab on a dataset ${name}.`)
+	}
+	test.end()
+})
+
+/** a dataset with every kind of track and choice of samples that the genome browser has by default */
+function getTermdbConfig() {
+	return {
+		sampleTypes: {
+			1: { name: 'Patient', plural_name: 'patients', parent_id: null },
+			2: { name: 'Diagnosis', plural_name: 'diagnosis samples', parent_id: 1 },
+			3: { name: 'Relapse', plural_name: 'relapse samples', parent_id: 1 }
+		},
+		queries: {
+			snvindel: { sampleTypes: [2, 3] },
+			svfusion: { dtLst: [2] },
+			junction: { sampleTypes: [2, 3] },
+			trackLst: { facets: [{ name: 'Tracks' }] },
+			ld: { tracks: [{ name: 'LD', shown: true }] }
+		}
+	}
+}
+
+/** the tracks, tabs and sample types of the genome browser of a config, on a dataset */
+async function getBrowser(config: any, termdbConfig: any) {
+	const app = { vocabApi: { termdbConfig, get_variantFilter: async () => ({}) } }
+	const plot = await getPlotConfig(config, app, 0)
+	const state = { config: plot, vocab: { dslabel: 'ds' }, sampleTypes: getGbSampleTypes(plot, termdbConfig) }
+	const tklst = await new View(state, null, null, {}, app, {}).generateTracks()
+	const tabs = new TabsRenderer(state, {}, app, {})
+	tabs.getTabs()
+	return { tklst, tabs: tabs.tabs.map(t => t.label), sampleTypes: state.sampleTypes }
+}

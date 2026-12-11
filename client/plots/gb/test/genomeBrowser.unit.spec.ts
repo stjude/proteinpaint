@@ -523,6 +523,62 @@ tape('the junction track of one sample is apart from the junction track of the d
 	test.end()
 })
 
+tape('the mutation track of one sample', async test => {
+	const opts = { vocabApi: { termdbConfig: { queries: {} } } }
+	const getTabs = (config: any) => {
+		const tabs = new TabsRenderer({ config }, {}, opts, {})
+		tabs.getTabs()
+		return tabs.tabs.map(t => [t.label, !!t.active])
+	}
+	test.deepEqual(
+		getTabs({ snvindel: { shown: true } }),
+		[],
+		'should have no Mutation tab in a browser of only the mutation track of the dataset'
+	)
+	test.deepEqual(
+		getTabs({ snvindel: { shown: false, sampleName: 'S1' }, tracks: [{ type: 'j2', sampleName: 'S1' }] }),
+		[['Mutation', true]],
+		'should have the Mutation tab, to show the track of the sample, and open at it when the track is hidden'
+	)
+
+	const tabsDiv: any = d3s.select('body').append('div')
+	const shown: boolean[] = []
+	const interactions = { saveActiveTab() {}, launchVariantTrack: (checked: boolean) => shown.push(checked) }
+	const config = { snvindel: { shown: false, sampleName: 'S1' } }
+	await new TabsRenderer({ config }, { tabsDiv }, opts, interactions).main()
+	const checkbox = tabsDiv.select('input[type=checkbox]').node() as HTMLInputElement
+	test.equal(checkbox.checked, false, 'should have the checkbox of the track unchecked when it is hidden')
+	checkbox.click()
+	test.deepEqual(shown, [true], 'should show the track when the checkbox is checked')
+
+	const getTracks = (snvindel: any, subMds3Tks?: any[]) =>
+		new View(
+			{ config: { snvindel, subMds3Tks }, vocab: { dslabel: 'ds' } },
+			null,
+			null,
+			{},
+			{ app: {}, vocabApi: opts.vocabApi },
+			{}
+		).generateTracks()
+	const filterObj = { type: 'tvslst', in: true, join: '', lst: [{ type: 'tvs', tvs: {} }] }
+	test.deepEqual(
+		(await getTracks({ shown: true, sampleName: 'S1' }, [{ filterObj }])).map(t => [t.type, !!t.subtk, t.sampleName]),
+		[
+			['mds3', false, 'S1'],
+			['mds3', true, 'S1']
+		],
+		'should make the track, and a subtrack of it, of the sample'
+	)
+	test.deepEqual(await getTracks({ shown: false, sampleName: 'S1' }), [], 'should make no track when it is hidden')
+	test.notOk(
+		'sampleName' in (await getTracks({ shown: true }))[0],
+		'should not name a sample on the track of the dataset'
+	)
+
+	if (test['_ok']) tabsDiv.remove()
+	test.end()
+})
+
 tape('sample types chosen for the genome browser', test => {
 	const termdbConfig = {
 		sampleTypes: {
