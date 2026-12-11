@@ -154,19 +154,30 @@ async function runDispatchStep(step: Extract<TutorialStep, { type: 'dispatch' }>
 async function runWaitForStep(step: Extract<TutorialStep, { type: 'waitFor' }>, ctx: StepCtx): Promise<StepOutcome> {
 	if (!step.target && !step.chartType) throw new Error('a waitFor step needs a target or a chartType')
 	const timeoutMs = step.timeoutMs ?? defaultWaitForTimeoutMs
-	if (step.target) await findTarget(step.target, timeoutMs)
-	if (step.chartType) {
-		const app = getApp(ctx, 'waitFor chartType')
-		const plot = await waitUntil(
-			() =>
+	const app = step.chartType ? getApp(ctx, 'waitFor chartType') : undefined
+	const what = [
+		step.target && `a visible element with data-testid="${step.target}"`,
+		step.chartType && `a plot of chartType '${step.chartType}'`
+	]
+		.filter(Boolean)
+		.join(' and ')
+	// one poll for all the conditions, under one deadline, so each must hold at the same time
+	const found = await waitUntil(
+		() => {
+			const target = step.target ? findVisible(step.target) : undefined
+			if (step.target && !target) return
+			const plot =
+				app &&
 				getPlots(app)
 					.filter(p => p.chartType == step.chartType)
-					.pop(),
-			timeoutMs,
-			`a plot of chartType '${step.chartType}'`
-		)
-		ctx.plotId = plot.id
-	}
+					.pop()
+			if (app && !plot) return
+			return { plot }
+		},
+		timeoutMs,
+		what
+	)
+	if (found.plot) ctx.plotId = found.plot.id
 	return 'next'
 }
 
@@ -223,15 +234,13 @@ function getPlots(app: AppApi): { id: string; chartType?: string; parentId?: str
 
 /** the first visible element with this data-testid. Waits for it to appear, then throws if it did not in time */
 export function findTarget(target: string, timeoutMs: number): Promise<Element> {
+	return waitUntil(() => findVisible(target), timeoutMs, `a visible element with data-testid="${target}"`)
+}
+
+function findVisible(target: string): Element | undefined {
 	const selector = `[data-testid="${CSS.escape(target)}"]`
-	return waitUntil(
-		() => {
-			// an element that is hidden, such as in a closed tab, has no box to highlight
-			return [...document.querySelectorAll(selector)].find(e => e.getClientRects().length)
-		},
-		timeoutMs,
-		`a visible element with data-testid="${target}"`
-	)
+	// an element that is hidden, such as in a closed tab, has no box to highlight
+	return [...document.querySelectorAll(selector)].find(e => e.getClientRects().length)
 }
 
 /** the first truthy result of check(), which is called until then. Throws if there is none in time */

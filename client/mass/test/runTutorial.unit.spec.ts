@@ -16,6 +16,7 @@ import { appInit } from '../../rx/test/testInit.ts'
 	dispatch steps: run a copy of the action, the plot that plot_create makes gets later plot_ actions without an id
 	dispatch steps: errors for no app, no plot to edit, and a plot_create that makes no plot
 	waitFor steps: a target or a plot of a chartType that appears later, a timeout, no condition
+	waitFor steps with both: the target must be there when the plot is, and both share one timeout
 
 These use the real driver.js, so a test looks for the popover that it draws. The steps that need the mass app get
 the test app of the rx tests (rx/test/testInit.ts), which has stand-ins for plot_create and plot_edit.
@@ -417,5 +418,36 @@ tape('waitFor steps end the tour with an error on a timeout or without a conditi
 		true,
 		'Should need a condition'
 	)
+	test.end()
+})
+
+tape('waitFor steps with a target and a chartType need both at the same time, under one timeout', async test => {
+	test.timeoutAfter(5000)
+	const holder = getHolder()
+	const app = await getApp()
+	const step = { type: 'waitFor', target: 'menu', chartType: 'summary', timeoutMs: 600 } as const
+
+	// the target is gone before the plot is made
+	addTargets(holder, 'menu')
+	setTimeout(() => holder.selectAll('[data-testid="menu"]').remove(), 100)
+	setTimeout(() => app.dispatch({ type: 'plot_create', config: { chartType: 'summary' } }), 300)
+	const start = Date.now()
+	const result = await runTutorial({ title: 't', steps: [step] }, { app })
+	const elapsed = Date.now() - start
+	test.equal(
+		result.status == 'error' && result.message.includes('data-testid="menu"') && result.message.includes("'summary'"),
+		true,
+		'Should not continue when the target is gone by the time the plot exists, and name both conditions'
+	)
+	test.equal(elapsed < 900, true, `Should use one timeout for both conditions, not one each (took ${elapsed} ms)`)
+
+	// the plot of the failed run is still there, and the target comes back
+	setTimeout(() => addTargets(holder, 'menu'), 100)
+	test.deepEqual(
+		await runTutorial({ title: 't', steps: [step] }, { app }),
+		{ status: 'done' },
+		'Should continue when both are there at the same time'
+	)
+	if (test['_ok']) holder.remove()
 	test.end()
 })
