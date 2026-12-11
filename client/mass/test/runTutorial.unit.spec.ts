@@ -14,6 +14,7 @@ import { appInit } from '../../rx/test/testInit.ts'
 	a missing or hidden highlight target ends the tour with an error
 	a step type without a handler ends the tour with an error
 	dispatch steps: run a copy of the action, the plot that plot_create makes gets later plot_ actions without an id
+	dispatch steps: the plot of a plot_create is the one with the id that the store wrote to the action, even if another plot is made at the same time, or it is a child plot
 	dispatch steps: errors for no app, no plot to edit, and a plot_create that makes no plot
 	waitFor steps: a target or a plot of a chartType that appears later, a timeout, no condition
 	waitFor steps with both: the target must be there when the plot is, and both share one timeout
@@ -521,5 +522,40 @@ tape('aborting the signal ends the tour at the running step and removes what it 
 	)
 	test.equal(drawn(), null, 'Should not draw anything')
 	if (test['_ok']) holder.remove()
+	test.end()
+})
+
+tape('a plot_create step finds its plot by the id that the store gave the action', async test => {
+	test.timeoutAfter(5000)
+	const app = await getApp()
+	// another plot is made while the action is dispatched, and before it
+	const busyApp = {
+		getState: () => app.getState(),
+		dispatch: async action => {
+			if (action.type == 'plot_create') await app.dispatch({ type: 'plot_create', config: { chartType: 'unrelated' } })
+			return app.dispatch(action)
+		}
+	} as any
+	const result = await runTutorial(
+		{
+			title: 't',
+			steps: [
+				// a child plot is a plot of the tour too
+				{ type: 'dispatch', action: { type: 'plot_create', config: { chartType: 'summary', parentId: 'parent' } } },
+				{ type: 'dispatch', action: { type: 'plot_edit', config: { settings: { size: 4 } } } }
+			]
+		},
+		{ app: busyApp }
+	)
+
+	test.deepEqual(result, { status: 'done' }, 'Should find a child plot that was created')
+	test.deepEqual(
+		app.getState().plots.map(p => [p.chartType, p.settings?.size]),
+		[
+			['unrelated', undefined],
+			['summary', 4]
+		],
+		'Should edit the plot of the step, not the one that was made at the same time'
+	)
 	test.end()
 })

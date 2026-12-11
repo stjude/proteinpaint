@@ -156,10 +156,10 @@ async function runDispatchStep(step: Extract<TutorialStep, { type: 'dispatch' }>
 	const app = getApp(ctx, 'dispatch')
 	const action = structuredClone(step.action)
 	if (action.type == 'plot_create') {
-		// the app gives the new plot its id, so find it by what is new
-		const before = new Set(getPlots(app).map(p => p.id))
+		// the store gives the new plot its id, and writes it to the action during the dispatch. Matching the plot by that
+		// id, not by what is new, keeps another plot made in the meantime, or a child plot, from being taken for it
 		await app.dispatch(action)
-		const created = getPlots(app).find(p => !before.has(p.id) && !p.parentId)
+		const created = action.id && getPlots(app).find(p => p.id == action.id)
 		if (!created) throw new Error('the plot_create action did not create a plot')
 		ctx.plotId = created.id
 	} else {
