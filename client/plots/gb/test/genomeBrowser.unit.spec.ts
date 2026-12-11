@@ -537,6 +537,11 @@ tape('sample types chosen for the genome browser', test => {
 	test.deepEqual(read([2]), [2], 'should read a choice of one sample type')
 	test.deepEqual(read([2, 5]), [2, 5], 'should read a choice of several sample types')
 	test.deepEqual(read([2, 3, 4, 5]), undefined, 'should read every sample for a choice of every sample type')
+	test.deepEqual(
+		getGbSampleTypes({ sampleTypes: [2], hideSampleTypeSelect: true }, termdbConfig),
+		undefined,
+		'should read every sample when the plot hides the sample type row'
+	)
 	test.end()
 })
 
