@@ -1,2 +1,1 @@
-Fixes:
-- Sample view: the custom reference group of the gene set and gene expression outlier tiles works on a dataset without a sample db
+

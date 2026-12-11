@@ -16,6 +16,7 @@ Features:
 
 Fixes:
 - Groups of samples listed by name (sample lists) now apply to a term of another sample type of the same specimen, e.g. tumor groups against a microenvironment term
+- Sample view: the custom reference group of the gene set and gene expression outlier tiles works on a dataset without a sample db
 
 
 ## 2.233.0
