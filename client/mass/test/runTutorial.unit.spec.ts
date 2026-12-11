@@ -142,7 +142,12 @@ tape('a highlight step with several targets covers all of them, and a click on a
 	;(hit(b) as HTMLElement).click()
 
 	test.deepEqual(await result, { status: 'done' }, 'Should move on when the other element is clicked')
-	test.equal(hit(b)?.getAttribute('data-testid'), 'b', 'Should still reach the element after the step')
+	// not hit testing here: on a page shared with other specs, another element may sit on top of b once the tour is over
+	test.equal(
+		getComputedStyle(holder.select('[data-testid=b]').node() as Element).pointerEvents,
+		'auto',
+		'Should give the element its pointer events back after the step'
+	)
 	test.notOk(holder.select('.driver-allowed-element').node(), 'Should remove the allowed class at the end of the step')
 	test.notOk(
 		document.querySelector('[data-testid="sjpp-tutorial-region"]'),
