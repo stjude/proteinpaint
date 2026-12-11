@@ -52,13 +52,15 @@ function getTW(group: string, name: string, plot = 'umap') {
 
 /** Minimal stand-in for the Scatter component: the inputs read config, state.termdbConfig and app off it.
  * dispatch() applies the edit to the config, as the store does, and keeps the actions for the test.
- * The vocab api FAILS CLOSED: a single-cell term in the modes used here is filled without it, so a
- * call of any of its methods is an error */
+ * The vocab api has the termdbConfig, which filling a term reads, and otherwise FAILS CLOSED: a single-cell
+ * term in the modes used here is filled without a request, so a call of any of its methods is an error */
 function getScatterStub(overrides: any = {}) {
+	const termdbConfig = getTermdbConfig()
 	const vocabApi = new Proxy(
-		{},
+		{ termdbConfig },
 		{
-			get(_, method) {
+			get(target, method) {
+				if (method in target) return Reflect.get(target, method)
 				if (typeof method == 'symbol' || method == 'then') return undefined
 				throw new Error(`unexpected use of vocabApi.${String(method)}`)
 			}
@@ -67,7 +69,7 @@ function getScatterStub(overrides: any = {}) {
 	const scatter: any = {
 		id: 'scatter1',
 		config: { chartType: 'sampleScatter', singleCellPlot: { name: 'umap', sample }, ...overrides },
-		state: { termdbConfig: getTermdbConfig() },
+		state: { termdbConfig },
 		actions: [] as any[],
 		app: {
 			vocabApi,

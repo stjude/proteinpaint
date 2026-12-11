@@ -819,8 +819,10 @@ set at init by setQuerySampleTypes(). undefined when the term type has no such q
 (e.g. a getter that a dataset supplies).
 
 A term picker sets term.sampleTypes from these, but not every term comes from one: a term stated in a url or a
-session, or picked by a handler without a sample type select, has none */
-function getTermDataSampleTypes(term: any, ds: any): number[] | undefined {
+session, or picked by a handler without a sample type select, has none
+
+ds: the dataset or, on the client, the termdbConfig, which has the same queries{} */
+export function getTermDataSampleTypes(term: any, ds: any): number[] | undefined {
 	const q = ds?.queries
 	if (!q) return
 	const query = termType2query[term.type]?.(q, term)

@@ -2650,8 +2650,6 @@ keep this setting here for reason of:
 	 */
 	hasSampleAncestry?: boolean
 	sampleTypes?: SampleTypes
-	/** Do not create sample type selectors. */
-	hideSampleTypeSelect?: boolean
 	/** ui labels used for plot controls and tooltips */
 	uiLabels?: UiLabels
 

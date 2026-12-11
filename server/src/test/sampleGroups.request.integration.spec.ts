@@ -215,7 +215,8 @@ for (const route of routes) {
 }
 
 /* termdb/dataAvailability counts the samples of each group that have each kind of data: they are the
-sizes that the preAnalysis of the analysis of that data gives the groups. */
+sizes that the preAnalysis of the analysis of that data gives the groups. For methylation that holds where,
+as here, the dataset withholds no sample from differential methylation. */
 const dataTypeRoutes = { rnaseqGeneCount: routes[0], dnaMethylation: routes[1] }
 
 tape('termdb/dataAvailability counts of groups, by role', async test => {

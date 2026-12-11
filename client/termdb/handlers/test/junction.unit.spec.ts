@@ -82,6 +82,7 @@ tape('init() offers a genome browser search when there is no junction', async te
 
 tape('the empty picker offers sample types for the genome browser it opens', async test => {
 	const termdbConfig: any = {
+		hasSampleAncestry: true,
 		queries: { junction: { sampleTypes: [2, 3] } },
 		sampleTypes: {
 			1: { name: 'patient', plural_name: 'patients', parent_id: null },
@@ -105,6 +106,7 @@ tape('the empty picker offers sample types for the genome browser it opens', asy
 	)
 	// a dataset whose sample types have no parent, e.g. tumor and normal samples
 	const flatConfig = {
+		hasSampleAncestry: true,
 		queries: { junction: { sampleTypes: [1, 2] } },
 		sampleTypes: {
 			1: { name: 'tumor', plural_name: 'tumors', parent_id: null },
@@ -255,6 +257,7 @@ tape('the sample type row sets the chosen sample types on the picked junction an
 		selected = term
 	})
 	opts.app.vocabApi.termdbConfig = {
+		hasSampleAncestry: true,
 		queries: { junction: { sampleTypes: [2, 3] } },
 		sampleTypes: {
 			1: { name: 'patient', plural_name: 'patients', parent_id: null },
@@ -323,6 +326,7 @@ tape('a junction selected from a track of some sample types keeps them', async t
 		selected = term
 	})
 	opts.app.vocabApi.termdbConfig = {
+		hasSampleAncestry: true,
 		queries: { junction: { sampleTypes: [2, 3] } },
 		sampleTypes: {
 			1: { name: 'patient', plural_name: 'patients', parent_id: null },

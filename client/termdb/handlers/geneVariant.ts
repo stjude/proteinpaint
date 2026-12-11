@@ -10,10 +10,10 @@ import {
 	renderCheckboxSelect,
 	getSelectedCheckboxValues
 } from '#dom'
-import type { VocabApi, DtAssayAvailabilityTerm } from '#types'
+import type { VocabApi } from '#types'
 import { getOriginLabel, canQueryDtByRegion } from '#shared/terms.js'
 import { dtTerms, dtcnv, dtsnvindel, morigin } from '#shared/common.js'
-import { isEligibleForAllelicGroupset } from '../../tw/geneVariant'
+import { isEligibleForAllelicGroupset, getDtSampleTypes } from '../../tw/geneVariant'
 import { mayShowRememberedGvQ } from './rememberedGvQ.ts'
 
 type Opts = {
@@ -28,8 +28,6 @@ type Opts = {
 	keepsQ?: boolean
 	callback: (tw: any) => Promise<void>
 }
-
-type BySampleType = { [index: number]: DtAssayAvailabilityTerm }
 
 export class SearchHandler {
 	opts: any
@@ -170,7 +168,7 @@ export class SearchHandler {
 			}
 			{
 				this.dom.originSelectRow = table.addRow()
-				if (!this.opts.app.vocabApi.termdbConfig?.hideSampleTypeSelect) this.dom.sampleTypeSelectRow = table.addRow()
+				this.dom.sampleTypeSelectRow = table.addRow()
 				this.updateOriginSelect()
 			}
 		}
@@ -228,7 +226,6 @@ export class SearchHandler {
 
 	updateSampleTypeSelect() {
 		this.querySampleTypes = this.getQuerySampleTypes()
-		if (!this.dom.sampleTypeSelectRow) return
 		const [td1, td2] = this.dom.sampleTypeSelectRow
 		this.sampleTypeSelect = renderSampleTypeSelect(td2, this.querySampleTypes, this.opts.app.vocabApi.termdbConfig)
 		if (this.sampleTypeSelect) {
@@ -272,30 +269,9 @@ export class SearchHandler {
 		return querySampleTypes
 	}
 
-	/* sample types that have samples for one dt. they may be declared directly on the dt,
-	or nested under one or more origins (e.g. somatic and germline each assayed on primary
-	and PDX samples). for an origin-split dt, return the union across selected origins.
-	returns undefined when the dt declares no sample types */
+	// sample types that have samples for one dt, for the given origins of an origin-split dt
 	getDtSampleTypes(dt: number, origins?: string[]): Set<number> | undefined {
-		const dtConfig = this.opts.app.vocabApi.termdbConfig?.assayAvailability?.byDt?.[dt]
-		if (!dtConfig) return
-		const bySampleTypes: BySampleType[] = []
-		if (dtConfig.bySampleType) bySampleTypes.push(dtConfig.bySampleType)
-		else if (dtConfig.byOrigin) {
-			for (const origin of origins || Object.keys(dtConfig.byOrigin)) {
-				const o: { bySampleType?: BySampleType } | undefined = dtConfig.byOrigin[origin]
-				if (!o) throw new Error(`unknown origin '${origin}' for dt ${dt}`)
-				if (o.bySampleType) bySampleTypes.push(o.bySampleType)
-			}
-		}
-		if (!bySampleTypes.length) return
-		const sampleTypes = new Set<number>()
-		for (const bySampleType of bySampleTypes) {
-			for (const [k, v] of Object.entries(bySampleType)) {
-				if (v.hasSamples) sampleTypes.add(Number(k))
-			}
-		}
-		return sampleTypes
+		return getDtSampleTypes(dt, this.opts.app.vocabApi.termdbConfig, origins)
 	}
 
 	// hide gene set radio when mutation type is cnv

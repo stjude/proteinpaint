@@ -12,9 +12,12 @@ export type CheckboxSelectOpts = {
 
 // Renders inline checkboxes using selected values (all checked when omitted)
 // and prevents the final checked option from being deselected.
+// A single option is rendered checked and disabled, as there is nothing to choose; a caller
+// that should render nothing for it does not call this. Nothing is rendered without an option.
 export function renderCheckboxSelect(holder: any, options: CheckboxOption[], opts: CheckboxSelectOpts) {
 	holder.selectAll('*').remove()
-	if (options.length < 2) return
+	if (!options.length) return
+	const isSingle = options.length == 1
 
 	const div = holder.append('div').attr('class', opts.className).style('margin-right', '8px')
 	const checkboxes: any[] = []
@@ -29,7 +32,8 @@ export function renderCheckboxSelect(holder: any, options: CheckboxOption[], opt
 			.append('input')
 			.attr('type', 'checkbox')
 			.attr('value', option.value)
-			.property('checked', opts.selected ? opts.selected.includes(String(option.value)) : true)
+			.property('checked', isSingle || !opts.selected || opts.selected.includes(String(option.value)))
+			.property('disabled', isSingle)
 			.on('click', event => {
 				// The click has already toggled the box; cancelling it restores the box.
 				if (!checkboxes.some(checkbox => checkbox.property('checked'))) event.preventDefault()

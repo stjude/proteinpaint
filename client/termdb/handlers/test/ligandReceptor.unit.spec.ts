@@ -381,6 +381,7 @@ tape('clicking a feature gives its term to the callback', async test => {
 tape('a term is of the chosen sample types', async test => {
 	const termdbConfig = {
 		...getTermdbConfig({ sampleTypes: [1, 2] }),
+		hasSampleAncestry: true,
 		sampleTypes: {
 			1: { name: 'Baseline', plural_name: 'Baselines' },
 			2: { name: 'Relapse', plural_name: 'Relapses' }

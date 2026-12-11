@@ -3,15 +3,13 @@ import { getSelectedCheckboxValues, renderCheckboxSelect } from './checkboxSelec
 import { table2col } from './table2col.js'
 
 /** renders a "Sample Type" row holding the sample type checkboxes, for a query
- * (e.g. queries.geneExpression or queries.dnaMethylation) that offers a choice of sample types. Returns the
- * sample type select, undefined when disabled or there is nothing to choose.
+ * (e.g. queries.geneExpression or queries.dnaMethylation) that has sample types. Returns the
+ * sample type select, undefined when there is nothing to render, see canRenderSampleTypes().
  * chosen: sample type ids to draw as selected, from getChosenSampleTypes(); every one when absent */
 export function mayRenderSampleTypeRow(holder: any, query: any, termdbConfig: any, chosen?: number[]) {
 	holder.selectAll('*').remove()
-	if (termdbConfig?.hideSampleTypeSelect) return
 	const sampleTypes = query?.sampleTypes
-	// fewer than two leaves nothing to choose
-	if (!Array.isArray(sampleTypes) || sampleTypes.length < 2) return
+	if (!canRenderSampleTypes(sampleTypes, termdbConfig)) return
 	const table = table2col({ holder, margin: '0px 0px 15px 0px' })
 	const [td1, td2] = table.addRow()
 	td1.text('Sample Type')
@@ -46,17 +44,56 @@ export function getTermSampleTypes(sampleTypeSelect: any, query: any, termdbConf
 	return { sampleTypes, sampleTypeLabel: mayGetSampleTypeLabel({ ...opts, termdbConfig }) }
 }
 
-/** the label that mayGetSampleTypeLabel() gives the select drawing these sample type ids */
+/** the label that names these sample type ids: their plural names, as mayGetSampleTypeLabel() gives a
+ * select with a subset of its sample types selected */
 export function getSampleTypeLabel(sampleTypes: number[], termdbConfig: any) {
-	return sampleTypes.map(t => termdbConfig.sampleTypes[t].plural_name).join(', ')
+	const names: string[] = []
+	for (const sampleType of sampleTypes) {
+		const config = termdbConfig.sampleTypes[sampleType]
+		if (!config) throw new Error(`sample type '${sampleType}' not found in termdbConfig.sampleTypes`)
+		names.push(config.plural_name)
+	}
+	return names.join(', ')
+}
+
+/** Sets the sample types and the sample type label of a term, for a dataset with sample ancestry.
+ * querySampleTypes: the sample types of the data that the term reads, undefined when they have none.
+ * - an unrestricted term gets the sample types of its data, on every fill: a term that states no sample types, or
+ *   whose label is empty, which is the label of every sample type of its data. Those of a geneVariant term change
+ *   with its groupset and origins, so the ones of an earlier fill must not be kept
+ * - a restricted term keeps its sample types, which are a choice, such as one of a term picker or a url, also
+ *   when its data no longer have them
+ * - the label is set from the term's sample types, so that it always names the ones that the term has: empty for
+ *   exactly the sample types of its data, since that restricts nothing, as mayGetSampleTypeLabel() does for the
+ *   select
+ * - a term that still has no sample types has no label */
+export function fillTermSampleTypes(term: any, querySampleTypes: number[] | undefined, termdbConfig: any) {
+	// read before the label is set below
+	const isRestricted = term.sampleTypes && term.sampleTypeLabel !== ''
+	if (!isRestricted) {
+		// copied, so that the term does not share the array of the query
+		if (querySampleTypes) term.sampleTypes = [...querySampleTypes]
+		else delete term.sampleTypes
+	}
+	if (!term.sampleTypes) {
+		delete term.sampleTypeLabel
+		return
+	}
+	// term.sampleTypes is defined, so querySampleTypes must also be defined
+	if (!querySampleTypes) throw new Error('querySampleTypes is missing')
+	const hasEverySampleType =
+		term.sampleTypes.length == querySampleTypes.length && querySampleTypes.every(t => term.sampleTypes.includes(t))
+	term.sampleTypeLabel = hasEverySampleType ? '' : getSampleTypeLabel(term.sampleTypes, termdbConfig)
 }
 
 // renders sample type checkboxes, all checked by default. At least one sample
-// type always stays checked: a click that would uncheck the last checked box is cancelled
+// type always stays checked: a click that would uncheck the last checked box is cancelled.
+// Nothing is rendered for a dataset without sample ancestry, see canRenderSampleTypes().
+// A single sample type is checked and disabled
 export function renderSampleTypeSelect(holder: any, querySampleTypes?: any, termdbConfig?: any, selected?: string[]) {
 	holder.selectAll('*').remove()
 
-	if (!Array.isArray(querySampleTypes) || querySampleTypes.length < 2) return
+	if (!canRenderSampleTypes(querySampleTypes, termdbConfig)) return
 
 	const sampleTypeConfig: SampleTypes = {}
 	for (const sampleType of querySampleTypes) {
@@ -72,6 +109,14 @@ export function renderSampleTypeSelect(holder: any, querySampleTypes?: any, term
 			selected
 		}
 	)
+}
+
+/** whether checkboxes are rendered for these sample types: only for a dataset with sample ancestry
+ * (termdbConfig.hasSampleAncestry), and then for any number of them. A single one leaves nothing to
+ * choose, and is rendered to show which of the dataset's sample types is used */
+function canRenderSampleTypes(sampleTypes: any, termdbConfig: any): boolean {
+	if (!termdbConfig?.hasSampleAncestry) return false
+	return Array.isArray(sampleTypes) && sampleTypes.length > 0
 }
 
 /** returns the sample types to assign on the termwrapper: those selected via the
@@ -102,5 +147,5 @@ export function mayGetSampleTypeLabel(opts: {
 	const selected = getSelectedCheckboxValues(sampleTypeSelect)
 	if (!selected) return
 	if (selected.length == querySampleTypes.length) return ''
-	return selected.map(sampleType => termdbConfig.sampleTypes[sampleType].plural_name).join(', ')
+	return getSampleTypeLabel(selected.map(Number), termdbConfig)
 }
