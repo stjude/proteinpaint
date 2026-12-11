@@ -1,8 +1,11 @@
 import tape from 'tape'
 import path from 'path'
 import { fileURLToPath } from 'url'
+import { dtsnvindel, dtcnv, dtfusionrna, dtsv } from '#shared'
 import { compileKb, getGeneLookup, parseIndex, readKbFiles } from '../kb.ts'
+import type { GeneLoc, GeneLookup } from '../kb.ts'
 import { parseKbText } from '../kbFormat.ts'
+import { rankEvents } from '../rank.ts'
 import { kbText, match } from './fixture.ts'
 
 /*
@@ -11,6 +14,9 @@ Tests:
 	the enhancer rules have the coordinates of each build
 	the causes of hypermutation: MMR, POL and MBD4, of tier 1 rules of the kb files, POL of residue rules
 	compileKb() of the kb files without a gene db keeps the rules that match by name
+	the kb files tag the drivers of multiple myeloma: the immunoglobulin translocations by the names of a fusion and
+		by the breakpoints of an sv, within the window of each gene, not a fusion of IGH and another gene; the
+		homozygous deletions and the mutations of its tumor suppressor genes
 	parseIndex() rejects an invalid locus, cnv calls and a rule id of a cause of hypermutation
 	parseKbText() rejects invalid files and rows
 */
@@ -75,6 +81,116 @@ tape('the kb files of server/genome/driverKb', test => {
 		kb.skipped.filter(s => s.includes('cause of hypermutation')),
 		[],
 		'each rule id of a cause of hypermutation should be a rule of the kb files'
+	)
+	test.end()
+})
+
+tape('the kb files tag the drivers of multiple myeloma', test => {
+	// hg38 coordinates of the genes of the events, and of the first and last genes of the IGH and IGL loci
+	const loc = (name: string, chr: string, start: number, stop: number): GeneLoc => ({
+		name,
+		isoform: name,
+		chr,
+		start,
+		stop,
+		exons: []
+	})
+	const genes: { [name: string]: GeneLoc } = Object.fromEntries(
+		[
+			loc('IGHA2', 'chr14', 105583730, 105588395),
+			loc('IGHV7-81', 'chr14', 106875071, 106879812),
+			loc('IGLV4-69', 'chr22', 22026075, 22026600),
+			loc('IGLC7', 'chr22', 22922600, 22923034),
+			loc('FGFR3', 'chr4', 1793292, 1808867),
+			loc('NSD2', 'chr4', 1871392, 1982192),
+			loc('MYEOV', 'chr11', 69294154, 69297287),
+			loc('CCND1', 'chr11', 69641155, 69654474),
+			loc('MAF', 'chr16', 79593837, 79600737),
+			loc('MAFA', 'chr8', 143428063, 143430732),
+			loc('MYC', 'chr8', 127736230, 127742951),
+			loc('TRAF3', 'chr14', 102777475, 102911500),
+			loc('TENT5C', 'chr1', 117606047, 117628389),
+			loc('DIS3', 'chr13', 72752168, 72781900),
+			loc('B2M', 'chr15', 44711516, 44718145)
+		].map(g => [g.name, g])
+	)
+	const lookup: GeneLookup = {
+		canonicalName: name => (genes[name.toUpperCase()] ? name.toUpperCase() : null),
+		aliasToName: alias => (alias == 'FAM46C' ? 'TENT5C' : null),
+		gene: name => genes[name] || null,
+		isoform: () => null,
+		genesMatching: pattern => Object.values(genes).filter(g => pattern.test(g.name))
+	}
+	const kb = compileKb(readKbFiles(indexFile, 'hg38'), lookup)
+	const tagOf = (m: any) => rankEvents([m], kb, { cnvType: 'log2ratio' }).tags[0]
+	const fusion = (geneA: string, geneB: string) => tagOf({ dt: dtfusionrna, geneA, geneB })
+	const sv = (chrA: string, posA: number, chrB: string, posB: number) => tagOf({ dt: dtsv, chrA, posA, chrB, posB })
+	const igh = ['chr14', 105860000] as const
+
+	const nsd2 = fusion('IGH', 'NSD2')
+	test.deepEqual(nsd2?.ruleIds, ['curated:IGH-NSD2'], 'an IGH::NSD2 fusion should match the rule of t(4;14)')
+	test.equal(nsd2?.tier, 1, 'IGH::NSD2 should be tier 1')
+	test.deepEqual(nsd2?.genes, ['IGH', 'NSD2'], 'should name IGH and NSD2')
+	const between = sv(...igh, 'chr4', 1850000)
+	test.deepEqual(
+		between?.ruleIds,
+		['curated:IGH-NSD2'],
+		'breakpoints in IGH and between FGFR3 and NSD2 should match IGH::NSD2 alone'
+	)
+	test.deepEqual(between?.genes, ['IGH', 'NSD2'], 'should name NSD2, not FGFR3, for breakpoints between them')
+	test.equal(sv(...igh, 'chr4', 2300000), null, 'a breakpoint 318 kb from NSD2 should not match')
+	test.deepEqual(fusion('FGFR3', 'IGHM')?.ruleIds, ['curated:IGH-FGFR3'], 'a fusion of FGFR3 and a gene of IGH')
+	test.deepEqual(fusion('IGH', 'MYEOV')?.ruleIds, ['curated:IGH-MYEOV'], 'an IGH::MYEOV fusion, of t(11;14)')
+	test.equal(fusion('IGH', 'B2M'), null, 'a fusion of IGH and a gene without a rule should not be a driver')
+
+	test.deepEqual(
+		sv('chr11', 69641155 - 800000, ...igh)?.ruleIds,
+		['curated:IGH-CCND1'],
+		'a breakpoint 800 kb centromeric of CCND1 should match IGH::CCND1'
+	)
+	test.deepEqual(
+		sv('chr22', 22500000, 'chr11', 69600000)?.ruleIds,
+		['curated:IGL-CCND1'],
+		'breakpoints in IGL and near CCND1 should match the variant translocation'
+	)
+	test.deepEqual(
+		sv(...igh, 'chr16', 79593837 - 1200000)?.ruleIds,
+		['curated:IGH-MAF'],
+		'a breakpoint in WWOX, 1.2 Mb centromeric of MAF, should match IGH::MAF'
+	)
+	test.equal(sv(...igh, 'chr16', 79593837 - 2000000), null, 'a breakpoint 2 Mb from MAF should not match')
+	test.deepEqual(
+		sv(...igh, 'chr8', 143300000)?.ruleIds,
+		['curated:IGH-MAFA'],
+		'a breakpoint near MAFA should match IGH::MAFA, not IGH::MYC, 16 Mb away'
+	)
+	for (const id of ['curated:IGH-MAP3K14', 'curated:IGL-MAP3K14'])
+		test.equal(kb.rows.find(r => r.id == id)?.tier, 2, `${id} should be tier 2`)
+	test.deepEqual(
+		kb.rows.filter(r => r.kind == 'sv' && kb.loci.has(r.gene) && r.partner != '*' && !(r.window > 0)).map(r => r.id),
+		[],
+		'each sv rule of a locus and a gene should have a window, as the breakpoints are outside the gene'
+	)
+
+	const cnv = (value: number) => tagOf({ dt: dtcnv, chr: 'chr14', start: 102700000, stop: 103000000, value })
+	const deepDel = cnv(-2)
+	test.deepEqual(deepDel?.ruleIds, ['curated:TRAF3-deepDel'], 'a focal homozygous deletion of TRAF3')
+	test.equal(deepDel?.tier, 1, 'a homozygous deletion of a tumor suppressor gene should be tier 1')
+	test.equal(cnv(-0.6), null, 'a heterozygous deletion of TRAF3 should not be a driver')
+
+	const snv = (gene: string, mname: string, mclass: string) => tagOf({ dt: dtsnvindel, gene, mname, class: mclass })
+	const trunc = snv('TRAF3', 'R310*', 'N')
+	test.deepEqual(trunc?.ruleIds, ['curated:TRAF3-trunc'], 'a truncating mutation of TRAF3')
+	test.equal(trunc?.tier, 2, 'a gene-level rule should be tier 2')
+	test.equal(snv('TRAF3', 'D463N', 'M'), null, 'a missense mutation of TRAF3 should not match its truncation rule')
+	test.deepEqual(
+		snv('FAM46C', 'D90G', 'M')?.ruleIds,
+		['curated:TENT5C-mut'],
+		'a missense mutation of FAM46C, the old name of TENT5C'
+	)
+	test.ok(
+		snv('DIS3', 'T262P', 'M')?.ruleIds.includes('curated:DIS3-mut'),
+		'a DIS3 missense mutation at a residue without a hotspot rule'
 	)
 	test.end()
 })
