@@ -5,6 +5,8 @@ import { mayGetTkobj } from '../app.parseurl'
 
 mayGetTkobj: non-track parameters
 mayGetTkobj: mds3
+mayGetTkobj: j2
+mayGetTkobj: sampleName on mds3 and j2
 
 */
 
@@ -60,6 +62,53 @@ tape('mayGetTkobj: mds3', async test => {
 			[{ type: 'mds3', dslabel: 'xxx', filterObj: 'yy', hardcodeCnvOnly: true }],
 			'parsed 1 tk with filterObj & cnvonly'
 		)
+	}
+	test.end()
+})
+
+tape('mayGetTkobj: j2', async test => {
+	{
+		const result = await mayGetTkobj('j2', 'xxx,yyy', new Map(), null)
+		test.deepEqual(
+			result,
+			[
+				{ type: 'j2', dslabel: 'xxx' },
+				{ type: 'j2', dslabel: 'yyy' }
+			],
+			'parsed two tracks'
+		)
+	}
+	{
+		const result = await mayGetTkobj('j2', 'xxx', new Map([['filterobj', 'yy']]), null)
+		test.deepEqual(result, [{ type: 'j2', dslabel: 'xxx', filterObj: 'yy' }], 'parsed 1 tk with filterObj')
+	}
+	test.end()
+})
+
+tape('mayGetTkobj: sampleName on mds3 and j2', async test => {
+	// the map is as urlmap() makes it from &sampleName=xx: the key in lowercase
+	const urlp = new Map([['samplename', 'sample 1']])
+	test.deepEqual(
+		await mayGetTkobj('mds3', 'xxx,yyy', urlp, null),
+		[
+			{ type: 'mds3', dslabel: 'xxx', sampleName: 'sample 1' },
+			{ type: 'mds3', dslabel: 'yyy', sampleName: 'sample 1' }
+		],
+		'each mds3 tk gets sampleName'
+	)
+	test.deepEqual(
+		await mayGetTkobj('j2', 'xxx', urlp, null),
+		[{ type: 'j2', dslabel: 'xxx', sampleName: 'sample 1' }],
+		'j2 tk gets sampleName'
+	)
+	for (const type of ['mds3', 'j2']) {
+		const tks = (await mayGetTkobj(type, 'xxx', new Map(), null)) as any[]
+		test.notOk('sampleName' in tks[0], `${type} tk has no sampleName key without the param`)
+	}
+	for (const type of ['mds3', 'j2']) {
+		// urlmap() turns a numeric name into a number
+		const tks = (await mayGetTkobj(type, 'xxx', new Map([['samplename', 3416]]), null)) as any[]
+		test.equal(tks[0].sampleName, '3416', `${type} tk gets a numeric name as a string`)
 	}
 	test.end()
 })

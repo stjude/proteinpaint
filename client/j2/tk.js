@@ -85,6 +85,7 @@ export async function loadTk(tk, block) {
 			delete tk.rows.heatmap.data
 			renderHeatmap(tk, block)
 		}
+		if (!tk.data) tk.data = [] // the first load failed: the legend, updated in tk._finish(), has no junction to count
 		if (tk._finish) tk._finish({ error: e.message || e })
 		if (e.stack) console.log(e.stack)
 	}
