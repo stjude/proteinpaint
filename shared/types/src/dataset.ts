@@ -953,6 +953,16 @@ type JunctionQuery = {
 	sampleTypes?: number[]
 	/** intron clusters of these junctions, for differential splicing analysis */
 	cluster?: JunctionClusterQuery
+	/** the notable splice events of each sample, for the RNA splicing tile of sample view */
+	sampleEvents?: JunctionSampleEventsQuery
+}
+
+type JunctionSampleEventsQuery = {
+	/** folder of one text file per sample of the junction file, named by the sample name: a `#format=sampleSpliceEvents/1`
+	line and `#key=value` lines of how the events were chosen (SampleSpliceEventCriteria), a header line, then one
+	tab-separated row per event, the most notable first, with the columns of SampleSpliceEvent. A sample without notable events has a file without rows; a sample
+	without a file has no events to show */
+	folder: string
 }
 
 type RnaseqGeneCount = {

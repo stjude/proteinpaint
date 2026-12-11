@@ -18,6 +18,15 @@ import {
 import { SINGLECELL_LR_PLOT_NAME, type SingleCellLRSampleData } from '#types'
 import { renderDriverFace, renderDriverTable } from './sampleView.drivers.ts'
 import { getTermCollectionTool } from './sampleView.termCollection.ts'
+import {
+	fetchSampleEvents,
+	getEventLocus,
+	renderSplicingFace,
+	renderSplicingEvents,
+	renderNoSplicingEvents,
+	type Locus,
+	type SplicingData
+} from './sampleView.splicing.ts'
 
 /*********************************************************************
  * sampleView tool tiles
@@ -45,6 +54,9 @@ export type ToolContext = {
 	/** mounts a child plot of sample view (created on first use, then kept alive) into holder; `key`
 	 * identifies the child among those of sample view */
 	mountChildPlot: (holder: any, key: string, config: any) => Promise<void>
+	/** removes the child plots of sample view whose key starts with keyPrefix, but that of exceptKey: for child
+	 * plots of which one is shown at a time, so that those shown before are not kept alive and in the state */
+	unmountChildPlots: (keyPrefix: string, exceptKey?: string) => Promise<void>
 }
 
 type ToolBase = {
@@ -321,19 +333,44 @@ async function getGbConfig(sample: Sample) {
 	}
 }
 
-/** the sample's RNA splicing (queries.junction). The face is blank for now; expanded is the genome browser with the
- * junction track of the sample as its only track, as a child plot of sample view. Left out when the sample has no
- * junction data */
-function getSplicingTool(): SampleTool<object> {
+/** the sample's RNA splicing (queries.junction). Left out when the sample has no junction data.
+ * On a dataset with the notable splice events of each sample (queries.junction.sampleEvents), the face lists the
+ * first events of the sample, and expanded is the table of its events above the genome browser with the junction
+ * track of the sample at the chosen event, see sampleView.splicing.ts. Without them, or for a sample that has none,
+ * the face is blank and expanded is that browser, which starts with its gene search */
+function getSplicingTool(): SampleTool<SplicingData> {
 	return {
 		key: 'rnaSplicing',
 		title: 'RNA splicing',
 		scope: 'sample',
-		load: async ([sample], ctx) => ((await hasJunctions(sample, ctx)) ? {} : null),
-		renderFace: () => {},
-		// as a child plot keyed by the sample, each sample keeps its own browser
-		renderExpanded: (holder, _data, [sample], ctx) =>
-			ctx.mountChildPlot(holder, 'rnaSplicing:' + sample.sampleName, getSplicingGbConfig(sample))
+		load: async ([sample], ctx) => {
+			if (!(await hasJunctions(sample, ctx))) return null
+			if (!ctx.termdbConfig.queries.junction.sampleEvents) return {}
+			try {
+				return await fetchSampleEvents(sample, ctx)
+			} catch (e) {
+				// the junctions of the sample are still shown, without its events
+				console.error(e)
+				return {}
+			}
+		},
+		renderFace: (face, data) => renderSplicingFace(face, data),
+		renderExpanded: (holder, data, [sample], ctx) => {
+			// as a child plot keyed by the sample, each sample keeps its own browser
+			if (!data.events?.length) {
+				if (data.events) renderNoSplicingEvents(holder, data)
+				return ctx.mountChildPlot(holder, 'rnaSplicing:' + sample.sampleName, getSplicingGbConfig(sample))
+			}
+			/* and each event of the sample its own, at the event, as the browser of a child plot is not moved from
+			here. Only that of the shown event is kept: the one of the event shown before is removed first */
+			const eventKeyPrefix = `rnaSplicing:${sample.sampleName}:`
+			return renderSplicingEvents(holder, data, async (browserHolder, event) => {
+				const locus = getEventLocus(event, ctx.genome?.chrlookup?.[event.chr.toUpperCase()]?.len)
+				const key = `${eventKeyPrefix}${locus.chr}:${locus.start}-${locus.stop}`
+				await ctx.unmountChildPlots(eventKeyPrefix, key)
+				return ctx.mountChildPlot(browserHolder, key, getSplicingGbConfig(sample, locus))
+			})
+		}
 	}
 }
 
@@ -353,10 +390,11 @@ async function hasJunctions(sample: Sample, ctx: ToolContext): Promise<boolean> 
 }
 
 /** the config of the genome browser of the junctions of a sample: its junction track (client/j2 with sampleName)
- * is the only track */
-function getSplicingGbConfig(sample: Sample) {
+ * is the only track. With a locus, the browser starts there, in genomic mode; else with its gene search */
+function getSplicingGbConfig(sample: Sample, locus?: Locus) {
 	return {
 		chartType: 'genomeBrowser',
+		...(locus ? { geneSearchResult: locus, blockIsProteinMode: false } : {}),
 		tracks: [{ type: 'j2', sampleName: sample.sampleName }],
 		/* without what the browser has of the samples of the dataset: the tracks of their mutations (svfusion: that of a
 		dataset without snvindel), junctions and methylation, the track table, the LD maps, and the sample type row and

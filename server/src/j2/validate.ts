@@ -426,6 +426,15 @@ export async function validate_query_junction(ds: any, genome: any) {
 	*/
 
 	await validate_junction_cluster(ds, q)
+	validateSampleEventsQuery(q)
+}
+
+/* The notable splice events of each sample, see j2/sampleEvents.ts: the folder must be given. Its files are read per
+request and not at launch, so that a server whose data folder does not have them yet still launches, and shows no events */
+export function validateSampleEventsQuery(q: any) {
+	if (!q.sampleEvents) return
+	if (typeof q.sampleEvents.folder != 'string' || !q.sampleEvents.folder)
+		throw 'junction.sampleEvents.folder must be a non-empty string'
 }
 
 /* Intron clusters for differential splicing: an h5 beside the junction tabix file.
