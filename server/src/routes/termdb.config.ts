@@ -744,6 +744,8 @@ export function addNonDictionaryQueries(c, ds: Mds3, genome): void {
 		/* only whether the ds has it: the h5 and maxSamplesPerGroup are not forwarded, and the cap
 		is enforced server-side on eligible samples */
 		if (q.junction.cluster) q2.junction.cluster = true
+		// only whether the ds has the notable splice events of each sample: the folder is not forwarded
+		if (q.junction.sampleEvents) q2.junction.sampleEvents = true
 	}
 }
 
