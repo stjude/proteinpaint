@@ -41,9 +41,10 @@
 	  node envHelpers.mjs node --enable-source-maps app-server.mjs
 	  node envHelpers.mjs tsx watch server.ts
 
-	Do not include --permission or --experimental-default-config-file in the arguments: node detects
-	--experimental-default-config-file anywhere in its argv, even after the script name, so it would apply
-	./node.config.json to this script instead of only to the command. This script adds these to the command.
+	Do not include --permission or --experimental-default-config-file in the arguments: some node versions
+	(24.22 and earlier) detect --experimental-default-config-file anywhere in argv, even after the script name,
+	and so would apply ./node.config.json to this script instead of only to the command. This script adds these
+	to the command.
 
 	The PP_ALLOW_FS_* and <NAME>_CREDS_FILE values are read from the environment, or else from
 	./.env, such as in a dev environment where npm scripts do not load .env.
