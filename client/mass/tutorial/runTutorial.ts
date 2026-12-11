@@ -111,6 +111,7 @@ function runInfoStep(step: Extract<TutorialStep, { type: 'info' }>, ctx: StepCtx
 async function runHighlightStep(step: Extract<TutorialStep, { type: 'highlight' }>, ctx: StepCtx) {
 	const testIds = Array.isArray(step.target) ? step.target : [step.target]
 	const elements = await Promise.all(testIds.map(id => findTarget(id, ctx.targetTimeoutMs, ctx.signal)))
+	if (ctx.signal.aborted) throw new Error('the tutorial was aborted')
 	const advanceOnClick = step.advanceOn == 'click'
 	const advanceOnPlot = typeof step.advanceOn == 'object' ? step.advanceOn.chartType : undefined
 	// a plot that is already there does not count, only the one that the user makes during this step
