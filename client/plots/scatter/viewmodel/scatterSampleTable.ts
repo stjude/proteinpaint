@@ -3,6 +3,7 @@ import { roundValueAuto } from '#shared/roundValue.js'
 import { getDateStrFromNumber } from '#shared/terms.js'
 import { getTransformedName } from '#shared/continuousTransform.js'
 import { SINGLECELL_GENE_EXPRESSION } from '#types'
+import { escapeHtml } from '#dom'
 
 /** One row per sample, one column per term in play. Shared by the hover tooltip / click menu
  * (scatterTooltip) and the lasso's group table (scatterLasso), which listed the same samples
@@ -46,8 +47,11 @@ export function getTwName(tw): string {
 
 /** Builds `{columns, rows}` in the shape both renderTable and showResultsTable accept.
  * Columns are included only when the plot actually has that term, and the sample-name and
- * Info columns only when at least one row can fill them. */
-export function buildSampleTableData(config, itemLabel: string, samples: any[]) {
+ * Info columns only when at least one row can fill them.
+ *
+ * `getColorDot` returns the html of a dot in the color of a sample. When given, the dot is shown
+ * before the category of the color term. */
+export function buildSampleTableData(config, itemLabel: string, samples: any[], getColorDot?: (sample: any) => string) {
 	// single-cell samples only carry .sampleId (the cell id), not .sample/.cellId
 	const hasName = samples.some(d => !!(d.sample || d.cellId || d.sampleId) || d.sampleId === 0)
 	const hasInfo = samples.some(d => 'info' in d)
@@ -69,7 +73,12 @@ export function buildSampleTableData(config, itemLabel: string, samples: any[]) 
 	const rows = samples.map(s => {
 		const row: any[] = []
 		if (hasName) row.push({ value: s.sample || s.cellId || s.sampleId || '' })
-		for (const d of dims) row.push({ value: getCategoryValue(d.key, s, d.tw) })
+		for (const d of dims) {
+			const cell: any = { value: getCategoryValue(d.key, s, d.tw) }
+			// the table shows .html instead of .value, when a cell has both
+			if (d.key == 'category' && getColorDot) cell.html = getColorDot(s) + escapeHtml(cell.value)
+			row.push(cell)
+		}
 		if (hasInfo)
 			row.push({
 				value:

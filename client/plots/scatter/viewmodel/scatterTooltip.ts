@@ -2,7 +2,7 @@ import { mclass } from '#shared/common.js'
 import { rgb } from 'd3-color'
 import { pointer } from 'd3-selection'
 import type { Scatter } from '../scatter'
-import { table2col, shapesArray, DataPointInteractions, type ActionMenuItem } from '#dom'
+import { table2col, shapesArray, escapeHtml, DataPointInteractions, type ActionMenuItem } from '#dom'
 import { getCategoryValue, getTwName, buildSampleTableData } from './scatterSampleTable'
 
 /** Forgiveness margin around each dot's rendered edge, in SCREEN px. Kept in screen units
@@ -185,7 +185,7 @@ export class ScatterTooltip {
 			maxTooltipRows: this.scatter.settings.maxTooltipRows,
 			itemNoun: this.scatter.settings.itemLabel.toLowerCase(),
 			renderSingleHoverTooltip: (s, container) => this.renderSampleRows(s, chart, container),
-			buildMultiHitTableData: dots => this.buildTableData(dots),
+			buildMultiHitTableData: dots => this.buildTableData(dots, chart),
 			getActions: s => this.getActions(s),
 			renderSingleHitInfo: (s, container) => this.renderSampleRows(s, chart, container),
 			getRowKey: s => s.sample || s.cellId || String(s.sampleId ?? `${s.x},${s.y}`)
@@ -253,7 +253,6 @@ export class ScatterTooltip {
 			? 'gray'
 			: this.scatter.settings.defaultColor
 		const shapeKey = isColor ? 'Ref' : sample.shape
-		const shape = shapesArray[chart.shapeLegend.get(shapeKey).shape % shapesArray.length]
 
 		let value = this.getCategoryValue(category, sample, tw)
 		let fontColor = 'black'
@@ -268,28 +267,31 @@ export class ScatterTooltip {
 			}
 		}
 
-		const svg = td
-			.append('svg')
-			.attr('width', value.toString().length * 9 + 60)
-			.attr('height', '25px')
-		const g = svg.append('g').attr('transform', 'translate(0, 14)')
-		g.append('path')
-			.attr('d', shape)
-			.attr('fill', color)
-			.attr('stroke', '#aaa')
-			.attr('transform', 'translate(0, -4) scale(0.6)')
-		g.append('text')
-			.attr('x', 15)
-			.attr('y', 6)
-			.attr('font-size', '0.9em')
-			.append('tspan')
-			.text(value)
-			.attr('fill', fontColor)
+		// the svg holds the glyph only; the label is text, so it wraps and can be selected like the other rows
+		td.html(this.getGlyphHtml(chart, shapeKey, color))
+		td.append('span').style('color', fontColor).text(value)
 	}
 
-	/** Flat table for the multi-hit hover tooltip and click menu. */
-	buildTableData(dots) {
-		return buildSampleTableData(this.scatter.config, this.scatter.settings.itemLabel, dots)
+	/** The glyph of a dot as svg markup, to put before its label in a tooltip row or a table cell.
+	 * `shapeKey` is a key of chart.shapeLegend. Shapes are drawn in a 16x16 box, scaled here to 10px.
+	 * The border is the fill color, slightly darkened. */
+	getGlyphHtml(chart, shapeKey: string, color: string): string {
+		const shape = shapesArray[chart.shapeLegend.get(shapeKey).shape % shapesArray.length]
+		const fill = escapeHtml(color)
+		const stroke = rgb(color).darker(0.5).toString()
+		return (
+			`<svg width="12" height="12" style="vertical-align:middle;margin-right:5px">` +
+			`<path d="${shape}" fill="${fill}" stroke="${stroke}" transform="translate(1,1) scale(0.625)"></path></svg>`
+		)
+	}
+
+	/** Flat table for the multi-hit hover tooltip and click menu. With a color term, each category
+	 * is shown with a dot in the color of the sample, as in the single-hit tooltip. */
+	buildTableData(dots, chart) {
+		const getColorDot = this.scatter.config.colorTW
+			? s => this.getGlyphHtml(chart, 'Ref', this.scatter.model.getColor(s, chart))
+			: undefined
+		return buildSampleTableData(this.scatter.config, this.scatter.settings.itemLabel, dots, getColorDot)
 	}
 
 	getActions(sample): ActionMenuItem[] {
