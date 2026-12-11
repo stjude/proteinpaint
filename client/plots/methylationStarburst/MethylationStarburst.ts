@@ -11,6 +11,7 @@ import { stripAccessionVersion } from '#shared'
 import { getIsoformTerm, sampleLevelGroups } from '../volcano/handlers/isoformExpression'
 import { sendsConfounders } from '../volcano/handlers/dnaMethylation'
 import { DMR_SCAN_ELEMENT_TYPE } from '#types'
+import { STARBURST_PALETTES, type StarburstPalette } from '#shared/dmrColors.js'
 import { drawStarburst, type Cutoffs, type StarburstData } from './view'
 
 const defaultSettings: Cutoffs = { minDeltaBeta: 0.05, maxQ: 0.05 }
@@ -185,7 +186,7 @@ class MethylationStarburst extends PlotBase implements RxComponent {
 		return this.app.dispatch({ type: 'plot_edit', id: this.id, config: { settings: { methylationStarburst: s } } })
 	}
 
-	renderControls(s: Cutoffs) {
+	renderControls(s: StarburstSettings) {
 		const div = this.dom.holder.append('div').style('margin-bottom', '8px').style('font-size', '0.9em')
 		const num = (label: string, key: keyof Cutoffs, step: number) => {
 			const l = div
@@ -206,6 +207,17 @@ class MethylationStarburst extends PlotBase implements RxComponent {
 		}
 		num('|Δβ| >', 'minDeltaBeta', 0.01)
 		num('DE q <', 'maxQ', 0.01)
+		const l = div.append('label').style('margin-right', '15px').text('Colors ')
+		l.append('select')
+			.attr('data-testid', 'sjpp-methylationStarburst-palette')
+			.on('change', (event: any) => this.editSettings({ palette: event.target.value }))
+			.selectAll('option')
+			.data(Object.keys(STARBURST_PALETTES) as StarburstPalette[])
+			.enter()
+			.append('option')
+			.property('value', d => d)
+			.property('selected', d => d == (s.palette || 'default'))
+			.text(d => STARBURST_PALETTES[d].label)
 		this.renderGeneFinder(div)
 	}
 

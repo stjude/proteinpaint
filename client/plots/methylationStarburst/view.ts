@@ -7,14 +7,15 @@ import type { ActionMenuItem } from '#dom/dataPointClickMenu'
 import type { MethylationStarburstResponse } from '#types'
 
 export type StarburstData = Extract<MethylationStarburstResponse, { genes: any }>
-export type Cutoffs = { minDeltaBeta: number; maxQ: number }
+/** palette: see STARBURST_PALETTES; settings are passed whole, so it rides along with the cutoffs */
+export type Cutoffs = { minDeltaBeta: number; maxQ: number; palette?: StarburstPalette }
 type Region = 'promoter' | 'body'
 
 /* A gene passing both cutoffs is colored by whether methylation and expression moved the same way (hyper and up,
 hypo and down) or opposite ways (hyper and down, hypo and up: the silencing direction). Position already says
 which quadrant; the color makes the balance between the two diagonals visible, which the odds ratio states. */
 export { STARBURST_COLORS as colors } from '#shared/dmrColors.js'
-import { STARBURST_COLORS as colors } from '#shared/dmrColors.js'
+import { STARBURST_PALETTES, type StarburstPalette } from '#shared/dmrColors.js'
 
 export const regionLabels: Record<Region, string> = {
 	promoter: 'Core promoter (TSS −2 kb to +500 bp)',
@@ -109,6 +110,7 @@ export function drawStarburst(
 	/** each panel's plot height; embedded, the volcano's, so the two plots are the same height */
 	H = 300
 ) {
+	const colors = STARBURST_PALETTES[cutoffs.palette || 'default'] || STARBURST_PALETTES.default
 	const W = 300
 	/* Axes as the DM volcano draws them (VolcanoPlotView renderScale): axisstyle black with the axis line, each set
 	AXIS_OFFSET px off the plot area, titles inheriting the page font and size ~50 px beyond the axis */

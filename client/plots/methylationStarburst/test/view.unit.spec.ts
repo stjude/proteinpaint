@@ -7,6 +7,7 @@ import { drawStarburst, spearman, quadrants, type StarburstData } from '../view'
 Tests:
 	- spearman: monotone, reversed, ties
 	- quadrants: counts past both cutoffs, the same-direction odds ratio, the empty-cell correction
+	- the palette setting recolors the corner dots and legend
 	- draws a promoter and a body panel with stats, corner counts and the dots image
 	- highlighted genes are named where they have a value
 	- a click passes the nearest gene
@@ -55,6 +56,19 @@ function getData(): StarburstData {
 		sampleSize2: 12
 	}
 }
+
+tape('palette setting recolors the corner dots and legend', test => {
+	const holder = d3s.select('body').append('div')
+	const c = { minDeltaBeta: 0.05, maxQ: 0.05 }
+	const fills = () => holder.selectAll('circle').nodes().map((n: any) => n.getAttribute('fill'))
+	drawStarburst(holder, getData(), c, ['ref', 'case'], new Menu(), () => []).destroy()
+	test.ok(fills().includes('#d95f02'), 'default palette draws the orange')
+	holder.selectAll('*').remove()
+	drawStarburst(holder, getData(), { ...c, palette: 'teal' }, ['ref', 'case'], new Menu(), () => []).destroy()
+	test.ok(fills().includes('#009e73') && !fills().includes('#d95f02'), 'teal palette replaces it')
+	if (test._ok) holder.remove()
+	test.end()
+})
 
 tape('draws two panels', test => {
 	const holder = d3s.select('body').append('div')
