@@ -2,6 +2,7 @@ import tape from 'tape'
 import { select } from 'd3-selection'
 import type { TutorialEntry } from '#types'
 import { runTutorial } from '../tutorial/runTutorial.ts'
+import { Menu } from '../../dom/menu.js'
 import { appInit } from '../../rx/test/testInit.ts'
 
 /* Tests
@@ -15,6 +16,7 @@ import { appInit } from '../../rx/test/testInit.ts'
 	a step type without a handler ends the tour with an error
 	dispatch steps: run a copy of the action, the plot that plot_create makes gets later plot_ actions without an id
 	dispatch steps: the plot of a plot_create is the one with the id that the store wrote to the action, even if another plot is made at the same time, or it is a child plot
+	a step that waits for a click or a plot lets the mouse reach the menus, old and new, until the step ends
 	dispatch steps: errors for no app, no plot to edit, and a plot_create that makes no plot
 	waitFor steps: a target or a plot of a chartType that appears later, a timeout, no condition
 	waitFor steps with both: the target must be there when the plot is, and both share one timeout
@@ -557,5 +559,63 @@ tape('a plot_create step finds its plot by the id that the store gave the action
 		],
 		'Should edit the plot of the step, not the one that was made at the same time'
 	)
+	test.end()
+})
+
+tape('a highlight step that waits for the user lets the mouse reach menus that open during the step', async test => {
+	test.timeoutAfter(5000)
+	const holder = getHolder()
+	addTargets(holder, 'a')
+	const app = await getApp()
+	// a menu is in the body from the start, hidden, like the tip of a chart button
+	const early = new Menu({ padding: '10px' })
+	const earlyZ = early.d.style('z-index')
+	early.d.append('div').text('early picker')
+	const hit = (menu: Menu) => {
+		const r = (menu.d.node() as HTMLElement).getBoundingClientRect()
+		return document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)
+	}
+	const open = (menu: Menu, left: number) => {
+		menu.d.style('display', 'block').style('position', 'fixed').style('left', `${left}px`).style('top', '200px')
+	}
+
+	const result = runTutorial(
+		{
+			title: 't',
+			steps: [{ type: 'highlight', target: 'a', title: 'Chart', text: 'x', advanceOn: { chartType: 'summary' } }]
+		},
+		{ app }
+	)
+	await until(() => popoverTitle() == 'Chart', 'the highlight step')
+	open(early, 50)
+	test.equal(
+		hit(early)?.closest('.sja_menu_div'),
+		early.d.node(),
+		'Should let the mouse reach a menu that was there already'
+	)
+	const late = new Menu({ padding: '10px' })
+	late.d.append('div').text('late picker')
+	open(late, 300)
+	await new Promise(r => setTimeout(r, 50))
+	test.equal(
+		hit(late)?.closest('.sja_menu_div'),
+		late.d.node(),
+		'Should let the mouse reach a menu that is made during the step'
+	)
+
+	app.dispatch({ type: 'plot_create', config: { chartType: 'summary' } })
+	test.deepEqual(await result, { status: 'done' }, 'Should move on when the plot is made')
+	test.equal(
+		document.querySelector('.driver-allowed-element'),
+		null,
+		'Should stop allowing the menus when the step ends'
+	)
+	test.equal(early.d.style('z-index'), earlyZ, 'Should give the menu its own z-index back')
+	const after = new Menu()
+	test.equal(after.d.classed('driver-allowed-element'), false, 'Should not allow a menu that is made after the step')
+	early.d.remove()
+	late.d.remove()
+	after.d.remove()
+	if (test['_ok']) holder.remove()
 	test.end()
 })

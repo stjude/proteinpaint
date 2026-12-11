@@ -123,6 +123,8 @@ async function runHighlightStep(step: Extract<TutorialStep, { type: 'highlight' 
 		// several elements are highlighted through a box over all of them, which is removed with the step
 		const region = elements.length > 1 ? addRegion(elements, listener.signal) : undefined
 		if (region) allowInteraction(elements, listener.signal)
+		// the user is to act on the element, and what that opens, such as the menu of a chart button, is outside of it
+		if (advanceOnClick || advanceOnPlot) allowMenus(listener.signal)
 		const finish = (outcome: StepOutcome) => {
 			listener.abort()
 			region?.remove()
@@ -226,6 +228,30 @@ function allowInteraction(elements: Element[], signal: AbortSignal) {
 	const added = elements.filter(e => !e.classList.contains(allowed))
 	for (const e of added) e.classList.add(allowed)
 	signal.addEventListener('abort', () => added.forEach(e => e.classList.remove(allowed)), { once: true })
+}
+
+/** puts the element above the overlay of driver.js, which covers a menu that has a z-index of its own, until the signal aborts */
+function raise(e: HTMLElement, signal: AbortSignal) {
+	const before = { value: e.style.getPropertyValue('z-index'), priority: e.style.getPropertyPriority('z-index') }
+	// above the overlay, and below the popover of the tour
+	e.style.setProperty('z-index', '10001', 'important')
+	signal.addEventListener('abort', () => e.style.setProperty('z-index', before.value, before.priority), { once: true })
+}
+
+/** the menus of the page, the ones that are open and the ones that open later, take the mouse like the highlighted
+ * element does, until the signal aborts. A menu is added to the body, so it is not inside the highlighted element */
+function allowMenus(signal: AbortSignal) {
+	const selector = '.sja_menu_div'
+	const allow = (e: Element) => {
+		allowInteraction([e], signal)
+		raise(e as HTMLElement, signal)
+	}
+	document.querySelectorAll(selector).forEach(allow)
+	const observer = new MutationObserver(records => {
+		for (const r of records) for (const n of r.addedNodes) if (n instanceof Element && n.matches(selector)) allow(n)
+	})
+	observer.observe(document.body, { childList: true })
+	signal.addEventListener('abort', () => observer.disconnect(), { once: true })
 }
 
 /** an empty box over the elements, for the popover to point at, since driver.js highlights one element.
