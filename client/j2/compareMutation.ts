@@ -1,6 +1,16 @@
 import { dofetch3 } from '#common/dofetch'
 import { renderTable } from '#dom'
-import { bplen, dtfusionrna, dtsnvindel, dtsv, mclass } from '#shared/common.js'
+import {
+	bplen,
+	dtcnv,
+	dtfusionrna,
+	dtitd,
+	dtsnvindel,
+	dtsv,
+	mclass,
+	mclassfusionrna,
+	mclasssv
+} from '#shared/common.js'
 import { guessSsmid } from '#shared/mds3tk.js'
 import { withSampleTypes } from '#termdb/handlers/junction.customTerm'
 import type { TableRow } from '#dom/types/table'
@@ -14,10 +24,11 @@ its read count, with the alterations of the sample that the dataset has in the r
 
 Three requests are made, of the samples of the track (tk.filterObj, tk.filter0):
 - the read count of the junction by sample: the values of the junction term, as the Details plot of the junction
-- the samples with an alteration in the regions in view, each with the ids of its alterations: termdb/mds3 with
-  variant2samples, as the sample list of the mutation track (client/mds3)
-- the alterations in the regions in view, to describe one by its id, e.g. a mutation by its amino acid change and
-  consequence: termdb/mds3 with skewer, as the data of the mutation track
+- the samples with an alteration in the regions in view, each with the ids of its alterations and the two ends of
+  its svs and fusions: termdb/mds3 with variant2samples, as the sample list of the mutation track (client/mds3)
+- the mutations, svs and fusions in the regions in view, to describe one by its id, e.g. a mutation by its amino acid
+  change and consequence: termdb/mds3 with skewer, as the data of the mutation track. A copy number change or an ITD
+  is not requested: its id tells all that is shown of it
 A sample of the first two is the same by its name.
 */
 
@@ -38,25 +49,36 @@ type Alteration = {
 	value?: number | null
 	/** of a mutation, e.g. its amino acid change; absent for one known by its id only. Of a sv or fusion, its partner */
 	mname?: string
-	/** a key of mclass{}; absent for a mutation, sv or fusion known by its id only */
+	/** a key of mclass{}; absent for a mutation known by its id only */
 	class?: string
-	/** of a sv or fusion: its two ends, see printSvPair() */
-	pairlst?: any[]
+	/** of a sv or fusion: its two ends in the sample, see printSvPair() */
+	pair?: any
+}
+
+/** a sample with an alteration in the regions in view, as termdb/mds3 with variant2samples returns it */
+type AlteredSample = {
+	/** the ids of its alterations */
+	ssm_id_lst: string[]
+	/** of its svs and fusions, in the order of their ids in ssm_id_lst[]: [the two ends of the sv or fusion] */
+	_pairArray?: any[][]
 }
 
 /** the samples of the three requests */
 type Samples = {
 	/** k: the name of a sample with the junction, v: its read count */
 	sample2readCount: Map<string, number>
-	/** k: the name of a sample, v: the ids of its alterations in the regions in view */
-	sample2ssmIds: Map<string, string[]>
-	/** k: the id of an alteration in the regions in view, v: the alteration */
+	/** k: the name of a sample with an alteration in the regions in view, v: the sample */
+	sample2altered: Map<string, AlteredSample>
+	/** k: the id of a mutation, sv or fusion in the regions in view, v: the alteration */
 	ssmId2alteration: Map<string, Alteration>
 }
 
-/* adds the button to holder when the track is of the samples of a dataset that has alterations; none for custom
-junctions, which are not of a dataset, and for a track of one sample (tk.sampleName), where the alterations of the
-sample are those of its mutation track. On a click the table takes the place of the button.
+/* adds the button to holder when the track is of the samples of a dataset that has alterations and lists the samples
+of an alteration (termdbConfig.variant2samples). None for:
+- custom junctions, which are not of a dataset
+- a track of one sample (tk.sampleName), where the alterations of the sample are those of its mutation track
+- a track that tests two groups (tk.groupTw), where the samples of the junction are those of the two groups
+On a click the table takes the place of the button.
 junctionTerm: of the read count of the junction, see makeJunctionTerm() in render.js
 getSamples: injectable so that unit tests give the samples of the requests */
 export function mayAddCompareMutationButton(
@@ -66,8 +88,9 @@ export function mayAddCompareMutationButton(
 	block,
 	getSamples: (junctionTerm, alterationRequest, tk) => Promise<Samples> = getJunctionAndAlteredSamples
 ) {
-	if (tk.sampleName) return
-	if (!alterationQueries.some(query => tk.termdbConfig?.queries?.[query])) return
+	if (tk.sampleName || tk.groupTw) return
+	if (!tk.termdbConfig?.variant2samples) return
+	if (!alterationQueries.some(query => tk.termdbConfig.queries?.[query])) return
 	holder
 		.append('button')
 		.attr('type', 'button')
@@ -129,12 +152,12 @@ export function getAlterationRequest(tk, block) {
 }
 
 async function getJunctionAndAlteredSamples(junctionTerm, alterationRequest, tk): Promise<Samples> {
-	const [sample2readCount, sample2ssmIds, ssmId2alteration] = await Promise.all([
+	const [sample2readCount, sample2altered, ssmId2alteration] = await Promise.all([
 		getSample2readCount(junctionTerm, tk),
-		getSample2ssmIds(alterationRequest, tk),
+		getSample2altered(alterationRequest, tk),
 		getSsmId2alteration(alterationRequest, tk)
 	])
-	return { sample2readCount, sample2ssmIds, ssmId2alteration }
+	return { sample2readCount, sample2altered, ssmId2alteration }
 }
 
 /** of the samples of the track, at the read count cutoff of the track, as the samples that the track counts for the
@@ -153,17 +176,19 @@ async function getSample2readCount(junctionTerm, tk): Promise<Map<string, number
 	return sample2readCount
 }
 
-async function getSample2ssmIds(alterationRequest, tk): Promise<Map<string, string[]>> {
+async function getSample2altered(alterationRequest, tk): Promise<Map<string, AlteredSample>> {
 	const data = await fetchMds3({ ...alterationRequest, variant2samples: 1, get: 'samples' }, tk)
 	if (!Array.isArray(data.variant2samples?.samples)) throw new Error('variant2samples.samples[] is not an array')
-	return new Map(data.variant2samples.samples.map(s => [String(s.sample_id), s.ssm_id_lst]))
+	return new Map(data.variant2samples.samples.map(s => [String(s.sample_id), s]))
 }
 
+/** without the copy number changes and ITDs, as the mutation track with these hidden: a region can have any number
+of them, which the server returns as a density plot for the track */
 async function getSsmId2alteration(alterationRequest, tk): Promise<Map<string, Alteration>> {
-	const data = await fetchMds3({ ...alterationRequest, forTrack: 1, skewer: 1 }, tk)
+	const hiddenmclasslst = JSON.stringify([dtcnv, dtitd])
+	const data = await fetchMds3({ ...alterationRequest, forTrack: 1, skewer: 1, hiddenmclasslst }, tk)
 	if (!Array.isArray(data.skewer)) throw new Error('skewer[] is not an array')
-	// copy number changes and ITDs are apart from the rest
-	return new Map([...data.skewer, ...(data.cnv?.cnvs || [])].map(m => [m.ssm_id, m]))
+	return new Map(data.skewer.map(m => [m.ssm_id, m]))
 }
 
 async function fetchMds3(body, tk) {
@@ -179,7 +204,7 @@ to show in the cell, see fillAlterationCell(). The samples with an alteration ar
 more reads */
 export function makeSampleRows(samples: Samples): { row: TableRow; alterations: Alteration[] }[] {
 	const sampleRows = [...samples.sample2readCount].map(([sample, readCount]) => {
-		const alterations = getAlterations(samples.sample2ssmIds.get(sample) || [], samples.ssmId2alteration)
+		const alterations = getAlterations(samples.sample2altered.get(sample), samples.ssmId2alteration)
 		const row: TableRow = [
 			{ value: sample },
 			{ value: readCount },
@@ -193,30 +218,43 @@ export function makeSampleRows(samples: Samples): { row: TableRow; alterations: 
 	return sampleRows.map(({ row, alterations }) => ({ row, alterations }))
 }
 
-/** the alterations of the ids of a sample. One that the request of the alterations did not return, as the server
-returns up to a number of mutations of a region, is known by what its id tells: without the name and consequence
-of a mutation, and the two ends of a sv or fusion */
-function getAlterations(ssmIds: string[], ssmId2alteration: Map<string, Alteration>): Alteration[] {
-	return ssmIds.map(id => {
-		const alteration = ssmId2alteration.get(id)
-		if (alteration) return alteration
-		const { dt, l } = guessSsmid(id)
-		if (dt == dtsnvindel) return { dt, chr: l[0], pos: l[1], ref: l[2], alt: l[3] }
-		if (dt == dtsv || dt == dtfusionrna) return { dt, chr: l[1], pos: l[2], mname: l[5] }
-		return { dt, chr: l[0], start: l[1], stop: l[2], class: l[3], value: l[4] }
+/** the alterations of a sample; none for a sample that is not altered in the regions in view. A sv or fusion is with
+its two ends in the sample: those of the request of the alterations are of all the samples with it */
+function getAlterations(sample: AlteredSample | undefined, ssmId2alteration: Map<string, Alteration>): Alteration[] {
+	if (!sample) return []
+	let pairArrayIdx = 0
+	return sample.ssm_id_lst.map(id => {
+		const alteration = ssmId2alteration.get(id) || getAlterationOfId(id)
+		if (alteration.dt != dtsv && alteration.dt != dtfusionrna) return alteration
+		return { ...alteration, pair: sample._pairArray?.[pairArrayIdx++]?.[0] }
 	})
 }
 
-/** as fillAlterationCell() shows it */
+/** an alteration by what its id tells: all that is shown of a copy number change or an ITD, which are not requested.
+A mutation, sv or fusion that the request of the alterations did not return, as the server returns up to a number of
+them of a region, is without the name and consequence of the mutation */
+function getAlterationOfId(id: string): Alteration {
+	const { dt, l } = guessSsmid(id)
+	if (dt == dtsnvindel) return { dt, chr: l[0], pos: l[1], ref: l[2], alt: l[3] }
+	if (dt == dtsv || dt == dtfusionrna) {
+		// the class is by the dt, as the server sets it
+		return { dt, chr: l[1], pos: l[2], mname: l[5], class: dt == dtsv ? mclasssv : mclassfusionrna }
+	}
+	return { dt, chr: l[0], start: l[1], stop: l[2], class: l[3], value: l[4] }
+}
+
+/** the text of an alteration, as the table downloads and sorts it: as fillAlterationCell() shows it, but for a sv or
+fusion, which is by its partner */
 function getAlterationText(m: Alteration): string {
 	// the consequence in upper case, as print_mname() shows it
 	if (m.dt == dtsnvindel) return m.mname ? `${m.mname} ${mclass[m.class!].label.toUpperCase()}` : getSnvindelPosition(m)
-	if (m.dt == dtsv || m.dt == dtfusionrna) return m.class ? `${mclass[m.class].label} ${m.mname}` : m.mname!
+	if (m.dt == dtsv || m.dt == dtfusionrna) return `${mclass[m.class!].label} ${m.mname}`
 	return getSegmentText(m)
 }
 
 /** shows the alterations of a sample in the cell, one per line: a mutation by its name and consequence, as the first
-row of the click menu of a mutation of the mutation track; a sv or fusion by its two ends, as its sample table */
+row of the click menu of a mutation of the mutation track; a sv or fusion by its two ends in the sample, as the
+sample table of the mutation track */
 function fillAlterationCell(td, alterations: Alteration[]) {
 	td.selectAll('*').remove()
 	td.text('')
@@ -226,9 +264,9 @@ function fillAlterationCell(td, alterations: Alteration[]) {
 			if (m.mname) print_mname(div, m)
 			else div.text(getSnvindelPosition(m))
 		} else if (m.dt == dtsv || m.dt == dtfusionrna) {
-			if (m.pairlst) {
+			if (m.pair) {
 				div.append('span').text(mclass[m.class!].label).style('font-size', '.8em').style('margin-right', '5px')
-				printSvPair(m.pairlst[0], div)
+				printSvPair(m.pair, div)
 			} else {
 				div.text(getAlterationText(m))
 			}
