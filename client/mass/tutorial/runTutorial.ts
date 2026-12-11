@@ -50,6 +50,7 @@ export async function runTutorial(tutorial: TutorialEntry, opts: RunOpts = {}): 
 			// the same ctx object for every step, so that a step can leave something for the next ones
 			Object.assign(ctx, { driver, isLast })
 			const outcome = await runStep(tutorial.steps[stepIndex], ctx as StepCtx)
+			driver.destroy()
 			if (outcome == 'closed') return { status: 'closed', stepIndex }
 		}
 		return { status: 'done' }
