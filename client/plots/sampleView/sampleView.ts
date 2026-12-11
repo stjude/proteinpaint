@@ -270,8 +270,10 @@ class SampleView extends PlotBase implements RxComponent {
 	/** the samples related to a sample, of the samples passing the filter. Not cached here: dofetch3() reuses a
 	 * response, but not for a request of an aborted update */
 	async getRelatedSamples(sample: Sample): Promise<RelatedSamples> {
+		// config.sample of a link may only have a name, for a dataset whose sample ids differ by server: the related
+		// samples, which include the sample, are given with their ids
 		const r = await this.vocabApi.getRelatedSamples({
-			sampleId: sample.sampleId,
+			...(sample.sampleId == null ? { sampleName: sample.sampleName } : { sampleId: sample.sampleId }),
 			filter: this.state.termfilter?.filter
 		})
 		if ('error' in r) throw r.error

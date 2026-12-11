@@ -1190,15 +1190,16 @@ export class TermdbVocab extends Vocab {
 	}
 
 	/** the samples related to a sample (e.g. its patient's samples) and their root sample, of the samples passing
-	 * opts.filter; see TermdbRelatedSamplesResponse */
+	 * opts.filter; see TermdbRelatedSamplesResponse. The sample is opts.sampleId, or opts.sampleName without an id */
 	async getRelatedSamples(opts) {
 		const headers = await this.mayGetAuthHeaders('termdb')
 		const body = {
 			genome: this.state.vocab.genome,
 			dslabel: this.state.vocab.dslabel,
-			sampleId: opts.sampleId,
 			embedder: window.location.hostname
 		}
+		if (opts.sampleId != null) body.sampleId = opts.sampleId
+		else body.sampleName = opts.sampleName
 		if (opts.filter) body.filter = getNormalRoot(opts.filter)
 		return await this.dofetch3('termdb/relatedSamples', { headers, body }, this.opts.fetchOpts)
 	}
