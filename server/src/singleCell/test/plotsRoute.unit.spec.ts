@@ -2,13 +2,14 @@ import tape from 'tape'
 import { SINGLECELL_CELLTYPE, SINGLECELL_GENE_EXPRESSION, SINGLECELL_NUMERIC_VALUE } from '#types'
 import { getAuthApi, authApi } from '../../auth.js'
 import { refColor } from '../../routes/termdb.sampleScatter.js'
-import { init, processSamples } from '../plotsRoute.ts'
+import { init, processSamples, needsCellAnnotations } from '../plotsRoute.ts'
 
 /**
  * Tests
  *  - singleCell color legend/category counting behavior
  *  - unsupported coordTWs + colorTW combination guard
  *  - gene expression values follow the "Scale values" option of the colorTW
+ *  - the cells are annotated with the terms of the request only when the annotations are used
  */
 
 function makeRes(test) {
@@ -112,6 +113,88 @@ tape('termdb/singleCell/plots: categoryCounts from colorData generates color leg
 	test.equal(legendByCategory.get('B')?.sampleCount, 1, 'category B count is 1')
 	test.equal(legendByCategory.get('A')?.color, '#111111', 'category A color is mapped')
 	test.equal(legendByCategory.get('B')?.color, '#222222', 'category B color is mapped')
+	test.end()
+})
+
+tape('termdb/singleCell/plots: annotates the cells only for a request that uses the annotations', async test => {
+	await ensureOpenAuth()
+	const tw = (type: string) => ({
+		term: { type, name: 'term', gene: 'TP53', plot: 'plotA', sample: { sID: 'S1' } },
+		q: {}
+	})
+	const ds = { cohort: { termdb: {} } }
+	test.equal(
+		needsCellAnnotations({ colorTW: tw(SINGLECELL_CELLTYPE) } as any, ds),
+		false,
+		'not for a cell type colorTW'
+	)
+	test.equal(needsCellAnnotations({ colorTW: tw(SINGLECELL_CELLTYPE) } as any, {}), false, 'not without a ds cohort')
+	test.equal(needsCellAnnotations({ colorTW: tw(SINGLECELL_NUMERIC_VALUE) } as any, ds), true, 'for a numeric colorTW')
+	test.equal(
+		needsCellAnnotations({ colorTW: tw(SINGLECELL_GENE_EXPRESSION) } as any, ds),
+		true,
+		'for a gene expression colorTW'
+	)
+	test.equal(needsCellAnnotations({ coordTWs: [tw(SINGLECELL_CELLTYPE)] } as any, ds), true, 'for coordTWs')
+	test.equal(needsCellAnnotations({} as any, ds), true, 'for a request without a term')
+	for (const rule of ['getAdditionalFilter', 'checkAccessToSampleData', 'getRestrictedTermValues']) {
+		test.equal(
+			needsCellAnnotations({ colorTW: tw(SINGLECELL_CELLTYPE) } as any, { cohort: { termdb: { [rule]: {} } } }),
+			true,
+			`for a cell type colorTW of a ds with termdb.${rule}`
+		)
+	}
+
+	// annotating the cells of a term gets the cells of its plot, in addition to the cells that the route gets to plot
+	const run = async (type: string) => {
+		let getCount = 0
+		const cells = [
+			{ cellId: 'cell1', category: 'A', x: 1, y: 2 },
+			{ cellId: 'cell2', category: 'B', x: 2, y: 3 },
+			{ cellId: 'cell3', category: 'B', x: 3, y: 4 }
+		]
+		const ds = {
+			cohort: { termdb: {} },
+			queries: {
+				singleCell: {
+					data: {
+						get: async () => {
+							getCount++
+							return { plots: [{ expCells: [], noExpCells: cells.map(c => ({ ...c })) }] }
+						}
+					},
+					samples: { getFilteredSingleCellSamples: async () => new Set<string>() }
+				}
+			}
+		}
+		const handler = init({ genomes: { hg38: { datasets: { testds: ds } } } })
+		const { response, res } = makeRes(test)
+		const query = {
+			genome: 'hg38',
+			dslabel: 'testds',
+			singleCellPlot: { name: 'plotA', sample: { sID: 'S1' } },
+			canvasSettings: { cutoff: 1000 },
+			colorTW: { $id: 'tw1', ...tw(type), q: { mode: 'continuous', hiddenValues: { A: 1 } } }
+		}
+		await handler({ query } as any, res as any)
+		return { getCount, payload: response.payload }
+	}
+	const cellType = await run(SINGLECELL_CELLTYPE)
+	test.notOk(cellType.payload?.error, 'cell type colorTW: does not return error')
+	test.equal(cellType.getCount, 1, 'cell type colorTW: gets the cells once, to plot them')
+	const legend = new Map<string, any>(cellType.payload?.result?.Default?.colorLegend || [])
+	test.deepEqual(
+		[legend.get('A')?.sampleCount, legend.get('B')?.sampleCount],
+		[1, 2],
+		'cell type colorTW: counts the cells of each category'
+	)
+	test.deepEqual(
+		cellType.payload?.result?.Default?.samples?.map(s => [s.sampleId, s.category]),
+		[['cell2', 'B'], ['cell3', 'B']], // prettier-ignore
+		'cell type colorTW: returns the cells with their category, without those of a hidden category'
+	)
+	const numeric = await run(SINGLECELL_NUMERIC_VALUE)
+	test.equal(numeric.getCount, 2, 'numeric colorTW: also gets the cells to annotate them')
 	test.end()
 })
 

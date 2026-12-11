@@ -14,11 +14,13 @@ import {
 	normalizeExcludeOptions,
 	resolveExcludeBeds,
 	getMaxLesions,
+	getCohortSamples,
 	lesionCapHit,
 	CEILING_LESIONS,
 	init
 } from '../main.ts'
 import serverconfig from '../../serverconfig.js'
+import { getAuthApi, authApi } from '../../auth.js'
 import { generateHash } from '../../utils/cacheOrRecompute.ts'
 import fs from 'fs'
 import path from 'path'
@@ -762,3 +764,76 @@ tape(
 		test.end()
 	}
 )
+
+// the cache subdir that CacheManager creates when a server launches: the samples of a filter are kept in it
+fs.mkdirSync(path.join(serverconfig.cachedir, 'samplelst'), { recursive: true })
+
+/** A dataset without a db, whose own method gives the ids of the samples of a filter, and records its calls. */
+function cohortDs(allSampleSet?: Set<string>) {
+	const calls: { filter0: any; returnAllSamples: any }[] = []
+	const ds: any = {
+		genomename: 'hg38-test',
+		label: `spec-${Date.now()}-${Math.random()}`,
+		queries: { singleSampleMutation: { allSampleSet } },
+		cohort: {
+			termdb: {
+				q: { id2sampleName: (id: number) => 's' + id },
+				async filterSamples(q: any, _ds: any, returnAllSamples: any) {
+					calls.push({ filter0: q.filter0, returnAllSamples })
+					return new Set([1, 3, 9])
+				}
+			}
+		}
+	}
+	return { ds, calls }
+}
+
+tape('getCohortSamples: a dataset without a db', async test => {
+	// a filter is resolved with the shared open-access api of a unit test run, assigned once
+	if (!authApi) {
+		const app = { doNotFreezeAuthApi: true, get() {}, post() {}, all() {}, use() {} }
+		await getAuthApi(app, {}, {}, true)
+	}
+	const request = { genome: 'hg38-test', dslabel: 'spec' } as unknown as GRIN2Request
+	const cohort = { ...request, filter0: { in: 'a cohort' } } as unknown as GRIN2Request
+	const names = async (req: GRIN2Request, ds: any) => (await getCohortSamples(req, ds)).map(s => s.name)
+
+	const listed = cohortDs(new Set(['s1', 's2', 's3']))
+	test.deepEqual(
+		await names(request, listed.ds),
+		['s1', 's2', 's3'],
+		'without a filter, the samples that the mutation query lists'
+	)
+	test.equal(listed.calls.length, 0, 'which the method of the dataset is not asked for')
+	test.deepEqual(
+		await names(cohort, listed.ds),
+		['s1', 's3'],
+		'with a filter, the listed samples among those that the method gives, by name'
+	)
+	test.deepEqual(
+		listed.calls,
+		[{ filter0: cohort.filter0, returnAllSamples: true }],
+		'from one call of the method, with the filter'
+	)
+
+	const unlisted = cohortDs()
+	test.deepEqual(
+		await names(cohort, unlisted.ds),
+		[1, 3, 9],
+		'a mutation query that lists no samples reads those that the method gives, as it names them'
+	)
+	test.deepEqual(
+		unlisted.calls,
+		[{ filter0: cohort.filter0, returnAllSamples: true }],
+		'the method gets the filter, and gives every sample without one'
+	)
+
+	delete unlisted.ds.cohort.termdb.filterSamples
+	try {
+		await getCohortSamples(request, unlisted.ds)
+		test.fail('expected a throw for a dataset with neither')
+	} catch (e: any) {
+		test.match(e.message, /no method available/, 'a dataset with neither is refused')
+	}
+	test.end()
+})

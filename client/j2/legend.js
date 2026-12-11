@@ -23,9 +23,11 @@ export function initLegend(tk, block) {
 	create_type(tk, block)
 }
 /* The name of the track, in its label and in the legend: that of the dataset, or the track's own for custom junctions
-and for the track of a group of an analysis (tk.diffSplice), which is one of several junction tracks of the dataset */
+and for the track of a group of an analysis (tk.diffSplice), which is one of several junction tracks of the dataset;
+for the junctions of one sample (tk.sampleName), the track's own, else the sample's */
 export function getTkName(tk) {
-	return tk.custom_data || (tk.diffSplice && tk.name) ? tk.name : tk.dslabel
+	if (tk.custom_data || ((tk.diffSplice || tk.sampleName) && tk.name)) return tk.name
+	return tk.sampleName || tk.dslabel
 }
 
 export function updateLegend(data, tk, block) {

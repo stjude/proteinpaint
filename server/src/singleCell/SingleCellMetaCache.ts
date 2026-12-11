@@ -4,7 +4,8 @@ type CellCache = {
 	x: Float32Array
 	y: Float32Array
 	byCellId: Map<string, number>
-	cellTypes?: string[]
+	/** cell type column index => cell type of each cell */
+	cellTypes: Map<number, string[]>
 }
 
 type MetaResultIdxs = {
@@ -12,8 +13,12 @@ type MetaResultIdxs = {
 	sample: number
 	x: number
 	y: number
-	cellType?: number
+	/** indexes of the cell type columns */
+	cellTypes?: number[]
 }
+
+/** cell type => sample integer id => fraction of the cells of the sample that are of the cell type */
+type CellTypeFractions = Map<string, Map<any, number>>
 
 export class SingleCellMetaCache {
 	sampleIntIds = new Set<any>()
@@ -21,7 +26,9 @@ export class SingleCellMetaCache {
 	sampleName2IntId = new Map<string, any>()
 	metaIdMap = new Map<string, Map<string, string>>()
 	metaResultNames = new Set<string>()
-	cellTypeFractions = new Map<string, Map<string, number>>()
+	/** cell type column index => fractions, of the meta result that was added last. A column is missing
+	 * when the meta result has no cell of a cohort sample. */
+	cellTypeFractions = new Map<number, CellTypeFractions>()
 
 	registerCohortSample(sampleName: string, sampleIntId: any): void {
 		/** Sample INT ids correspond to the primary key in the termdb */
@@ -49,14 +56,16 @@ export class SingleCellMetaCache {
 		const sampleIdIdx = idxs?.sample ?? 1
 		const xIdx = idxs.x
 		const yIdx = idxs.y
-		const cellTypeIdx = idxs.cellType
+		const cellTypeIdxs = idxs.cellTypes || []
 
 		if (!Number.isInteger(xIdx) || xIdx < 0 || xIdx >= headerColumnCount)
 			throw new Error('X column index is invalid in ds file')
 		if (!Number.isInteger(yIdx) || yIdx < 0 || yIdx >= headerColumnCount)
 			throw new Error('Y column index is invalid in ds file')
-
-		const hasCellTypeIdx = Number.isInteger(cellTypeIdx)
+		for (const idx of cellTypeIdxs) {
+			if (!Number.isInteger(idx) || idx < 0 || idx >= headerColumnCount)
+				throw new Error('cell type column index is invalid in ds file')
+		}
 
 		const n = lines.length - 1
 
@@ -64,7 +73,7 @@ export class SingleCellMetaCache {
 		const sampleIds: string[] = new Array(n)
 		const x = new Float32Array(n)
 		const y = new Float32Array(n)
-		const cellTypes: string[] = new Array(n)
+		const cellTypes = new Map<number, string[]>(cellTypeIdxs.map(idx => [idx, new Array(n)]))
 
 		const byCellId = new Map<string, number>()
 
@@ -88,24 +97,14 @@ export class SingleCellMetaCache {
 
 			byCellId.set(cellId, rowIdx)
 
-			if (hasCellTypeIdx) {
-				const cti = cellTypeIdx as number
-				const cellType = row[cti]
+			for (const [idx, columnCellTypes] of cellTypes) {
+				const cellType = row[idx]
 				if (!cellType) throw new Error(`meta result row missing cell type at row index ${rowIdx + 1}`)
-				cellTypes[rowIdx] = cellType
+				columnCellTypes[rowIdx] = cellType
 			}
 		}
 
-		const cellCache: CellCache = {
-			cellIds,
-			sampleIds,
-			x,
-			y,
-			byCellId
-		}
-		if (hasCellTypeIdx) cellCache.cellTypes = cellTypes
-
-		return cellCache
+		return { cellIds, sampleIds, x, y, byCellId, cellTypes }
 	}
 
 	private mapMetaResult(
@@ -114,7 +113,9 @@ export class SingleCellMetaCache {
 		sampleName2id: (sampleName: string) => any
 	): void {
 		const byCellId = new Map<string, string>()
-		const sample2cellType2abundance = new Map() // sample => cellType => abundance
+		const sample2total = new Map<any, number>() // sample => number of cells
+		// cell type column index => cellType => sample => number of cells
+		const column2cellType2sample2abundance = new Map<number, Map<string, Map<any, number>>>()
 
 		for (let i = 0; i < cellCache.cellIds.length; i++) {
 			const cellId = cellCache.cellIds[i]
@@ -127,34 +128,35 @@ export class SingleCellMetaCache {
 			const sampleIntId = sampleName2id(sampleName)
 			if (sampleIntId !== undefined) {
 				this.registerCohortSample(sampleName, sampleIntId)
-				if (cellCache.cellTypes) {
-					// cell types are cached, determine abundances in each sample
-					const cellType = cellCache.cellTypes[i]
+				sample2total.set(sampleIntId, (sample2total.get(sampleIntId) || 0) + 1)
+				// determine abundances of the cell types of each column in each sample
+				for (const [column, cellTypes] of cellCache.cellTypes) {
+					const cellType = cellTypes[i]
 					if (!cellType) throw new Error(`meta result row missing cell type at row index ${i + 1}`)
-					if (!sample2cellType2abundance.has(sampleIntId)) sample2cellType2abundance.set(sampleIntId, new Map())
-					const cellType2abundance = sample2cellType2abundance.get(sampleIntId)
-					if (!cellType2abundance.has(cellType)) cellType2abundance.set(cellType, 0)
-					const abundance = cellType2abundance.get(cellType)
-					cellType2abundance.set(cellType, abundance + 1)
+					if (!column2cellType2sample2abundance.has(column)) column2cellType2sample2abundance.set(column, new Map())
+					const cellType2sample2abundance = column2cellType2sample2abundance.get(column)!
+					if (!cellType2sample2abundance.has(cellType)) cellType2sample2abundance.set(cellType, new Map())
+					const sample2abundance = cellType2sample2abundance.get(cellType)!
+					sample2abundance.set(sampleIntId, (sample2abundance.get(sampleIntId) || 0) + 1)
 				}
 			}
 		}
 
 		this.metaResultNames.add(metaResultName)
 		this.metaIdMap.set(metaResultName, byCellId)
-		if (cellCache.cellTypes) {
-			// cell types are cached, determine cell type fractions in each sample
-			const cellType2sample2fraction = new Map()
-			for (const [sample, cellType2abundance] of sample2cellType2abundance) {
-				const totalAbundance = [...cellType2abundance.values()].reduce((total, value) => total + value, 0)
-				for (const [cellType, abundance] of cellType2abundance) {
-					const fraction = abundance / totalAbundance
-					if (!cellType2sample2fraction.has(cellType)) cellType2sample2fraction.set(cellType, new Map())
-					const sample2fraction = cellType2sample2fraction.get(cellType)
-					sample2fraction.set(sample, fraction)
+		// determine cell type fractions in each sample, among all its cells. a sample without cells of a
+		// cell type has a fraction of 0
+		this.cellTypeFractions = new Map()
+		for (const [column, cellType2sample2abundance] of column2cellType2sample2abundance) {
+			const cellType2sample2fraction: CellTypeFractions = new Map()
+			for (const [cellType, sample2abundance] of cellType2sample2abundance) {
+				const sample2fraction = new Map<any, number>()
+				for (const [sample, total] of sample2total) {
+					sample2fraction.set(sample, (sample2abundance.get(sample) || 0) / total)
 				}
+				cellType2sample2fraction.set(cellType, sample2fraction)
 			}
-			this.cellTypeFractions = cellType2sample2fraction
+			this.cellTypeFractions.set(column, cellType2sample2fraction)
 		}
 	}
 }

@@ -1,12 +1,12 @@
 # Default to Docker Hub, but enable the base image to be pulled from a
 # different registry by setting the registry arg at build time.
 ARG registry=docker.io/library
-ARG VERSION=2.228.0
+ARG VERSION=2.233.0
 # the published, app-free deps image of VERSION, or another one such as a local arm64 image, see build2.sh -a and -i;
 # not ppfull, which already has an app installed, so that this build does not ship its app layer twice
 ARG BASE_IMAGE=ghcr.io/stjude/ppdepsruntime:$VERSION
 # the same as NODE_IMAGE in deps/Dockerfile, whose node install is in the base image
-ARG NODE_IMAGE=node:24.22.0-trixie-slim@sha256:7f486cabe892bff8fef04c0f7da8dba84a560be3e4e2740b7a86afc57ebec315
+ARG NODE_IMAGE=node:24.24.0-trixie-slim@sha256:dba4ec110a0d6a2f5c030319586a231e634325e344b80577e25f9cbf303aa6f7
 
 #########################
 # Full app install
@@ -47,15 +47,35 @@ RUN if [ -z "$(ls node_modules/@sjcrh/proteinpaint-rust/target/release 2>/dev/nu
 
 FROM $BASE_IMAGE
 
+# the app files are installed by root and are only read by the app user (UID 1000, see deps/Dockerfile),
+# which the base image runs as; build2.sh verifies that with check_base_user.sh
+USER root
+
+# The Debian updates since the base image was built, as in deps/Dockerfile, so that this image has them as of its
+# own build, not as of the last deps build. build2.sh sets OS_UPDATES to the current date, so this step runs at
+# most once a day, and the ppserver and ppfull builds of the same day reuse it from the build cache. A
+# stable-release update keeps the library ABIs: the binaries and modules of the base image are checked against the
+# updated libraries here, as in the ppruntime stage of deps/Dockerfile, and those of the app further below.
+ARG OS_UPDATES=""
+RUN --mount=type=bind,source=deps/checkSharedLibs.sh,target=/tmp/checkSharedLibs.sh \
+    echo "OS_UPDATES=$OS_UPDATES" && \
+    apt-get update && apt-get upgrade -y && \
+    apt-get clean && \
+    rm -rf /var/lib/apt/lists/* && \
+    # an r-base-core update would restore the tcltk R package, which deps/Dockerfile removes with the Tcl/Tk
+    # libraries that it loads
+    rm -rf /usr/lib/R/library/tcltk && \
+    sh /tmp/checkSharedLibs.sh /usr/local/bin /usr/local/lib /usr/lib/R /usr/local/lib/R /opt/venv \
+      /home/root/pp/tools /usr/bin/h5dump && \
+    python3 -c 'import h5py, numpy, scipy.linalg, scipy.special'
+
+# Declared after the step above: a changed ARG value invalidates the cache of every later RUN step in the stage,
+# and IMGREV changes with every commit.
 ARG IMGREV=""
 ARG IMGVER=""
 LABEL org.opencontainers.image.source="https://github.com/stjude/proteinpaint" \
     org.opencontainers.image.revision="$IMGREV" \
     org.opencontainers.image.version="$IMGVER"
-
-# the app files are installed by root and are only read by the app user (UID 1000, see deps/Dockerfile),
-# which the base image runs as; build2.sh verifies that with check_base_user.sh
-USER root
 
 # replaces the app files of the base image, so that no file of its older app or front package version is left,
 # such as in bin/ and public/cards

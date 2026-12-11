@@ -1,10 +1,15 @@
 import tape from 'tape'
-import { getSingleCellItemMap, isOnlyLRPlot } from '../sampleView.tiles.ts'
+import { getSampleTools, getSingleCellItemMap, isOnlyLRPlot } from '../sampleView.tiles.ts'
+import { getPlotConfig } from '../../gb/GB.ts'
+import { View, getGbSampleTypes } from '../../gb/view/View.ts'
+import { TabsRenderer } from '../../gb/view/TabsRenderer.ts'
 
 /**
  Tests:
 	- single-cell selection matches sample and experiment names exactly, without combined results
 	- the single-cell tile is left out when cell-cell communication is the only single-cell data of a sample
+	- the RNA splicing tile is of a dataset with junctions
+	- the RNA splicing tile expands to a genome browser of the junction track of the sample alone
  */
 
 tape('\n', function (test) {
@@ -45,6 +50,73 @@ tape(
 		)
 		test.notOk(isOnlyLRPlot([{ name: 'umap' }]), 'Should be false without the ligand-receptor plot.')
 		test.notOk(isOnlyLRPlot([]), 'Should be false for a sample without any plot.')
+		test.end()
+	}
+)
+
+tape('the RNA splicing tile is of a dataset with junctions', function (test) {
+	const getTool = (queries: any) => getSampleTools({ queries }).find(t => t.key == 'rnaSplicing')
+	const tool = getTool({ junction: {} })
+	test.equal(tool?.title, 'RNA splicing', 'Should have the tile on a dataset with junctions.')
+	test.equal(tool?.scope, 'sample', 'Should be of the chosen sample.')
+	test.notOk(getTool({ geneExpression: {} }), 'Should have no tile on a dataset without junctions.')
+	test.end()
+})
+
+tape(
+	'the RNA splicing tile expands to a genome browser of the junction track of the sample alone',
+	async function (test) {
+		const sample = { sampleId: 1, sampleName: 'S1' }
+		const tool = getSampleTools({ queries: { junction: {} } }).find(t => t.key == 'rnaSplicing')!
+		const mounted: { holder: any; key: string; config: any }[] = []
+		const ctx: any = { mountChildPlot: async (holder, key, config) => void mounted.push({ holder, key, config }) }
+		const holder = document.createElement('div')
+		await tool.renderExpanded(holder, {}, [sample], ctx, sample)
+		test.equal(mounted.length, 1, 'Should mount one child plot.')
+		const { key, config } = mounted[0]
+		test.equal(mounted[0].holder, holder, 'Should mount it in the expanded tile.')
+		test.equal(key, 'rnaSplicing:S1', 'Should key the child plot by the sample, so that each sample keeps its own.')
+		test.equal(config.chartType, 'genomeBrowser', 'Should be a genome browser.')
+
+		// a dataset with every kind of track and choice of samples that the genome browser has by default
+		const termdbConfig = {
+			sampleTypes: {
+				1: { name: 'Patient', plural_name: 'patients', parent_id: null },
+				2: { name: 'Diagnosis', plural_name: 'diagnosis samples', parent_id: 1 },
+				3: { name: 'Relapse', plural_name: 'relapse samples', parent_id: 1 }
+			},
+			queries: {
+				snvindel: { sampleTypes: [2, 3] },
+				svfusion: { dtLst: [2] },
+				junction: { sampleTypes: [2, 3] },
+				trackLst: { facets: [{ name: 'Tracks' }] },
+				ld: { tracks: [{ name: 'LD', shown: true }] }
+			}
+		}
+		const app = { vocabApi: { termdbConfig, get_variantFilter: async () => ({}) } }
+		const getBrowser = async (config: any) => {
+			const plot = await getPlotConfig(config, app, 0)
+			const state = { config: plot, vocab: { dslabel: 'ds' }, sampleTypes: getGbSampleTypes(plot, termdbConfig) }
+			const tklst = await new View(state, null, null, {}, app, {}).generateTracks()
+			const tabs = new TabsRenderer(state, {}, app, {})
+			tabs.getTabs()
+			return { tklst, tabs: tabs.tabs.map(t => t.label), sampleTypes: state.sampleTypes }
+		}
+
+		const own = await getBrowser({ chartType: 'genomeBrowser', sampleTypes: [2] })
+		test.ok(
+			own.tklst.length > 1 && own.tabs.length > 1 && own.sampleTypes,
+			'Should have, in the browser of the dataset, tracks and choices of the samples of the dataset.'
+		)
+
+		const browser = await getBrowser({ ...config, sampleTypes: [2] })
+		test.deepEqual(
+			browser.tklst.map(t => [t.type, t.dslabel, t.sampleName]),
+			[['j2', 'ds', 'S1']],
+			'Should have the junction track of the sample as the only track.'
+		)
+		test.deepEqual(browser.tabs, [], 'Should have no tab of a track of the samples of the dataset.')
+		test.equal(browser.sampleTypes, undefined, 'Should not choose sample types.')
 		test.end()
 	}
 )

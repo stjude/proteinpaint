@@ -6,8 +6,11 @@ export type TermdbRelatedSamplesRequest = {
 	genome: string
 	/** Dataset label */
 	dslabel: string
-	/** id of the sample whose related samples are returned */
-	sampleId: number
+	/** id of the sample whose related samples are returned; either this or .sampleName is given */
+	sampleId?: number
+	/** name of the sample, in place of .sampleId: for a dataset whose sample ids are not the same on every server,
+	e.g. numbered at server launch, so that a link or a saved state names the sample */
+	sampleName?: string
 	/** only the samples passing the filter are returned */
 	filter?: Filter
 }

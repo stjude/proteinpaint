@@ -100,6 +100,25 @@ tape('addNonDictionaryQueries() - ligand-receptor query', test => {
 	test.end()
 })
 
+tape('addNonDictionaryQueries() - junction query', test => {
+	{
+		const c: any = {}
+		const junction = { file: 'a/j.gz', sampleTypes: [5], sampleEvents: { folder: 'a/b' } }
+		addNonDictionaryQueries(c, { queries: { junction } } as any, { defaultcoord: {} })
+		test.deepEqual(
+			c.queries.junction,
+			{ sampleTypes: [5], sampleEvents: true },
+			'tells that the ds has the splice events of each sample, without a file path'
+		)
+	}
+	{
+		const c: any = {}
+		addNonDictionaryQueries(c, { queries: { junction: { file: 'a/j.gz' } } } as any, { defaultcoord: {} })
+		test.notOk('sampleEvents' in c.queries.junction, 'has no sampleEvents for a ds without them')
+	}
+	test.end()
+})
+
 tape('addNonDictionaryQueries() - geneVariant query methods', test => {
 	{
 		const c: any = {}

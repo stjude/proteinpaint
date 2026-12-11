@@ -8,7 +8,8 @@ import {
 	higherIn,
 	mostDifferentGroup,
 	otherGenes,
-	checkExpressionLinkValues
+	checkExpressionLinkValues,
+	scanLinks
 } from '../termdb.methylationLinks.ts'
 
 /*
@@ -33,6 +34,7 @@ Tests:
 	retestLinks() gives no link for a methylation and an expression that the domain explains whole
 	parseExpressionLinks() reads a file with Windows line ends
 	mostDifferentGroup() names the group in which a link's feature differs by the most
+	scanLinks() throws on groups that are not an array of two objects
 */
 
 const header = 'chr\tstart\tstop\tgene\trho\tdelta_beta\tscore\tn_cpg\tccre\tdistance'
@@ -520,5 +522,22 @@ tape('retestLinks() gives no link for a methylation and an expression that the d
 		[],
 		'should give neither a negative nor a positive link'
 	)
+	test.end()
+})
+
+tape('scanLinks() throws on groups that are not an array of two objects', async test => {
+	const scan = { file: 'scan.tsv', layers: { a: 'a' } }
+	const bad: any[] = ['ab', { length: 2 }, [{}], ['a', 'b'], [null, {}], [[], []]]
+	for (const groups of bad) {
+		try {
+			await scanLinks({ groups } as any, {}, scan)
+			test.fail(`should throw for groups=${JSON.stringify(groups)}`)
+		} catch (e: any) {
+			test.ok(
+				e.message == 'two groups are required' || e.message == 'each group must be an object',
+				`throws a validation error for groups=${JSON.stringify(groups)}`
+			)
+		}
+	}
 	test.end()
 })

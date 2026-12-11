@@ -11,9 +11,18 @@ import { fetchBrainImagingSamples } from './getBrainImagingSampleSet.ts'
 import svgLegend from '#dom/svg.legend'
 import { scaleLinear } from 'd3-scale'
 import { rgb } from 'd3-color'
+import { interpolateRgb } from 'd3-interpolate'
 
+/* the image of one plane of a divide-by category. mirror is set in mirror mode: how many of the catNum
+samples are mirrored to the left, how many samples are not lateralized, and whether those are among the
+catNum samples (shown as they are) or left out */
+type CategoryImg = {
+	catNum: number
+	url: string
+	mirror?: { mirroredNum: number; notLateralizedNum: number; notLateralizedShown: boolean }
+}
 // the images of one plane, keyed by divide-by category; {default: ..} when not divided
-type ImgData = { dataUrls: { [category: string]: { catNum: number; url: string } } }
+type ImgData = { dataUrls: { [category: string]: CategoryImg } }
 
 class BrainImaging extends PlotBase implements RxComponent {
 	static type = 'brainImaging'
@@ -25,7 +34,9 @@ class BrainImaging extends PlotBase implements RxComponent {
 	imagesData?: { [index: string]: ImgData }
 	legendRenderer!: any
 	legendItems!: any
-	legendValues!: { [index: string]: { color: string; maxLength: number; crossedOut: boolean } }
+	legendValues!: {
+		[index: string]: { color: string; maxLength: number; percent?: boolean; lowOpacity?: number; crossedOut?: boolean }
+	}
 	config!: any
 	settings!: any
 	dom!: any
@@ -205,11 +216,13 @@ class BrainImaging extends PlotBase implements RxComponent {
 		if (!this.imagesData) return
 		const planes = Object.values(this.imagesData)
 		const categories = Object.keys(planes[0].dataUrls)
+		if (!categories.length) return
 		// rows[category index][plane index]
 		const rows = await Promise.all(
 			categories.map(category => Promise.all(planes.map(plane => loadImage(plane.dataUrls[category].url))))
 		)
-		const labelHeight = this.state.config.divideByTW ? 40 : 0
+		const labels = categories.map(c => getRowLabel(c, planes[0].dataUrls[c], !!this.state.config.divideByTW))
+		const labelHeight = labels.some(l => l) ? 40 : 0
 		const colWidths = planes.map((_, i) => Math.max(...rows.map(row => row[i].naturalWidth)))
 		const rowHeights = rows.map(row => Math.max(...row.map(img => img.naturalHeight)))
 
@@ -220,14 +233,16 @@ class BrainImaging extends PlotBase implements RxComponent {
 		ctx.fillStyle = 'black'
 		ctx.fillRect(0, 0, canvas.width, canvas.height)
 		ctx.fillStyle = 'white'
-		ctx.font = '600 24px Arial'
 		ctx.textBaseline = 'middle'
 
 		let y = 0
 		for (const [r, row] of rows.entries()) {
 			if (labelHeight) {
-				const category = categories[r]
-				ctx.fillText(`${category} (n=${planes[0].dataUrls[category].catNum})`, 10, y + labelHeight / 2)
+				// a label wider than the image is drawn in a smaller font
+				ctx.font = '600 24px Arial'
+				const fontSize = Math.floor(24 * Math.min(1, (canvas.width - 20) / ctx.measureText(labels[r]).width))
+				ctx.font = `600 ${fontSize}px Arial`
+				ctx.fillText(labels[r], 10, y + labelHeight / 2)
 				y += labelHeight
 			}
 			let x = 0
@@ -246,7 +261,7 @@ class BrainImaging extends PlotBase implements RxComponent {
 
 	getConfigInputsOptions(state) {
 		if (state.config.selectedSampleFileNames.length == 1) return []
-		const mandatoryConfigInputOptions = [
+		const mandatoryConfigInputOptions: any[] = [
 			{
 				label: 'Divide by',
 				type: 'term',
@@ -268,8 +283,54 @@ class BrainImaging extends PlotBase implements RxComponent {
 				vocabApi: this.app.vocabApi,
 				numericEditMenuVersion: ['discrete'],
 				defaultQ4fillTW: getT0T2defaultQ()
+			},
+			{
+				label: 'Color scale in percent',
+				type: 'checkbox',
+				chartType: 'brainImaging',
+				settingsKey: 'percentScale',
+				boxLabel: '',
+				title:
+					'The color scale of each divide-by and color-by category runs from 0 to 100% of its own samples, instead of sharing one scale in number of samples',
+				getDisplayStyle: plot => (plot.divideByTW || plot.overlayTW ? 'table-row' : 'none')
 			}
 		]
+		// offered when the dataset has the laterality of the tumors of this template
+		if (state.RefNIdata.laterality) {
+			mandatoryConfigInputOptions.push(
+				{
+					label: 'Mirror lateralized tumors',
+					type: 'checkbox',
+					chartType: 'brainImaging',
+					settingsKey: 'mirror',
+					boxLabel: '',
+					title:
+						'Show only the lateralized tumors, with the right-sided ones mirrored across the midline onto the left side'
+				},
+				{
+					label: 'Lateralized cutoff (%)',
+					type: 'number',
+					chartType: 'brainImaging',
+					settingsKey: 'mirrorCutoff',
+					// above 50, so that only one side of a tumor can have this percent of the voxels
+					min: 50.1,
+					// any decimal is valid, and the arrows change the value by 1
+					step: 'any',
+					max: 100,
+					title: 'A tumor is lateralized when at least this percent of its voxels are on one side',
+					getDisplayStyle: plot => (plot.settings.brainImaging.mirror ? 'table-row' : 'none')
+				},
+				{
+					label: 'Include non-lateralized tumors',
+					type: 'checkbox',
+					chartType: 'brainImaging',
+					settingsKey: 'includeNonLateralized',
+					boxLabel: '',
+					title: 'Also show the tumors that are not lateralized, as they are',
+					getDisplayStyle: plot => (plot.settings.brainImaging.mirror ? 'table-row' : 'none')
+				}
+			)
+		}
 		return mandatoryConfigInputOptions
 	}
 
@@ -366,6 +427,11 @@ class BrainImaging extends PlotBase implements RxComponent {
 			divideByTW: this.state.config.divideByTW,
 			overlayTW: this.state.config.overlayTW,
 			legendFilter: this.state.config.legendFilter,
+			mirrorCutoff: this.settings.mirror ? this.settings.mirrorCutoff : undefined,
+			includeNonLateralized: this.settings.mirror && this.settings.includeNonLateralized ? true : undefined,
+			// applies to divide-by and color-by categories
+			percentScale:
+				(this.state.config.divideByTW || this.state.config.overlayTW) && this.settings.percentScale ? true : undefined,
 			filter: this.state.termfilter?.filter
 		}
 		return await dofetch3('termdb/brainImaging', { body })
@@ -376,8 +442,23 @@ class BrainImaging extends PlotBase implements RxComponent {
 	renderImages(planes: ImgData[]) {
 		const body = this.dom.imagesBody
 		body.selectAll('*').remove()
+		/* no image when every sample that could be drawn is in a category hidden in the legend, such as the
+		lateralized tumors in mirror mode. the legend stays, to show the categories again */
+		if (!Object.keys(planes[0].dataUrls).length)
+			body
+				.append('tr')
+				.append('td')
+				.attr('colspan', planes.length)
+				.append('div')
+				.style('color', 'white')
+				.style('padding', '20px')
+				.style('white-space', 'nowrap')
+				.text(
+					'No tumor to draw in the categories that are shown. Click a crossed-out legend label to show its category.'
+				)
 		for (const category of Object.keys(planes[0].dataUrls)) {
-			if (this.state.config.divideByTW)
+			const label = getRowLabel(category, planes[0].dataUrls[category], !!this.state.config.divideByTW)
+			if (label)
 				body
 					.append('tr')
 					.append('td')
@@ -387,7 +468,7 @@ class BrainImaging extends PlotBase implements RxComponent {
 					.style('font-weight', '600')
 					.style('color', 'white')
 					.style('font-size', '22px')
-					.text(`${category} (n=${planes[0].dataUrls[category].catNum})`)
+					.text(label)
 			const tr = body.append('tr')
 			for (const plane of planes) {
 				// shown at 0.9 of the png size, which keeps the full-size png for quality and downloads;
@@ -570,12 +651,15 @@ class BrainImaging extends PlotBase implements RxComponent {
 		}
 		const legendItems: any[] = []
 		for (const [label, v] of Object.entries(this.legendValues)) {
-			const scale = scaleLinear([0, v.maxLength], [rgb('white').formatHex(), v.color]).clamp(true)
+			/* the bar starts at white. for a color-by category it starts at a light tint of the color, since
+			its image layer runs from a see-through layer, of opacity lowOpacity, to a solid layer of the color */
+			const low = rgb(v.lowOpacity ? interpolateRgb('white', v.color)(v.lowOpacity) : 'white').formatHex()
+			const scale = scaleLinear([0, v.maxLength], [low, v.color]).clamp(true)
 			legendItems.push({
-				text: label == 'default' ? 'Combined Intensity' : label,
+				text: getLegendText(label, !!v.percent),
 				width: 140,
 				scale,
-				colors: ['white', v.color],
+				colors: [low, v.color],
 				domain: [0, v.maxLength],
 				key: label,
 				crossedOut: v.crossedOut
@@ -624,7 +708,17 @@ export async function getPlotConfig(opts, app) {
 	const ref = app.vocabApi?.termdbConfig?.queries?.NIdata?.references?.[opts.queryKey]
 	const slices = getDefaultSlices(ref)
 	const settings = {
-		brainImaging: { brainImageL: slices.l, brainImageF: slices.f, brainImageT: slices.t }
+		brainImaging: {
+			brainImageL: slices.l,
+			brainImageF: slices.f,
+			brainImageT: slices.t,
+			// mirror mode; the cutoff is unset for a template without laterality, which has no mirror option
+			mirror: false,
+			mirrorCutoff: ref?.laterality?.cutoff,
+			includeNonLateralized: false,
+			// with divide-by or color-by: the color scale of each category is in percent of its own samples
+			percentScale: false
+		}
 	}
 	const config: any = { chartType: 'brainImaging', settings }
 	copyMerge(config, opts)
@@ -634,6 +728,24 @@ export async function getPlotConfig(opts, app) {
 	if (config.overlayTW) config.overlayTW = await fillTermWrapper(config.overlayTW, app.vocabApi)
 	if (config.divideByTW) config.divideByTW = await fillTermWrapper(config.divideByTW, app.vocabApi)
 	return config
+}
+
+/* the label above the images of a divide-by category: the category and its sample count when divided,
+then in mirror mode the mirrored and non-lateralized counts. empty when neither applies */
+export function getRowLabel(category: string, img: CategoryImg, divided: boolean): string {
+	if (!img.mirror) return divided ? `${category} (n=${img.catNum})` : ''
+	const { mirroredNum, notLateralizedNum, notLateralizedShown } = img.mirror
+	const tumors = notLateralizedShown ? 'tumors' : 'lateralized tumors'
+	const head = divided ? `${category} (n=${img.catNum})` : `${img.catNum} ${tumors}`
+	const others = notLateralizedShown ? 'shown as they are' : 'not shown'
+	return `${head}: ${mirroredNum} mirrored to the left; ${notLateralizedNum} not lateralized, ${others}`
+}
+
+/* the text of a legend item of an overlay category; 'default' is the only item when there is no overlay
+term. percent: the scale is in percent of the samples of each image, instead of a number of samples */
+export function getLegendText(category: string, percent: boolean): string {
+	if (category == 'default') return percent ? '% of samples' : 'Combined Intensity'
+	return percent ? `${category} (% of samples)` : category
 }
 
 function getTableRows(samples, state, refKey): TableRow[] {
@@ -736,7 +848,13 @@ function setInteractivity(self) {
 
 		//TODO: support changing color for grouped geneVariant term
 		if (self.state.config.overlayTW.term.type != 'geneVariant') {
-			let color = self.state.config.overlayTW?.term?.values?.[targetData.key]?.color || 'red'
+			/* the color as drawn, which for a light category color is a darker one. a hidden category is not
+			drawn, and has the color of the term */
+			const drawn = self.legendValues[targetData.key]
+			let color =
+				(!drawn?.crossedOut && drawn?.color) ||
+				self.state.config.overlayTW?.term?.values?.[targetData.key]?.color ||
+				'red'
 			color = rgb(color).formatHex() //so that the color is in the correct format to be shown in the input
 			legendMenuDiv
 				.append('div')

@@ -15,6 +15,9 @@
 	"termdb/getSamplesByName": [
 		"samples"
 	],
+	"termdb/junctions/sampleEvents": [
+		"samples"
+	],
 	"termdb/matrix": [
 		"termdb",
 		"samples",

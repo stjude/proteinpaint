@@ -141,8 +141,10 @@ export class Interactions {
 			Object.assign(savedDnameth, { gene: dnameth.gene, sortBy: dnameth.sortBy, annotationTw: dnameth.annotationTw })
 		// removed with the block's Remove Track: gone from the state too, so that it does not come back
 		else if (savedDnameth) config.tracks = config.tracks.filter(t => t.type != 'dnameth')
-		// the heatmap choice of the junction track's menu; not of the track of a group of an analysis
-		const j2 = blockInstance.tklst.find(t => t.type == 'j2' && t.dslabel == state.vocab?.dslabel && !t.diffSplice)
+		// the heatmap choice of the junction track's menu; not of the track of a group of an analysis or of one sample
+		const j2 = blockInstance.tklst.find(
+			t => t.type == 'j2' && t.dslabel == state.vocab?.dslabel && !t.diffSplice && !t.sampleName
+		)
 		if (j2 && config.junction) config.junction.sampleHeatmap = !!j2.sampleHeatmap
 		let facetActiveTracksChanged = false
 		if (config.trackLst?.activeTracks && this.facetTrackNames.size) {

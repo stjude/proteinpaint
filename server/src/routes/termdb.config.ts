@@ -625,7 +625,10 @@ export function addNonDictionaryQueries(c, ds: Mds3, genome): void {
 				JSON.stringify({
 					dimensions: ref.dimensions,
 					parameters: ref.parameters,
-					sampleColumns: ref.sampleColumns
+					sampleColumns: ref.sampleColumns,
+					// present when the dataset has a laterality table, which tells the client to offer the mirror option.
+					// only the cutoff that the chart starts with is sent
+					laterality: ref.laterality && { cutoff: ref.laterality.cutoff }
 				})
 			)
 		}
@@ -744,6 +747,8 @@ export function addNonDictionaryQueries(c, ds: Mds3, genome): void {
 		/* only whether the ds has it: the h5 and maxSamplesPerGroup are not forwarded, and the cap
 		is enforced server-side on eligible samples */
 		if (q.junction.cluster) q2.junction.cluster = true
+		// only whether the ds has the notable splice events of each sample: the folder is not forwarded
+		if (q.junction.sampleEvents) q2.junction.sampleEvents = true
 	}
 }
 

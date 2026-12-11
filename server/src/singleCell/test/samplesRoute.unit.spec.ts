@@ -14,6 +14,7 @@ import serverconfig from '#src/serverconfig.js'
  *  - missing plot.folder is rejected whenever a built-in file-based path will read it
  *  - missing geneExpression.folder is rejected when no geneExpression.get is supplied
  *  - the built-in file-based getters reject a sample id that would traverse out of tpmasterdir
+ *  - a meta result gives the cell type fraction terms of each of its cell type columns
  */
 
 /** plots[] as GDC declares them: color/coords columns, but no folder, since data comes from an API */
@@ -257,8 +258,7 @@ tape('validate_query_singleCell: a meta result with a ligand-receptor summary is
 									{ name: 'Sample', index: 1 },
 									{ name: 'Lineage', index: 4 }
 								],
-								cellTypeColumn: { index: 4 },
-								cellType2label: new Map([['B', 'B cells']]),
+								cellTypeColumns: [{ index: 4, cellType2label: new Map([['B', 'B cells']]) }],
 								coordsColumns: { x: 2, y: 3 }
 							}
 						]
@@ -334,6 +334,165 @@ tape('validate_query_singleCell: a meta result with a ligand-receptor summary is
 		test.notOk(
 			(await plotsOf('combined')).includes('ligandReceptor'),
 			'should not offer the summary on a dataset that limits the samples of a request'
+		)
+	} finally {
+		serverconfig.tpmasterdir = oldTpMasterDir
+		await fs.rm(tmpdir, { recursive: true, force: true })
+	}
+
+	test.end()
+})
+
+tape('validate_query_singleCell: a meta result gives cell type fraction terms of each cell type column', async test => {
+	const oldTpMasterDir = serverconfig.tpmasterdir
+	const tmpdir = await fs.mkdtemp(path.join(os.tmpdir(), 'pp-sc-meta-fractions-'))
+	serverconfig.tpmasterdir = tmpdir
+
+	// S1 and S2 are cohort samples with 4 cells each, S3 is not a cohort sample
+	const rows = [
+		['c1', 'S1', 'T', 'CD8_Tn'],
+		['c2', 'S1', 'T', 'CD8_Tem'],
+		['c3', 'S1', 'B', 'B_naive'],
+		['c4', 'S1', 'B', 'B_naive'],
+		['c5', 'S2', 'T', 'CD8_Tn'],
+		['c6', 'S2', 'T', 'CD8_Tn'],
+		['c7', 'S2', 'T', 'Dbl10'],
+		['c8', 'S2', 'T', 'Dbl2'],
+		['c9', 'S3', 'B', 'B_other']
+	]
+	/** a ds with one meta result of the rows, and the calls of its addCellTypeFractionTerms() */
+	async function makeMetaDs(cellTypeColumns, metaRows = rows) {
+		await fs.mkdir(path.join(tmpdir, 'meta'), { recursive: true })
+		await fs.writeFile(
+			path.join(tmpdir, 'meta', 'combined.tsv'),
+			'cell\tsample\tx\ty\tlineage\tsubtype\n' +
+				metaRows
+					.map(([cell, sample, lineage, subtype]) => `${cell}\t${sample}\t1\t2\t${lineage}\t${subtype}\n`)
+					.join('')
+		)
+		const calls: any[] = []
+		const ds = {
+			label: 'test',
+			queries: {
+				singleCell: {
+					samples: {},
+					data: {
+						addCellTypeFractionTerms: (terms, _ds, column) => calls.push({ terms, column }),
+						plots: [
+							{
+								name: 'combined',
+								isMetaResult: true,
+								folder: 'meta',
+								fileSuffix: '.tsv',
+								colorColumns: [
+									{ name: 'Sample', index: 1 },
+									{ name: 'Lineage', index: 4 },
+									{ name: 'Subtype', index: 5 }
+								],
+								cellTypeColumns,
+								coordsColumns: { x: 2, y: 3 }
+							}
+						]
+					}
+				}
+			},
+			cohort: { termdb: { q: { sampleName2id: name => ({ S1: 1, S2: 2 }[name]) } } }
+		} as any
+		return { ds, calls }
+	}
+	async function rejectsColumns(cellTypeColumns, metaRows, expected, msg) {
+		const { ds } = await makeMetaDs(cellTypeColumns, metaRows)
+		try {
+			await validate_query_singleCell(ds, {})
+			test.fail(msg + ' (did not throw)')
+		} catch (e: any) {
+			test.ok(String(e.message || e).endsWith(expected), msg)
+		}
+	}
+
+	try {
+		const lineageColumn = {
+			index: 4,
+			cellType2label: new Map([
+				['T', 'T cells'],
+				['B', 'B cells']
+			])
+		}
+		const subtypeColumn = { index: 5 }
+		const { ds, calls } = await makeMetaDs([lineageColumn, subtypeColumn])
+		await validate_query_singleCell(ds, {})
+
+		test.deepEqual(
+			calls.map(c => c.column),
+			[lineageColumn, subtypeColumn],
+			'should give the ds the terms of each column, with the column'
+		)
+		test.deepEqual(
+			calls[0].terms.map(t => [t.id, t.name]),
+			[
+				['T', 'T cells'],
+				['B', 'B cells']
+			],
+			'should make the terms of the labels of a column, in their order and named by the label'
+		)
+		test.deepEqual(
+			calls[1].terms.map(t => [t.id, t.name]),
+			['B_naive', 'CD8_Tem', 'CD8_Tn', 'Dbl2', 'Dbl10'].map(id => [id, id]),
+			'should make a term of each cell type of the cohort samples in a column without labels, sorted and named by the cell type'
+		)
+		const fractions = id => [...ds.termid2sample2value.get(id)]
+		test.deepEqual(
+			fractions('T'),
+			[
+				[1, 0.5],
+				[2, 1]
+			],
+			'should cache the fraction of a cell type among the cells of each sample'
+		)
+		test.deepEqual(
+			fractions('B'),
+			[
+				[1, 0.5],
+				[2, 0]
+			],
+			'should cache a fraction of 0 for a sample without cells of the cell type'
+		)
+		test.deepEqual(
+			fractions('CD8_Tn'),
+			[
+				[1, 0.25],
+				[2, 0.5]
+			],
+			'should cache the fractions of a cell type of the second column, among all cells of each sample'
+		)
+		test.deepEqual(
+			fractions('Dbl2'),
+			[
+				[1, 0],
+				[2, 0.25]
+			],
+			'should cache a fraction of 0 in the second column as well'
+		)
+		const bTerm = calls[0].terms.find(t => t.id == 'B')
+		test.deepEqual([bTerm.type, bTerm.bins.min, bTerm.bins.max], ['float', 0, 0.5], 'should bin a term from 0')
+
+		await rejectsColumns(
+			[lineageColumn, subtypeColumn],
+			[...rows, ['c10', 'S1', 'T', 'B']],
+			'cell type is in more than one cell type column: B',
+			'should reject a cell type that is in two columns, since it is the term id'
+		)
+		await rejectsColumns(
+			[{ index: 4, cellType2label: new Map([['NK', 'NK cells']]) }],
+			rows,
+			'cell type not found: NK',
+			'should reject a label of a cell type that is not in the column'
+		)
+		await rejectsColumns(
+			[{ index: 6 }],
+			rows,
+			'cell type column index is invalid in ds file',
+			'should reject a column that is not in the file'
 		)
 	} finally {
 		serverconfig.tpmasterdir = oldTpMasterDir

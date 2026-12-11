@@ -20,6 +20,16 @@ export type BrainImagingRequest = {
 	overlayTW?: QualTW
 	/* the term categories that were filtered out */
 	legendFilter?: string[]
+	/** when given, only the lateralized tumors are rendered, with the right-sided ones mirrored across
+	the midline onto the left side, and the right half of the template is not drawn. a tumor is lateralized
+	when at least this percent of its voxels are on one side. above 50, up to 100. requires
+	NIdata.references[refKey].laterality */
+	mirrorCutoff?: number
+	/** with mirrorCutoff: also render the tumors that are not lateralized, as they are */
+	includeNonLateralized?: boolean
+	/** the color scale of each divide-by and overlay category runs from 0 to 100% of the samples of that
+	category, instead of from 0 to a number of samples that is shared by all the categories */
+	percentScale?: boolean
 	/** optional termdb filter (global mass filter combined with the plot's local filter);
 	when provided, only selected samples passing the filter are rendered */
 	filter?: Filter
@@ -34,12 +44,22 @@ export type BrainImagingResponse = {
 	legend?: {
 		[key: string]: {
 			color: string
+			/** the top of the color scale: a number of samples, or 100 when percent is set */
 			maxLength: number
-			crossedOut: boolean
+			/** the scale is in percent of the samples of each image, see percentScale */
+			percent?: boolean
+			/** set for an overlay category: its image layer is see-through, with this opacity (0 to 1) at the
+			bottom of the color scale */
+			lowOpacity?: number
+			crossedOut?: boolean
 		}
 	}
 }
 
-export type FilesByCategory = { [category: string]: { samples: string[]; color?: any } }
+/** samples: the mask files of a category. mirrored: those of them to render mirrored across the midline.
+scaleMax: the number of overlapping samples that gets the full color */
+export type FilesByCategory = {
+	[category: string]: { samples: string[]; mirrored?: string[]; color?: any; scaleMax?: number }
+}
 
 // TODO: write payload examples to help with automated testing and documentation, for non-prod use only

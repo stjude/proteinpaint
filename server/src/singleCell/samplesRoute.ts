@@ -209,43 +209,10 @@ async function validateSamples(q: SingleCellQuery, ds: any): Promise<void> {
 					sample: hasSample?.index ?? 1,
 					x: plot.coordsColumns.x,
 					y: plot.coordsColumns.y,
-					cellType: plot.cellTypeColumn?.index
+					cellTypes: plot.cellTypeColumns?.map(c => c.index)
 				}
 				metaCache.addMetaResult(sampleName, text, idxs, ds.cohort.termdb.q.sampleName2id)
-				if (metaCache.cellTypeFractions.size) {
-					// cell type fractions have been computed
-					// create cell type fraction terms
-					const cellType2sample2fraction = metaCache.cellTypeFractions
-					const cellTypeFractionTerms: any[] = []
-					// iterating over plot.cellType2label to preserve order of cell types
-					if (!plot.cellType2label) throw new Error('plot.cellType2label is undefined')
-					for (const [cellType, label] of plot.cellType2label) {
-						const sample2fraction = cellType2sample2fraction.get(cellType)
-						if (!sample2fraction) throw new Error('cell type not found')
-						const values = [...sample2fraction.values()]
-						const term = {
-							id: cellType,
-							name: label,
-							type: 'float',
-							cellType,
-							bins: {
-								default: initBinConfig(values),
-								min: Math.min(...values),
-								max: Math.max(...values)
-							}
-						}
-						cellTypeFractionTerms.push(term)
-					}
-					// inject terms into ds dictionary
-					if (!D.addCellTypeFractionTerms) throw new Error('missing addCellTypeFractionTerms() method')
-					D.addCellTypeFractionTerms(cellTypeFractionTerms, ds)
-					// cache term data
-					if (!ds.termid2sample2value) ds.termid2sample2value = new Map()
-					for (const term of cellTypeFractionTerms) {
-						const sample2fraction = cellType2sample2fraction.get(term.cellType)
-						ds.termid2sample2value.set(term.id, sample2fraction)
-					}
-				}
+				addCellTypeFractionTerms(plot, metaCache, D, ds)
 				mayLog(ds.label, 'sc meta caching time:', Date.now() - t0)
 			} catch (e: any) {
 				throw new Error(`meta result data file missing or unreadable: ${sampleName} (${tsvfile}): ${e.message || e}`)
@@ -362,6 +329,54 @@ async function validateSamples(q: SingleCellQuery, ds: any): Promise<void> {
 			}
 		}
 		return result
+	}
+}
+
+/** Makes a dictionary term of the fraction of each cell type among the cells of a sample, for each
+ * cell type column of a meta analysis plot. The ds adds the terms to its dictionary, and their values
+ * are cached in ds.termid2sample2value.
+ * @param metaCache has the cell type fractions of the plot, as the meta result that was added last */
+function addCellTypeFractionTerms(
+	plot: SingleCellPlot,
+	metaCache: SingleCellMetaCache,
+	D: SingleCellData,
+	ds: any
+): void {
+	if (!plot.cellTypeColumns?.length) return
+	if (!D.addCellTypeFractionTerms) throw new Error('missing addCellTypeFractionTerms() method')
+	// a cell type is the id of its term, and so must be in one column only
+	const termIds = new Set<string>()
+	for (const column of plot.cellTypeColumns) {
+		const cellType2sample2fraction = metaCache.cellTypeFractions.get(column.index)
+		if (!cellType2sample2fraction) continue // the plot has no cell of a cohort sample
+		// order of the cell types: as in column.cellType2label, or else sorted
+		const cellTypes = column.cellType2label
+			? [...column.cellType2label.keys()]
+			: [...cellType2sample2fraction.keys()].sort((a, b) => a.localeCompare(b, 'en', { numeric: true }))
+		const terms: any[] = []
+		for (const cellType of cellTypes) {
+			const sample2fraction = cellType2sample2fraction.get(cellType)
+			if (!sample2fraction) throw new Error(`cell type not found: ${cellType}`)
+			if (termIds.has(cellType)) throw new Error(`cell type is in more than one cell type column: ${cellType}`)
+			termIds.add(cellType)
+			const values = [...sample2fraction.values()]
+			terms.push({
+				id: cellType,
+				name: column.cellType2label?.get(cellType) ?? cellType,
+				type: 'float',
+				cellType,
+				bins: {
+					default: initBinConfig(values),
+					min: Math.min(...values),
+					max: Math.max(...values)
+				}
+			})
+		}
+		// inject terms into ds dictionary
+		D.addCellTypeFractionTerms(terms, ds, column)
+		// cache term data
+		if (!ds.termid2sample2value) ds.termid2sample2value = new Map()
+		for (const term of terms) ds.termid2sample2value.set(term.id, cellType2sample2fraction.get(term.cellType))
 	}
 }
 

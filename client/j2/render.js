@@ -88,58 +88,7 @@ export function renderTk(data, tk, block) {
 		return a._x - b._x
 	})
 
-	/* disc radius, determined by sample count for each junction
-	will show >1 sample count in disc
-	TODO may show piechart for sample stratification
-	so need to slightly increase disc radius to fit these
-*/
-	{
-		// a custom junction may have no sample count
-		const maxsamplecount = tk.data.reduce((max, j) => Math.max(max, j.sampleCount ?? 1), 0)
-		const radius = 5
-		let mrd = 0 // max radius
-		const w = Math.pow(radius, 2) * Math.PI // unit area
-		if (maxsamplecount <= 10) {
-			mrd = w * maxsamplecount * 0.9
-		} else if (maxsamplecount <= 100) {
-			mrd = w * 10
-		} else if (maxsamplecount <= 1000) {
-			mrd = w * 14
-		} else {
-			mrd = w * 20
-		}
-		const sf_discradius = scaleLinear()
-			.domain([
-				1,
-				maxsamplecount * 0.5 + 0.1,
-				maxsamplecount * 0.6 + 0.1,
-				maxsamplecount * 0.7 + 0.1,
-				maxsamplecount * 0.8 + 0.1,
-				maxsamplecount
-			])
-			.range([w, w + (mrd - w) * 0.8, w + (mrd - w) * 0.85, w + (mrd - w) * 0.9, w + (mrd - w) * 0.95, mrd])
-		let maxradius = 0
-		for (const j of tk.data) {
-			j.radius = Math.sqrt(sf_discradius(j.sampleCount ?? 1) / Math.PI)
-			if (j.sampleCount > 1) {
-				// more than 1 sample, to show #sample in disc, so to adjust disc radius
-				mg.append('text')
-					.attr('font-family', 'Arial')
-					.attr('font-size', Math.max(minfontsize, j.radius))
-					.text(j.sampleCount)
-					.each(function () {
-						const b = this.getBBox()
-						const newrad = Math.sqrt(Math.pow(b.width, 2) + Math.pow(b.height, 2)) / 2
-						j.radius = Math.max(j.radius, newrad)
-					})
-					.remove()
-			}
-			j.rimwidth = j.rimcount ? Math.max(2, j.radius / 6) : 0
-			j.radius2 = j.radius + j.rimwidth + (j.rimwidth > 0 ? 1 : 0)
-			maxradius = Math.max(maxradius, j.radius2)
-		}
-		tk.maxradius = maxradius
-	}
+	setDiscRadius(tk, mg)
 
 	/* the top of the read count axis is the highest p95 of the junctions in view, so that the hover boxplot,
 	which spans p5 to p95, always fits; for a junction without a boxplot, e.g. of a single sample, its median */
@@ -462,6 +411,57 @@ export function renderHeatmap(tk, block) {
 	})
 	d3select(jug.g.node().parentNode).attr('transform', `translate(0,${h})`)
 	tk.leftlabels.g.attr('transform', `translate(0,${17 + h})`)
+}
+
+/* the count that sizes the disc of a junction: the number of its samples. In a track of one sample (tk.sampleName)
+every junction is of one sample, so there it is the read count of the junction, which the server gives as
+medianReadCount. A custom junction may have no sample count */
+export function discCount(j, tk) {
+	return (tk.sampleName ? j.medianReadCount : j.sampleCount) ?? 1
+}
+
+/* sets the disc radius of each junction of tk.data[] by its count, see discCount(): j.radius, j.radius2 with the
+rim, and tk.maxradius. A sample count above 1 is shown in the disc, whose radius is raised to fit it
+mg: a <g> in the page, to measure the text of a count
+TODO may show piechart for sample stratification */
+export function setDiscRadius(tk, mg) {
+	const maxcount = tk.data.reduce((max, j) => Math.max(max, discCount(j, tk)), 0)
+	const radius = 5
+	let mrd = 0 // max radius
+	const w = Math.pow(radius, 2) * Math.PI // unit area
+	if (maxcount <= 10) {
+		mrd = w * maxcount * 0.9
+	} else if (maxcount <= 100) {
+		mrd = w * 10
+	} else if (maxcount <= 1000) {
+		mrd = w * 14
+	} else {
+		mrd = w * 20
+	}
+	const sf_discradius = scaleLinear()
+		.domain([1, maxcount * 0.5 + 0.1, maxcount * 0.6 + 0.1, maxcount * 0.7 + 0.1, maxcount * 0.8 + 0.1, maxcount])
+		.range([w, w + (mrd - w) * 0.8, w + (mrd - w) * 0.85, w + (mrd - w) * 0.9, w + (mrd - w) * 0.95, mrd])
+	let maxradius = 0
+	for (const j of tk.data) {
+		j.radius = Math.sqrt(sf_discradius(discCount(j, tk)) / Math.PI)
+		if (j.sampleCount > 1) {
+			// more than 1 sample, to show #sample in disc, so to adjust disc radius
+			mg.append('text')
+				.attr('font-family', 'Arial')
+				.attr('font-size', Math.max(minfontsize, j.radius))
+				.text(j.sampleCount)
+				.each(function () {
+					const b = this.getBBox()
+					const newrad = Math.sqrt(Math.pow(b.width, 2) + Math.pow(b.height, 2)) / 2
+					j.radius = Math.max(j.radius, newrad)
+				})
+				.remove()
+		}
+		j.rimwidth = j.rimcount ? Math.max(2, j.radius / 6) : 0
+		j.radius2 = j.radius + j.rimwidth + (j.rimwidth > 0 ? 1 : 0)
+		maxradius = Math.max(maxradius, j.radius2)
+	}
+	tk.maxradius = maxradius
 }
 
 function rawdata2track(raw, tk, block) {

@@ -147,6 +147,7 @@ class MassGroups {
 	updateLaunchButton() {
 		// turn both off by default; selectively turn on
 		this.dom.newTermSpan.style('display', 'none')
+		this.dom.newTermError.text('')
 		this.dom.noGroupSelected.style('display', 'none')
 
 		if (this.state.groups.length == 0) return // no groups
@@ -213,6 +214,7 @@ class MassGroups {
 		return this.lastId
 	}
 
+	// resolves when the menu is drawn to the counts of the groups' samples with data
 	showGroupsMenu(event, tw, deleteCallback) {
 		const samplelstTW = structuredClone(tw)
 		this.tip.clear().showunder(event.target)
@@ -242,8 +244,14 @@ class MassGroups {
 			if (Number.isFinite(n)) c2.text(`${n.toLocaleString()} ${sampleLabel}`)
 		}
 
-		// the analyses of the groups and how many of their samples have each kind of data
-		renderGroupMenu({ holder: menuDiv.append('div'), host: this, mode: 'compare', samplelstTW, insertBefore: id })
+		// the options of the groups and how many of their samples have each kind of data
+		const drawn = renderGroupMenu({
+			holder: menuDiv.append('div'),
+			host: this,
+			mode: 'compare',
+			samplelstTW,
+			insertBefore: id
+		})
 
 		//show option to delete custom variable
 		menuDiv
@@ -255,6 +263,7 @@ class MassGroups {
 				deleteCallback()
 				this.tip.hide()
 			})
+		return drawn
 	}
 }
 
@@ -329,19 +338,6 @@ export function compareMutations(self, samplelstTW) {
 		subMds3Tks: [{ filterObj: f2 }] // code filter in 2nd tk
 	}
 	launchPlot(self, config)
-}
-
-export function mayAddBrainImagingOption(menuDiv, self, samplelstTW) {
-	// offered when the ds has neuroimaging data (e.g. tumor masks on a brain template)
-	const NIdata = self.app.vocabApi.termdbConfig?.queries?.NIdata
-	if (!NIdata) return
-	const d = menuDiv
-		.append('div')
-		.attr('class', 'sja_menuoption sja_sharp_border')
-		.attr('data-testid', 'sjpp-brain-imaging-option')
-		.text('Compare brain imaging')
-		.on('click', () => showBrainImagingMenu(self, samplelstTW, d.node()))
-	d.insert('div').html('›').style('float', 'right')
 }
 
 // the brain templates, each with the number of the groups' samples with an image on it, under the anchor
@@ -477,85 +473,63 @@ function makeFiltersFromTwoSampleGroups(tw) {
 	})
 }
 
+/* The premade scatterplots (maps) of the dataset, colored by the groups of the samplelst tw. One map has its own
+option; more are listed in the submenu of a single option, so that they do not crowd the menu */
 export function mayAddSamplescatterOption(menuDiv, self, samplelstTW) {
-	// this is only for pre-made scatterplots
-	if (!self.app.vocabApi.termdbConfig.scatterplots) return
-	for (const plot of self.app.vocabApi.termdbConfig.scatterplots) {
-		if (plot.colorTW)
-			//the plot supports overlay by a color term
-			menuDiv
-				.append('div')
-				.attr('class', 'sja_menuoption sja_sharp_border')
-				.attr('data-testid', `sjpp-samplescatter-option-${plot.name.toLowerCase()}`)
-				.text(`Overlay on ${plot.name}`)
-				.on('click', () => {
-					self.tip2.hide() // in case tip2 is already opened through another option
-					let config = {
-						chartType: 'sampleScatter',
-						name: plot.name
-					}
-					if (plot.sampleCategory)
-						//if the plot filters by a sample category, like D1, R1
-						config.sampleCategory = {
-							tw: structuredClone(plot.sampleCategory.tw),
-							order: plot.sampleCategory.order,
-							defaultValue: plot.sampleCategory.defaultValue
-						}
-					if (plot.sampleType) config.sampleType = plot.sampleType //if the plot specifies the sample type to customize the legend
-					config.colorTW = structuredClone(samplelstTW)
+	// a plot of the samples of the cohort can be colored by a term, with or without a default color term.
+	// not one that is colored by a column of its file, or that is made for a single sample
+	const plots = (self.app.vocabApi.termdbConfig.scatterplots || []).filter(p => !p.colorColumn && !p.bySample)
+	if (!plots.length) return
 
-					if (plot.settings) config.settings = structuredClone(plot.settings) //if the plot specifies settings
-					closeGroupMenus(self)
-					launchPlot(self, config)
-				})
+	if (plots.length == 1) {
+		addOption(menuDiv, plots[0], `Overlay on ${plots[0].name}`)
+		return
 	}
-}
 
-export function addDiffAnalysisPlotMenuItem(div, self, samplelstTW) {
-	// DA app can be applied to multiple datatypes. show options based on availability for each datatype
-	for (const a of getDiffAnalyses(self)) {
-		const itemDiv = div
+	const d = menuDiv
+		.append('div')
+		.attr('class', 'sja_menuoption sja_sharp_border')
+		.attr('data-testid', 'sjpp-samplescatter-maps-option')
+		.text('Overlay on map')
+		.on('click', () => {
+			self.picker?.destroy()
+			self.picker = undefined
+			self.tip2.clear().showunderoffset(d.node())
+			for (const plot of plots) addOption(self.tip2.d, plot, plot.name)
+		})
+	d.insert('div').html('›').style('float', 'right')
+
+	function addOption(holder, plot, text) {
+		holder
 			.append('div')
 			.attr('class', 'sja_menuoption sja_sharp_border')
-			.attr('data-testid', a.testid)
-			.text(a.label)
-			.on('click', () => a.show(self, samplelstTW, itemDiv.node()))
-	}
+			.attr('data-testid', `sjpp-samplescatter-option-${plot.name.toLowerCase()}`)
+			.text(text)
+			.on('click', () => {
+				const config = {
+					chartType: 'sampleScatter',
+					name: plot.name
+				}
+				if (plot.sampleCategory)
+					//if the plot filters by a sample category, like D1, R1
+					config.sampleCategory = {
+						tw: structuredClone(plot.sampleCategory.tw),
+						order: plot.sampleCategory.order,
+						defaultValue: plot.sampleCategory.defaultValue
+					}
+				if (plot.sampleType) config.sampleType = plot.sampleType //if the plot specifies the sample type to customize the legend
+				config.colorTW = structuredClone(samplelstTW)
 
-	if (self.app.vocabApi.termdbConfig.allowedTermTypes?.includes(TermTypes.METABOLITE_INTENSITY)) {
-		div.append('div').text('DA should support metabolite')
-	}
-
-	if (self.app.vocabApi.termdbConfig.allowedTermTypes?.includes(TermTypes.PROTEOME_ABUNDANCE)) {
-		div.append('div').text('DA should support whole proteome abundance')
-	}
-	// small text to explain which is case/control. always show this for all DA
-	addDiffAnalysisNote(
-		div
-			.append('div')
-			.attr('data-testid', 'sjpp-da-note')
-			.style('font-size', '0.8em')
-			.style('opacity', 0.8)
-			.style('padding', '3px 3px 3px 10px'),
-		samplelstTW
-	)
-}
-
-/* which of the two groups is the case of a differential analysis, and which the control */
-export function addDiffAnalysisNote(holder, samplelstTW) {
-	for (const [role, i] of [
-		['CASE', 1],
-		['CONTROL', 0]
-	]) {
-		holder.append('span').style('font-size', '.8em').style('font-weight', 'bold').text(role)
-		// group name is set as text, see addGroupCountRow()
-		holder.append('span').style('margin', '0 10px 0 4px').text(samplelstTW.q.groups[i].name)
+				if (plot.settings) config.settings = structuredClone(plot.settings) //if the plot specifies settings
+				closeGroupMenus(self)
+				launchPlot(self, config)
+			})
 	}
 }
 
-/* The differential analyses of two groups that the dataset supports, each with:
-dataType: the kind of data of the counts table of the groups (termdb/dataAvailability) that it analyzes
-testid: the data-testid of its menu option
+/* The differential analyses of two groups that the dataset supports, each opened from the row of its data in the
+counts table of the groups (groupMenu.ts), with:
+dataType: the kind of data of the counts table (termdb/dataAvailability) that it analyzes
 label
 show(self, samplelstTW, anchor): opens its pre-analysis panel, the samples with data and the run button, in self.tip2
 	under the anchor */
@@ -564,14 +538,13 @@ export function getDiffAnalyses(self) {
 	const lst = []
 	/* differential expression of genes and of isoforms: the same analysis, on the gene counts or the transcript
 	counts of the dataset. The term type of the run selects the counts */
-	for (const { query, termType, testid } of [
-		{ query: 'rnaseqGeneCount', termType: TermTypes.GENE_EXPRESSION, testid: 'sjpp-da-option' },
-		{ query: 'isoformExpressionCount', termType: TermTypes.ISOFORM_EXPRESSION, testid: 'sjpp-da-isoform-option' }
+	for (const { query, termType } of [
+		{ query: 'rnaseqGeneCount', termType: TermTypes.GENE_EXPRESSION },
+		{ query: 'isoformExpressionCount', termType: TermTypes.ISOFORM_EXPRESSION }
 	]) {
 		if (!queries[query]) continue
 		lst.push({
 			dataType: query,
-			testid,
 			label: `Differential ${termType2label(termType)} Analysis`,
 			show: (self, samplelstTW, anchor) => showExpressionPreAnalysis(self, samplelstTW, termType, anchor)
 		})
@@ -585,7 +558,6 @@ export function getDiffAnalyses(self) {
 	if (dmQuery?.promoter || dmQuery?.elementTypes?.length)
 		lst.push({
 			dataType: 'dnaMethylation',
-			testid: 'sjpp-da-dnaMeth-option',
 			label: `Differential ${termType2label(TermTypes.DNA_METHYLATION)} Analysis`,
 			show: showMethylationPreAnalysis
 		})
@@ -593,7 +565,6 @@ export function getDiffAnalyses(self) {
 	if (queries.junction?.cluster)
 		lst.push({
 			dataType: 'junction',
-			testid: 'sjpp-da-splicing-option',
 			label: `Differential ${termType2label(TermTypes.JUNCTION)} Analysis`,
 			show: showSplicingPreAnalysis
 		})
@@ -601,7 +572,6 @@ export function getDiffAnalyses(self) {
 	if (getDefaultLRFeatureType(self.app.vocabApi.termdbConfig))
 		lst.push({
 			dataType: 'ligandReceptor',
-			testid: 'sjpp-da-ligandReceptor-option',
 			label: `Differential ${termType2label(TermTypes.LIGAND_RECEPTOR)} Analysis`,
 			show: showLigandReceptorPreAnalysis
 		})
@@ -1126,13 +1096,23 @@ function initUI(self) {
 	// btn 2: patch of controls to create new term
 	self.dom.newTermSpan = btnRow.append('span') // contains "create button" and <input>, so they can toggle on/off together
 	self.dom.newTermSpan.append('span').style('padding-left', '15px').text('Add variable:')
-	self.dom.newTermNameInput = self.dom.newTermSpan.append('input').attr('type', 'text')
+	self.dom.newTermNameInput = self.dom.newTermSpan
+		.append('input')
+		.attr('type', 'text')
+		.on('input', () => self.dom.newTermError.text(''))
 
 	self.dom.launchButton = self.dom.newTermSpan
-		.append('span')
-		.attr('class', 'sja_menuoption')
+		.append('button')
+		.style('margin-left', '5px')
 		.attr('data-testid', 'sjpp-create-new-variable-btn')
 		.on('click', () => clickLaunchBtn(self))
+
+	// msg: why the variable is not created
+	self.dom.newTermError = self.dom.newTermSpan
+		.append('span')
+		.attr('data-testid', 'sjpp-create-new-variable-error')
+		.style('margin-left', '10px')
+		.style('color', 'red')
 
 	// msg: none selected
 	self.dom.noGroupSelected = btnRow.append('span').text('No groups selected').style('opacity', 0.5)
@@ -1310,15 +1290,28 @@ async function clickLaunchBtn(self) {
 
 	if (groups.length == 0) throw 'No groups, should not happen'
 
-	const name = self.dom.newTermNameInput.property('value')
+	const name = self.dom.newTermNameInput.property('value').trim()
+	// a custom variable is found and deleted by its name
+	if (self.state.customTerms.some(t => t.name == name)) {
+		self.dom.newTermError.text(`A variable named "${name}" already exists`)
+		return
+	}
+	self.dom.newTermError.text('')
 
-	// 1 or more groups are in use, generate samplelst tw and save it to state
-	const tw = await self.groups2samplelst(groups)
-	if (!tw) return
-	tw.term.name = name
-	self.app.vocabApi.addCustomTerm({ name, tw })
+	// disable the button while waiting for the sample counts of the groups
+	const label = self.dom.launchButton.text()
+	self.dom.launchButton.property('disabled', true).text('Creating...')
+	try {
+		// 1 or more groups are in use, generate samplelst tw and save it to state
+		const tw = await self.groups2samplelst(groups)
+		if (!tw) return
+		tw.term.name = name
+		self.app.vocabApi.addCustomTerm({ name, tw })
 
-	self.dom.newTermSpan.style('display', 'none')
+		self.dom.newTermSpan.style('display', 'none')
+	} finally {
+		self.dom.launchButton.property('disabled', false).text(label)
+	}
 }
 
 /*

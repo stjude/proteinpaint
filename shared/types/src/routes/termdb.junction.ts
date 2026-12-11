@@ -29,6 +29,7 @@ export type Junction = {
 	/**
 	in /junctions route response, if a junction is singleton, its sample name will be attached for showing in j2 tk
 	this avoids making another request to get the sample name
+	with the request's sampleName, every junction is one: sampleCount is 1 and medianReadCount the sample's read count
 	*/
 	sampleName?: string | number
 	/** with the request's groupTw of two groups: the Wilcoxon rank-sum p of the junction's share of each sample's reads
@@ -61,13 +62,17 @@ export type TermdbJunctionsRequest = {
 	/** with groupTw, the region whose junction reads are a sample's total, e.g. the gene the view was opened on, so that
 	the shares and their tests do not change as the view moves; absent, the junctions in view */
 	groupRegion?: { chr: string; start: number; stop: number }
+	/** the name of a sample: only its junctions are listed, each at the sample's read count, when the request may read
+	the data of the sample and the filters do not leave it out. Not with groupTw */
+	sampleName?: string
 }
 export type TermdbJunctionsDataResponse = {
 	junctions: Junction[]
 	/** max read count from all allowed samples */
 	maxReadCount: number
 	/** number of junctions read from the file in rglst, including those not returned in junctions[],
-	e.g. of no sample passing the filter or read count cutoff, or of hidden types; absent when no sample passes the filter */
+	e.g. of no sample passing the filter or read count cutoff, or of hidden types; absent when no sample passes the filter.
+	With sampleName, of the junctions of the sample */
 	totalCount?: number
 	alert?: string
 	/** with groupTw: each group with its number of samples that have junction reads in view, as tested */
@@ -109,6 +114,8 @@ export type TermdbJunctionsAbyBRequest = {
 	}
 	/** each element is one "jA", the canonical junction that accompanies jB */
 	junctionAposlst: [number, number, string][]
+	/** the name of a sample: the read count of each jA is of this sample, see TermdbJunctionsRequest */
+	sampleName?: string
 }
 export type TermdbJunctionsAbyBDataResponse = {
 	/** each item is one jA. */
@@ -121,6 +128,85 @@ export type TermdbJunctionsAbyBDataResponse = {
 	}[]
 }
 export type TermdbJunctionsAbyBResponse = TermdbJunctionsAbyBDataResponse | ErrorResponse
+
+//////////////////// the notable splice events of one sample
+export type TermdbJunctionSampleEventsRequest = {
+	genome: string
+	dslabel: string
+	/** the name of a sample, whose data the request may read, see TermdbJunctionsRequest */
+	sampleName: string
+}
+
+/** a splice event of a sample that is unusual among the samples of the junction file: a junction of the sample, by the
+event of the gene's isoform that it makes, from a row of the sample's file of ds.queries.junction.sampleEvents */
+export type SampleSpliceEvent = {
+	gene: string
+	/** the gene is one that the file ranks first, e.g. of the Cancer Gene Census */
+	priority: boolean
+	/** the type of the event, as in info.events[] of the junction file */
+	type: 'exonskip' | 'a5ss' | 'a3ss'
+	/** the junction, as in the junction file */
+	chr: string
+	start: number
+	stop: number
+	strand: string
+	/** the isoform that the event is of */
+	isoform: string
+	/** it is the default isoform of the gene; else the gene's default isoform has no event at the junction */
+	defaultIsoform: boolean
+	/** exonskip: the skipped exons, numbered from 1 in the 5' to 3' order of the isoform */
+	skippedExons?: number[]
+	/** a5ss, a3ss: bp from the splice site of the isoform to the one used, and whether that is in its exon or intron */
+	siteDistance?: number
+	siteIn?: 'exon' | 'intron'
+	/** whether the event keeps the reading frame of the isoform; absent when unknown, e.g. of a noncoding exon */
+	inFrame?: boolean
+	/** the junction is an intron of an annotated isoform of the gene */
+	annotated: boolean
+	/** the sample's reads of the junction */
+	reads: number
+	/** percentage of the sample's reads of the event and of its alternative (the junctions of the isoform that it
+	replaces) that are of the event, 0-100, as in the junction file */
+	pct: number
+	/** number of samples of the junction file with the event, at the cutoffs of criteria, the sample included */
+	cohortCount: number
+	/** the SNV or indel of the sample nearest to a splice site of the event (of the junction, or of the junctions of the
+	isoform that it replaces, e.g. the ends of a skipped exon), within criteria.variantWindow bp: e.g. a splice site
+	mutation that makes an exon skip */
+	variant?: {
+		/** e.g. X775_splice */
+		name: string
+		/** the mutation class code, e.g. L for splice */
+		class?: string
+		pos: number
+		/** bp to the splice site */
+		distance: number
+	}
+}
+
+/** how the events of a sample's file were chosen and ranked, from its header */
+export type SampleSpliceEventCriteria = {
+	/** fewest reads of the junction in the sample */
+	minReads?: number
+	/** least pct of the event in the sample */
+	minPct?: number
+	/** the event is in at most this many samples of the junction file */
+	maxCohortCount?: number
+	/** number of samples of the junction file */
+	cohortSize?: number
+	/** the genes ranked first, e.g. Cancer Gene Census */
+	priorityGenes?: string
+	/** bp around a splice site of an event within which a variant of the sample is listed with the event; absent when
+	the variants of the samples were not used */
+	variantWindow?: number
+}
+
+export type TermdbJunctionSampleEventsDataResponse = {
+	/** the events of the sample, in the order of its file, the most notable first; absent for a sample without a file */
+	events?: SampleSpliceEvent[]
+	criteria?: SampleSpliceEventCriteria
+}
+export type TermdbJunctionSampleEventsResponse = TermdbJunctionSampleEventsDataResponse | ErrorResponse
 
 //////////////////// get details of one junction
 /*

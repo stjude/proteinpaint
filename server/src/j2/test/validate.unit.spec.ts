@@ -1,5 +1,12 @@
 import tape from 'tape'
-import { computeTypes, getJunctionData, removeIRtype, validate_query_junction, maxJunctionRegion } from '../validate.js'
+import {
+	computeTypes,
+	getColumn,
+	getJunctionData,
+	removeIRtype,
+	validate_query_junction,
+	maxJunctionRegion
+} from '../validate.js'
 
 tape('\n', test => {
 	test.comment('-***- junction/validate specs -***-')
@@ -107,11 +114,12 @@ tape('getJunctionData: reformats sn2rc for termdb.matrix', async test => {
 		q: { readcountCutoff: 3 }
 	}
 	const result = await getJunctionData(
-		{ terms: [tw], filter: { type: 'tvslst', lst: [] }, sampleTypes: [1] },
+		{ terms: [tw], filter: { type: 'tvslst', lst: [] }, sampleTypes: [1], sampleName: 'S1' },
 		async (query, keepList) => {
 			test.deepEqual(query.sampleTypes, [1], 'passes request sample types to listJunctions')
 			test.deepEqual(query.rglst, [{ chr: 'chr1', start: 100, stop: 200 }], 'queries the junction region')
 			test.equal(query.readcountCutoff, 3, 'passes the term read-count cutoff')
+			test.equal(query.sampleName, undefined, 'does not read the junction of one sample of the request')
 			test.deepEqual(keepList, [{ start: 100, stop: 200, strand: '+' }], 'limits results to the selected junction')
 			return {
 				junctions: [{ start: 100, stop: 200, strand: '+', sn2rc: new Map([[1, 12]]) }]
@@ -345,6 +353,159 @@ tape('listJunctions: reads regions of at most maxJunctionRegion in total', async
 			test.fail(`should throw for ${what}`)
 		} catch (e: any) {
 			test.equal(e.message, `Zoom in to under ${maxJunctionRegion / 1e6} Mb to show junctions`, `throws for ${what}`)
+		}
+	}
+	test.end()
+})
+
+tape('listJunctions: the junctions of one sample', async test => {
+	const q = await getJunctionQuery()
+	{
+		// S3 has the junction at 1000 only
+		const { byStart, maxReadCount, totalCount } = await listJunctions(q, { sampleName: 'S3' })
+		test.deepEqual([...byStart.keys()], [1000], 'lists the junctions that the sample has')
+		test.equal(totalCount, 1, 'the total count is of the junctions of the sample')
+		const a: any = byStart.get(1000)
+		test.deepEqual(
+			[a.sampleCount, a.medianReadCount, a.sampleName, a.readcountBoxplot],
+			[1, 5, 'S3', undefined],
+			'a junction is of one sample, at its read count and with its name'
+		)
+		test.deepEqual(a.IR, { sampleCount: 1, medianRatio: 0.9 }, 'the IR ratio is that of the sample')
+		test.equal(maxReadCount, 5, 'the max read count is of the sample')
+	}
+	{
+		const { byStart, maxReadCount } = await listJunctions(q, { sampleName: 'S2' })
+		test.deepEqual(
+			[...byStart.values()].map((j: any) => [j.start, j.medianReadCount]),
+			[
+				[1000, 20],
+				[3000, 6],
+				[5000, 7],
+				[7000, 3]
+			],
+			'the read counts of another sample'
+		)
+		test.equal(maxReadCount, 20, 'the max read count is not of the other samples')
+		test.deepEqual(
+			(byStart.get(3000) as any).types,
+			['canonical', 'a5ss'],
+			'a junction whose intron the sample does not retain has no IR type'
+		)
+	}
+	{
+		// S4 is the last column of the file, blank in the lines of two junctions
+		const { byStart, totalCount } = await listJunctions(q, { sampleName: 'S4' })
+		test.deepEqual(
+			[...byStart.values()].map((j: any) => [j.start, j.medianReadCount]),
+			[
+				[1000, 30],
+				[3000, 9]
+			],
+			'the read counts of the sample of the last column'
+		)
+		test.equal(totalCount, 2, 'not counting the junctions that it does not have')
+	}
+	{
+		const { byStart, totalCount } = await listJunctions(q, { sampleName: 'S2', readcountCutoff: 5 })
+		test.deepEqual([...byStart.keys()], [1000, 3000, 5000], 'skips a junction of the sample below the cutoff')
+		test.equal(totalCount, 4, 'the total count includes it')
+	}
+	{
+		const result = await q.listJunctions({ rglst: [{ chr: 'chr17', start: 0, stop: 10000 }], sampleName: 'S3' }, [
+			{ start: 1000, stop: 2000, strand: '+' },
+			{ start: 3000, stop: 4000, strand: '+' }
+		])
+		test.deepEqual(
+			result.junctions.map((j: any) => [j.start, [...j.sn2rc]]),
+			[
+				[1000, [['S3', 5]]],
+				[3000, []]
+			],
+			'with keepLst, each junction listed has the read count of the sample, or none'
+		)
+	}
+	for (const [param, message, what] of [
+		[{ sampleName: 'S9' }, 'no junction data for this sample', 'a sample that is not in the file'],
+		[{ sampleName: '' }, 'sampleName must be a non-empty string', 'a blank sample name'],
+		[{ sampleName: ['S1'] }, 'sampleName must be a non-empty string', 'a sample name that is not a string']
+	] as [any, string, string][]) {
+		try {
+			await listJunctions(q, param)
+			test.fail(`should throw for ${what}`)
+		} catch (e: any) {
+			test.equal(e.message, message, `throws for ${what}`)
+		}
+	}
+	try {
+		await q.listJunctions({ rglst: [{ chr: 'chr17', start: 0, stop: 10000 }], sampleName: 'S1' }, undefined, {
+			groupOf: new Map(),
+			names: ['a', 'b']
+		})
+		test.fail('should throw for a group test')
+	} catch (e: any) {
+		test.equal(e.message, 'sampleName cannot be used with groupTw', 'throws for a group test')
+	}
+	test.end()
+})
+
+tape('getColumn: the value of a column of a line', test => {
+	const line = 'chr17\t1000\t2000\t+\t{"canonical":1}\t10;0.2\t\t5;0.9'
+	const columns = line.split('\t')
+	test.deepEqual(
+		columns.map((_, i) => getColumn(line, i)),
+		columns,
+		'reads each column as splitting the line does, from the first to the last'
+	)
+	test.equal(getColumn(line, 6), '', 'a blank column is blank')
+	test.equal(getColumn(line + '\t', 8), '', 'as is a blank last column')
+	test.equal(getColumn(line, 8), '', 'and a column that the line does not have')
+	test.equal(getColumn('', 0), '', 'a blank line has a blank first column')
+	test.end()
+})
+
+tape('listJunctions: one sample, with a filter and with sample ids', async test => {
+	{
+		// the filter of the request passes S1 and S2
+		const q = await getJunctionQuery({ cohort: { termdb: { filterSamples: async () => new Set(['S1', 'S2']) } } })
+		const filter = { type: 'tvslst', join: '', in: true, lst: [{ type: 'tvs', tvs: { term: { id: 'sex' } } }] }
+		const passed = await listJunctions(q, { sampleName: 'S2', filter })
+		test.equal(passed.byStart.size, 4, 'lists the junctions of a sample that the filter passes')
+		const result = await q.listJunctions({ rglst: [{ chr: 'chr17', start: 0, stop: 10000 }], sampleName: 'S3', filter })
+		test.deepEqual(result, { junctions: [], maxReadCount: 0 }, 'and none of a sample that it leaves out')
+	}
+	{
+		// the samples of the file are known to the dataset by integer id
+		const ids = new Map([
+			['S1', 1],
+			['S2', 2],
+			['S3', 3],
+			['S4', 4]
+		])
+		const names = new Map([...ids].map(([name, id]) => [id, name]))
+		const q = await getJunctionQuery({
+			cohort: {
+				termdb: { q: { sampleName2id: (n: string) => ids.get(n), id2sampleName: (i: number) => names.get(i) } }
+			}
+		})
+		const { byStart } = await listJunctions(q, { sampleName: 'S3' })
+		test.deepEqual(
+			[...byStart.values()].map((j: any) => [j.start, j.medianReadCount, j.sampleName]),
+			[[1000, 5, 'S3']],
+			'finds the sample by name, and names it'
+		)
+		try {
+			await listJunctions(q, { sampleName: 'S9' })
+			test.fail('should throw for a sample that the dataset does not know')
+		} catch (e: any) {
+			test.equal(e.message, 'no junction data for this sample', 'throws for a sample that the dataset does not know')
+		}
+		// a name of digits is a number in a GET request: it is a name, not the id of a sample
+		try {
+			await listJunctions(q, { sampleName: 3 })
+			test.fail('should throw for the id of a sample as its name')
+		} catch (e: any) {
+			test.equal(e.message, 'no junction data for this sample', 'does not take the id of a sample for its name')
 		}
 	}
 	test.end()

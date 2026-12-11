@@ -55,6 +55,22 @@ tape('validRequest()', test => {
 			/sampleId/,
 			`Should reject sampleId=${JSON.stringify(sampleId)}`
 		)
+	test.deepEqual(
+		validRequest({ ...q, sampleName: 'S1' }),
+		{ ...q, sampleName: 'S1' },
+		'Should accept a sample name in place of an id'
+	)
+	test.throws(() => validRequest({ ...q, sampleName: '' }), /sampleName/, 'Should reject an empty sampleName')
+	test.throws(
+		() => validRequest({ ...q, sampleName: 41 }),
+		/sampleName/,
+		'Should reject a sampleName that is not a string'
+	)
+	test.throws(
+		() => validRequest({ ...q, sampleId: 41, sampleName: 'S1' }),
+		/cannot both/,
+		'Should reject a sampleId together with a sampleName'
+	)
 	test.end()
 })
 
@@ -133,6 +149,7 @@ tape('termdb/relatedSamples: derives ancestry from the termdb sample list', asyn
 						ancestors: id === 20 ? [{ ancestor_id: 10 }] : []
 					}),
 					id2sampleName: id => sampleNamesById.get(id),
+					sampleName2id: name => [...sampleNamesById].find(([, n]) => n === name)?.[0],
 					id2sampleType: id => sampleTypesById.get(id)
 				}
 			}
@@ -145,11 +162,12 @@ tape('termdb/relatedSamples: derives ancestry from the termdb sample list', asyn
 	let result
 	try {
 		await handler({ query: { genome: 'hg38', dslabel: 'ds', sampleId: 20 } }, { send: data => (result = data) })
-		test.deepEqual(
-			result,
-			{ samples: [{ sampleId: 20, sampleName: '10' }], root: { sampleId: 10, sampleName: 'P1' } },
-			'should return related samples with their ancestry'
-		)
+		const related = { samples: [{ sampleId: 20, sampleName: '10' }], root: { sampleId: 10, sampleName: 'P1' } }
+		test.deepEqual(result, related, 'should return related samples with their ancestry')
+		await handler({ query: { genome: 'hg38', dslabel: 'ds', sampleName: '10' } }, { send: data => (result = data) })
+		test.deepEqual(result, related, 'should return the same for the sample by its name')
+		await handler({ query: { genome: 'hg38', dslabel: 'ds', sampleName: 'none' } }, { send: data => (result = data) })
+		test.deepEqual(result, { samples: [] }, 'should return no sample for a name that is not of a sample')
 	} finally {
 		connection.close()
 	}

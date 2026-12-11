@@ -511,6 +511,13 @@ type SingleSampleMutationQuery = {
 	https://github.com/stjude/proteinpaint/blob/master/server/test/tp/files/hg38/TermdbTest/mutationpersample/3318
 	*/
 	folder?: string
+	/** (server-side) names of the samples that an analysis of a cohort reads the mutations of (GRIN2), for a
+	 * dataset without a sample db. Each is a name that get() takes. Of a cohort, the listed samples that its
+	 * filter selects are analyzed, and where the filter selects a patient, the listed samples under that patient.
+	 * GRIN2 counts a lesion once per sample, so a dataset with several samples of a patient lists the one that
+	 * stands for the patient; get() still reads any sample. Without it, such a dataset gives the samples of a
+	 * cohort from cohort.termdb.filterSamples(), by the names that get() takes. */
+	allSampleSet?: Set<string>
 }
 
 type NIdataQuery = {
@@ -536,7 +543,24 @@ type NIdataQueryRef = {
 	parameters?: NIdataQueryRefParams
 	/** optional terms to show as table columns and annotate samples */
 	sampleColumns?: { termid: string }[]
+	/** optional. enables the "Mirror lateralized tumors" option of the brain imaging chart, which shows only the
+	lateralized tumors, the right-sided ones mirrored across the midline onto the left side */
+	laterality?: {
+		/** tp-relative path to the table made by python/src/brainImagingLaterality.py from the samples folder:
+		tab-delimited with the header "sample voxels left right", one row per mask file */
+		file: string
+		/** optional. the cutoff that the chart starts with, which the user can change there: a tumor is
+		lateralized when at least this percent of its voxels are on one side. above 50, up to 100. when
+		missing, the server sets it to 95 at launch */
+		cutoff?: number
+		/** set at server launch from the file, keyed by sample name; not sent to the client */
+		bySample?: Map<string, NIdataLateralityCounts>
+	}
 }
+
+/** numbers of tumor voxels of a mask: all, left of the midline, and right of it. voxels on the midline
+plane are on neither side */
+export type NIdataLateralityCounts = { voxels: number; left: number; right: number }
 
 /** drug screen of samples (e.g. cell lines), served by the termdb/chemicalSensitivity route and rendered by the
 mass "chemicalSensitivity" chart: a radial bar chart of a sample's results with one bar per drug, and the
@@ -929,6 +953,16 @@ type JunctionQuery = {
 	sampleTypes?: number[]
 	/** intron clusters of these junctions, for differential splicing analysis */
 	cluster?: JunctionClusterQuery
+	/** the notable splice events of each sample, for the RNA splicing tile of sample view */
+	sampleEvents?: JunctionSampleEventsQuery
+}
+
+type JunctionSampleEventsQuery = {
+	/** folder of one text file per sample of the junction file, named by the sample name: a `#format=sampleSpliceEvents/1`
+	line and `#key=value` lines of how the events were chosen (SampleSpliceEventCriteria), a header line, then one
+	tab-separated row per event, the most notable first, with the columns of SampleSpliceEvent. A sample without notable events has a file without rows; a sample
+	without a file has no events to show */
+	folder: string
 }
 
 type RnaseqGeneCount = {
@@ -1389,10 +1423,10 @@ export type SingleCellPlot = {
 	 * If .isMetaResult is true, array must include a sample column.
 	 */
 	colorColumns: ColorColumn[]
-	/** Indicates column index in text file containing cell type annotations */
-	cellTypeColumn?: { index: number }
-	/** Map between cell type and cell type label */
-	cellType2label?: Map<string, string>
+	/** Columns in text file containing cell type annotations, of a meta analysis result. The fraction
+	 * of each cell type among the cells of a sample becomes a dictionary term, see
+	 * SingleCellData.addCellTypeFractionTerms() */
+	cellTypeColumns?: CellTypeColumn[]
 	/** if true the plot is shown by default. otherwise hidden.
 	 * Old implementation. Maybe deleted when singleCellPlot is deprecated.*/
 	selected?: boolean
@@ -1404,6 +1438,15 @@ export type SingleCellPlot = {
 	sampleId?: string
 	/** Col index for the cell id. Default 0. */
 	cellIdx?: number
+}
+
+export type CellTypeColumn = {
+	/** 0-based column number in the text file */
+	index: number
+	/** Map between cell type and cell type label. When given, only these cell types become terms, in
+	 * this order and named by the label, and each must be in the column. Otherwise every cell type of
+	 * the column becomes a term, sorted and named by the cell type. */
+	cellType2label?: Map<string, string>
 }
 
 export type CoordColumns = {
@@ -1427,8 +1470,9 @@ export type SingleCellData = {
 	twLst?: object[]
 	/** available tsne type of plots for each sample */
 	plots: SingleCellPlot[]
-	/** function for adding cell type fraction terms to dictionary */
-	addCellTypeFractionTerms?: (terms: any[], ds: any) => void
+	/** function for adding the cell type fraction terms of one cell type column to dictionary. called
+	 * once for each of plot.cellTypeColumns[] */
+	addCellTypeFractionTerms?: (terms: any[], ds: any, column: CellTypeColumn) => void
 	/** created on init for meta analysis plots
 	 * <plotName(i.e metaResultID), <cellId, sampleId >> */
 	metaIdMap?: Map<string, Map<string, string>>

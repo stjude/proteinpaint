@@ -255,6 +255,7 @@ docker buildx build . \
 	"${TAGS[@]}" ${BASEARG[@]+"${BASEARG[@]}"} ${REINSTALLARG[@]+"${REINSTALLARG[@]}"} $PLATFORM \
 	--build-arg IMGVER=$IMGVER \
 	--build-arg IMGREV=$IMGREV \
+	--build-arg OS_UPDATES="${OS_UPDATES:-$(date -u +%Y-%m-%d)}" \
 	--build-arg CROSSENV="$CROSSENV" $BUILDARGS \
 	--output type=docker
 

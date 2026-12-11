@@ -3,7 +3,7 @@ import Database from 'better-sqlite3'
 import { getAuthApi, authApi } from '#src/auth.js'
 import { guardDb } from '#src/sql.ts'
 import { getImagingSampleData } from '../brainImagingSamples.ts'
-import { getCategories, getCategoryColor } from '../brainImaging.ts'
+import { getCategories, getCategoryColor, getLateralSide, setScaleMax, getLayerColor } from '../brainImaging.ts'
 
 /*
 Tests:
@@ -13,6 +13,9 @@ Tests:
 	getCategories: a multivalue term gives one category per value
 	getCategories: a geneVariant value gives its group, not its mutations
 	getCategoryColor: term values, numeric bins, then groupset groups
+	getLateralSide: the side with at least the cutoff percent of the voxels
+	getLayerColor: a light color is darkened to medium lightness
+	setScaleMax: one color scale shared by all groups, or in percent one per group
 */
 
 /* patients p1 (10) and p2 (11) have the imaging samples i1 (20), i2 (21) and i3 (22).
@@ -186,5 +189,58 @@ tape('getCategoryColor: term values, numeric bins, then groupset groups', t => {
 		'green',
 		'a color in term.values, as set from the legend, takes precedence over the group color'
 	)
+	t.end()
+})
+
+tape('getLateralSide: the side with at least the cutoff percent of the voxels', t => {
+	t.equal(getLateralSide({ voxels: 100, left: 95, right: 5 }, 90), 'left', 'left-sided')
+	t.equal(getLateralSide({ voxels: 100, left: 5, right: 95 }, 90), 'right', 'right-sided')
+	t.equal(getLateralSide({ voxels: 100, left: 10, right: 90 }, 90), 'right', 'exactly at the cutoff is lateralized')
+	t.equal(getLateralSide({ voxels: 1000, left: 101, right: 899 }, 90), undefined, 'just below the cutoff is not')
+	t.equal(getLateralSide({ voxels: 100, left: 55, right: 45 }, 90), undefined, 'across the midline is not')
+	t.equal(getLateralSide({ voxels: 100, left: 85, right: 15 }, 80), 'left', 'a lower cutoff admits it')
+	t.equal(
+		getLateralSide({ voxels: 100, left: 99, right: 0 }, 100),
+		undefined,
+		'a voxel on the midline plane fails a cutoff of 100'
+	)
+	t.equal(getLateralSide({ voxels: 100, left: 0, right: 100 }, 100), 'right', 'all on one side passes 100')
+	t.equal(getLateralSide({ voxels: 0, left: 0, right: 0 }, 90), undefined, 'an empty mask has no side')
+	t.equal(getLateralSide({ voxels: 1000, left: 500, right: 500 }, 50.1), undefined, 'an even split has no side at 50.1')
+	t.equal(getLateralSide({ voxels: 1000, left: 501, right: 499 }, 50.1), 'left', '50.1% of the voxels passes 50.1')
+	t.equal(getLateralSide({ voxels: 1000, left: 499, right: 501 }, 50.1), 'right', 'on the right as well')
+	t.end()
+})
+
+tape('setScaleMax: one color scale shared by all groups, or in percent one per group', t => {
+	const files = (n: number): { samples: string[]; scaleMax?: number } => ({
+		samples: Array.from({ length: n }, (_, i) => `${i}.nii`)
+	})
+	const getCats = () => ({ rowA: { big: files(40), small: files(3) }, rowB: { big: files(10), small: files(6) } })
+
+	const shared = getCats()
+	t.equal(setScaleMax(shared, false), 40, 'returns the sample count of the largest group')
+	t.equal(shared.rowA.big.scaleMax, 40, 'the largest group has the full color at its sample count')
+	t.equal(shared.rowA.small.scaleMax, 40, 'another overlay category shares that scale')
+	t.equal(shared.rowB.big.scaleMax, 40, 'another divide-by category shares it')
+	t.equal(shared.rowB.small.scaleMax, 40, 'so does every other group')
+
+	const percent = getCats()
+	t.equal(setScaleMax(percent, true), 40, 'returns the same count in percent')
+	t.equal(percent.rowA.big.scaleMax, 40, 'in percent, the scale of a group is its own sample count')
+	t.equal(percent.rowB.big.scaleMax, 10, 'in percent, a smaller divide-by category reaches the full color too')
+	t.equal(percent.rowA.small.scaleMax, 3, 'in percent, a smaller overlay category as well')
+	t.end()
+})
+
+tape('getLayerColor: a light color is darkened to medium lightness', t => {
+	t.equal(getLayerColor('pink'), '#ff002d', 'pink becomes a strong color of the same hue')
+	t.equal(getLayerColor('lightblue'), '#3ca2c3', 'lightblue as well')
+	t.equal(getLayerColor('white'), '#808080', 'white becomes medium grey')
+	t.equal(getLayerColor('red'), '#ff0000', 'a color of medium lightness is kept, as hex')
+	t.equal(getLayerColor('#7570b3'), '#7570b3', 'a palette color just above medium lightness is kept')
+	t.equal(getLayerColor('#00008B'), '#00008b', 'a dark color is kept')
+	t.equal(getLayerColor('rgb(27, 158, 119)'), '#1b9e77', 'a color in rgb() format is returned as hex')
+	t.equal(getLayerColor('not a color'), 'not a color', 'a value that is not a color is kept')
 	t.end()
 })

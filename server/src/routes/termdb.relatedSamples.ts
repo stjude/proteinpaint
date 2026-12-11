@@ -34,11 +34,17 @@ export const api: RouteApi = {
 export type SampleRow = { id: number; ancestor_id?: number | null }
 
 export function validRequest(input): TermdbRelatedSamplesRequest {
+	const q = validGenomeDs(input)
+	if (input.sampleName != null) {
+		if (input.sampleId != null) throw 'sampleId and sampleName cannot both be given'
+		if (typeof input.sampleName != 'string' || !input.sampleName) throw 'sampleName must be a non-empty string'
+		return { ...q, sampleName: input.sampleName }
+	}
 	// a GET request carries the id as a string
 	const sampleId = Number(input.sampleId)
 	if (input.sampleId === '' || input.sampleId == null || !Number.isInteger(sampleId))
 		throw 'sampleId must be an integer'
-	return { ...validGenomeDs(input), sampleId }
+	return { ...q, sampleId }
 }
 
 function init({ genomes }) {
@@ -60,15 +66,18 @@ function init({ genomes }) {
 }
 
 async function getRelatedSamples(q: TermdbRelatedSamplesRequest, ds: any): Promise<TermdbRelatedSamplesResponse> {
+	const tdbq = ds.cohort.termdb.q
+	const sampleId = q.sampleName == null ? q.sampleId : tdbq.sampleName2id(q.sampleName)
+	// a name that is not of a sample gives the same as a sample not passing the filter
+	if (sampleId == null) return { samples: [] }
 	const samples = await getSamplesByName(q, ds)
 	const rows: SampleRow[] = Object.values(samples).map(({ id, ancestor_id }) => ({
 		id,
 		ancestor_id
 	}))
-	const tdbq = ds.cohort.termdb.q
 	return relateSamples(
 		rows,
-		q.sampleId,
+		sampleId,
 		id => tdbq.id2sampleName(id),
 		id => tdbq.id2sampleType(id)
 	)

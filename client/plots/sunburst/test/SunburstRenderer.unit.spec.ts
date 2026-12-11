@@ -7,6 +7,7 @@ Tests:
 	Fan out the wedges of the first tree, and draw a later tree in place
 	Keep the fan-out for the first tree with wedges
 	Draw the wedges in place when the chart is rebuilt during the fan-out
+	Draw no divider on a wedge too thin for it
 */
 
 /*************************
@@ -140,6 +141,27 @@ tape('Draw the wedges in place when the chart is rebuilt during the fan-out', as
 		// the wedges are listed ring by ring
 		['auto', 'auto', 'none', 'none'],
 		'Should take pointer events on the wedges of the one shown ring'
+	)
+	renderer.destroy()
+	if (test['_ok']) holder.remove()
+	test.end()
+})
+
+tape('Draw no divider on a wedge too thin for it', test => {
+	const { holder, renderer } = getRenderer()
+	renderer.setRings(3)
+	renderer.setTree(getTree())
+	const wedge = renderer.root.children[0]
+	// in the third ring of the chart
+	test.equal(
+		renderer.strokeWidth(wedge, { x0: 0, x1: 0.001, y0: 2, y1: 3 }),
+		0,
+		'Should draw no divider on a wedge too thin for it'
+	)
+	test.equal(
+		renderer.strokeWidth(wedge, { x0: 0, x1: 0.5, y0: 2, y1: 3 }),
+		1,
+		'Should draw the divider on a wider wedge'
 	)
 	renderer.destroy()
 	if (test['_ok']) holder.remove()
