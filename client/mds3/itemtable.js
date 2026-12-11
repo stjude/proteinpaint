@@ -420,7 +420,8 @@ tk{}
 	td.append('span').text(infoField.categories?.[infoValue]?.label || infoValue)
 }
 
-function print_mname(div, m) {
+// the name of a snvindel, e.g. its amino acid change, and its consequence
+export function print_mname(div, m) {
 	div.append('span').text(m.mname)
 	div
 		.append('span')

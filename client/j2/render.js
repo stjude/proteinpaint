@@ -17,6 +17,7 @@ import {
 	junctionShareMeasure
 } from '#shared/common.js'
 import { getParameter } from './tk'
+import { mayAddCompareMutationButton } from './compareMutation'
 import { getMxeLayout, junctionKey, mergeMxeEvents, renderMxeDiagram, setExonNumbers } from './mxeDiagram'
 import { dofetch3 } from '#common/dofetch'
 import { TermTypes } from '#types'
@@ -1015,6 +1016,8 @@ function showOneJunction(j, tk, holder, block, isClickMenu = false) {
 			tk.groupTw && j.gene && tk.groupRegion ? makeJunctionTerm(j, junctionShareMeasure, tk.groupRegion) : null
 		addTermButtons(buttonCell, tk, makeJunctionTerm(j), 'sjpp-junction', share)
 	}
+	// whether the samples with the junction have a mutation at the locus, see compareMutation.ts
+	if (isClickMenu && samplesCell) mayAddCompareMutationButton(samplesCell.append('div'), makeJunctionTerm(j), tk, block)
 	if (j.IR) {
 		// of the samples above, those retaining the intron between the two ends of this junction
 		const [t1, t2] = table.addRow()

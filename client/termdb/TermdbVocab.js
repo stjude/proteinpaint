@@ -810,7 +810,7 @@ export class TermdbVocab extends Vocab {
 						.map(tw => (tw.term.chr ? `${tw.term.chr}:${tw.term.start}-${tw.term.stop}` : tw.term.name))
 						.sort() // sort the gene names by the default alphanumeric order to improve cache reuse even when terms are resorted
 		const allTerms2update = opts.terms.slice().sort((a, b) => (a.term.name < b.term.name ? -1 : 1)) // make copy of array as it will be truncated to empty. do not modify original
-		const maxNumTerms = this.opts.app.vocabApi.termdbConfig?.maxAnnoTermsPerClientRequest || opts.terms.length
+		const maxNumTerms = this.opts.app?.vocabApi.termdbConfig?.maxAnnoTermsPerClientRequest || opts.terms.length
 		let numResponses = 0
 		if (opts.loadingDiv) opts.loadingDiv.html('Updating data ...')
 
@@ -840,7 +840,7 @@ export class TermdbVocab extends Vocab {
 			if (opts.isHierCluster) init.body.isHierCluster = true // special arg from matrix, just pass along
 			if (opts.sampleMapping) init.body.sampleMapping = opts.sampleMapping
 			if (
-				this.opts.app.vocabApi.termdbConfig?.limitDictTermSamplesToMutated &&
+				this.opts.app?.vocabApi.termdbConfig?.limitDictTermSamplesToMutated &&
 				copies.find(tw => tw.term.id && (!tw.term?.type || isDictionaryType(tw.term.type))) &&
 				currentGeneNames?.length
 			) {
