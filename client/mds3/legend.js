@@ -63,7 +63,7 @@ export function initLegend(tk, block) {
 	if (!tk.legend) tk.legend = {}
 	tk.legend.tip = new Menu({ padding: '0px' })
 
-	const [tr, td, td0] = legend_newrow(block, tk.name)
+	const [tr, td, td0] = legend_newrow(block, tk.sampleName || tk.name)
 	tk.legend.headTd = td0 // for updating tk name in legend when filterObj updates
 	td0.attr('data-testid', testIdPrefix + 'dataset-sublegend-header')
 	tk.tr_legend = tr // to be compatible with block.tk_remove()

@@ -513,6 +513,29 @@ the validation function is defined in ds
 cannot do it in init_q() as ds is not available
 this ensures filter0 and its validation is generic and not specific to gdc
 */
+/* q.sampleName: the request is for one sample of the dataset, as that of the track of a sample (tk.sampleName of
+client/mds3). Returns q.filterObj with a filter that lists the sample only, so that each query limits its samples
+to it as to those of the filter of a track, see mayLimitSamples(); with q.filterObj, the sample must also pass it.
+A name that is not of a sample lists none, and gives no data, as a sample without any */
+export function getSampleNameFilter(q, ds) {
+	// a name of digits may be a number in a GET request
+	const sampleName = typeof q.sampleName == 'number' ? String(q.sampleName) : q.sampleName
+	if (typeof sampleName != 'string' || !sampleName) throw 'sampleName must be a non-empty string'
+	const sampleName2id = ds.cohort?.termdb?.q?.sampleName2id
+	if (typeof sampleName2id != 'function') throw 'sampleName is not supported on this dataset'
+	const sampleId = sampleName2id(sampleName)
+	const list = sampleId == undefined ? [] : [{ sampleId }]
+	const tvs = {
+		type: 'tvs',
+		tvs: { term: { name: sampleName, type: 'samplelst', values: { [sampleName]: { list } } } }
+	}
+	if (q.filterObj != undefined) {
+		if (!Array.isArray(q.filterObj.lst)) throw 'filterObj.lst is not an array'
+		if (q.filterObj.lst.length) return { type: 'tvslst', in: true, join: 'and', lst: [q.filterObj, tvs] }
+	}
+	return { type: 'tvslst', in: true, join: '', lst: [tvs] }
+}
+
 function may_validate_filters(q, ds) {
 	if (q.filter0) {
 		const f =
@@ -530,6 +553,7 @@ function may_validate_filters(q, ds) {
 			'filterObj'
 		)
 	}
+	if (q.sampleName !== undefined) q.filterObj = getSampleNameFilter(q, ds)
 	if (q.skewerRim) {
 		if (q.skewerRim.type == 'format') {
 			if (!q.skewerRim.formatKey) throw 'skewerRim.formatKey missing when type=format'

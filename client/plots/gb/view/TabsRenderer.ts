@@ -84,7 +84,7 @@ export class TabsRenderer {
 				}
 			} else {
 				// no computing detail.
-				if (this.state.config.trackLst || this.state.config.junction) {
+				if (this.hasMutationToggle()) {
 					// When other track types are available, show a mutation tab to toggle the mds3 track.
 					tabs.push({ label: 'Mutation', active: shown })
 				} else {
@@ -117,6 +117,14 @@ export class TabsRenderer {
 	getTabFacets() {
 		const withTracks = this.facetData.filter(f => f.tracks?.length)
 		return withTracks.length ? withTracks : this.facetData
+	}
+
+	/** whether the Mutation tab shows and hides the mutation track, of a dataset without snvindel.details: with other
+	 * tracks to show, of the track table or the junctions of the dataset, or when the track is of one sample
+	 * (snvindel.sampleName), beside the tracks of that sample that the launcher brought, e.g. its junctions */
+	hasMutationToggle() {
+		const config = this.state.config
+		return !!(config.trackLst || config.junction || config.snvindel?.sampleName)
 	}
 
 	// the dataset has CpG-level methylation, which the methylation track (client/dnameth) reads
@@ -178,7 +186,7 @@ export class TabsRenderer {
 					this.mayRenderVariantFilter()
 				}
 			} else {
-				if (this.state.config.trackLst || this.state.config.junction) {
+				if (this.hasMutationToggle()) {
 					// snvindel show/hide toggling
 					const div = tabs[tabsIdx++].contentHolder.append('div')
 					make_one_checkbox({

@@ -45,6 +45,8 @@ export type TermdbMds3Request = {
 
 	filter0?: JsonObject
 	filterObj?: Filter
+	/** name of a sample of the dataset: the request is limited to it, and to .filterObj if also given */
+	sampleName?: string
 	hiddenmclasslst?: string
 	infoFilter?: Record<string, unknown[]>
 	formatFilter?: Record<string, unknown[]>

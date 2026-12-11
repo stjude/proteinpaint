@@ -466,7 +466,12 @@ tape(
 		const mounted: { holder: any; key: string; config: any }[] = []
 		// what was done with the child plots of sample view, in order
 		const done: string[] = []
+		// the plots of the app: the child plots of sample view are among them
+		const plots: any[] = []
 		const ctx: any = {
+			termdbConfig: { queries: { junction: { sampleEvents: true }, snvindel: {} } },
+			config: { id: 'sv' },
+			app: { getState: () => ({ plots }) },
 			// chr4 ends within the region of the event of NSD2
 			genome: { chrlookup: { CHR4: { len: 1960000 } } },
 			mountChildPlot: async (holder, key, config) => {
@@ -502,10 +507,35 @@ tape(
 			[{ type: 'j2', sampleName: 'S1' }],
 			'Should have the junction track of the sample as its track.'
 		)
+		test.deepEqual(
+			config.snvindel,
+			{ shown: false, sampleName: 'S1' },
+			'Should offer the mutation track of the sample, hidden to start with.'
+		)
 
+		// the mutation track was switched on in the browser of the first event, and in that of another sample view
+		plots.push(
+			{ parentId: 'sv', childKey: mounted[0].key, snvindel: { shown: true } },
+			{ parentId: 'other', childKey: 'rnaSplicing:S1:chr1:1-2', snvindel: { shown: true } }
+		)
 		getTable(holder).table.selectAll('tbody tr').nodes()[1].click()
 		await tick()
 		test.equal(mounted.length, 2, 'Should mount the child plot of the event of a clicked row.')
+		test.equal(
+			mounted[1].config.snvindel.shown,
+			true,
+			'Should keep the mutation track on from the browser of the event shown before.'
+		)
+		plots.shift()
+		getTable(holder).table.selectAll('tbody tr').nodes()[0].click()
+		await tick()
+		test.equal(
+			mounted[2].config.snvindel.shown,
+			false,
+			'Should not show it for the choice made in the browser of another sample view.'
+		)
+		mounted.pop()
+		done.splice(-2)
 		test.equal(mounted[1].key, 'rnaSplicing:S1:chr4:1885000-1960000', 'Should key it by its own region.')
 		test.deepEqual(
 			mounted[1].config.geneSearchResult,
@@ -537,7 +567,10 @@ tape(
 			['a dataset without the files', {}, {}]
 		] as [string, any, any][]) {
 			const mounted: { holder: any; key: string; config: any }[] = []
-			const ctx: any = { mountChildPlot: async (holder, key, config) => void mounted.push({ holder, key, config }) }
+			const ctx: any = {
+				termdbConfig: { queries: { junction } },
+				mountChildPlot: async (holder, key, config) => void mounted.push({ holder, key, config })
+			}
 			const holder = getHolder()
 			await getSplicingTool(junction).renderExpanded(holder, data, [sample], ctx, sample)
 			test.equal(mounted.length, 1, `Should mount one child plot for ${name}.`)

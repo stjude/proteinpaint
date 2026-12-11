@@ -125,6 +125,9 @@ function getParameter(tk, block) {
 		}
 	}
 
+	// the track of one sample: the server limits the data to it, and to the filter if any
+	if (tk.sampleName) par.sampleName = tk.sampleName
+
 	if (tk.token) {
 		// quick fix for testing with gdc token, which is supplied as url parameter; token is added to http header in adhoc way as dofetch() doesn't handle adhoc token
 		// this method is not used in production

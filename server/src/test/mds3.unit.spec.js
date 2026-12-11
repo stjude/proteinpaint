@@ -1,5 +1,5 @@
 import tape from 'tape'
-import { load_driver, mayUpdatePairlst, finalize_result } from '../mds3.load.js'
+import { load_driver, mayUpdatePairlst, finalize_result, getSampleNameFilter } from '../mds3.load.js'
 import { dtsv, dtfusionrna, dtsnvindel, mclasscnvgain } from '#shared/common.js'
 
 /* test sections
@@ -7,6 +7,7 @@ import { dtsv, dtfusionrna, dtsnvindel, mclasscnvgain } from '#shared/common.js'
 load_driver()
 mayUpdatePairlst()
 finalize_result()
+getSampleNameFilter()
 */
 
 tape('\n', function (test) {
@@ -173,6 +174,61 @@ tape('finalize_result() bounds cnv density canvas size', async function (test) {
 		test.ok(/width out of bound/.test(e), 'rejects an oversized cnvDensity.width before rendering')
 	}
 
+	test.end()
+})
+
+tape('getSampleNameFilter()', test => {
+	const ids = { S1: 11, 22: 0 }
+	const ds = { cohort: { termdb: { q: { sampleName2id: name => ids[name] } } } }
+	const tvsOf = (name, list) => ({
+		type: 'tvs',
+		tvs: { term: { name, type: 'samplelst', values: { [name]: { list } } } }
+	})
+
+	test.deepEqual(
+		getSampleNameFilter({ sampleName: 'S1' }, ds),
+		{ type: 'tvslst', in: true, join: '', lst: [tvsOf('S1', [{ sampleId: 11 }])] },
+		'should give a filter that lists the sample by its id'
+	)
+	test.deepEqual(
+		getSampleNameFilter({ sampleName: 22 }, ds).lst,
+		[tvsOf('22', [{ sampleId: 0 }])],
+		'should find a sample whose name is a number in the request, and one of id 0'
+	)
+	test.deepEqual(
+		getSampleNameFilter({ sampleName: 'none' }, ds).lst,
+		[tvsOf('none', [])],
+		'should list no sample for a name that is not of a sample'
+	)
+
+	const filterObj = { type: 'tvslst', in: true, join: '', lst: [{ type: 'tvs', tvs: { term: { id: 'sex' } } }] }
+	test.deepEqual(
+		getSampleNameFilter({ sampleName: 'S1', filterObj }, ds),
+		{ type: 'tvslst', in: true, join: 'and', lst: [filterObj, tvsOf('S1', [{ sampleId: 11 }])] },
+		'should join it with the filter of the request, so that the sample must pass both'
+	)
+	test.deepEqual(
+		getSampleNameFilter({ sampleName: 'S1', filterObj: { type: 'tvslst', in: true, join: '', lst: [] } }, ds).lst,
+		[tvsOf('S1', [{ sampleId: 11 }])],
+		'should not join it with an empty filter'
+	)
+
+	for (const sampleName of ['', null, {}, ['S1']])
+		test.throws(
+			() => getSampleNameFilter({ sampleName }, ds),
+			/sampleName must be a non-empty string/,
+			`should reject sampleName=${JSON.stringify(sampleName)}`
+		)
+	test.throws(
+		() => getSampleNameFilter({ sampleName: 'S1' }, { cohort: { termdb: { q: {} } } }),
+		/not supported/,
+		'should reject a sample name on a dataset that cannot find a sample by its name'
+	)
+	test.throws(
+		() => getSampleNameFilter({ sampleName: 'S1', filterObj: {} }, ds),
+		/filterObj.lst/,
+		'should reject a filter that is not valid'
+	)
 	test.end()
 })
 
