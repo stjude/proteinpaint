@@ -683,6 +683,15 @@ export async function get_tklst(urlp, genomeobj) {
 	return tklst
 }
 
+/* &sampleName=xx applies to every mds3 and j2 track of a dataset in the url, to show the one sample in each.
+urlmap() lowercases the key, and turns a numeric value into a number, so a name as "3416" is turned back to a string.
+A name that does not survive that, as "007", must be given as JSON: &sampleName="007" */
+function maySetSampleName(tk, urlp) {
+	if (!urlp.has('samplename')) return
+	const name = urlp.get('samplename')
+	tk.sampleName = typeof name == 'number' ? String(name) : name
+}
+
 /*
 returns:
 - object for one successfully parsed track
@@ -704,6 +713,7 @@ export async function mayGetTkobj(key, value, urlp, genomeobj) {
 			if (urlp.has('filter0')) tk.filter0 = urlp.get('filter0')
 			if (urlp.has('cnvonly')) tk.hardcodeCnvOnly = true // for testing cnv-only mode via url param; in actual use this flag should be set in runpp()
 			if (urlp.has('snvindelonly')) tk.snvIndelOnly = true // for testing snvindel-only mode
+			maySetSampleName(tk, urlp)
 			tks.push(tk)
 		}
 		return tks
@@ -720,6 +730,7 @@ export async function mayGetTkobj(key, value, urlp, genomeobj) {
 			if (urlp.has('token')) tk.token = urlp.get('token') // temporary
 			if (urlp.has('filterobj')) tk.filterObj = urlp.get('filterobj')
 			if (urlp.has('filter0')) tk.filter0 = urlp.get('filter0')
+			maySetSampleName(tk, urlp)
 			tks.push(tk)
 		}
 		return tks
