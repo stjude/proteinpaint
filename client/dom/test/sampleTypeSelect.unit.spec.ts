@@ -1,6 +1,7 @@
 import tape from 'tape'
 import * as d3s from 'd3-selection'
 import {
+	fillTermSampleTypes,
 	getChosenSampleTypes,
 	getSelectedSampleTypes,
 	getTermSampleTypes,
@@ -161,5 +162,59 @@ tape('mayRenderSampleTypeRow() draws a chosen set of sample types', test => {
 	)
 
 	if (test['_ok']) holder.remove()
+	test.end()
+})
+
+tape('fillTermSampleTypes()', test => {
+	const termdbConfig = {
+		sampleTypes: {
+			2: { name: 'Diagnosis', plural_name: 'Diagnoses' },
+			3: { name: 'Relapse', plural_name: 'Relapses' },
+			5: { name: 'PDX', plural_name: 'PDXs' }
+		}
+	}
+	const fill = (term: any, querySampleTypes?: number[]) => {
+		fillTermSampleTypes(term, querySampleTypes, termdbConfig)
+		return term
+	}
+
+	{
+		const querySampleTypes = [2, 3]
+		const term = fill({}, querySampleTypes)
+		test.deepEqual(term, { sampleTypes: [2, 3], sampleTypeLabel: '' }, 'should fill a term that states no sample types')
+		test.notEqual(term.sampleTypes, querySampleTypes, 'should not share the array of the query with the term')
+		test.deepEqual(
+			fill(term, [3, 5]),
+			{ sampleTypes: [3, 5], sampleTypeLabel: '' },
+			'should fill an unrestricted term again, for data with other sample types'
+		)
+		test.deepEqual(fill(term), {}, 'should delete the sample types of an unrestricted term whose data have none')
+	}
+	{
+		const term = fill({ sampleTypes: [3] }, [2, 3])
+		test.deepEqual(term, { sampleTypes: [3], sampleTypeLabel: 'Relapses' }, 'should keep and name a subset')
+		test.deepEqual(
+			fill(term, [2, 3, 5]),
+			{ sampleTypes: [3], sampleTypeLabel: 'Relapses' },
+			'should keep the sample types of a restricted term, for data with other sample types'
+		)
+		test.deepEqual(
+			fill(term, [2]),
+			{ sampleTypes: [3], sampleTypeLabel: 'Relapses' },
+			'should keep and name the sample types of a restricted term that its data do not have'
+		)
+		test.throws(() => fill(term), /querySampleTypes is missing/, 'should throw for a restricted term without data')
+	}
+	test.deepEqual(
+		fill({ sampleTypes: [2, 3], sampleTypeLabel: 'Diagnoses' }, [2]),
+		{ sampleTypes: [2, 3], sampleTypeLabel: 'Diagnoses, Relapses' },
+		'should name sample types that include every one of the data and others'
+	)
+	test.deepEqual(
+		fill({ sampleTypes: [3, 2] }, [2, 3]),
+		{ sampleTypes: [3, 2], sampleTypeLabel: '' },
+		'should use an empty label for exactly the sample types of the data, in any order'
+	)
+	test.deepEqual(fill({ sampleTypeLabel: 'Relapses' }), {}, 'should delete the label of a term without sample types')
 	test.end()
 })

@@ -58,18 +58,31 @@ export function getSampleTypeLabel(sampleTypes: number[], termdbConfig: any) {
 
 /** Sets the sample types and the sample type label of a term, for a dataset with sample ancestry.
  * querySampleTypes: the sample types of the data that the term reads, undefined when they have none.
- * - a term that states no sample types gets those of its data
+ * - an unrestricted term gets the sample types of its data, on every fill: a term that states no sample types, or
+ *   whose label is empty, which is the label of every sample type of its data. Those of a geneVariant term change
+ *   with its groupset and origins, so the ones of an earlier fill must not be kept
+ * - a restricted term keeps its sample types, which are a choice, such as one of a term picker or a url, also
+ *   when its data no longer have them
  * - the label is set from the term's sample types, so that it always names the ones that the term has: empty for
- *   every sample type of its data, since that restricts nothing, as mayGetSampleTypeLabel() does for the select
+ *   exactly the sample types of its data, since that restricts nothing, as mayGetSampleTypeLabel() does for the
+ *   select
  * - a term that still has no sample types has no label */
 export function fillTermSampleTypes(term: any, querySampleTypes: number[] | undefined, termdbConfig: any) {
-	if (!term.sampleTypes && querySampleTypes) term.sampleTypes = querySampleTypes
+	// read before the label is set below
+	const isRestricted = term.sampleTypes && term.sampleTypeLabel !== ''
+	if (!isRestricted) {
+		// copied, so that the term does not share the array of the query
+		if (querySampleTypes) term.sampleTypes = [...querySampleTypes]
+		else delete term.sampleTypes
+	}
 	if (!term.sampleTypes) {
 		delete term.sampleTypeLabel
 		return
 	}
+	// term.sampleTypes is defined, so querySampleTypes must also be defined
 	if (!querySampleTypes) throw new Error('querySampleTypes is missing')
-	const hasEverySampleType = term.sampleTypes.length == querySampleTypes.length
+	const hasEverySampleType =
+		term.sampleTypes.length == querySampleTypes.length && querySampleTypes.every(t => term.sampleTypes.includes(t))
 	term.sampleTypeLabel = hasEverySampleType ? '' : getSampleTypeLabel(term.sampleTypes, termdbConfig)
 }
 

@@ -2,13 +2,15 @@ import tape from 'tape'
 import {
 	GvBase,
 	getGvQLabel,
-	getQuerySampleTypes,
+	getValuesSampleTypes,
+	getPredefinedGsSampleTypes,
+	getCustomGsSampleTypes,
 	isCustomizedGvQ,
 	isGvRegionTerm,
 	canQueryGvTermDt,
 	canQueryGvGroupset
 } from '../geneVariant.ts'
-import { dtsnvindel, dtcnv, dtfusionrna } from '#shared/common.js'
+import { dtsnvindel, dtcnv, dtfusionrna, dtTerms } from '#shared/common.js'
 
 /* test sections
 
@@ -17,8 +19,12 @@ getGvQLabel()
 isGvRegionTerm()
 canQueryGvTermDt()
 canQueryGvGroupset()
-getQuerySampleTypes()
+getValuesSampleTypes()
+getPredefinedGsSampleTypes()
+getCustomGsSampleTypes()
 GvBase.fill(): sample types
+GvBase.fill(): sample types of a custom groupset
+GvBase.fill(): sample types after a change of q
 */
 
 const geneTerm = { type: 'geneVariant', genes: [{ kind: 'gene', gene: 'TP53' }] }
@@ -140,29 +146,75 @@ function getSampleTypeConfig() {
 	}
 }
 
-tape('getQuerySampleTypes()', t => {
+// a custom groupset with one group for each tvs
+function getSampleTypeCustomset(...tvsLst: { dt: number; origins?: string[] }[]) {
+	const groups = tvsLst.map(({ dt, origins }, i) => {
+		const term = structuredClone(dtTerms.find(t => t.dt == dt))
+		const tvs = { type: 'tvs', tvs: { term, values: [], ...(origins ? { origins } : {}) } }
+		return { name: `group ${i}`, type: 'filter', filter: { type: 'tvslst', in: true, join: '', lst: [tvs] } }
+	})
+	return { groups }
+}
+
+tape('getValuesSampleTypes()', t => {
 	const termdbConfig = getSampleTypeConfig()
 	const term = { type: 'geneVariant', childTerms: [{ dt: dtsnvindel }, { dt: dtfusionrna }, { dt: dtcnv }] }
-	const get = (q: any, config: any = termdbConfig) => getQuerySampleTypes({ term, q } as any, config)
-
-	t.deepEqual(get({ type: 'values' }), [2, 3, 4, 5], 'no groupset: the sample types of any dt of the term')
-	t.deepEqual(get({ dtLst: [dtcnv] }), [3, 5], 'a groupset of one dt: the sample types that the dt has samples for')
-	t.deepEqual(get({ dtLst: [dtsnvindel] }), [2, 3, 4], 'an origin-split dt: the sample types of every origin')
-	t.deepEqual(get({ dtLst: [dtsnvindel], origins: ['somatic'] }), [2, 3], 'the sample types of the origins of the tw')
-	t.deepEqual(get({ dtLst: [dtcnv], origins: ['somatic'] }), [3, 5], 'origins do not apply to a dt that is not split')
-	t.deepEqual(
-		get({ dtLst: [dtsnvindel, dtcnv], origins: ['germline'] }),
-		[3],
-		'a groupset of several dts: the sample types that every dt has, for every origin'
-	)
-	t.equal(get({ dtLst: [dtfusionrna, dtcnv] }), undefined, 'none when the dts share no sample type')
-	t.equal(get({ dtLst: [99] }), undefined, 'none for a dt that declares no sample types')
+	t.deepEqual(getValuesSampleTypes(term, termdbConfig), [2, 3, 4, 5], 'the sample types of any dt of the term')
 	t.equal(
-		get({ type: 'values' }, { ...termdbConfig, assayAvailability: undefined }),
+		getValuesSampleTypes({ ...term, childTerms: [{ dt: 99 }] }, termdbConfig),
+		undefined,
+		'none for a dt that declares no sample types'
+	)
+	t.equal(
+		getValuesSampleTypes(term, { ...termdbConfig, assayAvailability: undefined }),
 		undefined,
 		'none without assay availability'
 	)
+	t.end()
+})
+
+tape('getPredefinedGsSampleTypes()', t => {
+	const termdbConfig = getSampleTypeConfig()
+	const get = (q: any) => getPredefinedGsSampleTypes(q, termdbConfig)
+
+	t.deepEqual(get({ dtLst: [dtcnv] }), [3, 5], 'a groupset of one dt: the sample types that the dt has samples for')
+	t.deepEqual(get({ dtLst: [dtsnvindel] }), [2, 3, 4], 'an origin-split dt: the sample types of every origin')
+	t.deepEqual(get({ dtLst: [dtsnvindel], origins: [] }), [2, 3, 4], 'a seed without an origin is every origin')
+	t.deepEqual(get({ dtLst: [dtsnvindel], origins: ['somatic'] }), [2, 3], 'the sample types of the origins of the q')
+	t.deepEqual(get({ dtLst: [dtcnv], origins: ['somatic'] }), [3, 5], 'origins do not apply to a dt that is not split')
+	t.deepEqual(get({ dtLst: [dtsnvindel, dtcnv] }), [3], 'a groupset of several dts: the sample types of every dt')
+	t.equal(get({ dtLst: [dtfusionrna, dtcnv] }), undefined, 'none when the dts share no sample type')
+	t.equal(get({ dtLst: [dtcnv, 99] }), undefined, 'none when a dt declares no sample types')
+	t.equal(get({ dtLst: [99] }), undefined, 'none for a dt that declares no sample types')
 	t.throws(() => get({ dtLst: [dtsnvindel], origins: ['x'] }), /unknown origin 'x'/, 'throws for an unknown origin')
+	t.end()
+})
+
+tape('getCustomGsSampleTypes()', t => {
+	const termdbConfig = getSampleTypeConfig()
+	const get = (...tvsLst: { dt: number; origins?: string[] }[]) =>
+		getCustomGsSampleTypes(getSampleTypeCustomset(...tvsLst), termdbConfig)
+
+	t.deepEqual(get({ dt: dtcnv }), [3, 5], 'groups of one dt: the sample types that the dt has samples for')
+	t.deepEqual(
+		get({ dt: dtfusionrna }, { dt: dtcnv }),
+		[2, 3, 5],
+		'groups of different dts: the sample types of any dt, also those that the dts do not share'
+	)
+	t.deepEqual(get({ dt: dtsnvindel }), [2, 3, 4], 'an origin-split dt: the sample types of every origin')
+	t.deepEqual(
+		get({ dt: dtsnvindel, origins: ['germline'] }, { dt: dtcnv }),
+		[3, 4, 5],
+		'the sample types of the origins of each tvs'
+	)
+	t.deepEqual(
+		get({ dt: dtsnvindel, origins: ['somatic'] }, { dt: dtsnvindel, origins: ['germline'] }),
+		[2, 3, 4],
+		'the sample types of the origins of any tvs of a dt'
+	)
+	t.equal(get({ dt: dtcnv }, { dt: dtsnvindel, origins: ['somatic'] })?.join(), '2,3,5', 'lists them in order of id')
+	t.equal(getCustomGsSampleTypes({ groups: [] }, termdbConfig), undefined, 'none without a tvs')
+	t.throws(() => get({ dt: dtsnvindel, origins: ['x'] }), /unknown origin 'x'/, 'throws for an unknown origin')
 	t.end()
 })
 
@@ -190,5 +242,51 @@ tape('GvBase.fill(): sample types', async t => {
 	})
 	t.equal(noSampleTypes.term.sampleTypes, undefined, 'fills in no sample types without assay availability')
 	t.equal('sampleTypeLabel' in noSampleTypes.term, false, 'deletes the label of a term without sample types')
+	t.end()
+})
+
+tape('GvBase.fill(): sample types of a custom groupset', async t => {
+	const vocabApi: any = { termdbConfig: getSampleTypeConfig() }
+	const getTw = (term = {}): any => ({
+		term: { type: 'geneVariant', gene: 'TP53', ...term },
+		q: {
+			type: 'custom-groupset',
+			customset: getSampleTypeCustomset({ dt: dtsnvindel, origins: ['somatic'] }, { dt: dtcnv })
+		}
+	})
+
+	const tw = await GvBase.fill(getTw(), { vocabApi })
+	t.deepEqual(tw.term.sampleTypes, [2, 3, 5], 'fills in the sample types that any group has samples for')
+	t.equal(tw.term.sampleTypeLabel, '', 'uses an empty label for every one of them')
+
+	const subset = await GvBase.fill(getTw({ sampleTypes: [2, 5] }), { vocabApi })
+	t.deepEqual(subset.term.sampleTypes, [2, 5], 'keeps sample types that the dts of the groups do not share')
+	t.equal(subset.term.sampleTypeLabel, 'Diagnoses, PDXs', 'sets the label from the sample types of the term')
+	t.end()
+})
+
+tape('GvBase.fill(): sample types after a change of q', async t => {
+	const vocabApi: any = { termdbConfig: getSampleTypeConfig() }
+	const cnvQ = () => ({ type: 'custom-groupset', customset: getSampleTypeCustomset({ dt: dtcnv }) })
+	const fill = async (tw: any, q: any) => await GvBase.fill({ term: tw.term, q } as any, { vocabApi })
+
+	const unrestricted = { term: { type: 'geneVariant', gene: 'TP53' } }
+	let tw: any = await fill(unrestricted, { type: 'values' })
+	t.deepEqual(tw.term.sampleTypes, [2, 3, 4, 5], 'fills in the sample types of every dt')
+	tw = await fill(tw, cnvQ())
+	t.deepEqual(tw.term.sampleTypes, [3, 5], 'narrows them to those of a groupset')
+	t.equal(tw.term.sampleTypeLabel, '', 'keeps an empty label')
+	tw = await fill(tw, { type: 'values' })
+	t.deepEqual(tw.term.sampleTypes, [2, 3, 4, 5], 'widens them again without the groupset')
+	t.equal(tw.term.sampleTypeLabel, '', 'keeps an empty label')
+
+	const restricted = { term: { type: 'geneVariant', gene: 'TP53', sampleTypes: [2, 3] } }
+	tw = await fill(restricted, { type: 'values' })
+	t.equal(tw.term.sampleTypeLabel, 'Diagnoses, Relapses', 'names the sample types that a term states')
+	tw = await fill(tw, cnvQ())
+	t.deepEqual(tw.term.sampleTypes, [2, 3], 'keeps the sample types that a term states, with a groupset')
+	t.equal(tw.term.sampleTypeLabel, 'Diagnoses, Relapses', 'keeps their label')
+	tw = await fill(tw, { type: 'values' })
+	t.deepEqual(tw.term.sampleTypes, [2, 3], 'keeps them without the groupset')
 	t.end()
 })

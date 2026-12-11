@@ -161,7 +161,8 @@ export class TwRouter {
 	// in a url or a session may have neither, or a stale label
 	static mayFillSampleTypes(tw, termdbConfig?: any) {
 		if (!termdbConfig?.hasSampleAncestry) return
-		// GvBase.fill() fills these for a geneVariant term, once it has set the dts and origins that the tw reads
+		// the fill() of its q type fills these for a geneVariant term, once it has set the dts and origins that the
+		// tw reads, see mayFillSampleTypes() in ./geneVariant.ts
 		if (tw.term.type == tt.GENE_VARIANT) return
 		fillTermSampleTypes(tw.term, getTermDataSampleTypes(tw.term, termdbConfig), termdbConfig)
 	}

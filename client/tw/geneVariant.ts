@@ -176,52 +176,67 @@ export class GvBase extends TwBase {
 			3. The filled-in tw, when returned, must be **coerced** to the full GvTW* type, 
 			   in order to match the function signature's return type.
 		*/
-		let fullTw: GvTW
 		switch (tw.type) {
 			case 'GvValuesTW':
-				fullTw = await GvValues.fill(tw)
-				break
+				return await GvValues.fill(tw, opts)
 
 			case 'GvPredefinedGsTW':
-				fullTw = await GvPredefinedGS.fill(tw, opts)
-				break
+				return await GvPredefinedGS.fill(tw, opts)
 
 			case 'GvCustomGsTW':
-				fullTw = await GvCustomGS.fill(tw, opts)
-				break
+				return await GvCustomGS.fill(tw, opts)
 
 			default:
 				throw `tw.type='${tw.type}' is not supported by GvBase.fill()`
 		}
-		// after the fill() above, which sets the dts (q.dtLst) and origins (q.origins) that the tw reads
-		mayFillSampleTypes(fullTw, opts.vocabApi)
-		return fullTw
 	}
 }
 
-// For a dataset with sample ancestry, fills in the sample types of a term that states none, and sets the label
-// from the term's sample types, see fillTermSampleTypes()
-function mayFillSampleTypes(tw: GvTW, vocabApi: VocabApi) {
-	const termdbConfig = vocabApi.termdbConfig
+/* For a dataset with sample ancestry, fills in the sample types of a term that states none, and sets the label
+from the term's sample types, see fillTermSampleTypes(). Called at the end of each fill() below, with a function
+for the sample types that have samples for the data that its q type reads, which differ by q type */
+function mayFillSampleTypes(
+	term: any,
+	vocabApi: VocabApi | undefined,
+	getQuerySampleTypes: (termdbConfig: any) => number[] | undefined
+) {
+	const termdbConfig = vocabApi?.termdbConfig
 	if (!termdbConfig?.hasSampleAncestry) return
-	fillTermSampleTypes(tw.term, getQuerySampleTypes(tw, termdbConfig), termdbConfig)
+	fillTermSampleTypes(term, getQuerySampleTypes(termdbConfig), termdbConfig)
 }
 
-/* The sample types that have samples for the dts and origins that a filled tw reads, undefined for none. Follows
-getQuerySampleTypes() in client/termdb/handlers/geneVariant.ts, which gets them for the mutation type and origins
-that the gene search selects:
-- a groupset of one dt: the sample types of the dt, for the origins of the tw
-- a groupset of several dts: the sample types that every one of them has
-- no groupset: every dt of the term is read, so the sample types of any of them */
-export function getQuerySampleTypes(tw: GvTW, termdbConfig: any): number[] | undefined {
-	const q: any = tw.q
-	const hasGroupset = q.dtLst?.length > 0
-	const dts: number[] = hasGroupset ? q.dtLst : tw.term.childTerms!.map((t: any) => t.dt)
-	const sampleTypeSets = dts.map(dt => getDtSampleTypes(dt, termdbConfig, dts.length == 1 ? q.origins : undefined))
-	const sampleTypes = [...new Set(sampleTypeSets.flatMap(dtSampleTypes => [...(dtSampleTypes || [])]))]
-		.filter(sampleType => !hasGroupset || sampleTypeSets.every(dtSampleTypes => dtSampleTypes?.has(sampleType)))
-		.sort((a, b) => a - b)
-	return sampleTypes.length ? sampleTypes : undefined
+/* The sample types of a term without a groupset, undefined for none: every dt of the term is read, for every
+origin, so the sample types that any of them has */
+export function getValuesSampleTypes(term: any, termdbConfig: any): number[] | undefined {
+	return listSampleTypes(term.childTerms.flatMap((t: any) => [...(getDtSampleTypes(t.dt, termdbConfig) || [])]))
+}
+
+/* The sample types of a predefined groupset, undefined for none. A sample is grouped by every dt of the groupset,
+so the sample types that every one of them has, for the origins of the q. As getQuerySampleTypes() in
+client/termdb/handlers/geneVariant.ts, for the mutation type and origins that the gene search selects */
+export function getPredefinedGsSampleTypes(q: any, termdbConfig: any): number[] | undefined {
+	// a seed that names no origin is every origin, see resolveDtOrigins() in shared/utils/src/terms.ts
+	const origins = q.origins?.length ? q.origins : undefined
+	const [first, ...rest] = q.dtLst.map((dt: number) => getDtSampleTypes(dt, termdbConfig, origins))
+	return listSampleTypes([...(first || [])].filter(t => rest.every(dtSampleTypes => dtSampleTypes?.has(t))))
+}
+
+/* The sample types of a custom groupset, undefined for none. A sample is in the first group that it matches (see
+mayGetGeneVariantData() in server/src/mds3.init.js), and a group need not filter by every dt of the groupset, so
+the sample types that any tvs has, each for its own origins */
+export function getCustomGsSampleTypes(customset: any, termdbConfig: any): number[] | undefined {
+	const sampleTypes: number[] = []
+	walkTvs(customset, (tvs: any) => {
+		const origins = tvs.origins?.length ? tvs.origins : undefined
+		sampleTypes.push(...(getDtSampleTypes(tvs.term.dt, termdbConfig, origins) || []))
+	})
+	return listSampleTypes(sampleTypes)
+}
+
+// each of the sample types once, in order of id. undefined for none
+function listSampleTypes(sampleTypes: number[]): number[] | undefined {
+	if (!sampleTypes.length) return
+	return [...new Set(sampleTypes)].sort((a, b) => a - b)
 }
 
 /* sample types that have samples for one dt. they may be declared directly on the dt,
@@ -268,7 +283,7 @@ export class GvValues extends GvBase {
 	}
 
 	// See the relevant comments in the GvBase.fill() function above
-	static async fill(tw: RawGvValuesTW): Promise<GvValuesTW> {
+	static async fill(tw: RawGvValuesTW, opts: TwOpts = {}): Promise<GvValuesTW> {
 		if (!tw.type) tw.type = 'GvValuesTW'
 		else if (tw.type != 'GvValuesTW') throw `expecting tw.type='GvValuesTW', got '${tw.type}'`
 		if (tw.term.type != 'geneVariant') throw `expecting tw.term.type='geneVariant', got '${tw.term.type}'`
@@ -297,6 +312,7 @@ export class GvValues extends GvBase {
 		// a bad filter fails here rather than quietly showing the wrong variants
 		validateVariantFilter((q as any).variantFilter, term)
 		set_hiddenvalues(q, term)
+		mayFillSampleTypes(term, opts.vocabApi, termdbConfig => getValuesSampleTypes(term, termdbConfig))
 		return tw as GvValuesTW
 	}
 }
@@ -385,6 +401,8 @@ export class GvPredefinedGS extends GvBase {
 		const byOrigin = opts.vocabApi.termdbConfig.assayAvailability?.byDt?.[groupset.dt as number]?.byOrigin
 		q.originLabel = getOriginLabel(q.origins, byOrigin)
 		set_hiddenvalues(q, term)
+		// after q.dtLst is derived and q.origins is validated above
+		mayFillSampleTypes(term, opts.vocabApi, termdbConfig => getPredefinedGsSampleTypes(q, termdbConfig))
 		return tw as GvPredefinedGsTW
 	}
 
@@ -456,6 +474,8 @@ export class GvCustomGS extends GvBase {
 		selected index, and GvValues.fill() deletes it outright */
 		q.dtLst = getDtsFromGroups(q.customset.groups)
 		set_hiddenvalues(q, term)
+		// after the dt term and the origins of every tvs are validated above
+		mayFillSampleTypes(term, opts.vocabApi, termdbConfig => getCustomGsSampleTypes(q.customset, termdbConfig))
 		return tw as GvCustomGsTW
 	}
 
