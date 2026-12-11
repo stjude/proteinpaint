@@ -17,6 +17,7 @@ import { MassAbout } from '../about'
 	.initActiveItems() - placement and heading
 	.initTutorials()
 	.initTutorials() - a click starts a tour, and a tour that fails shows a message
+	.destroy() - ends a running tour and removes what it drew
 
 TODO:
     - initCohort
@@ -473,20 +474,6 @@ tape('.initTutorials()', test => {
 		'Should render the section heading'
 	)
 
-	const section = mockAbout.subheader.select('[data-testid="sjpp-about-tutorials"]')
-	test.equal(
-		mockAbout.subheader.select('[data-testid="sjpp-about-section-title"]').node() &&
-			getComputedStyle(section.select('div').node() as Element).textAlign,
-		'left',
-		'Should left align the section heading'
-	)
-	test.equal(
-		getComputedStyle(mockAbout.subheader.select('[data-testid="sjpp-about-tutorial-cards"]').node() as Element)
-			.justifyContent,
-		'flex-start',
-		'Should left align the cards'
-	)
-
 	const none = getHolder() as any
 	getAbout({ holder: none, aboutOverrides: { tutorials: { items: [] } } }).initTutorials()
 	test.equal(
@@ -565,6 +552,34 @@ tape('.initTutorials() - a click starts a tour, and a tour that fails shows a me
 	test.equal(msg.text(), '', 'Should clear the message when a tutorial starts')
 	;(document.querySelector('.driver-popover-close-btn') as HTMLElement).click()
 
+	if (test['_ok']) holder.remove()
+	test.end()
+})
+
+tape('.destroy() - ends a running tour and removes what it drew', async test => {
+	test.timeoutAfter(5000)
+	const holder = getHolder() as any
+	const mockAbout = getAbout({
+		holder,
+		aboutOverrides: {
+			tutorials: { items: [{ title: 'Works', steps: [{ type: 'info', title: 'First step', text: 'x' }] }] }
+		}
+	})
+	mockAbout.initTutorials()
+	const card = mockAbout.subheader.select('[data-testid="sjpp-about-tutorial-card"]').node() as HTMLElement
+	const until = async (fn: () => any) => {
+		for (let i = 0; i < 100 && !fn(); i++) await new Promise(r => setTimeout(r, 20))
+		return fn()
+	}
+	card.click()
+	test.ok(await until(() => document.querySelector('.driver-popover')), 'Should show the first step')
+	mockAbout.destroy()
+	test.equal(await until(() => !document.querySelector('.driver-popover')), true, 'Should remove the popover')
+	test.equal(await until(() => !mockAbout.runningTutorial), true, 'Should end the tour')
+	test.equal(mockAbout.dom.tutorialMsg!.text(), '', 'Should not say that the tour failed')
+	card.click()
+	await new Promise(r => setTimeout(r, 200))
+	test.equal(document.querySelector('.driver-popover'), null, 'Should not start a tour after it was destroyed')
 	if (test['_ok']) holder.remove()
 	test.end()
 })

@@ -70,6 +70,8 @@ export class MassAbout {
 	sunburst?: Promise<any>
 	/** true while a tutorial runs, so that a second one does not start over it */
 	runningTutorial = false
+	/** aborted by destroy(), so that a running tour ends and removes what it drew */
+	tutorialAbort = new AbortController()
 
 	constructor(opts: MassAboutOpts) {
 		this.opts = opts
@@ -381,6 +383,7 @@ export class MassAbout {
 	}
 
 	destroy() {
+		this.tutorialAbort.abort()
 		void this.sunburst?.then(sunburst => sunburst?.chart.destroy())
 	}
 
@@ -520,13 +523,13 @@ export class MassAbout {
 
 	// starts a tour, one at a time. the code of the tour, and of the library that draws it, loads on the first start
 	launchTutorial = async (tutorial: TutorialEntry) => {
-		if (this.runningTutorial) return
+		if (this.runningTutorial || this.tutorialAbort.signal.aborted) return
 		this.runningTutorial = true
 		const msg = this.dom.tutorialMsg!
 		msg.selectAll('*').remove()
 		try {
 			const { runTutorial } = await import('./tutorial/runTutorial.ts')
-			const result = await runTutorial(tutorial, { app: this.app })
+			const result = await runTutorial(tutorial, { app: this.app, signal: this.tutorialAbort.signal })
 			if (result.status == 'error') {
 				sayerror(msg, `The tutorial stopped at step ${result.stepIndex + 1}: ${result.message}`)
 			}
