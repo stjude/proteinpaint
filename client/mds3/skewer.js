@@ -167,7 +167,7 @@ export function may_render_skewer(data, tk, block) {
 				fold.push(d)
 			}
 		}
-		fold_glyph(fold, tk)
+		fold_glyph(fold, tk, block)
 		unfold_glyph(unfold, tk, block)
 		mayHighlightDiskBySsmid(tk)
 	} else {

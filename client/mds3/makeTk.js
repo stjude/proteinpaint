@@ -315,10 +315,6 @@ function loadTk_finish_closure(tk, block) {
 		// tk.legend{} is missing if tk is not initiated (wrong ds name)
 		tk.legend?.headTd.text((tk.sampleName || tk.name) + (tk.filterObj ? ' - ' + getFilterName(tk.filterObj) : ''))
 
-		if (tk.cnv) {
-			tk.cnv.g.transition().attr('transform', `translate(0,${tk.subtk2height.skewer})`)
-		}
-
 		if (data) {
 			// centralized place on indicating if tk has error or simply no data
 			// only do this when server return data is present. data may not be supplied e.g when switching skewer mode
@@ -348,14 +344,7 @@ function loadTk_finish_closure(tk, block) {
 			}
 		}
 
-		// derive tk height
-		tk.height_main =
-			Math.max(
-				tk.subtk2height.leftlabels, // won't be added if tk crashed
-				tk.subtk2height.skewer + tk.subtk2height.cnv
-			) +
-			tk.toppad +
-			tk.bottompad
+		setTkHeight(tk)
 
 		if (data) {
 			/*if (data.error) throw data.error // TODO: may need to handle data.error, can be propagated here? 
@@ -374,6 +363,22 @@ function loadTk_finish_closure(tk, block) {
 
 		tk.callbackOnRender?.(tk, block) // run if present
 	}
+}
+
+/* derive tk height from the subtrack heights, and place cnv under skewer
+call when a subtrack height changes, then call block.block_setheight()
+*/
+export function setTkHeight(tk) {
+	if (tk.cnv) {
+		tk.cnv.g.transition().attr('transform', `translate(0,${tk.subtk2height.skewer})`)
+	}
+	tk.height_main =
+		Math.max(
+			tk.subtk2height.leftlabels, // won't be added if tk crashed
+			tk.subtk2height.skewer + tk.subtk2height.cnv
+		) +
+		tk.toppad +
+		tk.bottompad
 }
 
 function parseUrl(tk) {

@@ -14,6 +14,7 @@ import {
 	testIdPrefix
 } from './skewer.render.shapes.ts'
 import { shapes } from '#dom/shapes'
+import { setTkHeight } from './makeTk'
 
 /*
 ********************** EXPORTED
@@ -25,7 +26,8 @@ skewer_sety
 mayHighlightDiskBySsmid
 ********************** INTERNAL
 skewer_setstem
-settle_glyph
+setStem3
+updateStem3
 unfold_update
 horiplace
 horiplace0
@@ -36,6 +38,8 @@ const modeshow = 1
 const middlealignshift = 0.3
 const disclabelspacing = 1 // px spacing between disc and label
 const textlensf = 0.6 // to replace n.getBBox().width for detecting filling font size which breaks in chrome
+const minStem3 = 10 // px length of stem3 when no skewer is folded
+const stem3pad = 2 // px spacing between the tallest folded skewer and the expanded skewers
 
 /*
 sets tk.skewer.maxheight
@@ -244,7 +248,7 @@ export function skewer_make(tk, block) {
 			event.stopPropagation()
 		})
 		.on('click', (event, d) => {
-			fold_glyph([d.aa], tk)
+			fold_glyph([d.aa], tk, block)
 			unfold_update(tk, block)
 		})
 		.on('mouseover', (event, d) => {
@@ -357,16 +361,15 @@ export function skewer_make(tk, block) {
 			.domain([0, 1, ss.data.length])
 			.range([0, dotwidth, dotwidth * 3])(lapcount)
 	}
-	// stem3
+	// stem length of a folded skewer is between hbaseline and maxfoldyoffset. to set the latter, get max group size
 	const hbaseline = dotwidth * 0.7
-	// to set stem3, get max group size
 	let maxm = 0
 	for (const d of ss.data) {
 		for (const g of d.groups) {
 			maxm = Math.max(maxm, g.occurrence)
 		}
 	}
-	ss.stem3 = Math.max(2, hbaseline + dotwidth * Math.min(5, maxm))
+	const maxfoldyoffset = hbaseline + dotwidth * Math.min(5, maxm) - globalmaxradius
 
 	let foldedKick
 	// invisible kicking skewer cover when folded
@@ -485,11 +488,11 @@ export function skewer_make(tk, block) {
 	for (const d of ss.data) {
 		mm = Math.max(mm, d.occurrence)
 	}
-	const sf_foldyoff = scaleLinear()
-		.domain([1, mm])
-		.range([hbaseline, ss.stem3 - globalmaxradius])
+	const sf_foldyoff = scaleLinear().domain([1, mm]).range([hbaseline, maxfoldyoffset])
+	for (const d of ss.data) d.foldyoffset = sf_foldyoff(d.occurrence)
+	// stem3 is set by the folded skewers, thus after foldyoffset
+	setStem3(tk, block)
 	ss.selection.attr('transform', d => {
-		d.foldyoffset = sf_foldyoff(d.occurrence)
 		d.y = skewer_sety(d, tk)
 		return 'translate(' + d.x + ',' + d.y + ')'
 	})
@@ -579,6 +582,45 @@ function skewer_setstem(d, tk) {
 	return 'M0,0v-' + tk.skewer.stem1 + 'l' + (d.x0 - d.x) + ',-' + tk.skewer.stem2 + 'v-' + tk.skewer.stem3
 }
 
+/*
+stem3 is the vertical section of the stem of an expanded skewer, next to the baseline
+it lifts the expanded skewers above the folded ones, thus is as long as the tallest folded skewer in view
+*/
+function setStem3(tk, block) {
+	let h = 0
+	for (const d of tk.skewer.data) {
+		if (d.showmode != modefold) continue
+		if (d.x0 + d.maxradius < 0 || d.x0 - d.maxradius > block.width) continue // out of view
+		h = Math.max(h, d.foldyoffset + d.maxradius * 2)
+	}
+	tk.skewer.stem3 = h ? h + stem3pad : minStem3
+}
+
+/*
+call after changing showmode of any skewer
+when stem3 changes, all skewers are moved and the tk height is updated
+*/
+function updateStem3(tk, block) {
+	const ss = tk.skewer
+	const stem3 = ss.stem3
+	setStem3(tk, block)
+	if (ss.stem3 == stem3) return
+	for (const d of ss.data) d.y = skewer_sety(d, tk)
+	const dur = 1000
+	ss.selection
+		.transition()
+		.duration(dur)
+		.attr('transform', d => 'translate(' + d.x + ',' + d.y + ')')
+	ss.selection
+		.selectAll('.sja_aa_stem')
+		.transition()
+		.duration(dur)
+		.attr('d', d => skewer_setstem(d, tk))
+	tk.subtk2height.skewer = ss.maxheight + ss.stem1 + ss.stem2 + ss.stem3
+	setTkHeight(tk)
+	block.block_setheight()
+}
+
 export function settle_glyph(tk, block) {
 	if (tk.skewer.data.length == 0) return
 	const x1 = 0
@@ -600,7 +642,7 @@ export function settle_glyph(tk, block) {
 	}
 
 	// reset those beyond view range
-	fold_glyph(beyondviewitems, tk)
+	fold_glyph(beyondviewitems, tk, block)
 	// TODO may move d.x to +/-1000 out of sight
 
 	let expandlst = []
@@ -644,7 +686,7 @@ export function settle_glyph(tk, block) {
 			}
 		}
 	}
-	fold_glyph(foldlst, tk)
+	fold_glyph(foldlst, tk, block)
 	unfold_glyph(expandlst, tk, block)
 }
 
@@ -659,9 +701,11 @@ export function unfold_glyph(newlst, tk, block) {
 		} else {
 			d.showmode = modeshow
 			folded.add(d.x0)
-			d.y = skewer_sety(d, tk)
 		}
 	}
+	// do this before the transitions below, which replace those from updateStem3 on the same skewers
+	updateStem3(tk, block)
+	for (const d of newlst) d.y = skewer_sety(d, tk)
 
 	if (expanded.size) {
 		/* issue
@@ -910,7 +954,7 @@ function horiplace0(items, allwidth) {
 	}
 }
 
-export function fold_glyph(lst, tk) {
+export function fold_glyph(lst, tk, block) {
 	if (lst.length == 0) return
 	const dur = 1000
 	// total number of discs, determines if disc details are visible prior to folding
@@ -919,8 +963,10 @@ export function fold_glyph(lst, tk) {
 		d.x = d.x0
 		hash.add(d.x0)
 		d.showmode = modefold
-		d.y = skewer_sety(d, tk)
 	}
+	// do this before the transitions below, which replace those from updateStem3 on the same skewers
+	updateStem3(tk, block)
+	for (const d of lst) d.y = skewer_sety(d, tk)
 	const set = tk.skewer.selection.filter(d => hash.has(d.x0))
 	set.attr('extended', modefold)
 	set.selectAll('.sja_aa_discg').attr('extended', modefold)
