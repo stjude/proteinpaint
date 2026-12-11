@@ -103,17 +103,43 @@ async function readSampleFile(file: string): Promise<string | undefined> {
 	}
 }
 
+/** the value of the #format= line of a file, and the columns of its rows; a file may have more columns */
+const fileFormat = 'sampleSpliceEvents/1'
+const fileColumns = [
+	'gene',
+	'priority',
+	'type',
+	'chr',
+	'start',
+	'stop',
+	'strand',
+	'isoform',
+	'defaultIsoform',
+	'skippedExons',
+	'siteDistance',
+	'siteIn',
+	'inFrame',
+	'annotated',
+	'reads',
+	'pct',
+	'cohortCount',
+	'variant',
+	'variantClass',
+	'variantPos',
+	'variantDistance'
+]
 /** the integer criteria of the #key=value lines of a file */
 const criteriaNumbers = ['minReads', 'minPct', 'maxCohortCount', 'cohortSize', 'variantWindow'] as const
 const eventTypes = new Set(['exonskip', 'a5ss', 'a3ss'])
 
-/* the events and criteria of the text of a sample's file. Throws on a row that is not an event, with its line number:
-a file is made by a script, so a bad row is of a file of another format or a broken one, which should not be shown
-in part */
+/* the events and criteria of the text of a sample's file. Throws on a file that is not of the format, without a
+column, or with a row that is not an event, with the line number: a file is made by a script, so such a file is of
+another format or a broken one, which should not be shown in part, or as a sample without events */
 export function parseSampleEvents(text: string): { events: SampleSpliceEvent[]; criteria: SampleSpliceEventCriteria } {
 	const criteria: SampleSpliceEventCriteria = {}
 	const events: SampleSpliceEvent[] = []
 	let header: string[] | undefined
+	let format: string | undefined
 	const lines = text.split('\n')
 	for (const [i, line] of lines.entries()) {
 		if (!line) continue
@@ -128,11 +154,16 @@ export function parseSampleEvents(text: string): { events: SampleSpliceEvent[]; 
 				criteria[key] = n
 			} else if (key == 'priorityGenes') {
 				criteria.priorityGenes = value
+			} else if (key == 'format') {
+				format = value
 			}
 			continue
 		}
 		const fields = line.split('\t')
 		if (!header) {
+			if (format != fileFormat) throw `line ${i + 1}: not a file of format ${fileFormat}`
+			const missing = fileColumns.filter(c => !fields.includes(c))
+			if (missing.length) throw `line ${i + 1}: header without column ${missing.join(', ')}`
 			header = fields
 			continue
 		}
@@ -156,15 +187,15 @@ function toEvent(row: { [column: string]: string }): SampleSpliceEvent {
 	if (!row.isoform) throw 'isoform missing'
 	const event: SampleSpliceEvent = {
 		gene: row.gene,
-		priority: row.priority == '1',
+		priority: toFlag(row, 'priority'),
 		type: row.type as SampleSpliceEvent['type'],
 		chr: row.chr,
 		start: toInteger(row, 'start'),
 		stop: toInteger(row, 'stop'),
 		strand: row.strand || '',
 		isoform: row.isoform,
-		defaultIsoform: row.defaultIsoform == '1',
-		annotated: row.annotated == '1',
+		defaultIsoform: toFlag(row, 'defaultIsoform'),
+		annotated: toFlag(row, 'annotated'),
 		reads: toInteger(row, 'reads'),
 		pct: toNumber(row, 'pct'),
 		cohortCount: toInteger(row, 'cohortCount')
@@ -174,8 +205,11 @@ function toEvent(row: { [column: string]: string }): SampleSpliceEvent {
 		if (!event.skippedExons.every(n => Number.isInteger(n) && n > 0)) throw 'skippedExons is not a list of exon numbers'
 	}
 	if (row.siteDistance) event.siteDistance = toInteger(row, 'siteDistance')
-	if (row.siteIn == 'exon' || row.siteIn == 'intron') event.siteIn = row.siteIn
-	if (row.inFrame == '1' || row.inFrame == '0') event.inFrame = row.inFrame == '1'
+	if (row.siteIn) {
+		if (row.siteIn != 'exon' && row.siteIn != 'intron') throw 'siteIn is not exon or intron'
+		event.siteIn = row.siteIn
+	}
+	if (row.inFrame) event.inFrame = toFlag(row, 'inFrame')
 	if (row.variant) {
 		event.variant = {
 			name: row.variant,
@@ -185,6 +219,11 @@ function toEvent(row: { [column: string]: string }): SampleSpliceEvent {
 		if (row.variantClass) event.variant.class = row.variantClass
 	}
 	return event
+}
+
+function toFlag(row: { [column: string]: string }, column: string): boolean {
+	if (row[column] != '1' && row[column] != '0') throw `${column} is not 1 or 0`
+	return row[column] == '1'
 }
 
 function toNumber(row: { [column: string]: string }, column: string): number {

@@ -356,7 +356,8 @@ class SampleView extends PlotBase implements RxComponent {
 			config: this.config,
 			onDestroy: fn => destroy.push(fn),
 			filter: this.state.termfilter.filter,
-			mountChildPlot: (holder, key, config) => this.mountChildPlot(holder, key, config)
+			mountChildPlot: (holder, key, config) => this.mountChildPlot(holder, key, config),
+			unmountChildPlots: (keyPrefix, exceptKey) => this.unmountChildPlots(keyPrefix, exceptKey)
 		}
 		const drawing: Drawing = { ctx, destroy, data: tool.load(samples, ctx), faces: new Map() }
 		this.drawings.set(key, drawing)
@@ -446,6 +447,32 @@ class SampleView extends PlotBase implements RxComponent {
 		await child.mounting
 		// collapsed while mounting
 		this.parkDetachedChildren()
+	}
+
+	/** Remove the child plots whose key starts with keyPrefix, but that of exceptKey: their components, holders
+	 * and configs in the store. For child plots of which one is shown at a time and that are not shown again, e.g.
+	 * the junction browser of each splice event of a sample: else each one shown stays alive and in the state,
+	 * and so in a saved session, until sample view is closed. Also removes the configs of such child plots that
+	 * are not mounted, as those of a recovered session */
+	async unmountChildPlots(keyPrefix: string, exceptKey?: string) {
+		const matches = (key: string) => key.startsWith(keyPrefix) && key !== exceptKey
+		for (const [key, child] of [...this.childPlots]) {
+			if (!matches(key)) continue
+			this.childPlots.delete(key)
+			// a mount in progress ends first, so that what it makes is removed too
+			await child.mounting?.catch(() => {})
+			for (const k of [key, key + ':filter']) {
+				const component: any = this.components[k] || child.parked?.[k]
+				delete this.components[k]
+				component?.destroy?.()
+			}
+			child.div.remove()
+		}
+		// after their components are destroyed, which then are not updated for a config that is gone
+		for (const p of this.getChildConfigs()) {
+			if (typeof p.childKey == 'string' && matches(p.childKey))
+				await this.app.dispatch({ type: 'plot_delete', id: p.id, parentId: this.id })
+		}
 	}
 
 	/** park the components of the child plots out of the page, see childPlots */

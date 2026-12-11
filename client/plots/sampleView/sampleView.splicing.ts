@@ -30,6 +30,8 @@ const ERROR_COLOR = '#b91c1c'
 /** least bp shown on each side of the junction of an event, and the fraction of its length when that is more */
 const LOCUS_PAD = 200
 const LOCUS_PAD_FRACTION = 0.3
+/** most bp of a region that the junction track shows: maxJunctionRegion of server/src/j2/validate.ts */
+const LOCUS_MAX = 2_000_000
 
 /** the events of a sample; without events[] for a sample that has no file */
 export async function fetchSampleEvents(sample: Sample, ctx: ToolContext): Promise<SplicingData> {
@@ -48,7 +50,8 @@ export function getEventChange(e: SampleSpliceEvent): string {
 	}
 	const site = e.type == 'a5ss' ? "alt. 5' site" : "alt. 3' site"
 	if (e.siteDistance == undefined) return site
-	return `${site} ${e.siteDistance.toLocaleString()} bp into ${e.siteIn || 'intron'}`
+	// where the site is, only when the file tells
+	return `${site} ${e.siteDistance.toLocaleString()} bp ${e.siteIn ? `into ${e.siteIn}` : 'away'}`
 }
 
 /** exon numbers with runs joined, e.g. 5-7, 9 */
@@ -70,10 +73,17 @@ export function getEventEffect(e: SampleSpliceEvent): string {
 	return e.inFrame ? 'In frame' : 'Frameshift'
 }
 
-/** the region to show an event in: its junction, with room for the exons at its ends */
-export function getEventLocus(e: SampleSpliceEvent): Locus {
-	const pad = Math.max(LOCUS_PAD, Math.round((e.stop - e.start) * LOCUS_PAD_FRACTION))
-	return { chr: e.chr, start: Math.max(0, e.start - pad), stop: e.stop + pad }
+/** The region to show an event in: its junction, with room for the exons at its ends. The room is less for a
+ * junction so long that the region would be more than the junction track shows, and the region ends at the ends of
+ * the chromosome, of chrLength bp when given: the browser does not open at a region beyond them */
+export function getEventLocus(e: SampleSpliceEvent, chrLength?: number): Locus {
+	const length = e.stop - e.start
+	const pad = Math.max(
+		0,
+		Math.min(Math.max(LOCUS_PAD, Math.round(length * LOCUS_PAD_FRACTION)), Math.floor((LOCUS_MAX - length) / 2))
+	)
+	const stop = e.stop + pad
+	return { chr: e.chr, start: Math.max(0, e.start - pad), stop: chrLength ? Math.min(stop, chrLength) : stop }
 }
 
 /** how the events were chosen, e.g. "At least 5 reads and 10% of the event in the sample; in at most 46 of 922 samples" */
@@ -276,24 +286,31 @@ export function renderSplicingEvents(
 	const browser = div.append('div').attr('data-testid', 'sjpp-sampleview-splicing-browser').style('margin-top', '10px')
 	const title = browser.append('div').style('font-weight', 600).style('margin-bottom', '4px')
 	const browserHolder = browser.append('div')
-	// the latest show() call: an earlier one that fails later does not report in the place of the event shown since
+	/* shown: the latest show() call. showing: the showEvent() calls so far, which run one after another, as a call
+	may remove the track of the call before (see the RNA splicing tile). A call that is no longer the latest when
+	its turn comes is skipped, and one that fails later does not report in the place of the event shown since */
 	let shown = 0
-	const show = async (i: number) => {
+	let showing: Promise<void> = Promise.resolve()
+	const show = (i: number) => {
 		const call = ++shown
 		const e = events[i]
 		title.text(`${e.gene} ${getEventChange(e)}`)
-		// the track of the row before is taken out of the page, and is kept by sample view to be shown again
+		// the track of the row before is taken out of the page
 		for (const child of [...browserHolder.node().children]) child.remove()
-		try {
-			await showEvent(browserHolder, e)
-		} catch (err: any) {
+		showing = showing.then(async () => {
 			if (call != shown) return
-			browserHolder
-				.append('div')
-				.attr('data-testid', 'sjpp-sampleview-splicing-error')
-				.style('color', ERROR_COLOR)
-				.text(`Error: ${err?.message || err}`)
-		}
+			try {
+				await showEvent(browserHolder, e)
+			} catch (err: any) {
+				if (call != shown) return
+				browserHolder
+					.append('div')
+					.attr('data-testid', 'sjpp-sampleview-splicing-error')
+					.style('color', ERROR_COLOR)
+					.text(`Error: ${err?.message || err}`)
+			}
+		})
+		return showing
 	}
 	const tableDiv = div.insert('div', () => browser.node())
 	/* the row of the shown event, and its background before it was highlighted (that of a striped row). The table

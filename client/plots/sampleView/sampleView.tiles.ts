@@ -54,6 +54,9 @@ export type ToolContext = {
 	/** mounts a child plot of sample view (created on first use, then kept alive) into holder; `key`
 	 * identifies the child among those of sample view */
 	mountChildPlot: (holder: any, key: string, config: any) => Promise<void>
+	/** removes the child plots of sample view whose key starts with keyPrefix, but that of exceptKey: for child
+	 * plots of which one is shown at a time, so that those shown before are not kept alive and in the state */
+	unmountChildPlots: (keyPrefix: string, exceptKey?: string) => Promise<void>
 }
 
 type ToolBase = {
@@ -358,10 +361,13 @@ function getSplicingTool(): SampleTool<SplicingData> {
 				if (data.events) renderNoSplicingEvents(holder, data)
 				return ctx.mountChildPlot(holder, 'rnaSplicing:' + sample.sampleName, getSplicingGbConfig(sample))
 			}
-			// and each event of the sample its own, at the event, as the browser of a child plot is not moved from here
-			return renderSplicingEvents(holder, data, (browserHolder, event) => {
-				const locus = getEventLocus(event)
-				const key = `rnaSplicing:${sample.sampleName}:${locus.chr}:${locus.start}-${locus.stop}`
+			/* and each event of the sample its own, at the event, as the browser of a child plot is not moved from
+			here. Only that of the shown event is kept: the one of the event shown before is removed first */
+			const eventKeyPrefix = `rnaSplicing:${sample.sampleName}:`
+			return renderSplicingEvents(holder, data, async (browserHolder, event) => {
+				const locus = getEventLocus(event, ctx.genome?.chrlookup?.[event.chr.toUpperCase()]?.len)
+				const key = `${eventKeyPrefix}${locus.chr}:${locus.start}-${locus.stop}`
+				await ctx.unmountChildPlots(eventKeyPrefix, key)
 				return ctx.mountChildPlot(browserHolder, key, getSplicingGbConfig(sample, locus))
 			})
 		}

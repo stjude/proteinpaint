@@ -23,6 +23,7 @@ Tests:
 	renderSplicingFace(): a sample without events, and a sample without a file
 	renderSplicingEvents(): the table of the events, with the columns that the events have
 	renderSplicingEvents(): the junction track of the first event, then of the row clicked
+	renderSplicingEvents(): the tracks of clicked rows are shown one after another
 	renderSplicingEvents(): a junction track that fails to show is reported in its place
 	renderNoSplicingEvents(): what was looked for
 	the RNA splicing tile: a sample with events expands to its events and a browser at the event
@@ -86,6 +87,11 @@ const tp53 = event({
 	inFrame: undefined
 })
 
+/** after the pending promise callbacks, e.g. those that show the track of a clicked row */
+function tick() {
+	return new Promise(resolve => setTimeout(resolve, 0))
+}
+
 function getHolder() {
 	return select(document.body).append('div').style('width', '900px')
 }
@@ -105,6 +111,11 @@ tape('getEventChange(): exon skipping by exon numbers, alternative splice sites 
 		getEventChange(event({ type: 'a3ss', siteDistance: 12, siteIn: 'exon' })),
 		"alt. 3' site 12 bp into exon",
 		"Should describe an alternative 3' site in the exon."
+	)
+	test.equal(
+		getEventChange(event({ type: 'a3ss', siteDistance: 12, siteIn: undefined })),
+		"alt. 3' site 12 bp away",
+		'Should not say where the site is when the file does not tell.'
 	)
 	test.equal(
 		getEventChange(event({ type: 'a3ss', siteDistance: undefined })),
@@ -127,6 +138,21 @@ tape('getEventEffect() and getEventLocus()', function (test) {
 		getEventLocus(event({ start: 100, stop: 300 })),
 		{ chr: 'chr13', start: 0, stop: 500 },
 		'Should pad a short junction by a least distance, and not start before the chromosome.'
+	)
+	test.deepEqual(
+		getEventLocus(event({ start: 85624, stop: 194135 }), 209709),
+		{ chr: 'chr13', start: 85624 - 32553, stop: 209709 },
+		'Should end at the end of a chromosome of a given length.'
+	)
+	test.deepEqual(
+		getEventLocus(event({ start: 1000000, stop: 2500000 })),
+		{ chr: 'chr13', start: 750000, stop: 2750000 },
+		'Should pad a long junction by less, to the most bp that the junction track shows.'
+	)
+	test.deepEqual(
+		getEventLocus(event({ start: 1000000, stop: 3500000 })),
+		{ chr: 'chr13', start: 1000000, stop: 3500000 },
+		'Should not pad a junction of more bp than that.'
 	)
 	test.end()
 })
@@ -326,6 +352,7 @@ tape('renderSplicingEvents(): the junction track of the first event, then of the
 	const trs = table.selectAll('tbody tr').nodes()
 	test.equal(trs[0].style.backgroundColor, 'rgb(254, 243, 199)', 'Should highlight the row of the first event.')
 	trs[1].click()
+	await tick()
 	test.deepEqual(
 		shown.map(s => s.event.gene),
 		['RB1', 'NSD2'],
@@ -342,6 +369,43 @@ tape('renderSplicingEvents(): the junction track of the first event, then of the
 	trs[2].click()
 	test.equal(trs[2].style.backgroundColor, 'rgb(254, 243, 199)', 'Should highlight the row clicked next.')
 	test.equal(trs[1].style.backgroundColor, 'rgb(245, 245, 245)', 'Should give a striped row its stripe back.')
+	if (test['_ok']) holder.remove()
+	test.end()
+})
+
+tape('renderSplicingEvents(): the tracks of clicked rows are shown one after another', async function (test) {
+	const holder = getHolder()
+	const calls: string[] = []
+	let running = 0
+	let overlapped = false
+	let release: (() => void) | undefined
+	await renderSplicingEvents(holder, { events: [rb1, nsd2, tp53], criteria }, async (_browserHolder, e) => {
+		calls.push(e.gene)
+		if (running++) overlapped = true
+		// NSD2 stays pending until released, as a track that is being shown
+		if (e.gene == 'NSD2') await new Promise<void>(resolve => (release = resolve))
+		running--
+	})
+	const trs = getTable(holder).table.selectAll('tbody tr').nodes()
+	trs[1].click()
+	await tick()
+	trs[2].click()
+	trs[0].click()
+	await tick()
+	test.deepEqual(calls, ['RB1', 'NSD2'], 'Should not show another track while one is being shown.')
+	release!()
+	await tick()
+	test.deepEqual(
+		calls,
+		['RB1', 'NSD2', 'RB1'],
+		'Should then show the track of the row clicked last, and skip that of a row clicked before it.'
+	)
+	test.notOk(overlapped, 'Should not have shown two tracks at a time.')
+	test.equal(
+		holder.select('[data-testid="sjpp-sampleview-splicing-browser"] div').text(),
+		'RB1 exon 22 skipping',
+		'Should title the browser by the row clicked last.'
+	)
 	if (test['_ok']) holder.remove()
 	test.end()
 })
@@ -363,10 +427,11 @@ tape('renderSplicingEvents(): a junction track that fails to show is reported in
 	const trs = getTable(holder).table.selectAll('tbody tr').nodes()
 	trs[1].click()
 	test.deepEqual(errors(), [], 'Should take the error out when another row is clicked.')
+	// its track is being shown when the first row is clicked again
+	await tick()
 	trs[0].click()
-	await new Promise(resolve => setTimeout(resolve, 0))
 	release!()
-	await new Promise(resolve => setTimeout(resolve, 0))
+	await tick()
 	test.deepEqual(
 		errors(),
 		['Error: no junction data'],
@@ -399,7 +464,17 @@ tape(
 	async function (test) {
 		const sample = { sampleId: 1, sampleName: 'S1' }
 		const mounted: { holder: any; key: string; config: any }[] = []
-		const ctx: any = { mountChildPlot: async (holder, key, config) => void mounted.push({ holder, key, config }) }
+		// what was done with the child plots of sample view, in order
+		const done: string[] = []
+		const ctx: any = {
+			// chr4 ends within the region of the event of NSD2
+			genome: { chrlookup: { CHR4: { len: 1960000 } } },
+			mountChildPlot: async (holder, key, config) => {
+				done.push(`mount ${key}`)
+				mounted.push({ holder, key, config })
+			},
+			unmountChildPlots: async (keyPrefix, exceptKey) => void done.push(`unmount ${keyPrefix} but ${exceptKey}`)
+		}
 		const holder = getHolder()
 		await getSplicingTool().renderExpanded(holder, { events: [rb1, nsd2], criteria }, [sample], ctx, sample)
 		test.equal(getTable(holder).rows.length, 2, 'Should list the events of the sample.')
@@ -407,7 +482,7 @@ tape(
 		test.equal(
 			mounted[0].key,
 			'rnaSplicing:S1:chr13:48463423-48465615',
-			'Should key the child plot by the sample and the region of the event, so that each event keeps its own.'
+			'Should key the child plot by the sample and the region of the event.'
 		)
 		test.equal(
 			mounted[0].holder.node().parentNode,
@@ -429,9 +504,24 @@ tape(
 		)
 
 		getTable(holder).table.selectAll('tbody tr').nodes()[1].click()
+		await tick()
 		test.equal(mounted.length, 2, 'Should mount the child plot of the event of a clicked row.')
-		test.equal(mounted[1].key, 'rnaSplicing:S1:chr4:1885000-1965000', 'Should key it by its own region.')
-		test.equal(mounted[1].config.geneSearchResult.chr, 'chr4', 'Should start it at its event.')
+		test.equal(mounted[1].key, 'rnaSplicing:S1:chr4:1885000-1960000', 'Should key it by its own region.')
+		test.deepEqual(
+			mounted[1].config.geneSearchResult,
+			{ chr: 'chr4', start: 1885000, stop: 1960000 },
+			'Should start it at its event, in a region that ends at the end of the chromosome.'
+		)
+		test.deepEqual(
+			done,
+			[
+				'unmount rnaSplicing:S1: but rnaSplicing:S1:chr13:48463423-48465615',
+				'mount rnaSplicing:S1:chr13:48463423-48465615',
+				'unmount rnaSplicing:S1: but rnaSplicing:S1:chr4:1885000-1960000',
+				'mount rnaSplicing:S1:chr4:1885000-1960000'
+			],
+			'Should first remove the child plots of the other events of the sample, so that only one is kept.'
+		)
 		if (test['_ok']) holder.remove()
 		test.end()
 	}

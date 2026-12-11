@@ -13,6 +13,7 @@ import { makeChartBtnMenu } from '../sampleView.ts'
     - Tracks of a patient
     - Sample not passing the filter
     - Whole slide images
+    - Child plots removed
  */
 
 /*************************
@@ -627,6 +628,75 @@ tape('Whole slide images', function (test) {
 			[{ sID: '2660' }, 'wsi'],
 			'Should fix the slide viewer to the plain slides of 2660.'
 		)
+
+		if (test['_ok']) sv.app.destroy()
+		test.end()
+	}
+})
+
+tape('Child plots removed', function (test) {
+	test.timeoutAfter(20000)
+
+	runpp({
+		state: {
+			plots: [{ chartType: 'sampleView', sample: { sampleId: 41, sampleName: '2646' } }]
+		},
+		sampleView: {
+			callbacks: {
+				'postRender.test': runTests
+			}
+		}
+	})
+
+	async function runTests(sampleView) {
+		// run once: mounting and removing a child plot rerenders
+		sampleView.on('postRender.test', null)
+		const sv = sampleView.Inner
+		// child plots of which one is shown at a time, as the junction browsers of the splice events of a sample
+		const holder = sv.dom.plotsDiv.append('div')
+		for (const key of ['test:a', 'test:b', 'other:a']) await sv.mountChildPlot(holder, key, { chartType: 'dictionary' })
+		const testKeys = () =>
+			sv
+				.getChildConfigs()
+				.map(p => p.childKey)
+				.filter(key => /^(test|other):/.test(key))
+				.sort()
+		test.deepEqual(testKeys(), ['other:a', 'test:a', 'test:b'], 'Should have a config for each mounted child plot.')
+		test.equal(holder.node().children.length, 3, 'Should have each in the holder.')
+
+		await sv.unmountChildPlots('test:', 'test:b')
+		test.deepEqual(
+			testKeys(),
+			['other:a', 'test:b'],
+			'Should remove the configs of the child plots of the key prefix, but that of the key to keep.'
+		)
+		test.deepEqual(
+			['test:a', 'test:b', 'other:a'].map(key => sv.childPlots.has(key)),
+			[false, true, true],
+			'Should no longer keep the removed child plot.'
+		)
+		test.deepEqual(
+			['test:a', 'test:b', 'other:a'].map(key => key in sv.components),
+			[false, true, true],
+			'Should no longer have its component.'
+		)
+		test.equal(holder.node().children.length, 2, 'Should take it out of the page.')
+
+		// a config without a mounted child plot, as of a recovered session
+		await sv.app.dispatch({
+			type: 'plot_create',
+			parentId: sv.id,
+			config: { chartType: 'dictionary', parentId: sv.id, childKey: 'test:c' }
+		})
+		test.deepEqual(testKeys(), ['other:a', 'test:b', 'test:c'], 'Should have the config of a child plot not mounted.')
+		await sv.unmountChildPlots('test:')
+		test.deepEqual(testKeys(), ['other:a'], 'Should remove every child plot of the prefix, mounted or not.')
+		test.equal(holder.node().children.length, 1, 'Should leave the child plots of other keys in the page.')
+
+		// one can be mounted again under the key of a removed one
+		await sv.mountChildPlot(holder, 'test:a', { chartType: 'dictionary' })
+		test.deepEqual(testKeys(), ['other:a', 'test:a'], 'Should mount a child plot again under a removed key.')
+		test.ok('test:a' in sv.components, 'Should have its component again.')
 
 		if (test['_ok']) sv.app.destroy()
 		test.end()

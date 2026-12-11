@@ -229,12 +229,50 @@ tape('parseSampleEvents(): criteria and events of a file', test => {
 tape('parseSampleEvents(): a file without events, and a file that is not an event file', test => {
 	test.deepEqual(parseSampleEvents(fileText()).events, [], 'should have no events for a file of the header only')
 	test.deepEqual(
-		parseSampleEvents([header.join('\t'), rb1].join('\n')).criteria,
+		parseSampleEvents([criteriaLines[0], header.join('\t'), rb1].join('\n')).criteria,
 		{},
-		'should have no criteria for a file without #key=value lines'
+		'should have no criteria for a file without the #key=value lines of criteria'
+	)
+	test.equal(
+		parseSampleEvents(
+			fileText(rb1)
+				.replace('\tvariantDistance\n', '\tvariantDistance\tnote\n')
+				.replace(/\t2\n$/, '\t2\tx\n')
+		).events[0].variant?.distance,
+		2,
+		'should read a file that has another column'
 	)
 	const bad: [string, string, RegExp][] = [
 		['an empty file', '', /header line missing/],
+		['no format line', [header.join('\t'), rb1].join('\n'), /line 1: not a file of format sampleSpliceEvents\/1/],
+		['another format', fileText(rb1).replace('Events/1', 'Events/2'), /line 8: not a file of format/],
+		// e.g. a file cut short in its header line, which is not a sample without events
+		[
+			'a header of some columns',
+			[criteriaLines[0], 'gene\tpriority'].join('\n'),
+			/line 2: header without column type, chr, /
+		],
+		[
+			'a header without a flag column',
+			fileText(rb1).replace('\tannotated\t', '\tother\t'),
+			/line 8: header without column annotated/
+		],
+		['a flag that is not 1 or 0', fileText(rb1.replace('RB1\t1\t', 'RB1\tyes\t')), /line 9: priority is not 1 or 0/],
+		[
+			'a blank flag',
+			fileText(nsd2.replace('\tENST00000508803\t0\t', '\tENST00000508803\t\t')),
+			/line 9: defaultIsoform/
+		],
+		[
+			'an unknown site location',
+			fileText(nsd2.replace('\tintron\t', '\tutr\t')),
+			/line 9: siteIn is not exon or intron/
+		],
+		[
+			'a frame that is not 1 or 0',
+			fileText(rb1.replace('\t22\t\t\t1\t', '\t22\t\t\tyes\t')),
+			/line 9: inFrame is not 1 or 0/
+		],
 		['a row of fewer fields', fileText('RB1\t1\texonskip'), /line 9: 3 fields, header has 21/],
 		['an unknown type', fileText(rb1.replace('exonskip', 'IR')), /line 9: unknown type 'IR'/],
 		['a start that is not an integer', fileText(rb1.replace('48463834', '1.5')), /line 9: start is not an integer/],
@@ -278,7 +316,7 @@ tape('the route reads the file of the sample only when the request may read its 
 		const { data } = await callRoute({ sampleName: 'S1' }, { files: { 'files/hg38/t/events/S1': 'gene\nRB1\tx' } })
 		test.equal(
 			data.error,
-			'line 2: 2 fields, header has 1',
+			'line 1: not a file of format sampleSpliceEvents/1',
 			'should respond with the error of a file that is not valid'
 		)
 	}
