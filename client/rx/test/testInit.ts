@@ -112,6 +112,17 @@ TestStore.prototype.actions = {
 	part_edit(this: TestStore, action) {
 		this.copyMerge(this.state, action.state)
 	},
+	// stand in for the mass store's plot_create and plot_edit, for tests of code that creates or edits plots
+	plot_create(this: TestStore, action) {
+		if (!this.state.plots) this.state.plots = []
+		// like the mass store, give the new plot an id, on the action too
+		action.id = 'plot_' + (this.state.plots.length + 1)
+		this.state.plots.push({ ...action.config, id: action.id })
+	},
+	plot_edit(this: TestStore, action) {
+		const plot = this.state.plots?.find(p => p.id === action.id)
+		if (plot) this.copyMerge(plot, action.config)
+	},
 	// stands in for an action that does not change any other component's state, such as plot_delete
 	unrelated_action() {}
 }

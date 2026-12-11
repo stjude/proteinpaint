@@ -3158,7 +3158,7 @@ type UserTabHookArg = {
 	isUserLoggedIn: boolean
 }
 
-type MassNavAboutTabEntry = MassNavTabEntry & {
+export type MassNavAboutTabEntry = MassNavTabEntry & {
 	/** html string, can include links to other
 	 * pages (e.g., tutorials, google group) */
 	additionalInfo?: string
@@ -3198,7 +3198,65 @@ type MassNavAboutTabEntry = MassNavTabEntry & {
 	disclaimer?: {
 		text?: string
 	}
+	/** guided tours, shown as cards in a section of the about tab. clicking a card starts the tour */
+	tutorials?: {
+		/** optional heading and text above the tours */
+		title?: string
+		description?: string
+		items: TutorialEntry[]
+	}
 }
+
+export type TutorialEntry = {
+	/** string or html shown as the title of the tour's card */
+	title: string
+	/** optional secondary text shown under the title on the card */
+	subtitle?: string
+	/** the steps of the tour, in order */
+	steps: TutorialStep[]
+}
+
+/** a step is one of the following, told apart by .type */
+export type TutorialStep =
+	| {
+			/** shows a popover that is not attached to an element */
+			type: 'info'
+			title: string
+			text: string
+	  }
+	| {
+			/** highlights an element and shows a popover next to it */
+			type: 'highlight'
+			/** the data-testid of the element to highlight, such as sjpp-chart-btn-summary, or a list of them to
+			 * highlight a box around all of them, for a control that is made of separate elements. The first visible
+			 * element of each testid is used. With advanceOn 'click', a click on any of them counts. An e2e test of
+			 * the tour fails if a testid is renamed */
+			target: string | string[]
+			title: string
+			text: string
+			/** how the tour moves on: 'next' (default) when the user clicks the popover's next button,
+			 * 'click' when the user clicks the highlighted element, or {chartType} when the user makes
+			 * a plot of that chartType during this step, such as by picking a variable. The popover has no
+			 * next button for the last two. The plot becomes the tour's plot */
+			advanceOn?: 'next' | 'click' | { chartType: string }
+	  }
+	| {
+			/** runs an app action (e.g. tab_set, plot_create) on behalf of the user. The plot that the tour made
+			 * with plot_create, or found with waitFor.chartType, is the tour's plot: a plot_ action that has no
+			 * id, such as plot_edit to change a setting, applies to it */
+			type: 'dispatch'
+			action: { type: string; [key: string]: any }
+	  }
+	| {
+			/** pauses the tour until all the given conditions hold. gives up after timeoutMs (default 5000)
+			 * and ends the tour with a message. Needs at least one condition */
+			type: 'waitFor'
+			/** a visible element with this data-testid exists */
+			target?: string
+			/** a plot of this chartType exists, such as one that the user created. It becomes the tour's plot */
+			chartType?: string
+			timeoutMs?: number
+	  }
 
 type ActiveItem = {
 	/** string or html to show inside the button for the item, potentially allow to include <image> as logo */

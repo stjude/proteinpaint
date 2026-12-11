@@ -15,6 +15,7 @@ import * as utils from './utils.js'
 import { mayLog } from './helpers.ts'
 import { getH5samples } from './utils/h5samples.ts'
 import { withholdSampleNames } from './utils/sampleGroups.ts'
+import { mayValidateTutorials } from './validateTutorials.ts'
 import { compute_mclass } from './vcf.mclass.js'
 import serverconfig, { mergeDsFeatures } from './serverconfig.js'
 import {
@@ -321,6 +322,7 @@ export async function validate_termdb(ds) {
 	await mayInitiateMatrixplots(ds)
 	await mayInitiateNumericDictionaryTermplots(ds)
 	await validate_correlationVolcano(ds)
+	mayValidateTutorials(ds)
 
 	// validate sample types
 	mayValidateSampleTypes(tdb)

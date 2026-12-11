@@ -1,0 +1,283 @@
+import type { TutorialEntry, TutorialStep } from '#types'
+import type { AppApi } from '#rx'
+import { createTourDriver, type TourDriver } from './tourDriver.ts'
+
+/*
+Runs a guided tour, one step at a time: shows a step, waits for the user to move on, then shows the next.
+Resolves with how the tour ended, and does not throw, so that the caller decides what to tell the user.
+
+Each step type has its own handler in stepHandlers. Add a step type by adding a handler there.
+*/
+
+export type TutorialResult =
+	| { status: 'done' }
+	/** the user closed the tour before the last step */
+	| { status: 'closed'; stepIndex: number }
+	| { status: 'error'; stepIndex: number; message: string }
+
+type RunOpts = {
+	/** the mass app. Needed by the steps that dispatch an action or look at the plots */
+	app?: AppApi
+	/** how long a highlighted element may take to appear, such as after the click that opens its menu. default 3000 */
+	targetTimeoutMs?: number
+	/** aborting ends the tour at the step that is running, with status 'closed', and removes what the tour drew */
+	signal?: AbortSignal
+}
+
+/** what a step handler gets. plotId changes as the steps run: the plot that the tour is about */
+type StepCtx = {
+	driver: TourDriver
+	app?: AppApi
+	isLast: boolean
+	targetTimeoutMs: number
+	signal: AbortSignal
+	plotId?: string
+}
+type StepOutcome = 'next' | 'closed'
+type StepHandler<T extends TutorialStep> = (step: T, ctx: StepCtx) => Promise<StepOutcome>
+
+const defaultTargetTimeoutMs = 3000
+const defaultWaitForTimeoutMs = 5000
+
+export async function runTutorial(tutorial: TutorialEntry, opts: RunOpts = {}): Promise<TutorialResult> {
+	const ctx: Omit<StepCtx, 'driver' | 'isLast'> = {
+		app: opts.app,
+		targetTimeoutMs: opts.targetTimeoutMs ?? defaultTargetTimeoutMs,
+		signal: opts.signal ?? new AbortController().signal
+	}
+	let driver: TourDriver | undefined
+	let stepIndex = 0
+	try {
+		if (ctx.signal.aborted) return { status: 'closed', stepIndex }
+		driver = await createTourDriver()
+		for (; stepIndex < tutorial.steps.length; stepIndex++) {
+			if (ctx.signal.aborted) return { status: 'closed', stepIndex }
+			const isLast = stepIndex == tutorial.steps.length - 1
+			// the same ctx object for every step, so that a step can leave something for the next ones
+			Object.assign(ctx, { driver, isLast })
+			const outcome = await runStep(tutorial.steps[stepIndex], ctx as StepCtx)
+			driver.destroy()
+			if (outcome == 'closed') return { status: 'closed', stepIndex }
+		}
+		return { status: 'done' }
+	} catch (e: any) {
+		console.error('tutorial stopped at step', stepIndex, e)
+		return { status: 'error', stepIndex, message: e?.message || String(e) }
+	} finally {
+		driver?.destroy()
+	}
+}
+
+// routes a step to the handler of its type. An abort of the signal settles the step as closed, whatever it waits for
+async function runStep(step: TutorialStep, ctx: StepCtx): Promise<StepOutcome> {
+	// own keys only, so that a type such as 'constructor' is not a step type
+	if (!Object.prototype.hasOwnProperty.call(stepHandlers, step.type))
+		throw new Error(`unsupported tutorial step type '${step.type}'`)
+	const stop = new AbortController()
+	const aborted = new Promise<StepOutcome>(resolve =>
+		ctx.signal.addEventListener('abort', () => resolve('closed'), { once: true, signal: stop.signal })
+	)
+	try {
+		return await Promise.race([(stepHandlers[step.type] as StepHandler<TutorialStep>)(step, ctx), aborted])
+	} catch (e) {
+		// a step that was waiting when the abort came may fail for that reason, which is not an error of the tour
+		if (ctx.signal.aborted) return 'closed'
+		throw e
+	} finally {
+		stop.abort()
+	}
+}
+
+// a mapped type, so that a new TutorialStep type fails to compile until it has a handler
+const stepHandlers: { [T in TutorialStep['type']]: StepHandler<Extract<TutorialStep, { type: T }>> } = {
+	info: runInfoStep,
+	highlight: runHighlightStep,
+	dispatch: runDispatchStep,
+	waitFor: runWaitForStep
+}
+
+function runInfoStep(step: Extract<TutorialStep, { type: 'info' }>, ctx: StepCtx) {
+	return new Promise<StepOutcome>(resolve => {
+		ctx.driver.show({
+			title: step.title,
+			text: step.text,
+			isLast: ctx.isLast,
+			onNext: () => resolve('next'),
+			onClose: () => resolve('closed')
+		})
+	})
+}
+
+async function runHighlightStep(step: Extract<TutorialStep, { type: 'highlight' }>, ctx: StepCtx) {
+	const testIds = Array.isArray(step.target) ? step.target : [step.target]
+	const elements = await Promise.all(testIds.map(id => findTarget(id, ctx.targetTimeoutMs, ctx.signal)))
+	const advanceOnClick = step.advanceOn == 'click'
+	const advanceOnPlot = typeof step.advanceOn == 'object' ? step.advanceOn.chartType : undefined
+	// a plot that is already there does not count, only the one that the user makes during this step
+	const app = advanceOnPlot ? getApp(ctx, 'advanceOn chartType') : undefined
+	const plotsBefore = new Set(app ? getPlots(app).map(p => p.id) : [])
+	return new Promise<StepOutcome>(resolve => {
+		// stops the click listener and the plot check once the step is over, whichever way it ends
+		const listener = new AbortController()
+		// several elements are highlighted through a box over all of them, which is removed with the step
+		const region = elements.length > 1 ? addRegion(elements, listener.signal) : undefined
+		if (region) allowInteraction(elements, listener.signal)
+		const finish = (outcome: StepOutcome) => {
+			listener.abort()
+			region?.remove()
+			resolve(outcome)
+		}
+		// the tour is aborted: the same as the user closing it
+		ctx.signal.addEventListener('abort', () => finish('closed'), { once: true, signal: listener.signal })
+		if (advanceOnClick) {
+			for (const e of elements) e.addEventListener('click', () => finish('next'), { signal: listener.signal })
+		}
+		if (app && advanceOnPlot) {
+			void watchForNewPlot(app, advanceOnPlot, plotsBefore, listener.signal).then(plot => {
+				if (!plot) return
+				ctx.plotId = plot.id
+				finish('next')
+			})
+		}
+		ctx.driver.show({
+			element: region || elements[0],
+			title: step.title,
+			text: step.text,
+			showNext: !advanceOnClick && !advanceOnPlot,
+			isLast: ctx.isLast,
+			onNext: () => finish('next'),
+			onClose: () => finish('closed')
+		})
+	})
+}
+
+// the action is a copy, since the app may change what it is given, and the config is shared by every run of the tour
+async function runDispatchStep(step: Extract<TutorialStep, { type: 'dispatch' }>, ctx: StepCtx): Promise<StepOutcome> {
+	const app = getApp(ctx, 'dispatch')
+	const action = structuredClone(step.action)
+	if (action.type == 'plot_create') {
+		// the app gives the new plot its id, so find it by what is new
+		const before = new Set(getPlots(app).map(p => p.id))
+		await app.dispatch(action)
+		const created = getPlots(app).find(p => !before.has(p.id) && !p.parentId)
+		if (!created) throw new Error('the plot_create action did not create a plot')
+		ctx.plotId = created.id
+	} else {
+		if (action.type.startsWith('plot_') && !action.id) {
+			if (!ctx.plotId) throw new Error(`the ${action.type} action has no id, and no earlier step made or found a plot`)
+			action.id = ctx.plotId
+		}
+		await app.dispatch(action)
+	}
+	return 'next'
+}
+
+async function runWaitForStep(step: Extract<TutorialStep, { type: 'waitFor' }>, ctx: StepCtx): Promise<StepOutcome> {
+	if (!step.target && !step.chartType) throw new Error('a waitFor step needs a target or a chartType')
+	const timeoutMs = step.timeoutMs ?? defaultWaitForTimeoutMs
+	const app = step.chartType ? getApp(ctx, 'waitFor chartType') : undefined
+	const what = [
+		step.target && `a visible element with data-testid="${step.target}"`,
+		step.chartType && `a plot of chartType '${step.chartType}'`
+	]
+		.filter(Boolean)
+		.join(' and ')
+	// one poll for all the conditions, under one deadline, so each must hold at the same time
+	const found = await waitUntil(
+		() => {
+			const target = step.target ? findVisible(step.target) : undefined
+			if (step.target && !target) return
+			const plot =
+				app &&
+				getPlots(app)
+					.filter(p => p.chartType == step.chartType)
+					.pop()
+			if (app && !plot) return
+			return { plot }
+		},
+		timeoutMs,
+		what,
+		ctx.signal
+	)
+	if (found.plot) ctx.plotId = found.plot.id
+	return 'next'
+}
+
+/** the first plot of this chartType that is not one of the ids before, or undefined if the signal aborts first */
+async function watchForNewPlot(app: AppApi, chartType: string, before: Set<string>, signal: AbortSignal) {
+	while (!signal.aborted) {
+		const plot = getPlots(app).find(p => p.chartType == chartType && !before.has(p.id))
+		if (plot) return plot
+		await new Promise(r => setTimeout(r, 100))
+	}
+}
+
+function getApp(ctx: StepCtx, what: string): AppApi {
+	if (!ctx.app) throw new Error(`${what} needs the app, which runTutorial() did not get`)
+	return ctx.app
+}
+
+/** driver.js turns off the mouse for everything on the page but the highlighted element and what is inside it. The
+ * elements under the box of addRegion() are neither, so they are allowed back until the signal aborts */
+function allowInteraction(elements: Element[], signal: AbortSignal) {
+	const allowed = 'driver-allowed-element'
+	// an element that was already allowed by something else keeps its class
+	const added = elements.filter(e => !e.classList.contains(allowed))
+	for (const e of added) e.classList.add(allowed)
+	signal.addEventListener('abort', () => added.forEach(e => e.classList.remove(allowed)), { once: true })
+}
+
+/** an empty box over the elements, for the popover to point at, since driver.js highlights one element.
+ * It does not take clicks, and follows the elements when the window is resized, until the signal aborts */
+function addRegion(elements: Element[], signal: AbortSignal): HTMLElement {
+	const box = document.createElement('div')
+	box.setAttribute('data-testid', 'sjpp-tutorial-region')
+	Object.assign(box.style, { position: 'absolute', pointerEvents: 'none' })
+	const place = () => {
+		const rects = elements.map(e => e.getBoundingClientRect())
+		const left = Math.min(...rects.map(r => r.left))
+		const top = Math.min(...rects.map(r => r.top))
+		Object.assign(box.style, {
+			left: `${left + window.scrollX}px`,
+			top: `${top + window.scrollY}px`,
+			width: `${Math.max(...rects.map(r => r.right)) - left}px`,
+			height: `${Math.max(...rects.map(r => r.bottom)) - top}px`
+		})
+	}
+	place()
+	window.addEventListener('resize', place, { signal })
+	document.body.append(box)
+	return box
+}
+
+function getPlots(app: AppApi): { id: string; chartType?: string; parentId?: string }[] {
+	return app.getState()?.plots || []
+}
+
+/** the first visible element with this data-testid. Waits for it to appear, then throws if it did not in time */
+export function findTarget(target: string, timeoutMs: number, signal?: AbortSignal): Promise<Element> {
+	return waitUntil(() => findVisible(target), timeoutMs, `a visible element with data-testid="${target}"`, signal)
+}
+
+function findVisible(target: string): Element | undefined {
+	const selector = `[data-testid="${CSS.escape(target)}"]`
+	// an element that is hidden, such as in a closed tab, has no box to highlight
+	return [...document.querySelectorAll(selector)].find(e => e.getClientRects().length)
+}
+
+/** the first truthy result of check(), which is called until then. Throws if there is none in time, or when the signal aborts */
+async function waitUntil<T>(
+	check: () => T | undefined,
+	timeoutMs: number,
+	what: string,
+	signal?: AbortSignal
+): Promise<T> {
+	const start = Date.now()
+	while (true) {
+		if (signal?.aborted) throw new Error('the tutorial was aborted')
+		const result = check()
+		if (result) return result
+		if (Date.now() - start >= timeoutMs) throw new Error(`${what} did not appear within ${timeoutMs} ms`)
+		await new Promise(r => setTimeout(r, 50))
+	}
+}
