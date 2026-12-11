@@ -17,6 +17,7 @@ import { appInit } from '../../rx/test/testInit.ts'
 	dispatch steps: errors for no app, no plot to edit, and a plot_create that makes no plot
 	waitFor steps: a target or a plot of a chartType that appears later, a timeout, no condition
 	waitFor steps with both: the target must be there when the plot is, and both share one timeout
+	aborting the signal ends the tour as closed at any kind of step, and removes the popover, box and allowed class
 
 These use the real driver.js, so a test looks for the popover that it draws. The steps that need the mass app get
 the test app of the rx tests (rx/test/testInit.ts), which has stand-ins for plot_create and plot_edit.
@@ -448,6 +449,72 @@ tape('waitFor steps with a target and a chartType need both at the same time, un
 		{ status: 'done' },
 		'Should continue when both are there at the same time'
 	)
+	if (test['_ok']) holder.remove()
+	test.end()
+})
+
+tape('aborting the signal ends the tour at the running step and removes what it drew', async test => {
+	test.timeoutAfter(5000)
+	const holder = getHolder()
+	addTargets(holder, 'a', 'b')
+	const app = await getApp()
+	const drawn = () => document.querySelector('.driver-popover, .driver-overlay, [data-testid="sjpp-tutorial-region"]')
+
+	// an info step
+	let abort = new AbortController()
+	let result = runTutorial(
+		{ title: 't', steps: [{ type: 'info', title: 'Hello', text: 'x' }] },
+		{ signal: abort.signal }
+	)
+	await until(() => popoverTitle() == 'Hello', 'the info step')
+	abort.abort()
+	test.deepEqual(await result, { status: 'closed', stepIndex: 0 }, 'Should close at an info step')
+	test.equal(drawn(), null, 'Should remove the popover')
+
+	// a highlight step with several targets
+	abort = new AbortController()
+	result = runTutorial(
+		{ title: 't', steps: [{ type: 'highlight', target: ['a', 'b'], title: 'Both', text: 'x', advanceOn: 'click' }] },
+		{ signal: abort.signal }
+	)
+	await until(() => popoverTitle() == 'Both', 'the highlight step')
+	abort.abort()
+	test.deepEqual(await result, { status: 'closed', stepIndex: 0 }, 'Should close at a highlight step')
+	test.equal(drawn(), null, 'Should remove the popover and the box')
+	test.equal(
+		document.querySelector('.driver-allowed-element'),
+		null,
+		'Should give the elements back their own pointer events'
+	)
+
+	// a highlight step that waits for a plot, and a waitFor step that waits for a target
+	for (const step of [
+		{ type: 'highlight', target: 'a', title: 'Plot', text: 'x', advanceOn: { chartType: 'summary' } },
+		{ type: 'waitFor', target: 'never', timeoutMs: 60000 },
+		{ type: 'waitFor', chartType: 'summary', timeoutMs: 60000 },
+		{ type: 'highlight', target: 'never', title: 'x', text: 'x' }
+	] as TutorialEntry['steps']) {
+		abort = new AbortController()
+		const start = Date.now()
+		result = runTutorial({ title: 't', steps: [step] }, { app, signal: abort.signal })
+		setTimeout(() => abort.abort(), 150)
+		test.deepEqual(
+			await result,
+			{ status: 'closed', stepIndex: 0 },
+			`Should close at a ${step.type} step that is waiting`
+		)
+		test.equal(Date.now() - start < 1000, true, 'Should not wait for the timeout')
+	}
+
+	// a signal that is aborted already never starts the tour
+	abort = new AbortController()
+	abort.abort()
+	test.deepEqual(
+		await runTutorial({ title: 't', steps: [{ type: 'info', title: 'Hello', text: 'x' }] }, { signal: abort.signal }),
+		{ status: 'closed', stepIndex: 0 },
+		'Should not show a step'
+	)
+	test.equal(drawn(), null, 'Should not draw anything')
 	if (test['_ok']) holder.remove()
 	test.end()
 })
