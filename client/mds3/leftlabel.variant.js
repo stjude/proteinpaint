@@ -205,7 +205,7 @@ function menu_variants(data, tk, block) {
 					.attr('data-testid', testIdPrefix + 'collapse-menuoption')
 					.attr('tabindex', 0)
 					.on('click', () => {
-						fold_glyph(tk.skewer.data, tk)
+						fold_glyph(tk.skewer.data, tk, block)
 						tk.menutip.hide()
 					})
 			} else if (expandCount == 0) {
