@@ -1,1 +1,2 @@
-
+Features:
+- Brain imaging: option to project the tumors through all slices, a heat color scale for overlapping tumors, and a tumor opacity setting
