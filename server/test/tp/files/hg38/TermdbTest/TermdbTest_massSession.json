@@ -1,0 +1,1 @@
+{"vocab":{"genome":"hg38-test","dslabel":"TermdbTest"},"plots":[{"chartType":"barchart","term":{"id":"diaggrp"}}],"embedder":{"origin":"https://portal.example.org","href":"https://portal.example.org/app","host":"portal.example.org"},"sampleGroupsForm":2}

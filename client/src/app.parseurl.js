@@ -7,6 +7,7 @@ import { getSavedToken } from '#common/dofetch'
 import urlmap from '#common/urlmap'
 import { first_genetrack_tolist } from '#common/1stGenetk'
 import { parentCorsMessage, childCorsMessage } from '#common/embedder-helpers'
+import { getSessionFile } from '#common/massSessionFile'
 import { sayerror } from '#dom'
 import { copyMerge } from '#rx'
 import { mayLaunchGdcPlotFromUrlparam } from '../gdc/launch.ts'
@@ -220,14 +221,14 @@ upon error, throw err message as a string
 
 	if (urlp.has('mass-session-file')) {
 		const file = urlp.get('mass-session-file')
-		const d = await client.dofetch3(`/textfile`, {
-			method: 'POST',
-			body: JSON.stringify({ file })
-		})
-		if (typeof d != 'object') throw 'data not object'
-		if (d.error) throw d.error
-		if (!d.text) throw 'data.text missing'
-		const state = JSON.parse(d.text)
+		// on local dev, the embedder of a session is overriden below, so that the session is opened here
+		const d = await getSessionFile(file, !!features.overrideEmbedderHostInMassSession)
+		if (!d.state) {
+			// the file can only be read with the login of the embedder that the session was saved from
+			parentCorsMessage({ state: { embedder: d.embedder }, massSessionFile: file })
+			return
+		}
+		const state = d.state
 		const refusal = getSavedStateRefusal(state)
 		if (refusal) throw refusal
 

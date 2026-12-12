@@ -15,6 +15,9 @@
 
   6. the parent posts the session state as a message for the child window,
      and the parent can now close
+     - for a mass-session-file that the parent cannot read without a login to the dataset
+       of the session, the parent gets the embedder from the server response and posts
+       the path of the file instead: the child reads the file with its own login
   
   7. the child window saves the posted session state into localStorage before
      calling mass appInit(), which is then retrieved to be used for storeInit()
@@ -27,7 +30,10 @@ export function parentCorsMessage(res, flag = '') {
 		if (event.origin !== embedder.origin) return
 		if (event.data == 'getActiveMassSession') {
 			window.removeEventListener('message', messageListener)
-			child?.postMessage({ state: res.state }, embedder.origin)
+			child?.postMessage(
+				res.massSessionFile ? { massSessionFile: res.massSessionFile } : { state: res.state },
+				embedder.origin
+			)
 			if (embedder.origin != window.location.origin) {
 				setTimeout(() => {
 					// The recovered session will remain visible in another tab, regardless of what happens below.
@@ -84,7 +90,20 @@ export function parentCorsMessage(res, flag = '') {
 	const child = window.open(embedder.href, '_blank')
 }
 
+// returns the state of a session file whose path was posted by the window.opener, read with the login of this window
+async function getPostedSessionFile(file: string) {
+	const [{ getSessionFile }, { getSavedStateRefusal }] = await Promise.all([
+		import('./massSessionFile.ts'),
+		import('../mass/sessionForm.ts')
+	])
+	const { state } = await getSessionFile(file, true)
+	const refusal = getSavedStateRefusal(state)
+	if (refusal) throw refusal
+	return state
+}
+
 // Resolves when the window.opener has posted the session state, or after a timeout if no state is posted.
+// Rejects if the opener has posted the path of a session file that cannot be read.
 // Callers must await this before mass appInit(), since storeInit() reads opts.embeddedSessionState
 // once during init and the dynamic import of mass/app may finish before the opener's reply arrives.
 export function childCorsMessage(opts, timeout = 1000): Promise<void> {
@@ -96,22 +115,31 @@ export function childCorsMessage(opts, timeout = 1000): Promise<void> {
 	// in case the window.opener has already removed its message listener
 	opts.embeddedSessionState = JSON.parse(sessionStorage.getItem('embeddedSessionState') || `{}`)
 
-	let resolve
-	const received = new Promise<void>(r => (resolve = r))
-	const messageListener = event => {
+	let resolve, reject
+	const received = new Promise<void>((r, j) => {
+		resolve = r
+		reject = j
+	})
+	const messageListener = async event => {
 		if (event.origin != window.location.origin && event.origin !== hostURL) return
-		if (event.data?.state) {
-			window.removeEventListener('message', messageListener)
-			Object.assign(opts.embeddedSessionState, event.data.state)
+		const { state, massSessionFile } = event.data || {}
+		if (!state && typeof massSessionFile != 'string') return
+		window.removeEventListener('message', messageListener)
+		// reading a session file may take longer than the timeout, such as when it requires a login
+		clearTimeout(timer)
+		try {
+			Object.assign(opts.embeddedSessionState, state || (await getPostedSessionFile(massSessionFile)))
 			// see the comment above for when this stored embeddedState may be used
 			sessionStorage.setItem('embeddedSessionState', JSON.stringify(opts.embeddedSessionState))
 			resolve()
+		} catch (e) {
+			reject(e)
 		}
 	}
 	window.addEventListener('message', messageListener, false)
 	// limit the time to listen for the window.opener's message, for example when
 	// the opener is not a proteinpaint or embedder window that will respond
-	setTimeout(() => {
+	const timer = setTimeout(() => {
 		window.removeEventListener('message', messageListener)
 		resolve()
 	}, timeout)
