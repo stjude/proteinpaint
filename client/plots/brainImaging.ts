@@ -267,7 +267,20 @@ class BrainImaging extends PlotBase implements RxComponent {
 	}
 
 	getConfigInputsOptions(state) {
-		const tumorOpacityOption = {
+		// the options of a chart of one sample, and the last ones of a chart of many samples
+		const sharedOptions: any[] = []
+		// offered when the dataset has the projections of the tumors of this template
+		if (state.RefNIdata.projections) {
+			sharedOptions.push({
+				label: 'Project through all slices',
+				type: 'checkbox',
+				chartType: 'brainImaging',
+				settingsKey: 'projection',
+				boxLabel: '',
+				title: 'Show the full outline of each tumor in each plane, instead of one slice. The slice sliders are not used'
+			})
+		}
+		sharedOptions.push({
 			label: 'Tumor opacity (%)',
 			type: 'number',
 			chartType: 'brainImaging',
@@ -277,8 +290,9 @@ class BrainImaging extends PlotBase implements RxComponent {
 			step: 10,
 			title:
 				'Opacity of the tumors at the top of the color scale. At 100 the template is hidden there; lower it to see the template through the tumors'
-		}
-		if (state.config.selectedSampleFileNames.length == 1) return [tumorOpacityOption]
+		})
+		// one sample has no categories to divide or color by, and no other tumor to mirror onto
+		if (state.config.selectedSampleFileNames.length == 1) return sharedOptions
 		const mandatoryConfigInputOptions: any[] = [
 			{
 				label: 'Divide by',
@@ -349,18 +363,7 @@ class BrainImaging extends PlotBase implements RxComponent {
 				}
 			)
 		}
-		// offered when the dataset has the projections of the tumors of this template
-		if (state.RefNIdata.projections) {
-			mandatoryConfigInputOptions.push({
-				label: 'Project through all slices',
-				type: 'checkbox',
-				chartType: 'brainImaging',
-				settingsKey: 'projection',
-				boxLabel: '',
-				title: 'Show the full outline of each tumor in each plane, instead of one slice. The slice sliders are not used'
-			})
-		}
-		mandatoryConfigInputOptions.push(tumorOpacityOption)
+		mandatoryConfigInputOptions.push(...sharedOptions)
 		return mandatoryConfigInputOptions
 	}
 
