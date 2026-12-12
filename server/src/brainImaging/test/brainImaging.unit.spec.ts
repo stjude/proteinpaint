@@ -3,7 +3,18 @@ import Database from 'better-sqlite3'
 import { getAuthApi, authApi } from '#src/auth.js'
 import { guardDb } from '#src/sql.ts'
 import { getImagingSampleData } from '../brainImagingSamples.ts'
-import { getCategories, getCategoryColor, getLateralSide, setScaleMax, getLayerColor } from '../brainImaging.ts'
+import {
+	getCategories,
+	getCategoryColor,
+	getLateralSide,
+	setScaleMax,
+	getLayerColor,
+	getHeatLayerColors,
+	getHeatLegendColors,
+	getTumorOpacity,
+	getLayerOpacity,
+	getDefaultSlice
+} from '../brainImaging.ts'
 
 /*
 Tests:
@@ -16,6 +27,9 @@ Tests:
 	getLateralSide: the side with at least the cutoff percent of the voxels
 	getLayerColor: a light color is darkened to medium lightness
 	setScaleMax: one color scale shared by all groups, or in percent one per group
+	getHeatLayerColors, getHeatLegendColors: the heat scale of the image and of the legend
+	getTumorOpacity: the opacity at the top of a color scale
+	getDefaultSlice: the slice of the parameters, else the middle slice
 */
 
 /* patients p1 (10) and p2 (11) have the imaging samples i1 (20), i2 (21) and i3 (22).
@@ -242,5 +256,53 @@ tape('getLayerColor: a light color is darkened to medium lightness', t => {
 	t.equal(getLayerColor('#00008B'), '#00008b', 'a dark color is kept')
 	t.equal(getLayerColor('rgb(27, 158, 119)'), '#1b9e77', 'a color in rgb() format is returned as hex')
 	t.equal(getLayerColor('not a color'), 'not a color', 'a value that is not a color is kept')
+	t.end()
+})
+
+tape('getHeatLayerColors, getHeatLegendColors: the heat scale of the image and of the legend', t => {
+	const layer = getHeatLayerColors()
+	const legend = getHeatLegendColors()
+	t.equal(layer.length, legend.length, 'the image and the legend have the same number of colors')
+	t.ok(
+		layer.every(c => /^#[0-9a-f]{8}$/.test(c)),
+		'a layer color is #rrggbbaa, which plotBrainImaging.py reads'
+	)
+	t.equal(layer[0], '#ff000033', 'the bottom of the layer is see-through')
+	t.equal(layer.at(-1), '#ffffffcc', 'the top of the layer is white and mostly solid')
+	t.deepEqual(getHeatLayerColors(true), ['#ff0000cc', '#ff0000cc'], 'a single sample is drawn in one red')
+	t.equal(legend[0], '#ffcccc', 'the legend starts at the tint that the bottom of the layer gives over white')
+	t.deepEqual(
+		legend.slice(1),
+		layer.slice(1).map(c => c.slice(0, 7)),
+		'the other legend colors are those of the layer'
+	)
+	t.end()
+})
+
+tape('getTumorOpacity: the opacity at the top of a color scale', t => {
+	t.equal(getTumorOpacity(undefined), 0.8, 'the default when not given')
+	t.equal(getTumorOpacity(0.5), 0.5, 'a number from 0 to 1 is kept')
+	t.equal(getTumorOpacity(0), 0, '0 is valid')
+	for (const invalid of [-0.1, 1.5, NaN, '0.5']) {
+		t.throws(() => getTumorOpacity(invalid), /tumorOpacity must be/, `rejects ${JSON.stringify(invalid)}`)
+	}
+	t.deepEqual(
+		getHeatLayerColors(false, 1).map(c => c.slice(7)),
+		['40', 'ff', 'ff', 'ff', 'ff'],
+		'at 1, the heat layer is solid from the second color on, and a quarter of that at the bottom'
+	)
+	t.deepEqual(getHeatLayerColors(true, 1), ['#ff0000ff', '#ff0000ff'], 'at 1, a single sample is solid')
+	t.deepEqual(getHeatLayerColors(true, 0.5), ['#ff000080', '#ff000080'], 'at 0.5, a single sample is half solid')
+	t.equal(getHeatLayerColors(false, 0)[4], '#ffffff00', 'at 0, the layer is not visible')
+	t.deepEqual(getLayerOpacity(0.6), [0.6 / 6, 0.6], 'a color-by layer runs from a sixth of the opacity to the opacity')
+	t.deepEqual(getLayerOpacity(), getLayerOpacity(0.8), 'the default opacity when not given')
+	t.end()
+})
+
+tape('getDefaultSlice: the slice of the parameters, else the middle slice', t => {
+	const dimensions = { l: 197, f: 233, t: 189 }
+	t.equal(getDefaultSlice({ dimensions, parameters: { l: 98, f: 81, t: 53 } }, 'F'), 81, 'slice of the parameters')
+	t.equal(getDefaultSlice({ dimensions, parameters: { l: 0, f: 81, t: 53 } }, 'L'), 0, 'slice 0 of the parameters')
+	t.equal(getDefaultSlice({ dimensions }, 'T'), 94, 'middle slice without parameters')
 	t.end()
 })
