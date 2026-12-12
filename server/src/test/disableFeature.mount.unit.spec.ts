@@ -12,6 +12,7 @@ import * as tkld from '#src/routes/tkld.ts'
 import * as gdcbam from '#src/routes/gdcbam.ts'
 import * as ideogram from '#src/routes/ideogram.ts'
 import * as img from '#src/routes/img.ts'
+import * as massSessionFile from '#src/routes/massSessionFile.ts'
 import * as singlecell from '#src/routes/singlecell.ts'
 import * as study from '#src/routes/study.ts'
 import * as svmr from '#src/routes/svmr.ts'
@@ -49,6 +50,7 @@ const routeByFeature = {
 	disableFeature_gdcbam: { routes: [gdcbam], mounted: ['get /gdcbam'] },
 	disableFeature_ideogram: { routes: [ideogram], mounted: ['get /ideogram'] },
 	disableFeature_img: { routes: [img], mounted: ['get /img', 'post /img'] },
+	disableFeature_massSessionFile: { routes: [massSessionFile], mounted: ['get /massSessionFile'] },
 	disableFeature_legacysinglecell: { routes: [singlecell], mounted: ['post /singlecell'] },
 	disableFeature_legacystudy: { routes: [study], mounted: ['post /study'] },
 	disableFeature_svmr: { routes: [svmr], mounted: ['post /svmr'] },

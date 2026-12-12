@@ -39,6 +39,7 @@ export const routeFiles = [
 	import('./routes/isoformbycoord.ts'),
 	import('./routes/isoformlst.ts'),
 	import('./routes/massSession.ts'),
+	import('./routes/massSessionFile.ts'),
 	import('./routes/mdsexpressionrank.ts'),
 	import('./routes/mdsgeneboxplot.ts'),
 	import('./routes/mdsgenecount.ts'),

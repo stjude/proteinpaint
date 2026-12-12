@@ -19,6 +19,7 @@ import urlmap from '#common/urlmap'
 import { Menu, renderSandboxFormDiv, sayerror } from '#dom'
 import { mayLaunchGdcPlotFromRunpp } from '../gdc/launch.ts'
 import { childCorsMessage } from '#common/embedder-helpers'
+import { getSessionFile } from '#common/massSessionFile'
 import { getSavedStateRefusal } from '../mass/sessionForm.ts'
 import { observeElem } from './app.observer.js'
 import { bundleCheck, checkBundleVersion, notifyChunkLoadError } from './bundleVersion.ts'
@@ -698,12 +699,7 @@ async function parseEmbedThenUrl(arg, app) {
 
 	if (arg.massSessionFile) {
 		const file = arg.massSessionFile
-		const jsonFile = await client.dofetch3(`/textfile`, {
-			method: 'POST',
-			body: JSON.stringify({ file })
-		})
-		if (jsonFile.error) throw jsonFile.error
-		const state = JSON.parse(jsonFile.text)
+		const { state } = await getSessionFile(file, true)
 		const refusal = getSavedStateRefusal(state)
 		if (refusal) throw refusal
 		const opts = {
