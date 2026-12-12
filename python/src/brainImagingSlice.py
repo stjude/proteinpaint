@@ -1,6 +1,6 @@
 """
 Slices of NIfTI volumes for the brain imaging plot (plotBrainImaging.py), and the left and right
-voxel counts of a tumor mask (brainImagingLaterality.py).
+voxel counts and the projections of a tumor mask (brainImagingLaterality.py).
 
 A volume is indexed [x, y, z]. Plane L (sagittal) is a slice at x, F (coronal) at y, T (axial) at z.
 """
@@ -26,6 +26,25 @@ def read_slice(file_path, plane, index, mirrored=False):
 	else:
 		data = img.dataobj[:, :, index]
 	data = np.asarray(data, dtype=np.float32)
+	if mirrored and plane != 'L':
+		data = data[::-1, :]
+	return data
+
+
+def project_mask(file_path):
+	"""The projection of a mask through all the slices of each plane, keyed by plane: a 2D boolean array
+	laid out as a slice from read_slice(), True where the mask is non-zero in any slice of that plane"""
+	mask = np.asanyarray(nib.load(file_path).dataobj) != 0
+	return {plane: mask.any(axis=axis) for plane, axis in PLANE_AXIS.items()}
+
+
+def read_projection(file_path, plane, mirrored=False):
+	"""One projection from a .npz file of project_mask(), as float32: 1 where the mask has tumor in any
+	slice of the plane, else 0.
+	mirrored: the projection of the mask reflected across the centre of its x axis, as in read_slice().
+	The sagittal projection is along x, so it is the same for the reflected mask"""
+	with np.load(file_path) as projections:
+		data = projections[plane].astype(np.float32)
 	if mirrored and plane != 'L':
 		data = data[::-1, :]
 	return data

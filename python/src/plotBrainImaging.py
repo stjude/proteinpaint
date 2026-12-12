@@ -4,8 +4,9 @@ import numpy as np
 import sys
 import io
 import json
+import os
 
-from brainImagingSlice import read_slice, orient_slice, edge_labels, right_side
+from brainImagingSlice import read_slice, read_projection, orient_slice, edge_labels, right_side
 
 
 # read input data from stdin
@@ -35,6 +36,9 @@ try:
 		layerOpacity = parsed_data["layerOpacity"]
 		# optional: the right half of the template is not drawn, for a picture with the tumors mirrored to the left
 		hideRight = parsed_data.get("hideRight", False)
+		# optional: the folder of the projections of the sample masks. when given, a sample is drawn where it has
+		# tumor in any slice of the plane, instead of in the slice at index, which is then only that of the template
+		projectionsDir = parsed_data.get("projectionsDir")
 	except KeyError as e:
 		print(f"Error: Missing required key in JSON - {str(e)}", file=sys.stderr)
 		sys.exit(1)
@@ -74,7 +78,11 @@ for key, value in sampleFiles.items():
 	# Sum the slice of the sample masks, one file at a time
 	label = None
 	for file_path in value["samples"]:
-		data = read_slice(file_path, plane, index, file_path in mirrored)
+		if projectionsDir:
+			name = os.path.basename(file_path)[: -len('.nii')] + '.npz'
+			data = read_projection(os.path.join(projectionsDir, name), plane, file_path in mirrored)
+		else:
+			data = read_slice(file_path, plane, index, file_path in mirrored)
 		label = data if label is None else label + data
 
 	label = np.ma.masked_where(label == 0, label) # Mask where no sample has tumor
@@ -85,15 +93,15 @@ for key, value in sampleFiles.items():
 	if not isinstance(scaleMax, int) or scaleMax < 1:
 		print("Error: 'scaleMax' of a category must be a positive integer", file=sys.stderr)
 		sys.exit(1)
-	color = value['color']
 	if key == 'default':
-		# not colored by a term: one layer, from white to the color
-		cmap = mcolors.LinearSegmentedColormap.from_list('my_cmap', ['white', color])
-		ax.imshow(label, cmap, alpha=0.6, filternorm=False, vmin=0, vmax=scaleMax)
+		# not colored by a term: one layer, in the evenly spaced colors of the heat scale. each color has its
+		# opacity (#rrggbbaa)
+		cmap = mcolors.LinearSegmentedColormap.from_list('my_cmap', value['colors'])
+		ax.imshow(label, cmap, filternorm=False, vmin=0, vmax=scaleMax)
 	else:
 		# one layer per category of the color-by term: from a see-through to a solid layer of the color, so
 		# that each layer keeps its hue and does not cover the layers under it with white
-		rgb = mcolors.to_rgb(color)
+		rgb = mcolors.to_rgb(value['color'])
 		cmap = mcolors.LinearSegmentedColormap.from_list('my_cmap', [(*rgb, layerOpacity[0]), (*rgb, layerOpacity[1])])
 		ax.imshow(label, cmap, filternorm=False, vmin=0, vmax=scaleMax)
 
@@ -103,6 +111,10 @@ edges = ((0.02, 0.5, 'left', 'center'), (0.98, 0.5, 'right', 'center'), (0.5, 0.
 for (x, y, ha, va), text in zip(edges, edge_labels(templateFile, plane)):
 	if text in ('R', 'L', 'A', 'S'):
 		ax.text(x, y, text, transform=ax.transAxes, ha=ha, va=va, color='white', fontsize=10)
+
+if projectionsDir:
+	# in the top left corner, which is outside the head
+	ax.text(0.02, 0.98, 'projection through\nall slices', transform=ax.transAxes, ha='left', va='top', color='white', fontsize=8)
 
 # Output the image data to stdout
 buf = io.BytesIO()

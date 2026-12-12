@@ -5,8 +5,13 @@ queries.NIdata.references[].laterality.file. Rebuild it when the masks change.
 The table is tab-delimited with the header "sample voxels left right": the mask file name without
 .nii, then the numbers of tumor voxels in all, left of the midline, and right of it.
 
+With projectionsDir, also builds the projections folder, which a dataset names at
+queries.NIdata.references[].projections: one <mask file name without .nii>.npz per mask, with the
+projection of the mask through all the slices of each plane. The folder is made when missing.
+
 Reads one JSON object from stdin and writes to stdout:
 	{"samplesDir": "/abs/path/to/masks"}   the table
+	{"samplesDir": "/abs/path/to/masks", "projectionsDir": "/abs/path/to/projections"}   the table, and writes the folder
 	{"action": "selftest"}                 checks brainImagingSlice.py on small volumes made in a temp folder
 
 	echo '{"samplesDir":"/abs/path/to/masks"}' | python3 brainImagingLaterality.py > laterality.tsv
@@ -20,7 +25,7 @@ import tempfile
 import nibabel as nib
 import numpy as np
 
-from brainImagingSlice import count_sides, edge_labels, read_slice, right_side
+from brainImagingSlice import count_sides, edge_labels, project_mask, read_projection, read_slice, right_side
 
 
 def main():
@@ -31,17 +36,23 @@ def main():
 		return
 	if 'samplesDir' not in job:
 		raise ValueError('samplesDir missing')
-	write_table(job['samplesDir'])
+	write_table(job['samplesDir'], job.get('projectionsDir'))
 
 
-def write_table(samples_dir):
+def write_table(samples_dir, projections_dir=None):
 	names = sorted(name for name in os.listdir(samples_dir) if name.endswith('.nii'))
 	if not names:
 		raise ValueError(f'no .nii file in {samples_dir}')
+	if projections_dir:
+		os.makedirs(projections_dir, exist_ok=True)
 	print('sample\tvoxels\tleft\tright')
 	for name in names:
-		voxels, left, right = count_sides(os.path.join(samples_dir, name))
-		print(f'{name[: -len(".nii")]}\t{voxels}\t{left}\t{right}')
+		file_path = os.path.join(samples_dir, name)
+		sample = name[: -len('.nii')]
+		voxels, left, right = count_sides(file_path)
+		print(f'{sample}\t{voxels}\t{left}\t{right}')
+		if projections_dir:
+			np.savez_compressed(os.path.join(projections_dir, sample + '.npz'), **project_mask(file_path))
 
 
 def selftest():
@@ -66,6 +77,16 @@ def selftest():
 		for plane in ('F', 'T'):
 			side = np.broadcast_to(right_side(file_path, plane, 0), read_slice(file_path, plane, 0).shape)
 			assert not side[:3].any() and side[3:].all(), 'right half of a slice'
+		# the projection of a plane has tumor where any slice of the plane has, also in slices that share no voxel
+		projections_path = os.path.join(folder, 'mask.npz')
+		np.savez_compressed(projections_path, **project_mask(file_path))
+		for plane, axis in (('L', 0), ('F', 1), ('T', 2)):
+			assert np.array_equal(read_projection(projections_path, plane), mask.max(axis)), 'projection as is'
+			assert np.array_equal(
+				read_projection(projections_path, plane, True), mask[::-1].max(axis)
+			), 'projection of the mirrored volume'
+		# x=1 has tumor at y=1 in slice z=1 and at y=2 in slice z=2: both are in the axial projection
+		assert read_projection(projections_path, 'T')[1].tolist() == [0, 1, 1, 0], 'axial projection across slices'
 		assert edge_labels(file_path, 'L') == ('P', 'A', 'S', 'I'), 'sagittal edges'
 		assert edge_labels(file_path, 'F') == ('R', 'L', 'S', 'I'), 'coronal edges'
 		assert edge_labels(file_path, 'T') == ('R', 'L', 'A', 'P'), 'axial edges'

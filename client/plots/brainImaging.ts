@@ -35,7 +35,14 @@ class BrainImaging extends PlotBase implements RxComponent {
 	legendRenderer!: any
 	legendItems!: any
 	legendValues!: {
-		[index: string]: { color: string; maxLength: number; percent?: boolean; lowOpacity?: number; crossedOut?: boolean }
+		[index: string]: {
+			color: string
+			colors?: string[]
+			maxLength: number
+			percent?: boolean
+			lowOpacity?: number
+			crossedOut?: boolean
+		}
 	}
 	config!: any
 	settings!: any
@@ -260,7 +267,18 @@ class BrainImaging extends PlotBase implements RxComponent {
 	}
 
 	getConfigInputsOptions(state) {
-		if (state.config.selectedSampleFileNames.length == 1) return []
+		const tumorOpacityOption = {
+			label: 'Tumor opacity (%)',
+			type: 'number',
+			chartType: 'brainImaging',
+			settingsKey: 'tumorOpacity',
+			min: 0,
+			max: 100,
+			step: 10,
+			title:
+				'Opacity of the tumors at the top of the color scale. At 100 the template is hidden there; lower it to see the template through the tumors'
+		}
+		if (state.config.selectedSampleFileNames.length == 1) return [tumorOpacityOption]
 		const mandatoryConfigInputOptions: any[] = [
 			{
 				label: 'Divide by',
@@ -331,6 +349,18 @@ class BrainImaging extends PlotBase implements RxComponent {
 				}
 			)
 		}
+		// offered when the dataset has the projections of the tumors of this template
+		if (state.RefNIdata.projections) {
+			mandatoryConfigInputOptions.push({
+				label: 'Project through all slices',
+				type: 'checkbox',
+				chartType: 'brainImaging',
+				settingsKey: 'projection',
+				boxLabel: '',
+				title: 'Show the full outline of each tumor in each plane, instead of one slice. The slice sliders are not used'
+			})
+		}
+		mandatoryConfigInputOptions.push(tumorOpacityOption)
 		return mandatoryConfigInputOptions
 	}
 
@@ -361,13 +391,20 @@ class BrainImaging extends PlotBase implements RxComponent {
 		this.config = structuredClone(this.state.config) //to modify config on plot_edit
 		this.settings = this.state.config.settings.brainImaging
 
-		//settings may be edited by the slider or the input, so we update the sliders and inputs to reflect the current settings
-		this.dom.saggitalSlider.property('value', this.settings.brainImageL)
-		this.dom.saggitalInput.property('value', this.settings.brainImageL)
-		this.dom.coronalSlider.property('value', this.settings.brainImageF)
-		this.dom.coronalInput.property('value', this.settings.brainImageF)
-		this.dom.axialSlider.property('value', this.settings.brainImageT)
-		this.dom.axialInput.property('value', this.settings.brainImageT)
+		/* settings may be edited by the slider or the input, so we update the sliders and inputs to reflect the
+		current settings. with projection, the tumors are not drawn from one slice: the sliders are disabled, and
+		show the default slices, which are those of the template that is drawn */
+		const projection = this.usesProjection()
+		const defaults = getDefaultSlices(this.state.RefNIdata)
+		const slices = [
+			[this.dom.saggitalSlider, this.dom.saggitalInput, projection ? defaults.l : this.settings.brainImageL],
+			[this.dom.coronalSlider, this.dom.coronalInput, projection ? defaults.f : this.settings.brainImageF],
+			[this.dom.axialSlider, this.dom.axialInput, projection ? defaults.t : this.settings.brainImageT]
+		]
+		for (const [slider, input, value] of slices) {
+			slider.property('value', value).property('disabled', projection)
+			input.property('value', value).property('disabled', projection)
+		}
 
 		let data
 		try {
@@ -402,6 +439,11 @@ class BrainImaging extends PlotBase implements RxComponent {
 		this.renderLegend()
 	}
 
+	// the projection option is ticked, and the template has projections
+	usesProjection(): boolean {
+		return !!(this.state.RefNIdata.projections && this.settings.projection)
+	}
+
 	// shown when image data could not be generated, e.g. the sample has no imaging file
 	showNoImage(message: any) {
 		this.dom.imagesBody.selectAll('*').remove()
@@ -432,6 +474,9 @@ class BrainImaging extends PlotBase implements RxComponent {
 			// applies to divide-by and color-by categories
 			percentScale:
 				(this.state.config.divideByTW || this.state.config.overlayTW) && this.settings.percentScale ? true : undefined,
+			projection: this.usesProjection() ? true : undefined,
+			// the setting is in percent
+			tumorOpacity: this.settings.tumorOpacity / 100,
 			filter: this.state.termfilter?.filter
 		}
 		return await dofetch3('termdb/brainImaging', { body })
@@ -651,16 +696,13 @@ class BrainImaging extends PlotBase implements RxComponent {
 		}
 		const legendItems: any[] = []
 		for (const [label, v] of Object.entries(this.legendValues)) {
-			/* the bar starts at white. for a color-by category it starts at a light tint of the color, since
-			its image layer runs from a see-through layer, of opacity lowOpacity, to a solid layer of the color */
-			const low = rgb(v.lowOpacity ? interpolateRgb('white', v.color)(v.lowOpacity) : 'white').formatHex()
-			const scale = scaleLinear([0, v.maxLength], [low, v.color]).clamp(true)
+			const { colors, domain } = getLegendScale(v)
 			legendItems.push({
 				text: getLegendText(label, !!v.percent),
 				width: 140,
-				scale,
-				colors: [low, v.color],
-				domain: [0, v.maxLength],
+				scale: scaleLinear(domain, colors).clamp(true),
+				colors,
+				domain,
 				key: label,
 				crossedOut: v.crossedOut
 			})
@@ -687,6 +729,23 @@ class BrainImaging extends PlotBase implements RxComponent {
 
 export const brainImaging = getCompInit(BrainImaging)
 export const componentInit = brainImaging
+
+/** the colors of the legend bar of a category, and the value of each color.
+- not colored by a term: the colors of the image layer, evenly spaced from 0 to the top of the scale
+- a color-by category: from a light tint of its color to the color, since its image layer runs from a
+  see-through layer, of opacity lowOpacity, to a solid layer of the color
+- a category hidden in the legend: from white to its color */
+export function getLegendScale(v: { color: string; colors?: string[]; maxLength: number; lowOpacity?: number }): {
+	colors: string[]
+	domain: number[]
+} {
+	if (v.colors) {
+		const last = v.colors.length - 1
+		return { colors: v.colors, domain: v.colors.map((_, i) => (v.maxLength * i) / last) }
+	}
+	const low = rgb(v.lowOpacity ? interpolateRgb('white', v.color)(v.lowOpacity) : 'white').formatHex()
+	return { colors: [low, v.color], domain: [0, v.maxLength] }
+}
 
 /** the default sagittal (l), coronal (f) and axial (t) slices of a template (an NIdata.references entry):
 its parameters, else the volume midpoint, else default numbers */
@@ -717,7 +776,11 @@ export async function getPlotConfig(opts, app) {
 			mirrorCutoff: ref?.laterality?.cutoff,
 			includeNonLateralized: false,
 			// with divide-by or color-by: the color scale of each category is in percent of its own samples
-			percentScale: false
+			percentScale: false,
+			// each tumor is drawn where it has tumor in any slice of the plane, instead of in one slice
+			projection: false,
+			// opacity of the tumors at the top of their color scale, in percent. starts at the server default
+			tumorOpacity: ref?.tumorOpacity * 100
 		}
 	}
 	const config: any = { chartType: 'brainImaging', settings }
