@@ -1,4 +1,1 @@
-General:
-- Optional `serverconfig.maxTpFileBytes`: the size limit of a server-hosted file that is sent whole in a response, 100 MB by default
-Fixes:
-- Mass nav User tab: the Share button, and the other session buttons, are disabled while waiting for the server, so that a repeated click does not send the request again
+

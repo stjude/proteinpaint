@@ -8,7 +8,8 @@ export type BrainImagingRequest = {
 	dslabel: string
 	/** a user-defined brain template label in dataset file, such as Ref1, Ref2 */
 	refKey: string
-	/** the slice index of sagittal, coronal and axial planes*/
+	/** the slice index of sagittal, coronal and axial planes. one of them is given, and tells the plane of the image.
+	with projection, its value is not used */
 	l?: string
 	f?: string
 	t?: string
@@ -30,6 +31,12 @@ export type BrainImagingRequest = {
 	/** the color scale of each divide-by and overlay category runs from 0 to 100% of the samples of that
 	category, instead of from 0 to a number of samples that is shared by all the categories */
 	percentScale?: boolean
+	/** the opacity (0 to 1) of the tumors at the top of their color scale, where 1 hides the template. the
+	bottom of a color scale is more see-through. the server default when not given */
+	tumorOpacity?: number
+	/** each sample is drawn where it has tumor in any slice of the plane, instead of in one slice, over the template
+	slice of NIdata.references[refKey].parameters. requires NIdata.references[refKey].projections */
+	projection?: boolean
 	/** optional termdb filter (global mass filter combined with the plot's local filter);
 	when provided, only selected samples passing the filter are rendered */
 	filter?: Filter
@@ -44,6 +51,9 @@ export type BrainImagingResponse = {
 	legend?: {
 		[key: string]: {
 			color: string
+			/** set when the samples are not colored by a term: the evenly spaced colors of the scale, from no
+			sample to maxLength */
+			colors?: string[]
 			/** the top of the color scale: a number of samples, or 100 when percent is set */
 			maxLength: number
 			/** the scale is in percent of the samples of each image, see percentScale */
@@ -57,9 +67,10 @@ export type BrainImagingResponse = {
 }
 
 /** samples: the mask files of a category. mirrored: those of them to render mirrored across the midline.
-scaleMax: the number of overlapping samples that gets the full color */
+scaleMax: the number of overlapping samples that gets the full color.
+colors: instead of color when the samples are not colored by a term, the evenly spaced colors of the scale */
 export type FilesByCategory = {
-	[category: string]: { samples: string[]; mirrored?: string[]; color?: any; scaleMax?: number }
+	[category: string]: { samples: string[]; mirrored?: string[]; color?: any; colors?: string[]; scaleMax?: number }
 }
 
 // TODO: write payload examples to help with automated testing and documentation, for non-prod use only

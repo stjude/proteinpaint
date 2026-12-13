@@ -556,6 +556,10 @@ type NIdataQueryRef = {
 		/** set at server launch from the file, keyed by sample name; not sent to the client */
 		bySample?: Map<string, NIdataLateralityCounts>
 	}
+	/** optional. enables the "Project through all slices" option of the brain imaging chart, which draws each tumor
+	where it has tumor in any slice of a plane. tp-relative path to the folder made by
+	python/src/brainImagingLaterality.py from the samples folder: one <sample>.npz per mask file */
+	projections?: string
 }
 
 /** numbers of tumor voxels of a mask: all, left of the midline, and right of it. voxels on the midline

@@ -27,6 +27,7 @@ import {
 } from '#types'
 import type { Mds3, Mds3WithCohort } from '#types'
 import { getMetaResultIds } from '#src/singleCell/validateLR.ts'
+import { DEFAULT_TUMOR_OPACITY } from '#src/brainImaging/brainImaging.ts'
 
 const payload: RoutePayload = {
 	init,
@@ -624,7 +625,9 @@ export function addNonDictionaryQueries(c, ds: Mds3, genome): void {
 					sampleColumns: ref.sampleColumns,
 					// present when the dataset has a laterality table, which tells the client to offer the mirror option.
 					// only the cutoff that the chart starts with is sent
-					laterality: ref.laterality && { cutoff: ref.laterality.cutoff }
+					laterality: ref.laterality && { cutoff: ref.laterality.cutoff },
+					projections: !!ref.projections,
+					tumorOpacity: DEFAULT_TUMOR_OPACITY
 				})
 			)
 		}

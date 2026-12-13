@@ -673,6 +673,7 @@ async function validate_query_NIdata(ds) {
 				throw `invalid termid '${c.termid}' in NIdata.references['${refKey}'].sampleColumns`
 		}
 		if (ref.laterality) await loadNIdataLaterality(ref, refKey)
+		if (ref.projections) await validateNIdataProjections(ref, refKey)
 	}
 }
 
@@ -701,6 +702,16 @@ async function loadNIdataLaterality(ref, refKey) {
 			throw `${name}.file has no row for ${f}; rebuild it with python/src/brainImagingLaterality.py`
 	}
 	ref.laterality.bySample = bySample
+}
+
+/* every mask in the samples folder must have a file in the ref.projections folder, so that a folder older
+than the masks fails at launch */
+async function validateNIdataProjections(ref, refKey) {
+	const projections = new Set(await fs.promises.readdir(path.join(serverconfig.tpmasterdir, ref.projections)))
+	for (const f of await fs.promises.readdir(path.join(serverconfig.tpmasterdir, ref.samples))) {
+		if (f.endsWith('.nii') && !projections.has(f.slice(0, -4) + '.npz'))
+			throw `NIdata.references['${refKey}'].projections has no file for ${f}; rebuild it with python/src/brainImagingLaterality.py`
+	}
 }
 
 async function validate_query_geneCnv(ds, genome) {
