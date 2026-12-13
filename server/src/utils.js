@@ -247,8 +247,6 @@ function isSameOrUnderEntry(s, p) {
 export const defaultMaxTpFileBytes = 100 * 2 ** 20
 
 const cannotReadTpFile = 'cannot read file'
-// the size of each read of readTpFile(), in bytes
-const readChunkBytes = 2 ** 20
 
 /*
 	Reads a whole file under tpmasterdir. To be used for a path that comes from a request, or from a file
@@ -285,18 +283,22 @@ export async function readTpFile(relPath, opts = {}) {
 		const stat = await handle.stat()
 		if (!stat.isFile()) throw cannotReadTpFile
 		if (stat.size > maxBytes) throw 'file is too large'
-		// the limit also applies to what is read, for a file that grows after the size check
-		const chunks = []
+		// one buffer of the file size, plus one byte to find the end of the file; the limit also applies to
+		// what is read, so the buffer is only enlarged, up to the limit, for a file that grows after the size check
+		let data = Buffer.allocUnsafe(Math.min(stat.size, maxBytes) + 1)
 		let total = 0
 		for (;;) {
-			const chunk = Buffer.allocUnsafe(Math.min(readChunkBytes, maxBytes - total + 1))
-			const { bytesRead } = await handle.read(chunk, 0, chunk.length, null)
+			if (total == data.length) {
+				if (total > maxBytes) throw 'file is too large'
+				const larger = Buffer.allocUnsafe(Math.min(data.length * 2, maxBytes + 1))
+				data.copy(larger, 0, 0, total)
+				data = larger
+			}
+			const { bytesRead } = await handle.read(data, total, data.length - total, null)
 			if (!bytesRead) break
 			total += bytesRead
-			if (total > maxBytes) throw 'file is too large'
-			chunks.push(chunk.subarray(0, bytesRead))
 		}
-		const data = Buffer.concat(chunks, total)
+		data = data.subarray(0, total)
 		return encoding ? data.toString(encoding) : data
 	} catch (e) {
 		if (typeof e == 'string') throw e
