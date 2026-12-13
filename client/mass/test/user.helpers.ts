@@ -116,16 +116,19 @@ export async function withoutWarnings(fn: (warnings: string[]) => any) {
 }
 
 /**
- * Replaces fetch() to answer each request with respond(), which returns {status, body}.
+ * Replaces fetch() to answer each request with respond(), which returns {status, body}, or a promise of it
+ * to keep the request waiting.
  * Returns the number of requests, and a function to restore fetch().
  */
-export function mockFetch(respond: (n: number) => { status?: number; body: any }) {
+export function mockFetch(
+	respond: (n: number) => { status?: number; body: any } | Promise<{ status?: number; body: any }>
+) {
 	const origFetch = window.fetch
 	const counter = { requests: 0, urls: [] as string[], restore: () => {} }
 	clearServerDataCache()
 	window.fetch = async (url: any) => {
 		counter.urls.push(typeof url == 'string' ? url : url?.url || String(url))
-		const { status = 200, body } = respond(++counter.requests)
+		const { status = 200, body } = await respond(++counter.requests)
 		return new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } })
 	}
 	counter.restore = () => {

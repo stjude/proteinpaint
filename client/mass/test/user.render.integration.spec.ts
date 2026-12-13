@@ -34,6 +34,7 @@ import {
  *  - MassUser getState()
  *  - MassUser File save
  *  - MassUser ids in urls
+ *  - MassUser option button while its callback is in progress
  *  - MassUser Server save
  *  - MassUser clearContent() and confirmAction()
  *  - Literal display values
@@ -835,6 +836,57 @@ tape('MassUser ids in urls', async test => {
 		counter.restore()
 		holder.remove()
 	}
+	test.end()
+})
+
+tape('MassUser option button while its callback is in progress', async test => {
+	const { user, holder } = getUser()
+	const content = holder.select('[data-testid="sjpp-massnav-user-session-content"]')
+	const getBtn = (label: string) => getOptionBtn(holder, label) as HTMLButtonElement
+	let respond: () => void = () => {}
+	const waiting = new Promise<void>(resolve => (respond = resolve))
+	const counter = mockFetch(async () => {
+		await waiting
+		return { body: { id: 'abc' } }
+	})
+	user.renderSessionOptions()
+	getBtn('Share').click()
+	await new Promise(resolve => setTimeout(resolve, 50))
+	test.equal(counter.requests, 1, 'should send the request')
+	test.true(getBtn('Share').disabled, 'should disable Share while its request is waiting')
+	test.false(getBtn('Open').disabled, 'should not disable another option')
+	getBtn('Share').click()
+	// as when a lookup of the sessions on the server is done during the request
+	user.renderSessionOptions()
+	test.true(getBtn('Share').disabled, 'should keep Share disabled when the options are rendered again')
+	getBtn('Share').click()
+
+	respond()
+	await new Promise(resolve => setTimeout(resolve, 100))
+	test.equal(counter.requests, 1, 'should not send the request again for a click while waiting')
+	test.equal(content.selectAll('a').size(), 1, 'should render one link')
+	test.false(getBtn('Share').disabled, 'should enable Share after the response')
+	// the response to the same request is cached by dofetch3, so the next click is detected by its new link
+	const link = content.select('a').node()
+	getBtn('Share').click()
+	await new Promise(resolve => setTimeout(resolve, 100))
+	test.equal(content.selectAll('a').size(), 1, 'should render one link for a click after the response')
+	test.notEqual(content.select('a').node(), link, 'should replace the link for a click after the response')
+	counter.restore()
+
+	// a callback that fails, such as from a network error
+	const ignoreRejection = (event: PromiseRejectionEvent) => event.preventDefault()
+	window.addEventListener('unhandledrejection', ignoreRejection)
+	user.sessionOptions.find((o: any) => o.label == 'Share').callback = async () => {
+		throw new Error('test: failed callback')
+	}
+	user.renderSessionOptions()
+	getBtn('Share').click()
+	await new Promise(resolve => setTimeout(resolve, 50))
+	window.removeEventListener('unhandledrejection', ignoreRejection)
+	test.false(getBtn('Share').disabled, 'should enable Share after its callback fails')
+
+	if ((test as any)._ok) holder.remove()
 	test.end()
 })
 
