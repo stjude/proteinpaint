@@ -16,6 +16,7 @@ Key path syntax
 - segments are joined by "."
 - "[]" after a segment is any element of an array, such as "cohort.matrixplots.plots[].file"
 - "*" is any one key of a map-like object, such as "queries.singleSampleGbtk.*.folder"
+- dsRootAliases{} lists the root keys that init moves under another key; the key paths of the target apply to them
 - a key path is matched from the dataset root. An exact segment is preferred over "*".
 
 To add a dataset key that holds a tp path: add its key path here with the access that matches how the server
@@ -83,8 +84,6 @@ export const dsFileKeys: { [keyPath: string]: DsFileKey } = {
 	// parsed on the first request of a plot: routes/termdb.sampleScatter.ts
 	'cohort.scatterplots.plots[].file': { access: 'route' },
 	'cohort.scatterplots.bySample.foldername': { access: 'route' },
-	// moved to cohort.scatterplots at init
-	'scatterplots.plots[].file': { access: 'route' },
 	// folder given to the R script of each request: routes/burden.ts
 	'cohort.cumburden.dir': { access: 'route' },
 	// sqlite db, connected to at init: mds3.init.js
@@ -232,6 +231,15 @@ export const dsExcludedKeys: { [keyPath: string]: string } = {
 	'__mmrf.tpmasterdir': 'a copy of serverconfig.tpmasterdir'
 }
 
+/** Keys of the root of an mds3 dataset that init moves under another key, with the key path that they are moved
+to: validate_termdb() in mds3.init.js, mayInitiateScatterplots() in routes/termdb.sampleScatter.ts. The walker
+runs before init, and applies the key paths of the target to what is under the root key, so that
+"termdb.numericDictTermCluster.plots[].file" is resolved by "cohort.termdb.numericDictTermCluster.plots[].file". */
+export const dsRootAliases: { [rootKey: string]: string } = {
+	termdb: 'cohort.termdb',
+	scatterplots: 'cohort.scatterplots'
+}
+
 /** a key that may hold a path: its name has file, folder or dir, in any case, such as bcffile or wsiFolder;
 "profile" in a name does not count, such as profileForms */
 function isPathKey(key: string): boolean {
@@ -257,7 +265,11 @@ function getDsType(ds: any): DsType {
 	return ds.isMds3 ? 'mds3' : ds.isMds ? 'mds' : 'legacy'
 }
 
-type Tables = { fileKeys: { [keyPath: string]: DsFileKey }; excludedKeys: { [keyPath: string]: string } }
+type Tables = {
+	fileKeys: { [keyPath: string]: DsFileKey }
+	excludedKeys: { [keyPath: string]: string }
+	rootAliases?: { [rootKey: string]: string }
+}
 
 // the tables as a tree of key path segments, made once per dataset format
 const tries = new Map<DsType, Trie>()
@@ -306,7 +318,20 @@ export function walkDsFileKeys(ds: any, tables?: Tables): DsFileKeysResult {
 	const result: DsFileKeysResult = { entries, unclassified: [] }
 	if (!isPlainObject(ds)) return result
 	const fileKeys = tables?.fileKeys || dsFileKeys
-	const seen = new WeakSet<object>()
+	const dsType = getDsType(ds)
+	const root = getTrie(dsType, tables)
+	// the table positions of the key path that a root key is moved to at init
+	const aliasNodes = new Map<string, Trie[]>()
+	if (dsType == 'mds3') {
+		for (const [rootKey, keyPath] of Object.entries(tables ? tables.rootAliases || {} : dsRootAliases)) {
+			let nodes = [root]
+			for (const segment of parseKeyPath(keyPath)) nodes = matchSegment(nodes, segment)
+			aliasNodes.set(rootKey, nodes)
+		}
+	}
+	// the objects that contain the current value, to not follow a cyclic reference. An object that is
+	// referenced under two keys is visited under each, since it holds a path for each
+	const ancestors = new Set<object>()
 	let visited = 0
 
 	/*
@@ -343,12 +368,26 @@ export function walkDsFileKeys(ds: any, tables?: Tables): DsFileKeysResult {
 			return
 		}
 		if (!value || typeof value != 'object') return
-		if (seen.has(value)) return
-		seen.add(value)
+		if (ancestors.has(value)) return
 		if (depth >= maxDepth || ++visited > maxVisited) {
 			result.truncated = true
 			return
 		}
+		if (!Array.isArray(value) && !isPlainObject(value)) return
+		ancestors.add(value)
+		visitChildren(value, dsPath, normPath, nodes, underPathKey, parent, depth)
+		ancestors.delete(value)
+	}
+
+	function visitChildren(
+		value: any,
+		dsPath: string,
+		normPath: string,
+		nodes: Trie[],
+		underPathKey: boolean,
+		parent: any,
+		depth: number
+	) {
 		if (Array.isArray(value)) {
 			const next = matchSegment(nodes, '[]')
 			for (let i = 0; i < value.length; i++) {
@@ -359,12 +398,12 @@ export function walkDsFileKeys(ds: any, tables?: Tables): DsFileKeysResult {
 			}
 			return
 		}
-		if (!isPlainObject(value)) return
 		for (const key of Object.keys(value)) {
 			if (!dsPath && skippedRootKeys.has(key)) continue
 			const v = value[key]
 			if (typeof v != 'string' && (!v || typeof v != 'object')) continue
 			const next = matchSegment(nodes, key)
+			if (!dsPath && aliasNodes.has(key)) next.push(...(aliasNodes.get(key) as Trie[]))
 			const pathLike = isPathKey(key) || (underPathKey && typeof v == 'string')
 			if (typeof v == 'string' && !pathLike && !next.some(n => n.keyPath)) continue
 			const p = dsPath ? `${dsPath}.${key}` : key
@@ -373,7 +412,7 @@ export function walkDsFileKeys(ds: any, tables?: Tables): DsFileKeysResult {
 		}
 	}
 
-	visit(ds, '', '', [getTrie(getDsType(ds), tables)], false, null, 0)
+	visit(ds, '', '', [root], false, null, 0)
 	result.unclassified = [...unclassified].sort()
 	return result
 }
@@ -419,7 +458,7 @@ export function getDsFileKeysJson() {
 	for (const keyPath of Object.keys(dsFileKeys).sort()) fileKeys[keyPath] = dsFileKeys[keyPath]
 	const excludedKeys: { [keyPath: string]: string } = {}
 	for (const keyPath of Object.keys(dsExcludedKeys).sort()) excludedKeys[keyPath] = dsExcludedKeys[keyPath]
-	return { fileKeys, excludedKeys }
+	return { fileKeys, excludedKeys, rootAliases: dsRootAliases }
 }
 
 /** Emits the tables into a git-tracked json file. Only emitted when the file's directory exists, and only

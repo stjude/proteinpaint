@@ -286,9 +286,6 @@
 				"mds"
 			]
 		},
-		"scatterplots.plots[].file": {
-			"access": "route"
-		},
 		"singlesamplemutationjson.file": {
 			"access": "init",
 			"dsTypes": [
@@ -311,5 +308,9 @@
 		"queries.singleCell.metaResults[].geneExpFile": "not read by the server",
 		"queries.w2.spatialDataFileSuffix": "a suffix of a file name",
 		"queries.w2.tiffFileSuffix": "a suffix of a file name"
+	},
+	"rootAliases": {
+		"termdb": "cohort.termdb",
+		"scatterplots": "cohort.scatterplots"
 	}
 }
