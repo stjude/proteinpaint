@@ -246,18 +246,9 @@ function isSameOrUnderEntry(s, p) {
 // and sent in one response. serverconfig.maxTpFileBytes overrides it.
 export const defaultMaxTpFileBytes = 100 * 2 ** 20
 
-// the resolved tpmasterdir, which may be a symlink; resolved once for a tpmasterdir value
-const realTp = { dir: '', real: '' }
-async function getRealTp() {
-	if (realTp.dir != serverconfig.tpmasterdir || !realTp.real) {
-		const dir = serverconfig.tpmasterdir
-		realTp.real = await fs.promises.realpath(dir)
-		realTp.dir = dir
-	}
-	return realTp.real
-}
-
 const cannotReadTpFile = 'cannot read file'
+// the size of each read of readTpFile(), in bytes
+const readChunkBytes = 2 ** 20
 
 /*
 	Reads a whole file under tpmasterdir. To be used for a path that comes from a request, or from a file
@@ -282,7 +273,8 @@ export async function readTpFile(relPath, opts = {}) {
 	const maxBytes = opts.maxBytes ?? serverconfig.maxTpFileBytes ?? defaultMaxTpFileBytes
 	let handle
 	try {
-		const tp = await getRealTp()
+		// tpmasterdir may be a symlink, and is resolved for each read, to follow a change of its target
+		const tp = await fs.promises.realpath(serverconfig.tpmasterdir)
 		// resolve, check the prefix, and read with the same variable
 		const resolved = await fs.promises.realpath(path.resolve(tp, relPath))
 		if (!resolved.startsWith(tp + path.sep)) throw 'file is not under tpmasterdir'
@@ -293,7 +285,19 @@ export async function readTpFile(relPath, opts = {}) {
 		const stat = await handle.stat()
 		if (!stat.isFile()) throw cannotReadTpFile
 		if (stat.size > maxBytes) throw 'file is too large'
-		return await handle.readFile(encoding ? { encoding } : undefined)
+		// the limit also applies to what is read, for a file that grows after the size check
+		const chunks = []
+		let total = 0
+		for (;;) {
+			const chunk = Buffer.allocUnsafe(Math.min(readChunkBytes, maxBytes - total + 1))
+			const { bytesRead } = await handle.read(chunk, 0, chunk.length, null)
+			if (!bytesRead) break
+			total += bytesRead
+			if (total > maxBytes) throw 'file is too large'
+			chunks.push(chunk.subarray(0, bytesRead))
+		}
+		const data = Buffer.concat(chunks, total)
+		return encoding ? data.toString(encoding) : data
 	} catch (e) {
 		if (typeof e == 'string') throw e
 		// an error of fs has the full path in its message
