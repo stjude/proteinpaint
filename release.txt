@@ -1,1 +1,2 @@
-
+General:
+- Optional `serverconfig.maxTpFileBytes`: the size limit of a server-hosted file that is sent whole in a response, 100 MB by default

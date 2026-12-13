@@ -99,6 +99,32 @@ tape('serverconfig.preListenScript throws', async test => {
 	test.end()
 })
 
+tape('serverconfig.maxTpFileBytes: must be a positive number', async test => {
+	for (const [i, maxTpFileBytes] of [0, -1, '1000', null].entries()) {
+		process.env.PP_SERVERCONFIG_OVERRIDES = JSON.stringify({ maxTpFileBytes })
+		try {
+			await import(`../serverconfig.js?max_tp_file_bytes=invalid-${i}`)
+			test.fail(`should throw for ${JSON.stringify(maxTpFileBytes)}`)
+		} catch (e) {
+			test.equal(
+				String(e.message || e),
+				'serverconfig.maxTpFileBytes must be a positive number of bytes',
+				`should throw the expected message for ${JSON.stringify(maxTpFileBytes)}`
+			)
+		} finally {
+			delete process.env.PP_SERVERCONFIG_OVERRIDES
+		}
+	}
+	process.env.PP_SERVERCONFIG_OVERRIDES = JSON.stringify({ maxTpFileBytes: 1000 })
+	try {
+		const { default: config } = await import('../serverconfig.js?max_tp_file_bytes=valid')
+		test.equal(config.maxTpFileBytes, 1000, 'should accept a positive number')
+	} finally {
+		delete process.env.PP_SERVERCONFIG_OVERRIDES
+	}
+	test.end()
+})
+
 /*
 	process.env.PP_CREDS_HANDOFF_FILE is a private temp file from container/envHelpers.mjs
 */

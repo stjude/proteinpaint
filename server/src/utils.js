@@ -37,6 +37,7 @@ tabix_is_nochr
 write_file
 write_tmpfile
 read_file
+readTpFile
 file_not_exist
 file_not_readable
 get_lines_txtfile
@@ -201,10 +202,11 @@ export function illegalpath(s, checkWhiteList = false, checkBlackList = true) {
 		// no need to sort, in order to respect the list order as entered in whitelistPaths
 		const whiteListPaths = serverconfig.whiteListPaths.slice() //.sort((a, b) => a[0] == '!' ? 1 : b[0] == '!' ? -1 : 0)
 		// as /textfile route is dangerous, this server whitelists path pattern for it.
-		// only if the req.query.file begins with or glob-matches any of the path pattern then it's allowed
+		// a path is allowed only if it glob-matches an entry, or is the same as or under an entry that is not a glob
 		let notlegal = true // safer default to illegal
 		for (const p of whiteListPaths) {
-			if (s.startsWith(p) || (p[0] != '!' && pm.isMatch(s, p))) {
+			if (typeof p != 'string' || !p) continue // not a usable entry, allows nothing
+			if (p[0] != '!' && (pm.isMatch(s, p) || isSameOrUnderEntry(s, p))) {
 				// all allowed path requires matching a NON-NEGATED entry in whitelistPaths[]
 				notlegal = false
 				break
@@ -226,6 +228,79 @@ export function illegalpath(s, checkWhiteList = false, checkBlackList = true) {
 		}
 	}
 	return false
+}
+
+/*
+	s: a path relative to tpmasterdir
+	p: a whiteListPaths entry that is not negated
+
+	returns true if p is not a glob, and s is the same path as p or a path under p as a directory;
+	the match is on whole path segments, so that an entry a/b matches a/b and a/b/c, but not a/bc
+*/
+function isSameOrUnderEntry(s, p) {
+	if (pm.scan(p).isGlob) return false
+	return s == p || s.startsWith(p.endsWith('/') ? p : p + '/')
+}
+
+// default upper limit of the size of a file that readTpFile() reads, in bytes; a file is read into memory
+// and sent in one response. serverconfig.maxTpFileBytes overrides it.
+export const defaultMaxTpFileBytes = 100 * 2 ** 20
+
+// the resolved tpmasterdir, which may be a symlink; resolved once for a tpmasterdir value
+const realTp = { dir: '', real: '' }
+async function getRealTp() {
+	if (realTp.dir != serverconfig.tpmasterdir || !realTp.real) {
+		const dir = serverconfig.tpmasterdir
+		realTp.real = await fs.promises.realpath(dir)
+		realTp.dir = dir
+	}
+	return realTp.real
+}
+
+const cannotReadTpFile = 'cannot read file'
+
+/*
+	Reads a whole file under tpmasterdir. To be used for a path that comes from a request, or from a file
+	that a request names. The checks are done here, in this order, so that a caller does not repeat them:
+	- illegalpath(), with the whitelist and the extension blacklist as set in opts
+	- the path, with symlinks resolved, must be a regular file inside the resolved tpmasterdir
+	- the file size must not be over the limit
+
+	relPath: a file path relative to tpmasterdir
+	opts{}
+		.encoding        default 'utf8', to return a string; null to return a Buffer
+		.checkWhiteList  default true, see illegalpath()
+		.checkBlackList  default true, see illegalpath()
+		.maxBytes        default serverconfig.maxTpFileBytes, or defaultMaxTpFileBytes
+
+	returns the file content
+	throws a string that does not have the full path of the file
+*/
+export async function readTpFile(relPath, opts = {}) {
+	const { encoding = 'utf8', checkWhiteList = true, checkBlackList = true } = opts
+	if (illegalpath(relPath, checkWhiteList, checkBlackList)) throw 'illegal file path'
+	const maxBytes = opts.maxBytes ?? serverconfig.maxTpFileBytes ?? defaultMaxTpFileBytes
+	let handle
+	try {
+		const tp = await getRealTp()
+		// resolve, check the prefix, and read with the same variable
+		const resolved = await fs.promises.realpath(path.resolve(tp, relPath))
+		if (!resolved.startsWith(tp + path.sep)) throw 'file is not under tpmasterdir'
+		// stat before open, since opening a file that is not regular, such as a named pipe, may not return
+		if (!(await fs.promises.stat(resolved)).isFile()) throw cannotReadTpFile
+		handle = await fs.promises.open(resolved, 'r')
+		// the checks are repeated on the open file, which is the one that is read
+		const stat = await handle.stat()
+		if (!stat.isFile()) throw cannotReadTpFile
+		if (stat.size > maxBytes) throw 'file is too large'
+		return await handle.readFile(encoding ? { encoding } : undefined)
+	} catch (e) {
+		if (typeof e == 'string') throw e
+		// an error of fs has the full path in its message
+		throw e?.code === 'ERR_ACCESS_DENIED' ? 'file access denied' : cannotReadTpFile
+	} finally {
+		await handle?.close().catch(() => {})
+	}
 }
 
 /*

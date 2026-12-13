@@ -232,6 +232,12 @@ if ('preListenScript' in serverconfig) {
 	throw 'serverconfig.preListenScript is not supported. Remove it from serverconfig.json.'
 }
 
+if ('maxTpFileBytes' in serverconfig) {
+	// the upper limit of the size of a file that utils.readTpFile() reads, see there for the default
+	const v = serverconfig.maxTpFileBytes
+	if (!Number.isFinite(v) || v <= 0) throw 'serverconfig.maxTpFileBytes must be a positive number of bytes'
+}
+
 if (process.env.PP_CREDS) {
 	// the only way to set dsCredentials, so that the server process does not need
 	// read access to a credentials file that a path traversal bug could expose;

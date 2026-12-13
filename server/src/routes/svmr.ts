@@ -1,5 +1,3 @@
-import fs from 'fs'
-import path from 'path'
 import type { RouteApi, RoutePayload } from '#types'
 import * as utils from '#src/utils.js'
 import serverconfig from '#src/serverconfig.js'
@@ -28,25 +26,18 @@ function init() {
 	return handle_svmr
 }
 
-function handle_svmr(req, res) {
-	if (req.query.file) {
-		const [e, file, isurl] = utils.fileurl(req)
-		// only a file under tp is read
-		const tp = path.resolve(serverconfig.tpmasterdir)
-		const resolved = e || isurl ? '' : path.resolve(file)
-		if (!resolved.startsWith(tp + path.sep)) {
-			res.send({ error: 'illegal file name' })
-			return
-		}
-		fs.readFile(resolved, 'utf8', (err, data) => {
-			if (err) {
-				res.send({ error: 'cannot read file' })
-				return
-			}
-			res.send({ raw: data })
-			return
-		})
-	} else {
+async function handle_svmr(req, res) {
+	if (!req.query.file) {
 		res.send({ error: 'missing file' })
+		return
 	}
+	let raw
+	try {
+		// only a file under tp is read
+		raw = await utils.readTpFile(req.query.file, { checkWhiteList: true, checkBlackList: false })
+	} catch (e: any) {
+		res.send({ error: e == 'illegal file path' ? 'illegal file name' : typeof e == 'string' ? e : 'cannot read file' })
+		return
+	}
+	res.send({ raw })
 }
