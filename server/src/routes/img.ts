@@ -36,7 +36,7 @@ async function sendImage(req, res) {
 		const file = req.query.file
 		let data: Buffer
 		try {
-			data = await utils.readTpFile(file, { encoding: null, checkWhiteList: true, checkBlackList: false })
+			data = (await utils.readTpFile(file, { encoding: null, checkWhiteList: true, checkBlackList: false })) as Buffer
 		} catch (e: any) {
 			throw e == 'illegal file path' ? 'invalid image file' : e
 		}

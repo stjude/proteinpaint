@@ -477,6 +477,38 @@ tape('readTpFile()', async test => {
 			'file is not under tpmasterdir',
 			'should reject a symlink to a file outside tp when tpmasterdir is a symlink'
 		)
+
+		// the target of the tpmasterdir symlink changes
+		await fs.promises.mkdir(path.join(root, 'tpNew/a/sessions'), { recursive: true })
+		await fs.promises.writeFile(path.join(root, 'tpNew/a/sessions/x.txt'), 'new')
+		await fs.promises.rm(path.join(root, 'tpLink'))
+		await fs.promises.symlink(path.join(root, 'tpNew'), path.join(root, 'tpLink'))
+		test.equal(
+			await utils.readTpFile('a/sessions/x.txt'),
+			'new',
+			'should read from the current target of a tpmasterdir symlink'
+		)
+
+		// a file that is larger than one read
+		const large = Buffer.alloc(2 ** 20 * 2 + 5, 'a')
+		await fs.promises.writeFile(path.join(tp, 'a/large.txt'), large)
+		serverconfig.tpmasterdir = tp
+		test.ok(
+			large.equals(await utils.readTpFile('a/large.txt', { encoding: null })),
+			'should read a file that is larger than one read'
+		)
+		test.equal(
+			(await utils.readTpFile('a/large.txt', { maxBytes: large.length })).length,
+			large.length,
+			'should read a file of opts.maxBytes that is larger than one read'
+		)
+		await rejects(
+			utils.readTpFile('a/large.txt', { maxBytes: large.length - 1 }),
+			'file is too large',
+			'should reject a file over opts.maxBytes that is larger than one read'
+		)
+		await fs.promises.writeFile(path.join(tp, 'a/empty.txt'), '')
+		test.equal(await utils.readTpFile('a/empty.txt'), '', 'should read an empty file')
 	} finally {
 		delete serverconfig.whiteListPaths
 		serverconfig.tpmasterdir = tpmasterdir
