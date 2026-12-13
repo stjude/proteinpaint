@@ -145,12 +145,8 @@ export const dsFileKeys: { [keyPath: string]: DsFileKey } = {
 	'queries.proteome.dbfile': { access: 'init' },
 	// read and filtered per request: routes/termdb.proteome.ts, termdb.bubbleHeatmap.ts and others
 	'queries.proteome.organisms.*.assays.*.cohorts.*.DAPfile': { access: 'route' },
-	// the path is in the termdb config of the client, which requests the image by it: routes/img.ts
-	'queries.proteome.organisms.*.assays.*.cohorts.*.qcFigures[].file': {
-		access: 'download',
-		kind: 'image',
-		nameKey: 'title'
-	},
+	// the path is in the termdb config of the client, which requests the image by its path: routes/img.ts
+	'queries.proteome.organisms.*.assays.*.cohorts.*.qcFigures[].file': { access: 'route' },
 	// a tsv by ranking key: routes/termdb.geneRanking.ts
 	'queries.geneRanking.rankings.*': { access: 'route' },
 
