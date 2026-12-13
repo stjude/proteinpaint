@@ -186,9 +186,7 @@
 			"access": "route"
 		},
 		"queries.proteome.organisms.*.assays.*.cohorts.*.qcFigures[].file": {
-			"access": "download",
-			"kind": "image",
-			"nameKey": "title"
+			"access": "route"
 		},
 		"queries.rnaseqGeneCount.file": {
 			"access": "route"
