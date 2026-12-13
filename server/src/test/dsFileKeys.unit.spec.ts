@@ -40,6 +40,7 @@ tape('dsFileKeys.json matches the tables', function (test) {
 		if (!expected.fileKeys[keyPath]) test.fail(`key path='${keyPath}' is not in dsFileKeys.json` + hint)
 	}
 	test.deepEqual(actual.excludedKeys, expected.excludedKeys, 'should have the same excludedKeys{}')
+	test.deepEqual(actual.rootAliases, expected.rootAliases, 'should have the same rootAliases{}')
 	test.end()
 })
 
@@ -185,6 +186,58 @@ tape('walkDsFileKeys() reports unclassified key paths', function (test) {
 	test.end()
 })
 
+tape('walkDsFileKeys() applies the key paths of the target of a root alias', function (test) {
+	const aliased = { ...tables, rootAliases: { plots2: 'cohort.plots', q: 'queries' } }
+	const ds = {
+		isMds3: true,
+		plots2: [{ name: 'p1', file: 'a/p1.json', dir: 'a/d' }],
+		q: { special: { folder: 'a/special', fileSuffix: '.txt', file: 'a/f' } },
+		cohort: { plots: [{ name: 'p2', file: 'a/p2.json' }] }
+	}
+	const result = walkDsFileKeys(ds, aliased)
+	test.deepEqual(
+		result.entries.map(e => `${e.dsPath}|${e.keyPath}|${e.name || ''}`).sort(),
+		[
+			'cohort.plots[0].file|cohort.plots[].file|p2',
+			'plots2[0].file|cohort.plots[].file|p1',
+			'q.special.folder|queries.special.folder|'
+		],
+		'should resolve under the root key and under its target'
+	)
+	test.deepEqual(
+		result.unclassified,
+		['plots2[].dir', 'q.special.file'],
+		'should report an unclassified key path by its own path'
+	)
+	test.deepEqual(
+		walkDsFileKeys(ds, tables).unclassified,
+		['plots2[].dir', 'plots2[].file', 'q.special.file', 'q.special.fileSuffix', 'q.special.folder'],
+		'should not resolve under the root key without the alias'
+	)
+	test.deepEqual(
+		walkDsFileKeys({ ...ds, isMds3: false, isMds: true }, aliased).entries.map(e => e.dsPath),
+		[],
+		'should only apply an alias to an mds3 dataset'
+	)
+
+	const real = walkDsFileKeys({
+		isMds3: true,
+		termdb: { numericDictTermCluster: { plots: [{ name: 'n', file: 'a/n.json' }] } },
+		scatterplots: { plots: [{ name: 's', file: 'a/s' }], bySample: { foldername: 'a/bySample' } }
+	})
+	test.deepEqual(real.unclassified, [], 'should classify the key paths under the root termdb and scatterplots keys')
+	test.deepEqual(
+		real.entries.map(e => `${e.dsPath}|${e.keyPath}|${e.access}`),
+		[
+			'termdb.numericDictTermCluster.plots[0].file|cohort.termdb.numericDictTermCluster.plots[].file|download',
+			'scatterplots.plots[0].file|cohort.scatterplots.plots[].file|route',
+			'scatterplots.bySample.foldername|cohort.scatterplots.bySample.foldername|route'
+		],
+		'should resolve them by the key paths under cohort'
+	)
+	test.end()
+})
+
 tape('walkDsFileKeys() skips what is not plain data', function (test) {
 	class Connection {
 		file = 'a/connection'
@@ -215,6 +268,29 @@ tape('walkDsFileKeys() skips what is not plain data', function (test) {
 		'should resolve the plain values only'
 	)
 	test.deepEqual(result.unclassified, ['cyclic.file'], 'should visit a cyclic object once')
+
+	const shared = { file: 'a/shared', fileSuffix: '.txt', sub: { folder: 'a/sub' } }
+	const sharedResult = walkDsFileKeys(
+		{ isMds3: true, cohort: { db: shared }, queries: { x: shared, y: shared } },
+		tables
+	)
+	test.deepEqual(
+		sharedResult.entries.map(e => e.dsPath),
+		['cohort.db.file'],
+		'should resolve a classified key path of an object that is also under other keys'
+	)
+	test.deepEqual(
+		sharedResult.unclassified,
+		[
+			'cohort.db.fileSuffix',
+			'cohort.db.sub.folder',
+			'queries.x.file',
+			'queries.x.sub.folder',
+			'queries.y.file',
+			'queries.y.sub.folder'
+		],
+		'should visit an object under each key that references it'
+	)
 	test.notOk(result.truncated, 'should not be truncated')
 
 	test.deepEqual(
