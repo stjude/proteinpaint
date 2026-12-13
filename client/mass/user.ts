@@ -87,6 +87,8 @@ export class MassUser implements RxComponent {
 	serverCachedSessions?: string[]
 	/** The lookup of serverCachedSessions that is in progress, shared by everything that needs the result */
 	serverSessionsRequest?: Promise<void>
+	/** Labels of the session options with a callback in progress, which may wait for the server. Their buttons are disabled */
+	pendingOptions = new Set<string>()
 	/** Whether the user was signed in at the last check, to detect a sign-in after the launch */
 	signedIn = false
 	confirmationTimer?: ReturnType<typeof setTimeout>
@@ -330,14 +332,34 @@ export class MassUser implements RxComponent {
 			.attr('aria-label', (d: SessionOption) => d.title)
 			.attr('title', (d: SessionOption) => d.title)
 			.html((d: SessionOption) => `${d.icon} ${d.label}`)
+			// the buttons are rendered again when a lookup of the sessions is done, which can be during a callback
+			.property('disabled', (d: SessionOption) => this.pendingOptions.has(d.label))
 			.on('click', async (event: MouseEvent, d: SessionOption) => {
 				event.stopPropagation()
+				if (this.pendingOptions.has(d.label)) return
 				this.clearContent()
-				await d.callback()
+				// a click that is repeated while the callback waits for the server would send the request and render
+				// its result again
+				this.setOptionPending(d.label, true)
+				try {
+					await d.callback()
+				} finally {
+					this.setOptionPending(d.label, false)
+				}
 				// space what the option rendered from what is under it. not when nothing was rendered, so that the
 				// days left message stays right under the options. the component may be destroyed during the callback
 				if (this.dom?.contentDiv?.node()?.hasChildNodes()) this.dom.contentDiv.style('padding-bottom', '10px')
 			})
+	}
+
+	/** Disables the button of a session option while its callback is in progress, and enables it after */
+	setOptionPending(label: string, pending: boolean) {
+		if (pending) this.pendingOptions.add(label)
+		else this.pendingOptions.delete(label)
+		// the component may be destroyed during the callback
+		this.dom?.optionsDiv
+			?.selectAll('button')
+			.property('disabled', (d: SessionOption) => this.pendingOptions.has(d.label))
 	}
 
 	clearContent() {
