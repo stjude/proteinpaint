@@ -1,5 +1,3 @@
-import path from 'path'
-import serverconfig from './serverconfig.js'
 import * as utils from './utils.js'
 import * as common from '#shared/common.js'
 import * as vcf from '#shared/vcf.js'
@@ -13,15 +11,15 @@ import * as bulksvjson from '#shared/bulk.svjson.js'
 import * as bulktrunc from '#shared/bulk.trunc.js'
 import * as d3dsv from 'd3-dsv'
 
+// the study JSON and each file that it names is a path relative to tpmasterdir
+const readStudyFile = file => utils.readTpFile(file, { checkWhiteList: false, checkBlackList: true })
+
 export default async function handle_study(req, res) {
 	try {
 		if (utils.illegalpath(req.query.file)) throw 'invalid file path'
-		const file = path.join(
-			serverconfig.tpmasterdir,
-			req.query.file.endsWith('.json') ? req.query.file : req.query.file + '.json'
-		)
+		const file = req.query.file.endsWith('.json') ? req.query.file : req.query.file + '.json'
 
-		const cohort = JSON.parse(await utils.read_file(file))
+		const cohort = JSON.parse(await readStudyFile(file))
 		if (!cohort.genome) throw 'genome missing'
 		const flagset = {}
 		let nameless = 0
@@ -33,7 +31,7 @@ export default async function handle_study(req, res) {
 			}
 			flagset[Math.random()] = flag
 			if (mset.snvindel) {
-				const text = await utils.read_file(path.join(serverconfig.tpmasterdir, mset.snvindel))
+				const text = await readStudyFile(mset.snvindel)
 				const lines = text.trim().split(/\r?\n/)
 				const herr = bulksnv.parseheader(lines[0], flag)
 				if (herr) throw 'snvindel header line error: ' + herr
@@ -42,7 +40,7 @@ export default async function handle_study(req, res) {
 				}
 			}
 			if (mset.sv) {
-				const text = await utils.read_file(path.join(serverconfig.tpmasterdir, mset.sv))
+				const text = await readStudyFile(mset.sv)
 				const lines = text.trim().split(/\r?\n/)
 				const herr = bulksv.parseheader(lines[0], flag, true)
 				if (herr) throw 'sv header line error: ' + herr
@@ -51,7 +49,7 @@ export default async function handle_study(req, res) {
 				}
 			}
 			if (mset.fusion) {
-				const text = await utils.read_file(path.join(serverconfig.tpmasterdir, mset.fusion))
+				const text = await readStudyFile(mset.fusion)
 				const lines = text.trim().split(/\r?\n/)
 				const herr = bulksv.parseheader(lines[0], flag, false)
 				if (herr) throw 'fusion header line error: ' + herr
@@ -60,7 +58,7 @@ export default async function handle_study(req, res) {
 				}
 			}
 			if (mset.svjson) {
-				const text = await utils.read_file(path.join(serverconfig.tpmasterdir, mset.svjson))
+				const text = await readStudyFile(mset.svjson)
 				const lines = text.trim().split(/\r?\n/)
 				const [herr, header] = bulksvjson.parseheader(lines[0], flag)
 				if (herr) throw 'svjson header line error: ' + herr
@@ -69,7 +67,7 @@ export default async function handle_study(req, res) {
 				}
 			}
 			if (mset.cnv) {
-				const text = await utils.read_file(path.join(serverconfig.tpmasterdir, mset.cnv))
+				const text = await readStudyFile(mset.cnv)
 				const lines = text.trim().split(/\r?\n/)
 				const herr = bulkcnv.parseheader(lines[0], flag)
 				if (herr) throw 'cnv header line error: ' + herr
@@ -78,7 +76,7 @@ export default async function handle_study(req, res) {
 				}
 			}
 			if (mset.itd) {
-				const text = await utils.read_file(path.join(serverconfig.tpmasterdir, mset.itd))
+				const text = await readStudyFile(mset.itd)
 				const lines = text.trim().split(/\r?\n/)
 				const herr = bulkitd.parseheader(lines[0], flag)
 				if (herr) throw 'itd header line error: ' + herr
@@ -87,7 +85,7 @@ export default async function handle_study(req, res) {
 				}
 			}
 			if (mset.deletion) {
-				const text = await utils.read_file(path.join(serverconfig.tpmasterdir, mset.deletion))
+				const text = await readStudyFile(mset.deletion)
 				const lines = text.trim().split(/\r?\n/)
 				const herr = bulkdel.parseheader(lines[0], flag)
 				if (herr) throw 'deletion header line error: ' + herr
@@ -96,7 +94,7 @@ export default async function handle_study(req, res) {
 				}
 			}
 			if (mset.truncation) {
-				const text = await utils.read_file(path.join(serverconfig.tpmasterdir, mset.truncation))
+				const text = await readStudyFile(mset.truncation)
 				const lines = text.trim().split(/\r?\n/)
 				const herr = bulktrunc.parseheader(lines[0], flag)
 				if (herr) throw 'Truncation header line error: ' + herr
@@ -109,7 +107,7 @@ export default async function handle_study(req, res) {
 			const idkey = cohort.annotations.idkey ? cohort.annotations.idkey : 'sample'
 			cohort.annotations.data = {}
 			for (const filename of cohort.annotations.files) {
-				const text = await utils.read_file(path.join(serverconfig.tpmasterdir, filename))
+				const text = await readStudyFile(filename)
 				d3dsv.tsvParse(text).forEach(d => {
 					const id = d[idkey].trim()
 					if (!cohort.annotations.data[id]) {

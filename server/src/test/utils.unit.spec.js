@@ -1,5 +1,6 @@
 import tape from 'tape'
 import fs from 'fs'
+import os from 'os'
 import path from 'path'
 import serverconfig, { lockServerconfig } from '../serverconfig.js'
 import * as utils from '../utils.js'
@@ -10,6 +11,8 @@ stripJsScript
 cachedFetch
 validateRglst
 illegalpath()
+illegalpath() whitelist entry matches whole path segments
+readTpFile()
 doUpdateAttr
 get_fasta
 fileurl() argv safety
@@ -300,6 +303,187 @@ tape('illegalpath()', test => {
 	// must clear whitelistPaths that could affect other unit or integration specs
 	delete serverconfig.whiteListPaths
 
+	test.end()
+})
+
+tape('illegalpath() whitelist entry matches whole path segments', test => {
+	serverconfig.whiteListPaths = ['a/sessions', 'b/dir/', 'c/file.json', 'd/*.txt', '!e/**', 'e/x']
+	test.notOk(utils.illegalpath('a/sessions', true), 'should allow the same path as an entry')
+	test.notOk(utils.illegalpath('a/sessions/x', true), 'should allow a file under an entry')
+	test.notOk(utils.illegalpath('a/sessions/x/y.json', true), 'should allow a nested file under an entry')
+	test.ok(utils.illegalpath('a/sessions-other/x', true), 'should not allow a sibling dir with a longer name')
+	test.ok(utils.illegalpath('a/sessions.json', true), 'should not allow a sibling file with a longer name')
+	test.ok(utils.illegalpath('a/session', true), 'should not allow a shorter name')
+	test.notOk(utils.illegalpath('b/dir/x', true), 'should allow a file under an entry with a trailing slash')
+	test.ok(utils.illegalpath('b/dir-other/x', true), 'should not allow a sibling of an entry with a trailing slash')
+	test.ok(utils.illegalpath('b/dirx', true), 'should not allow a longer name than an entry with a trailing slash')
+	test.notOk(utils.illegalpath('c/file.json', true), 'should allow the file of a file entry')
+	test.ok(utils.illegalpath('c/file.json.bak', true), 'should not allow a longer name than a file entry')
+	test.notOk(utils.illegalpath('d/x.txt', true), 'should allow a glob match')
+	test.ok(utils.illegalpath('d/x.tsv', true), 'should not allow a path that a glob entry does not match')
+	test.ok(utils.illegalpath('d/sub/x.txt', true), 'should not allow a deeper path than a glob entry matches')
+	test.ok(utils.illegalpath('e/x', true), 'should not allow a path that a negated entry matches first')
+	test.ok(utils.illegalpath('!e/x', true), 'should not allow a path that starts like a negated entry')
+
+	serverconfig.whiteListPaths = ['']
+	test.ok(utils.illegalpath('a/b', true), 'should not allow a path by an empty entry')
+
+	delete serverconfig.whiteListPaths
+	test.notOk(utils.illegalpath('a/sessions-other/x', true), 'should allow a path when there is no whitelist')
+	test.end()
+})
+
+tape('readTpFile()', async test => {
+	// real files and symlinks: root/tp is tpmasterdir, root/outside is not under it
+	const root = await fs.promises.mkdtemp(path.join(os.tmpdir(), 'readTpFile-'))
+	const tp = path.join(root, 'tp')
+	const tpmasterdir = serverconfig.tpmasterdir
+	const maxTpFileBytes = serverconfig.maxTpFileBytes
+	const rejects = async (promise, expected, msg) => {
+		try {
+			await promise
+			test.fail(msg)
+		} catch (e) {
+			test.equal(e, expected, msg)
+			test.notOk(String(e).includes(root), 'the error should not have the full path')
+		}
+	}
+	try {
+		await fs.promises.mkdir(path.join(tp, 'a/sessions'), { recursive: true })
+		await fs.promises.mkdir(path.join(tp, 'a/sessions-other'))
+		await fs.promises.mkdir(path.join(root, 'outside/dir'), { recursive: true })
+		await fs.promises.writeFile(path.join(tp, 'a/sessions/x.txt'), 'inside')
+		await fs.promises.writeFile(path.join(tp, 'a/sessions-other/x.txt'), 'other')
+		await fs.promises.writeFile(path.join(tp, 'a/x.bam'), 'bam')
+		await fs.promises.writeFile(path.join(tp, 'a/x.png'), Buffer.from([0x89, 0x50, 0x4e, 0x47]))
+		await fs.promises.writeFile(path.join(root, 'outside/x.txt'), 'outside')
+		await fs.promises.writeFile(path.join(root, 'outside/dir/x.txt'), 'outside')
+		await fs.promises.symlink(path.join(tp, 'a/sessions/x.txt'), path.join(tp, 'a/linkInside.txt'))
+		await fs.promises.symlink(path.join(tp, 'a/sessions'), path.join(tp, 'a/dirLinkInside'))
+		await fs.promises.symlink(path.join(root, 'outside/x.txt'), path.join(tp, 'a/linkOutside.txt'))
+		await fs.promises.symlink(path.join(root, 'outside/dir'), path.join(tp, 'a/dirLinkOutside'))
+		await fs.promises.symlink(tp, path.join(root, 'tpLink'))
+		// a sibling of tp whose name starts with the name of tp
+		await fs.promises.mkdir(path.join(root, 'tp2'))
+		await fs.promises.writeFile(path.join(root, 'tp2/x.txt'), 'outside')
+		await fs.promises.symlink(path.join(root, 'tp2/x.txt'), path.join(tp, 'a/linkSibling.txt'))
+
+		serverconfig.tpmasterdir = tp
+		delete serverconfig.maxTpFileBytes
+		test.equal(await utils.readTpFile('a/sessions/x.txt'), 'inside', 'should read a file inside tp as text')
+		const buf = await utils.readTpFile('a/x.png', { encoding: null })
+		test.ok(Buffer.isBuffer(buf) && buf.length == 4 && buf[0] == 0x89, 'should read a file as a Buffer')
+		test.equal(await utils.readTpFile('a/linkInside.txt'), 'inside', 'should read a symlink to a file inside tp')
+		test.equal(
+			await utils.readTpFile('a/dirLinkInside/x.txt'),
+			'inside',
+			'should read a file under a symlink to a dir inside tp'
+		)
+		await rejects(
+			utils.readTpFile('a/linkOutside.txt'),
+			'file is not under tpmasterdir',
+			'should reject a symlink to a file outside tp'
+		)
+		await rejects(
+			utils.readTpFile('a/dirLinkOutside/x.txt'),
+			'file is not under tpmasterdir',
+			'should reject a file under a symlink to a dir outside tp'
+		)
+		await rejects(
+			utils.readTpFile('a/linkSibling.txt'),
+			'file is not under tpmasterdir',
+			'should reject a symlink to a file in a sibling dir whose name starts with the name of tp'
+		)
+		await rejects(utils.readTpFile('a/sessions'), 'cannot read file', 'should reject a directory')
+		await rejects(utils.readTpFile('a/dirLinkInside'), 'cannot read file', 'should reject a symlink to a directory')
+		await rejects(utils.readTpFile('a/missing.txt'), 'cannot read file', 'should reject a missing file')
+		for (const f of [
+			'../outside/x.txt',
+			'a/../../outside/x.txt',
+			path.join(root, 'outside/x.txt'),
+			'',
+			undefined,
+			['a']
+		])
+			await rejects(utils.readTpFile(f), 'illegal file path', `should reject path=${JSON.stringify(f)}`)
+
+		// size cap
+		await rejects(
+			utils.readTpFile('a/sessions/x.txt', { maxBytes: 5 }),
+			'file is too large',
+			'should reject a file over opts.maxBytes'
+		)
+		test.equal(
+			await utils.readTpFile('a/sessions/x.txt', { maxBytes: 6 }),
+			'inside',
+			'should read a file of opts.maxBytes'
+		)
+		serverconfig.maxTpFileBytes = 5
+		await rejects(
+			utils.readTpFile('a/sessions/x.txt'),
+			'file is too large',
+			'should reject a file over serverconfig.maxTpFileBytes'
+		)
+		await rejects(
+			utils.readTpFile('a/linkInside.txt'),
+			'file is too large',
+			'should apply the size cap to the target of a symlink'
+		)
+		serverconfig.maxTpFileBytes = 6
+		test.equal(
+			await utils.readTpFile('a/sessions/x.txt'),
+			'inside',
+			'should read a file of serverconfig.maxTpFileBytes'
+		)
+		delete serverconfig.maxTpFileBytes
+		test.ok(utils.defaultMaxTpFileBytes > 6, 'should have a default size cap')
+
+		// extension blacklist and whitelist options
+		await rejects(utils.readTpFile('a/x.bam'), 'illegal file path', 'should reject a blacklisted extension by default')
+		test.equal(
+			await utils.readTpFile('a/x.bam', { checkBlackList: false }),
+			'bam',
+			'should skip the extension blacklist by option'
+		)
+		serverconfig.whiteListPaths = ['a/sessions']
+		test.equal(await utils.readTpFile('a/sessions/x.txt'), 'inside', 'should read a file under a whitelist entry')
+		await rejects(
+			utils.readTpFile('a/sessions-other/x.txt'),
+			'illegal file path',
+			'should reject a file in a sibling dir with a longer name than a whitelist entry'
+		)
+		await rejects(
+			utils.readTpFile('a/linkInside.txt'),
+			'illegal file path',
+			'should reject a file that is not in the whitelist'
+		)
+		test.equal(
+			await utils.readTpFile('a/sessions-other/x.txt', { checkWhiteList: false }),
+			'other',
+			'should skip the whitelist by option'
+		)
+		delete serverconfig.whiteListPaths
+
+		// tpmasterdir is a symlink
+		serverconfig.tpmasterdir = path.join(root, 'tpLink')
+		test.equal(await utils.readTpFile('a/sessions/x.txt'), 'inside', 'should read a file when tpmasterdir is a symlink')
+		test.equal(
+			await utils.readTpFile('a/linkInside.txt'),
+			'inside',
+			'should read a symlink to a file inside tp when tpmasterdir is a symlink'
+		)
+		await rejects(
+			utils.readTpFile('a/linkOutside.txt'),
+			'file is not under tpmasterdir',
+			'should reject a symlink to a file outside tp when tpmasterdir is a symlink'
+		)
+	} finally {
+		delete serverconfig.whiteListPaths
+		serverconfig.tpmasterdir = tpmasterdir
+		if (maxTpFileBytes === undefined) delete serverconfig.maxTpFileBytes
+		else serverconfig.maxTpFileBytes = maxTpFileBytes
+		await fs.promises.rm(root, { recursive: true, force: true })
+	}
 	test.end()
 })
 
