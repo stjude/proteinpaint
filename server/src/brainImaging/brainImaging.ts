@@ -7,7 +7,7 @@ import { getImagingSampleData } from './brainImagingSamples.ts'
 import { isNumericTerm } from '#shared'
 import { getColors } from '#shared'
 import { run_python } from '@sjcrh/proteinpaint-python'
-import { hsl } from 'd3-color'
+import { hsl, rgb } from 'd3-color'
 
 /*
 given one or more samples, map the sample(s) to brain template and return the image
@@ -67,6 +67,8 @@ async function getBrainImage(query: BrainImagingRequest, genomes: any, plane: st
 		if (!ref.laterality?.bySample) throw 'the mirror option is not available for this template'
 		if (!(mirrorCutoff > 50 && mirrorCutoff <= 100)) throw 'mirrorCutoff must be above 50, up to 100'
 	}
+	const tumorOpacity = getTumorOpacity(query.tumorOpacity)
+	if (query.projection && !ref.projections) throw 'the projection option is not available for this template'
 	if (ref.referenceFile && ref.samples) {
 		const refFile = path.join(serverconfig.tpmasterdir, ref.referenceFile)
 		const dirPath = path.join(serverconfig.tpmasterdir, ref.samples)
@@ -96,7 +98,8 @@ async function getBrainImage(query: BrainImagingRequest, genomes: any, plane: st
 
 		/*
 		divideByCat's structure, When no divideByTW given, one fake divideByTwCat 'default' will be used.
-		when no overlayTW given, one fake overlayTwCat 'default' will be used.
+		when no overlayTW given, one fake overlayTwCat 'default' will be used, which has colors: str[] instead of
+		color.
 			{
 				divideByTwCat_1: {
 					overlayTwCat_1: {
@@ -196,7 +199,12 @@ async function getBrainImage(query: BrainImagingRequest, genomes: any, plane: st
 		for (const dcategory in divideByCat) {
 			for (const category in divideByCat[dcategory]) {
 				const overlayCat = divideByCat[dcategory][category]
-				if (!overlayCat.color) overlayCat.color = category == 'default' ? 'red' : k2c(category)
+				// not colored by a term: the one layer is drawn in the heat scale
+				if (category == 'default') {
+					overlayCat.colors = getHeatLayerColors(query.selectedSampleFileNames.length == 1, tumorOpacity)
+					continue
+				}
+				if (!overlayCat.color) overlayCat.color = k2c(category)
 				overlayCat.color = getLayerColor(overlayCat.color)
 			}
 		}
@@ -218,22 +226,28 @@ async function getBrainImage(query: BrainImagingRequest, genomes: any, plane: st
 				catNum += filesByCat[category].samples.length
 				mirroredNum += filesByCat[category].mirrored?.length || 0
 				if (!legend[category])
-					legend[category] = {
-						...getLegendItem(filesByCat[category].color, largestGroupNum, percentScale),
-						lowOpacity: category == 'default' ? undefined : LAYER_OPACITY[0]
-					}
+					legend[category] =
+						category == 'default'
+							? { ...getLegendItem(HEAT_COLORS.at(-1)!, largestGroupNum, percentScale), colors: getHeatLegendColors() }
+							: {
+									...getLegendItem(filesByCat[category].color, largestGroupNum, percentScale),
+									// the legend does not change with tumorOpacity
+									lowOpacity: getLayerOpacity()[0]
+							  }
 			}
 			// mirror mode: a divide-by category of which no sample is lateralized is not shown
 			if (mirrorCutoff != undefined && !catNum && notLateralizedNum[dcategory]) continue
 			const arg = {
 				refFile,
 				plane,
-				index,
+				// projection: the slice of the template, which is the default slice of the plane
+				index: query.projection ? getDefaultSlice(ref, plane) : index,
+				projectionsDir: query.projection ? path.join(serverconfig.tpmasterdir, ref.projections) : undefined,
 				/* mirror mode: the right half of the template is not drawn, to show that the tumors are mirrored
 				to the left. tumor voxels on the right are still drawn: the few of a lateralized tumor past the
 				midline, and those of the tumors that are not lateralized, when included */
 				hideRight: mirrorCutoff != undefined,
-				layerOpacity: LAYER_OPACITY,
+				layerOpacity: getLayerOpacity(tumorOpacity),
 				filesByCat: JSON.stringify(filesByCat)
 			}
 			let url: string | undefined
@@ -267,6 +281,13 @@ async function getBrainImage(query: BrainImagingRequest, genomes: any, plane: st
 	}
 }
 
+/* the default slice of a plane (L, F or T) of a template: that of its parameters, else the middle slice.
+same as getDefaultSlices() of the client */
+export function getDefaultSlice(ref: any, plane: string): number {
+	const key = plane.toLowerCase()
+	return ref.parameters?.[key] ?? Math.floor(ref.dimensions[key] / 2)
+}
+
 /* sets scaleMax of each group of samples that is drawn as a layer, which is an overlay category of a
 divide-by category: the number of overlapping samples that gets the full color.
 - percentScale: the number of samples of the group, so every group runs from 0 to 100% of its own samples
@@ -280,10 +301,61 @@ export function setScaleMax(divideByCat: { [key: string]: FilesByCategory }, per
 	return largest
 }
 
-/* opacity of the image layer of an overlay category, at the bottom and at the top of its color scale: the
-layer runs from a see-through to a solid layer of the color, so that it keeps its hue and does not cover
-the layers under it. without an overlay term, the one layer runs from white to the color instead */
-const LAYER_OPACITY = [0.15, 0.9]
+/* opacity (0 to 1) of the tumors at the top of their color scale, when the request has no tumorOpacity. it
+is sent to the client with the NIdata references, and the tumorOpacity setting of the chart starts at it */
+export const DEFAULT_TUMOR_OPACITY = 0.8
+
+/* the opacity at the bottom of the color scale of an overlay category, as a share of that at the top: the
+layer runs from a see-through to a more solid layer of the color, so that it keeps its hue and does not cover
+the layers under it. without an overlay term, the one layer is drawn in HEAT_COLORS instead */
+const LAYER_LOW_SHARE = 1 / 6
+
+/* the color scale of the one layer that is drawn without an overlay term, as evenly spaced colors from no
+sample to the top of the scale: red, then orange, yellow and white, so that the spot with the most samples
+is the brightest. the image and the legend both use it */
+const HEAT_COLORS = ['#ff0000', '#ff0000', '#ff8000', '#ffff00', '#ffffff']
+/* the opacity of the first of these colors, as a share of that of the others: the layer fades in over the
+first step, so that a spot with few samples is a light tint over the brain, and not a patch that covers it */
+const HEAT_LOW_SHARE = 0.25
+
+/* the opacity (0 to 1) of the tumors at the top of their color scale: tumorOpacity of the request, or the
+default when not given. the bottom of a scale is more see-through, by the share of the scale */
+export function getTumorOpacity(value: unknown): number {
+	if (value == undefined) return DEFAULT_TUMOR_OPACITY
+	if (typeof value != 'number' || !(value >= 0 && value <= 1)) throw 'tumorOpacity must be a number from 0 to 1'
+	return value
+}
+
+/* the colors of the heat layer of the image, each with its opacity, as #rrggbbaa.
+singleSample: one sample is selected, so there is no number of samples to show, and the chart has no
+legend. its tumor is drawn in one color, instead of the white of the top of the scale, which looks like
+a part of the brain.
+tumorOpacity: the opacity at the top of the scale, from getTumorOpacity() */
+export function getHeatLayerColors(singleSample = false, tumorOpacity = DEFAULT_TUMOR_OPACITY): string[] {
+	if (singleSample) {
+		const color = rgb(HEAT_COLORS[0]).copy({ opacity: tumorOpacity }).formatHex8()
+		return [color, color]
+	}
+	return HEAT_COLORS.map((color, i) =>
+		rgb(color)
+			.copy({ opacity: i ? tumorOpacity : tumorOpacity * HEAT_LOW_SHARE })
+			.formatHex8()
+	)
+}
+
+/* the opacity of the image layer of an overlay category, at the bottom and at the top of its color scale */
+export function getLayerOpacity(tumorOpacity = DEFAULT_TUMOR_OPACITY): [number, number] {
+	return [tumorOpacity * LAYER_LOW_SHARE, tumorOpacity]
+}
+
+/* the colors of the heat scale in the legend, which has a white background: the first one is the tint that
+the see-through bottom of the layer gives over white at the default opacity, and the others are as they
+are. the legend does not change with tumorOpacity */
+export function getHeatLegendColors(): string[] {
+	const { r, g, b } = rgb(HEAT_COLORS[0])
+	const tint = (channel: number) => 255 + (channel - 255) * DEFAULT_TUMOR_OPACITY * HEAT_LOW_SHARE
+	return [rgb(tint(r), tint(g), tint(b)).formatHex(), ...HEAT_COLORS.slice(1)]
+}
 
 // lightness (0 to 1) above which a category color is darkened; the colors of getColors() are below it
 const LIGHT_COLOR_MIN = 0.65

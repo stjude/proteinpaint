@@ -1,9 +1,10 @@
 import tape from 'tape'
-import { getRowLabel, getLegendText } from '../brainImaging.ts'
+import { getRowLabel, getLegendText, getLegendScale } from '../brainImaging.ts'
 
 /* Tests:
     - getRowLabel: the label above the images of a divide-by category
     - getLegendText: the text of a legend item
+    - getLegendScale: the colors of a legend bar and their values
 */
 
 tape('\n', function (test) {
@@ -42,5 +43,24 @@ tape('getLegendText: the text of a legend item', test => {
 	test.equal(getLegendText('default', true), '% of samples', 'no color-by term, percent')
 	test.equal(getLegendText('Male', false), 'Male', 'a color-by category, number of samples')
 	test.equal(getLegendText('Male', true), 'Male (% of samples)', 'a color-by category, percent')
+	test.end()
+})
+
+tape('getLegendScale: the colors of a legend bar and their values', test => {
+	test.deepEqual(
+		getLegendScale({ color: '#ffffff', colors: ['#000000', '#ff0000', '#ffffff'], maxLength: 128 }),
+		{ colors: ['#000000', '#ff0000', '#ffffff'], domain: [0, 64, 128] },
+		'no color-by term: the colors of the image, evenly spaced up to the top of the scale'
+	)
+	test.deepEqual(
+		getLegendScale({ color: '#ff0000', maxLength: 40, lowOpacity: 0.5 }),
+		{ colors: ['#ff8080', '#ff0000'], domain: [0, 40] },
+		'a color-by category: from a tint of its color'
+	)
+	test.deepEqual(
+		getLegendScale({ color: 'white', maxLength: 1 }),
+		{ colors: ['#ffffff', 'white'], domain: [0, 1] },
+		'a hidden category: from white'
+	)
 	test.end()
 })
