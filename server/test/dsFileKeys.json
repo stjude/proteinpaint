@@ -1,0 +1,315 @@
+{
+	"fileKeys": {
+		"assayAvailability.file": {
+			"access": "init",
+			"dsTypes": [
+				"mds"
+			]
+		},
+		"cohort.cumburden.db.file": {
+			"access": "init"
+		},
+		"cohort.cumburden.dir": {
+			"access": "route"
+		},
+		"cohort.db.file": {
+			"access": "init"
+		},
+		"cohort.files[].file": {
+			"access": "init",
+			"dsTypes": [
+				"mds",
+				"legacy"
+			]
+		},
+		"cohort.matrixplots.plots[].file": {
+			"access": "download",
+			"kind": "matrixPlot",
+			"nameKey": "name"
+		},
+		"cohort.mutation_signature.sets.*.samples.file": {
+			"access": "init",
+			"dsTypes": [
+				"mds"
+			]
+		},
+		"cohort.mutationset[].cnv": {
+			"access": "route"
+		},
+		"cohort.mutationset[].deletion": {
+			"access": "route"
+		},
+		"cohort.mutationset[].fusion": {
+			"access": "route"
+		},
+		"cohort.mutationset[].itd": {
+			"access": "route"
+		},
+		"cohort.mutationset[].snvindel": {
+			"access": "route"
+		},
+		"cohort.mutationset[].sv": {
+			"access": "route"
+		},
+		"cohort.mutationset[].svjson": {
+			"access": "route"
+		},
+		"cohort.mutationset[].truncation": {
+			"access": "route"
+		},
+		"cohort.scatterplots.bySample.foldername": {
+			"access": "route"
+		},
+		"cohort.scatterplots.plots[].file": {
+			"access": "route"
+		},
+		"cohort.termdb.numericDictTermCluster.plots[].file": {
+			"access": "download",
+			"kind": "numericDictTermClusterPlot",
+			"nameKey": "name"
+		},
+		"dbfile": {
+			"access": "init",
+			"dsTypes": [
+				"legacy"
+			]
+		},
+		"driverKb.file": {
+			"access": "init"
+		},
+		"gene2mutcount.dbfile": {
+			"access": "init",
+			"dsTypes": [
+				"mds"
+			]
+		},
+		"queries.*.file": {
+			"access": "route",
+			"dsTypes": [
+				"mds"
+			]
+		},
+		"queries.*.singlesamples.tablefile": {
+			"access": "init",
+			"dsTypes": [
+				"mds"
+			]
+		},
+		"queries.*.tracks[].file": {
+			"access": "route",
+			"dsTypes": [
+				"mds"
+			]
+		},
+		"queries.NIdata.references.*.laterality.file": {
+			"access": "init"
+		},
+		"queries.NIdata.references.*.referenceFile": {
+			"access": "route"
+		},
+		"queries.NIdata.references.*.samples": {
+			"access": "route"
+		},
+		"queries.chemicalSensitivity.doseResponseFolder": {
+			"access": "init"
+		},
+		"queries.chemicalSensitivity.file": {
+			"access": "init"
+		},
+		"queries.chemicalSensitivity.moleculeImageFolder": {
+			"access": "init"
+		},
+		"queries.cnv.file": {
+			"access": "route"
+		},
+		"queries.dnaMethylation.cpgByChr": {
+			"access": "route"
+		},
+		"queries.dnaMethylation.elements.*.file": {
+			"access": "route"
+		},
+		"queries.dnaMethylation.expressionLinks.file": {
+			"access": "init"
+		},
+		"queries.dnaMethylation.expressionLinks.scan.file": {
+			"access": "route"
+		},
+		"queries.dnaMethylation.expressionLinks.subsetFile": {
+			"access": "init"
+		},
+		"queries.dnaMethylation.expressionLinks.valuesFile": {
+			"access": "init"
+		},
+		"queries.dnaMethylation.file": {
+			"access": "route"
+		},
+		"queries.dnaMethylation.promoter.file": {
+			"access": "route"
+		},
+		"queries.geneExpression.file": {
+			"access": "route"
+		},
+		"queries.geneRanking.rankings.*": {
+			"access": "route"
+		},
+		"queries.images.folder": {
+			"access": "route"
+		},
+		"queries.isoformExpression.file": {
+			"access": "route"
+		},
+		"queries.isoformExpressionCount.file": {
+			"access": "route"
+		},
+		"queries.itd.file": {
+			"access": "route"
+		},
+		"queries.junction.cluster.file": {
+			"access": "route"
+		},
+		"queries.junction.file": {
+			"access": "route"
+		},
+		"queries.junction.sampleEvents.folder": {
+			"access": "route"
+		},
+		"queries.ld.tracks[].file": {
+			"access": "route"
+		},
+		"queries.metaboliteIntensity.file": {
+			"access": "route"
+		},
+		"queries.proteome.dbfile": {
+			"access": "init"
+		},
+		"queries.proteome.organisms.*.assays.*.cohorts.*.DAPfile": {
+			"access": "route"
+		},
+		"queries.proteome.organisms.*.assays.*.cohorts.*.qcFigures[].file": {
+			"access": "download",
+			"kind": "image",
+			"nameKey": "title"
+		},
+		"queries.rnaseqGeneCount.file": {
+			"access": "route"
+		},
+		"queries.singleCell.LR.folder": {
+			"access": "route"
+		},
+		"queries.singleCell.LR.groupFile": {
+			"access": "init"
+		},
+		"queries.singleCell.LR.interactionFile": {
+			"access": "init"
+		},
+		"queries.singleCell.LR.matrix.*": {
+			"access": "route"
+		},
+		"queries.singleCell.data.plots[].folder": {
+			"access": "route"
+		},
+		"queries.singleCell.geneExpression.folder": {
+			"access": "route"
+		},
+		"queries.singleCell.images.folder": {
+			"access": "route"
+		},
+		"queries.singleCell.pseudobulk.*.*.folder": {
+			"access": "route"
+		},
+		"queries.singleSampleGbtk.*.folder": {
+			"access": "route"
+		},
+		"queries.singleSampleGenomeQuantification.*.folder": {
+			"access": "route"
+		},
+		"queries.singleSampleMutation.folder": {
+			"access": "route"
+		},
+		"queries.snvindel.byrange.bcfMafFile.bcffile": {
+			"access": "route"
+		},
+		"queries.snvindel.byrange.bcfMafFile.maffile": {
+			"access": "route"
+		},
+		"queries.snvindel.byrange.bcffile": {
+			"access": "route"
+		},
+		"queries.snvindel.byrange.chr2bcffile.*": {
+			"access": "route"
+		},
+		"queries.ssGSEA.file": {
+			"access": "route"
+		},
+		"queries.svfusion.byname.file": {
+			"access": "route"
+		},
+		"queries.svfusion.byrange.file": {
+			"access": "route"
+		},
+		"queries.svfusion.eventImages.folder": {
+			"access": "route"
+		},
+		"queries.swimmer.pointFile": {
+			"access": "init"
+		},
+		"queries.swimmer.rangeFile": {
+			"access": "init"
+		},
+		"queries.trackLst.jsonFile": {
+			"access": "init"
+		},
+		"queries.w2.folder": {
+			"access": "route"
+		},
+		"queries.w2.sequenceFolder": {
+			"access": "route"
+		},
+		"queries.w2.wsiFolder": {
+			"access": "route"
+		},
+		"queries[].dsblocktracklst[].file": {
+			"access": "route",
+			"dsTypes": [
+				"legacy"
+			]
+		},
+		"queries[].vcffile": {
+			"access": "route",
+			"dsTypes": [
+				"legacy"
+			]
+		},
+		"sampleAssayTrack.file": {
+			"access": "init",
+			"dsTypes": [
+				"mds"
+			]
+		},
+		"scatterplots.plots[].file": {
+			"access": "route"
+		},
+		"singlesamplemutationjson.file": {
+			"access": "init",
+			"dsTypes": [
+				"mds"
+			]
+		}
+	},
+	"excludedKeys": {
+		"__mmrf.tpmasterdir": "a copy of serverconfig.tpmasterdir",
+		"cohort.cumburden.bootsubdir": "a folder name under cohort.cumburden.dir",
+		"cohort.cumburden.files.*": "a file name under cohort.cumburden.dir",
+		"cohort.db.file_fullpath": "an absolute path, used in place of cohort.db.file",
+		"cohort.termdb.dictionary.source.file": "not read by the server",
+		"cohort.termdb.plotConfigByCohort.*.report.sections[].plots[].file": "not read by the server",
+		"cohort.termdb.termCollections[].plots[].file": "not read by the server",
+		"queries.singleCell.LR.fileSuffix": "a suffix of the file name of a sample",
+		"queries.singleCell.data.plots[].fileSuffix": "a suffix of the file name of a sample",
+		"queries.singleCell.images.fileName": "a file name under the folder of a sample",
+		"queries.singleCell.metaResults[].file": "not read by the server",
+		"queries.singleCell.metaResults[].geneExpFile": "not read by the server",
+		"queries.w2.spatialDataFileSuffix": "a suffix of a file name",
+		"queries.w2.tiffFileSuffix": "a suffix of a file name"
+	}
+}
