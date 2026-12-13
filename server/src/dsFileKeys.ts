@@ -1,0 +1,432 @@
+import fs from 'fs'
+import path from 'path'
+
+/*
+Tracks which dataset keys hold a file or folder path under serverconfig.tpmasterdir.
+
+- dsFileKeys{} is the one table of these keys, for all datasets. A dataset file does not list its paths again.
+- dsExcludedKeys{} lists the keys that are named like a path key and are left out of dsFileKeys{}, with the reason.
+- walkDsFileKeys() resolves the table on a loaded dataset object, and reports the string values under a key
+  named like a path key that are in neither table.
+- server/test/dsFileKeys.json is emitted from the tables when the server is launched in debugmode, and is
+  git-tracked, so that a change to how a key is classified is visible in code review. See
+  server/src/test/dsFileKeys.unit.spec.ts.
+
+Key path syntax
+- segments are joined by "."
+- "[]" after a segment is any element of an array, such as "cohort.matrixplots.plots[].file"
+- "*" is any one key of a map-like object, such as "queries.singleSampleGbtk.*.folder"
+- a key path is matched from the dataset root. An exact segment is preferred over "*".
+
+To add a dataset key that holds a tp path: add its key path here with the access that matches how the server
+reads it, relaunch the server in debugmode to regenerate dsFileKeys.json, and commit both.
+*/
+
+/**
+- download: the file may be sent as is, when requested by the name of its entry
+- route: read by the route of its data type, such as by sample name or by genomic range; the content is parsed
+  or filtered before it is sent
+- init: read at dataset init only, into memory or a db connection
+*/
+export type DsFileKeyAccess = 'download' | 'route' | 'init'
+
+export type DsFileKey = {
+	access: DsFileKeyAccess
+	/** required for download: what kind of file this is */
+	kind?: string
+	/** required for download: the sibling key whose value names the entry, such as "name" in plots[] */
+	nameKey?: string
+	/** which dataset formats the key applies to; without it, to mds3 datasets */
+	dsTypes?: DsType[]
+}
+
+/** mds3: ds.isMds3; mds: ds.isMds; legacy: neither */
+export type DsType = 'mds3' | 'mds' | 'legacy'
+
+export type DsFileEntry = {
+	/** the key path in dsFileKeys{} */
+	keyPath: string
+	/** where the value is in this dataset, such as "cohort.matrixplots.plots[0].file" */
+	dsPath: string
+	access: DsFileKeyAccess
+	kind?: string
+	/** the value of the nameKey sibling */
+	name?: string
+	/** the value in the dataset */
+	value: string
+}
+
+export type DsFileKeysResult = {
+	entries: DsFileEntry[]
+	/** key paths with a string value under a key named like a path key, that are in neither table;
+	array indices are replaced by "[]" */
+	unclassified: string[]
+	/** true when the dataset object was too large to visit in full */
+	truncated?: boolean
+}
+
+const mds: DsType[] = ['mds']
+const legacy: DsType[] = ['legacy']
+
+/** Each key is classified from the code that reads it, which the comment of its group names. */
+export const dsFileKeys: { [keyPath: string]: DsFileKey } = {
+	/*** cohort ***/
+	// sqlite db, connected to at init: termdb.server.init.ts
+	'cohort.db.file': { access: 'init' },
+	// json read at init, and sent by plot name: termdb.matrix.ts mayInitiateMatrixplots(), mayInitiateNumericDictTermplots()
+	'cohort.matrixplots.plots[].file': { access: 'download', kind: 'matrixPlot', nameKey: 'name' },
+	'cohort.termdb.numericDictTermCluster.plots[].file': {
+		access: 'download',
+		kind: 'numericDictTermClusterPlot',
+		nameKey: 'name'
+	},
+	// parsed on the first request of a plot: routes/termdb.sampleScatter.ts
+	'cohort.scatterplots.plots[].file': { access: 'route' },
+	'cohort.scatterplots.bySample.foldername': { access: 'route' },
+	// moved to cohort.scatterplots at init
+	'scatterplots.plots[].file': { access: 'route' },
+	// folder given to the R script of each request: routes/burden.ts
+	'cohort.cumburden.dir': { access: 'route' },
+	// sqlite db, connected to at init: mds3.init.js
+	'cohort.cumburden.db.file': { access: 'init' },
+	// parsed on the first request: bulk.mset.js
+	'cohort.mutationset[].snvindel': { access: 'route' },
+	'cohort.mutationset[].cnv': { access: 'route' },
+	'cohort.mutationset[].fusion': { access: 'route' },
+	'cohort.mutationset[].sv': { access: 'route' },
+	'cohort.mutationset[].svjson': { access: 'route' },
+	'cohort.mutationset[].itd': { access: 'route' },
+	'cohort.mutationset[].deletion': { access: 'route' },
+	'cohort.mutationset[].truncation': { access: 'route' },
+	// rules read at init: driverRank/kb.ts
+	'driverKb.file': { access: 'init' },
+
+	/*** queries: genomic range queries, mds3.init.js ***/
+	'queries.snvindel.byrange.bcffile': { access: 'route' },
+	'queries.snvindel.byrange.chr2bcffile.*': { access: 'route' },
+	'queries.snvindel.byrange.bcfMafFile.bcffile': { access: 'route' },
+	'queries.snvindel.byrange.bcfMafFile.maffile': { access: 'route' },
+	'queries.svfusion.byrange.file': { access: 'route' },
+	'queries.svfusion.byname.file': { access: 'route' },
+	// png files by event prefix: routes/termdb.mds3.eventImage.ts
+	'queries.svfusion.eventImages.folder': { access: 'route' },
+	'queries.cnv.file': { access: 'route' },
+	'queries.itd.file': { access: 'route' },
+	// j2/validate.ts, routes/termdb.diffSplice.ts, j2/sampleEvents.ts
+	'queries.junction.file': { access: 'route' },
+	'queries.junction.cluster.file': { access: 'route' },
+	'queries.junction.sampleEvents.folder': { access: 'route' },
+	// routes/termdb.mds3.ld.ts
+	'queries.ld.tracks[].file': { access: 'route' },
+	// json read into facets[] at init, and the key is then deleted
+	'queries.trackLst.jsonFile': { access: 'init' },
+
+	/*** queries: matrices queried by gene, sample or region ***/
+	// routes/termdb.cluster.ts, routes/termdb.topVariablyExpressedGenes.ts
+	'queries.geneExpression.file': { access: 'route' },
+	'queries.isoformExpression.file': { access: 'route' },
+	'queries.ssGSEA.file': { access: 'route' },
+	// mds3.init.js, utils/methylationMatrix.ts, diffMeth/dmCache.ts
+	'queries.dnaMethylation.file': { access: 'route' },
+	// a path template with {chr}
+	'queries.dnaMethylation.cpgByChr': { access: 'route' },
+	'queries.dnaMethylation.promoter.file': { access: 'route' },
+	'queries.dnaMethylation.elements.*.file': { access: 'route' },
+	// read at init: routes/termdb.methylationLinks.ts
+	'queries.dnaMethylation.expressionLinks.file': { access: 'init' },
+	'queries.dnaMethylation.expressionLinks.valuesFile': { access: 'init' },
+	'queries.dnaMethylation.expressionLinks.subsetFile': { access: 'init' },
+	// given to the link scan of a request
+	'queries.dnaMethylation.expressionLinks.scan.file': { access: 'route' },
+	// routes/termdb.DE.ts
+	'queries.rnaseqGeneCount.file': { access: 'route' },
+	'queries.isoformExpressionCount.file': { access: 'route' },
+	'queries.metaboliteIntensity.file': { access: 'route' },
+	// sqlite db, connected to at init: routes/termdb.proteome.ts
+	'queries.proteome.dbfile': { access: 'init' },
+	// read and filtered per request: routes/termdb.proteome.ts, termdb.bubbleHeatmap.ts and others
+	'queries.proteome.organisms.*.assays.*.cohorts.*.DAPfile': { access: 'route' },
+	// the path is in the termdb config of the client, which requests the image by it: routes/img.ts
+	'queries.proteome.organisms.*.assays.*.cohorts.*.qcFigures[].file': {
+		access: 'download',
+		kind: 'image',
+		nameKey: 'title'
+	},
+	// a tsv by ranking key: routes/termdb.geneRanking.ts
+	'queries.geneRanking.rankings.*': { access: 'route' },
+
+	/*** queries: by sample ***/
+	// routes/termdb.singleSampleMutation.ts
+	'queries.singleSampleMutation.folder': { access: 'route' },
+	// mds3.load.js
+	'queries.singleSampleGenomeQuantification.*.folder': { access: 'route' },
+	'queries.singleSampleGbtk.*.folder': { access: 'route' },
+	// brainImaging/brainImaging.ts, brainImaging/brainImagingSamples.ts; samples is a folder
+	'queries.NIdata.references.*.referenceFile': { access: 'route' },
+	'queries.NIdata.references.*.samples': { access: 'route' },
+	// read at init: mds3.init.js
+	'queries.NIdata.references.*.laterality.file': { access: 'init' },
+	// read at init: routes/termdb.swimmer.ts
+	'queries.swimmer.rangeFile': { access: 'init' },
+	'queries.swimmer.pointFile': { access: 'init' },
+	// read at init: routes/termdb.chemicalSensitivity.ts
+	'queries.chemicalSensitivity.file': { access: 'init' },
+	'queries.chemicalSensitivity.doseResponseFolder': { access: 'init' },
+	'queries.chemicalSensitivity.moleculeImageFolder': { access: 'init' },
+	// routes/termdb.sampleImages.ts
+	'queries.images.folder': { access: 'route' },
+	// routes/termdb.wsiBySample.ts, routes/wsitiles.ts, routes/visium.ts
+	'queries.w2.folder': { access: 'route' },
+	'queries.w2.wsiFolder': { access: 'route' },
+	'queries.w2.sequenceFolder': { access: 'route' },
+
+	/*** queries.singleCell: singleCell/ ***/
+	'queries.singleCell.data.plots[].folder': { access: 'route' },
+	'queries.singleCell.geneExpression.folder': { access: 'route' },
+	// read at init: singleCell/validateLR.ts
+	'queries.singleCell.LR.interactionFile': { access: 'init' },
+	'queries.singleCell.LR.groupFile': { access: 'init' },
+	'queries.singleCell.LR.folder': { access: 'route' },
+	// a matrix file by feature type: singleCell/validateLR.ts, singleCell/diffLRRoute.ts
+	'queries.singleCell.LR.matrix.*': { access: 'route' },
+	// the route of a sample checks that its image exists, and the client requests it by path: routes/img.ts
+	'queries.singleCell.images.folder': { access: 'route' },
+	'queries.singleCell.pseudobulk.*.*.folder': { access: 'route' },
+
+	/*** the mds format: mds.init.js, mds.svcnv.js and the other mds.*.js ***/
+	'cohort.files[].file': { access: 'init', dsTypes: ['mds', 'legacy'] },
+	'cohort.mutation_signature.sets.*.samples.file': { access: 'init', dsTypes: mds },
+	'assayAvailability.file': { access: 'init', dsTypes: mds },
+	'gene2mutcount.dbfile': { access: 'init', dsTypes: mds },
+	'sampleAssayTrack.file': { access: 'init', dsTypes: mds },
+	// a table of the file of each sample, read at init
+	'singlesamplemutationjson.file': { access: 'init', dsTypes: mds },
+	// tracks of the types mdssvcnv, mdsjunction, mdscnv, and gene numeric queries
+	'queries.*.file': { access: 'route', dsTypes: mds },
+	// the type mdsvcf
+	'queries.*.tracks[].file': { access: 'route', dsTypes: mds },
+	'queries.*.singlesamples.tablefile': { access: 'init', dsTypes: mds },
+
+	/*** the legacy format: initLegacyDataset.js, routes/dsdata.ts ***/
+	dbfile: { access: 'init', dsTypes: legacy },
+	'queries[].vcffile': { access: 'route', dsTypes: legacy },
+	'queries[].dsblocktracklst[].file': { access: 'route', dsTypes: legacy }
+}
+
+/** Key paths that are named like a path key and are left out of dsFileKeys{}, each with the reason: the value is
+not a path under tpmasterdir, or no server code reads it. They apply to all dataset formats. */
+export const dsExcludedKeys: { [keyPath: string]: string } = {
+	'cohort.db.file_fullpath': 'an absolute path, used in place of cohort.db.file',
+	'cohort.cumburden.bootsubdir': 'a folder name under cohort.cumburden.dir',
+	'cohort.cumburden.files.*': 'a file name under cohort.cumburden.dir',
+	'queries.singleCell.data.plots[].fileSuffix': 'a suffix of the file name of a sample',
+	'queries.singleCell.LR.fileSuffix': 'a suffix of the file name of a sample',
+	'queries.singleCell.images.fileName': 'a file name under the folder of a sample',
+	'queries.w2.tiffFileSuffix': 'a suffix of a file name',
+	'queries.w2.spatialDataFileSuffix': 'a suffix of a file name',
+	'queries.singleCell.metaResults[].file': 'not read by the server',
+	'queries.singleCell.metaResults[].geneExpFile': 'not read by the server',
+	'cohort.termdb.dictionary.source.file': 'not read by the server',
+	'cohort.termdb.termCollections[].plots[].file': 'not read by the server',
+	'cohort.termdb.plotConfigByCohort.*.report.sections[].plots[].file': 'not read by the server',
+	'__mmrf.tpmasterdir': 'a copy of serverconfig.tpmasterdir'
+}
+
+/** a key that may hold a path: its name has file, folder or dir, in any case, such as bcffile or wsiFolder;
+"profile" in a name does not count, such as profileForms */
+function isPathKey(key: string): boolean {
+	return /file|folder|dir/i.test(key.replace(/profile/gi, ''))
+}
+// keys of the dataset root that are set by the server and refer to objects outside the dataset
+const skippedRootKeys = new Set(['genomeObj', '__fileKeys'])
+const maxDepth = 20
+const maxVisited = 200000
+
+type Trie = { children: Map<string, Trie>; keyPath?: string; excluded?: boolean }
+
+function parseKeyPath(keyPath: string): string[] {
+	const segments: string[] = []
+	for (const s of keyPath.split('.')) {
+		if (s.endsWith('[]')) segments.push(s.slice(0, -2), '[]')
+		else segments.push(s)
+	}
+	return segments
+}
+
+function getDsType(ds: any): DsType {
+	return ds.isMds3 ? 'mds3' : ds.isMds ? 'mds' : 'legacy'
+}
+
+type Tables = { fileKeys: { [keyPath: string]: DsFileKey }; excludedKeys: { [keyPath: string]: string } }
+
+// the tables as a tree of key path segments, made once per dataset format
+const tries = new Map<DsType, Trie>()
+function getTrie(dsType: DsType, tables?: Tables): Trie {
+	if (!tables) {
+		if (!tries.has(dsType)) tries.set(dsType, makeTrie(dsType, { fileKeys: dsFileKeys, excludedKeys: dsExcludedKeys }))
+		return tries.get(dsType) as Trie
+	}
+	return makeTrie(dsType, tables)
+}
+
+function makeTrie(dsType: DsType, tables: Tables): Trie {
+	const root: Trie = { children: new Map() }
+	const add = (keyPath: string, excluded: boolean) => {
+		let node = root
+		for (const s of parseKeyPath(keyPath)) {
+			if (!node.children.has(s)) node.children.set(s, { children: new Map() })
+			node = node.children.get(s) as Trie
+		}
+		node.keyPath = keyPath
+		node.excluded = excluded
+	}
+	for (const [keyPath, k] of Object.entries(tables.fileKeys)) {
+		if ((k.dsTypes || ['mds3']).includes(dsType)) add(keyPath, false)
+	}
+	// an excluded key applies to all dataset formats
+	for (const keyPath in tables.excludedKeys) add(keyPath, true)
+	return root
+}
+
+function isPlainObject(v: any): boolean {
+	if (!v || typeof v != 'object') return false
+	const proto = Object.getPrototypeOf(v)
+	return proto === Object.prototype || proto === null
+}
+
+/**
+Resolves dsFileKeys{} on a dataset object, and finds the path-like keys that are not classified.
+Only plain objects and arrays are visited: not functions, Map, Set, buffers or class instances such as a
+db connection. It reads the dataset and does not change it.
+tables: optional, to use in place of dsFileKeys{} and dsExcludedKeys{}, such as in a test
+*/
+export function walkDsFileKeys(ds: any, tables?: Tables): DsFileKeysResult {
+	const entries: DsFileEntry[] = []
+	const unclassified = new Set<string>()
+	const result: DsFileKeysResult = { entries, unclassified: [] }
+	if (!isPlainObject(ds)) return result
+	const fileKeys = tables?.fileKeys || dsFileKeys
+	const seen = new WeakSet<object>()
+	let visited = 0
+
+	/*
+		value: the current value
+		dsPath: its path in the dataset, with array indices
+		normPath: the same, with [] for an array index
+		nodes: the table positions that match the path so far
+		underPathKey: true when the key of this value is path-like, or when the value is directly in an object
+			or array with such a key, such as the values of chr2bcffile{}
+		parent: the closest object that contains the value, to read a nameKey sibling from
+	*/
+	function visit(
+		value: any,
+		dsPath: string,
+		normPath: string,
+		nodes: Trie[],
+		underPathKey: boolean,
+		parent: any,
+		depth: number
+	) {
+		if (typeof value == 'string') {
+			// an exact key path is preferred over one with a wildcard: nodes[] is ordered that way
+			const node = nodes.find(n => n.keyPath)
+			if (node?.keyPath) {
+				if (node.excluded || !value) return
+				const k = fileKeys[node.keyPath]
+				const entry: DsFileEntry = { keyPath: node.keyPath, dsPath, access: k.access, value }
+				if (k.kind) entry.kind = k.kind
+				if (k.nameKey && typeof parent?.[k.nameKey] == 'string') entry.name = parent[k.nameKey]
+				entries.push(entry)
+			} else if (underPathKey && value) {
+				unclassified.add(normPath)
+			}
+			return
+		}
+		if (!value || typeof value != 'object') return
+		if (seen.has(value)) return
+		seen.add(value)
+		if (depth >= maxDepth || ++visited > maxVisited) {
+			result.truncated = true
+			return
+		}
+		if (Array.isArray(value)) {
+			const next = matchSegment(nodes, '[]')
+			for (let i = 0; i < value.length; i++) {
+				const v = value[i]
+				// a string element is a path only when the array is under a path-like key or in the table
+				if (typeof v == 'string' ? !underPathKey && !next.length : !v || typeof v != 'object') continue
+				visit(v, `${dsPath}[${i}]`, `${normPath}[]`, next, underPathKey && typeof v == 'string', parent, depth + 1)
+			}
+			return
+		}
+		if (!isPlainObject(value)) return
+		for (const key of Object.keys(value)) {
+			if (!dsPath && skippedRootKeys.has(key)) continue
+			const v = value[key]
+			if (typeof v != 'string' && (!v || typeof v != 'object')) continue
+			const next = matchSegment(nodes, key)
+			const pathLike = isPathKey(key) || (underPathKey && typeof v == 'string')
+			if (typeof v == 'string' && !pathLike && !next.some(n => n.keyPath)) continue
+			const p = dsPath ? `${dsPath}.${key}` : key
+			const np = normPath ? `${normPath}.${key}` : key
+			visit(v, p, np, next, pathLike, value, depth + 1)
+		}
+	}
+
+	visit(ds, '', '', [getTrie(getDsType(ds), tables)], false, null, 0)
+	result.unclassified = [...unclassified].sort()
+	return result
+}
+
+// the table positions after one more segment: those of the exact segment first, then those of a wildcard
+function matchSegment(nodes: Trie[], segment: string): Trie[] {
+	const next: Trie[] = []
+	for (const n of nodes) {
+		const c = n.children.get(segment)
+		if (c) next.push(c)
+	}
+	if (segment != '[]') {
+		for (const n of nodes) {
+			const c = n.children.get('*')
+			if (c) next.push(c)
+		}
+	}
+	return next
+}
+
+/** Calls walkDsFileKeys() once for a dataset at init, keeps the result at ds.__fileKeys, and logs a warning for
+unclassified keys. It never throws, so that it cannot stop a dataset from loading. */
+export function trackDsFileKeys(ds: any): DsFileKeysResult | undefined {
+	try {
+		const result = walkDsFileKeys(ds)
+		// not enumerable, so that code that iterates or copies the dataset does not see it
+		Object.defineProperty(ds, '__fileKeys', { value: result, enumerable: false, configurable: true, writable: true })
+		if (result.unclassified.length) {
+			console.warn(
+				`!!! ${ds.genomename}/${ds.label}: dataset keys named like a file path are not in server/src/dsFileKeys.ts:\n` +
+					result.unclassified.map(k => `    ${k}`).join('\n')
+			)
+		}
+		return result
+	} catch (e) {
+		console.warn(`!!! ${ds?.label}: cannot track the dataset file keys:`, e)
+	}
+}
+
+/** the content of server/test/dsFileKeys.json: both tables, sorted by key path so that the order is stable */
+export function getDsFileKeysJson() {
+	const fileKeys: { [keyPath: string]: DsFileKey } = {}
+	for (const keyPath of Object.keys(dsFileKeys).sort()) fileKeys[keyPath] = dsFileKeys[keyPath]
+	const excludedKeys: { [keyPath: string]: string } = {}
+	for (const keyPath of Object.keys(dsExcludedKeys).sort()) excludedKeys[keyPath] = dsExcludedKeys[keyPath]
+	return { fileKeys, excludedKeys }
+}
+
+/** Emits the tables into a git-tracked json file. Only emitted when the file's directory exists, and only
+written when the content has changed, to avoid triggering a file watcher that restarts the server. */
+export function emitDsFileKeys(file: string) {
+	if (!fs.existsSync(path.dirname(file))) return
+	const content = JSON.stringify(getDsFileKeysJson(), null, '\t') + '\n'
+	if (fs.existsSync(file) && fs.readFileSync(file, { encoding: 'utf8' }) === content) return
+	fs.writeFileSync(file, content)
+}

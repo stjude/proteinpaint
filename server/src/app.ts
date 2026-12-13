@@ -17,6 +17,7 @@ import { routeFiles } from './app.routes.js'
 import { setPythonBinPath } from '@sjcrh/proteinpaint-python'
 import { CacheManager } from './CacheManager.ts'
 import { freezeRoutes } from './freezeRoutes.ts'
+import { emitDsFileKeys } from './dsFileKeys.ts'
 
 // a module-local copy, since serverconfig.cachedir is deleted before the server starts listening
 const cachedir = serverconfig.cachedir
@@ -94,6 +95,10 @@ shared/types/src/routes and not when modified.
 			// 	outputFile: path.join(__dirname, '../../shared/types/src/checkers/routes.ts')
 			// }
 		})
+
+		// in debugmode, emit the dataset file key tables into a git-tracked file,
+		// see src/test/dsFileKeys.unit.spec.ts
+		if (serverconfig.debugmode) emitDsFileKeys(path.join(__dirname, '../test/dsFileKeys.json'))
 
 		// last, so that it handles an error passed to next() by any middleware or route above
 		app.use(jsonErrorHandler)

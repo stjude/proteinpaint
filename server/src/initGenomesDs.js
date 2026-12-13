@@ -9,6 +9,7 @@ import { server_init_db_queries, setSupportedChartTypes, listDbTables } from './
 import { sql } from './sql.ts'
 import { mds_init } from './mds.init.js'
 import * as mds3_init from './mds3.init.js'
+import { trackDsFileKeys } from './dsFileKeys.ts'
 import { clinsig } from '../dataset/clinvar.ts'
 import { isUsableTerm, joinUrl, ezFetch } from '@sjcrh/proteinpaint-shared'
 import { mayLog } from './helpers.ts'
@@ -485,6 +486,8 @@ export async function initGenomesDs(serverconfig, opts = {}) {
 				ds.genomename = genomename
 				ds.genomeObj = g // this makes genome obj readily accessible to functions that already accepts ds obj as argument, avoid retrofit to add in additional genome obj argument
 				g.datasets[ds.label] = ds
+				// before init, to see the paths as the dataset file declares them; only logs, does not throw
+				trackDsFileKeys(ds)
 
 				// populate possibly missing ds.init option values
 				// retryMax or retryDelay override may be specified without the other
