@@ -28,7 +28,7 @@ export function getTpFileLogin(req: object): TpFileLogin | undefined {
 }
 
 // for a server without credentials: no dataset requires a login
-const openLogin: TpFileLogin = Object.freeze({ require: () => true as const, has: () => false })
+const openLogin: TpFileLogin = Object.freeze({ require: () => true as const, has: () => false, forbids: () => false })
 
 /*
 	auth: the Auth instance; without it, the middleware of a server that has no credentials
@@ -42,7 +42,8 @@ export function getTpFileMiddleware(auth?, checkSession?) {
 			auth
 				? Object.freeze({
 						require: (dataset: TpFileDataset) => requireDsLogin(auth, req, dataset, checkSession),
-						has: (dataset: TpFileDataset) => dsHasLogin(auth, dataset.dslabel, req.path)
+						has: (dataset: TpFileDataset) => dsHasLogin(auth, dataset.dslabel, req.path),
+						forbids: (dataset: TpFileDataset) => dsForbidsEmbedder(auth, req, dataset)
 				  })
 				: openLogin
 		)
@@ -60,8 +61,7 @@ export function getTpFileMiddleware(auth?, checkSession?) {
 function requireDsLogin(auth, req, dataset: TpFileDataset, checkSession): true | { status: number; error: string } {
 	try {
 		// the query of the request, with the confirmed dataset; the request is not changed
-		const query = { ...req.query, genome: dataset.genome, dslabel: dataset.dslabel }
-		if (!query.embedder) query.embedder = req.get?.('host')?.split(':')[0]
+		const query = getDsQuery(req, dataset)
 		const dsReq = Object.create(req, { query: { value: query } })
 		for (const cred of getDsCreds(auth, query, req.path)) {
 			let passed = false
@@ -85,6 +85,23 @@ function requireDsLogin(auth, req, dataset: TpFileDataset, checkSession): true |
 		return true
 	} catch (_) {
 		return { status: 401, error: 'requires a login' }
+	}
+}
+
+// the query of a request, with the dataset that the server confirmed and the embedder of the request
+function getDsQuery(req, dataset: TpFileDataset) {
+	const query = { ...req.query, genome: dataset.genome, dslabel: dataset.dslabel }
+	if (!query.embedder) query.embedder = req.get?.('host')?.split(':')[0]
+	return query
+}
+
+// true if a credential of the dataset that applies to the route does not allow the request's embedder, or
+// if that cannot be determined
+function dsForbidsEmbedder(auth, req, dataset: TpFileDataset): boolean {
+	try {
+		return getDsCreds(auth, getDsQuery(req, dataset), req.path).some(cred => cred.type == 'forbidden')
+	} catch (_) {
+		return true
 	}
 }
 

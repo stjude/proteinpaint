@@ -797,6 +797,18 @@ tape('a dataset with a credential requires a session, however the file is reques
 	// an embedder for which the dataset has no credential is not allowed a login
 	const forbidden = openAndLogin({ termdb: { 'portal.org': cred('termdb'), '*': { type: 'forbidden' } } })
 	try {
+		for (const query of [{ file: 'login/openSessions/s.json' }, byDsPath('Login', 'login/openSessions/s.json')]) {
+			test.equal(
+				await answer(forbidden, query),
+				'403 no credentials set up for this embedder',
+				`should respond with status 403 in a folder with skipLogin: ${JSON.stringify(query)}`
+			)
+			test.equal(
+				await answer(forbidden, { ...query, embedder: 'portal.org' }),
+				'200 massSession',
+				'should send it without a session for an embedder that the dataset allows'
+			)
+		}
 		for (const query of [
 			byName('Login'),
 			byDsPath('Login', 'login/sessions/s.json'),
@@ -1319,14 +1331,24 @@ tape('the route reads no file without the login check of the middleware', async 
 				`should respond with status 500 when the middleware did not run: ${JSON.stringify(query)}`
 			)
 		const resolved = resolveTpFileRequest(byName('A') as any, ctx.genomes)
-		for (const noLogin of [undefined, {}, { require: () => true }, { has: () => false }] as any[]) {
+		for (const noLogin of [
+			undefined,
+			{},
+			{ require: () => true },
+			{ has: () => false },
+			{ require: () => true, has: () => false }
+		] as any[]) {
 			let error: any
 			await checkTpFileRequest(resolved, ctx.genomes, noLogin).catch(e => (error = e))
 			test.deepEqual(error, { status: 500, error: 'cannot read file' }, 'should throw without a complete login check')
 		}
 		// the login check is asked for the dataset that the registry confirmed
 		const asked: string[] = []
-		const refuse = { require: d => (asked.push(d.dslabel), { status: 401, error: 'no' }), has: () => true }
+		const refuse = {
+			require: d => (asked.push(d.dslabel), { status: 401, error: 'no' }),
+			has: () => true,
+			forbids: () => false
+		}
 		let error: any
 		await checkTpFileRequest(resolved, ctx.genomes, refuse).catch(e => (error = e))
 		test.deepEqual(error, { status: 401, error: 'no', dslabel: 'A' }, 'should throw what the login check answers')

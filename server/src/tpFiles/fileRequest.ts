@@ -34,6 +34,8 @@ export type TpFileLogin = {
 	require(dataset: TpFileDataset): true | { status: number; error: string }
 	/** true when the dataset has a credential for this route that requires a login, for any embedder */
 	has(dataset: TpFileDataset): boolean
+	/** true when a credential of the dataset for this route does not allow the embedder of the request */
+	forbids(dataset: TpFileDataset): boolean
 }
 
 /** What is thrown for a request that is not answered with content: the HTTP status and the message */
@@ -264,7 +266,8 @@ function toContent(kind: TpFileKind, data: string | Buffer): TpFileContent {
     - a request without a dataset for any other path that a dataset declares is not answered
     A path that the dataset of the request sends only with its login, and that another dataset declares and
     sends without one, or the reverse, is not sent.
- 3. the login of the dataset, unless the dataset declares the path as sent without it
+ 3. the login of the dataset; when the dataset declares the path as sent without it, only that the dataset
+    allows the embedder of the request
  4. the path as it is on disk, see checkPathOnDisk()
  5. the read with readTpFile(), which has its own checks of the path, of the path on disk and of the size
 
@@ -275,7 +278,9 @@ export async function checkTpFileRequest(
 	genomes: any,
 	login: TpFileLogin | undefined
 ): Promise<TpFileContent> {
-	if (typeof login?.require != 'function' || typeof login?.has != 'function') throw fail(500, 'cannot read file')
+	if (!login || ['require', 'has', 'forbids'].some(key => typeof login[key] != 'function')) {
+		throw fail(500, 'cannot read file')
+	}
 	const { file } = resolved
 	let { dataset } = resolved
 
@@ -304,7 +309,10 @@ export async function checkTpFileRequest(
 		for (const other of getDeclaringDatasets(file)) {
 			if (other.ds !== dataset.ds && needsLogin(other, file, login) != withLogin) throw notAvailable()
 		}
-		if (declaration?.skipLogin !== true) {
+		if (declaration?.skipLogin === true) {
+			// without the login of the dataset, but not for an embedder that the dataset does not allow
+			if (login.forbids(dataset)) throw fail(403, 'no credentials set up for this embedder')
+		} else {
 			const result = login.require(dataset)
 			if (result !== true) {
 				throw result.status == 401 ? { ...result, dslabel: dataset.dslabel } : fail(result.status, result.error)
