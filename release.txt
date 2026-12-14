@@ -1,3 +1,2 @@
 Fixes:
-- sc app: a recovered session has the sample table shown or folded as it was saved
 - a recovered session has the sc sample table shown or folded as saved
