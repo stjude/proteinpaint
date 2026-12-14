@@ -65,21 +65,15 @@ export class Interactions {
 			blockIsProteinMode,
 			block: { rglst: [] }
 		}
-		/* on a dataset with CpG-level methylation, the methylation track starts on at the gene or position searched,
-		with the gene for its expression. It is turned off from the Methylation tab, see launchMethylationTrack().
-		config.noDefaultMethylationTrack: it does not start on, e.g. in a plot of one sample, as the track needs a cohort */
 		const plot = this.app.getState().plots.find(p => p.id === this.id)
-		const tracks = plot?.tracks || []
 		// a new locus to test the junctions over; navigation (onCoordinateChange) leaves it
 		const groupRegion = locusOf(result)
 		if (groupRegion && plot?.junction) config.junction = { groupRegion }
-		if (
-			this.app.vocabApi.termdbConfig?.queries?.dnaMethylation?.regionAnalysis == 'cpg' &&
-			!plot?.noDefaultMethylationTrack
-		) {
-			// a track switched on before the search keeps its settings and takes the gene
-			const tk = tracks.find(t => t.type == 'dnameth') || { type: 'dnameth', name: 'Methylation' }
-			config.tracks = [...tracks.filter(t => t.type != 'dnameth'), { ...tk, gene: this.expressionGene(result) }]
+		/* a methylation track that is on takes the gene searched, for its expression, and keeps its other settings. A
+		search does not turn the track on: that is done from the Methylation tab, see launchMethylationTrack() */
+		if (plot?.tracks?.some(t => t.type == 'dnameth')) {
+			const gene = this.expressionGene(result)
+			config.tracks = plot.tracks.map(t => (t.type == 'dnameth' ? { ...t, gene } : t))
 		}
 		this.app.dispatch({
 			type: 'plot_edit',

@@ -327,9 +327,7 @@ async function getGbConfig(sample: Sample) {
 		chartType: 'genomeBrowser',
 		// its local filter of only the sample is not shown, so the plot cannot be widened beyond it
 		hidePlotFilter: true,
-		filter: getSampleFilter(sample.sampleId),
-		// the cohort methylation track, of the samples of the filter, does not start on after a gene search
-		noDefaultMethylationTrack: true
+		filter: getSampleFilter(sample.sampleId)
 	}
 }
 
@@ -427,7 +425,6 @@ export function getSplicingGbConfig(
 		junction: null,
 		trackLst: null,
 		ld: null,
-		noDefaultMethylationTrack: true,
 		hideSampleTypeSelect: true,
 		hidePlotFilter: true
 	}
