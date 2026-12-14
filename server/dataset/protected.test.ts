@@ -12,8 +12,9 @@ const allowedDatasets = ['ABC', 'XYZ']
 // for the different use cases in runtime/tests
 export default function (): Mds3 {
 	// This dataset has its own data folder, server/test/tp/files/hg38/ProtectedTest, so that no path is
-	// declared by both datasets. The folder has a link to each file and folder of TermdbTest, to read the
-	// same data, except for the folder of files that are requested by path, which are its own files.
+	// declared by both datasets. The folder has a copy of each file and folder of TermdbTest, to read the
+	// same data, see genome/copyTestDatasetFiles.js, except for the folders of files that are requested by
+	// path, which are its own files.
 	const ds = termdbTestInit('ProtectedTest')
 	if (!ds.cohort) ds.cohort = { termdb: {} }
 	ds.cohort.termdb.checkAccessToSampleData = {

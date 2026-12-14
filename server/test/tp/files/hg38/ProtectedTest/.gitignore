@@ -1,0 +1,5 @@
+# copies of the TermdbTest files, made by server/genome/copyTestDatasetFiles.js
+/*
+!/.gitignore
+!/sessions/
+!/openSessions/

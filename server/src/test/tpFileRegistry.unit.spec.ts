@@ -393,17 +393,14 @@ tape('a declared path is also declared by its path on disk', test => {
 		test.equal(getDsDeclaration(a, 'real/data/other.json'), undefined, 'should not declare a file next to them')
 		test.deepEqual(getDsDeclaration(a, 'a/m.json'), { kind: 'matrixPlot' }, 'should keep the path as written')
 		test.deepEqual(labels('real/data/m.json'), ['A', 'B'], 'should list each dataset with a path to the file')
+		test.deepEqual(getDsDeclaration(b, 'b/m.json'), { kind: 'matrixPlot' }, 'should keep the path of a link')
 		test.deepEqual(
-			getDeclaringDatasets('real/data/m.json', true).map(d => d.dslabel),
-			[],
-			'should list none of them by paths as written'
+			getSharedTpFiles()
+				.map(s => `${s.dataset.dslabel} ${s.path} ${s.other.dslabel}`)
+				.sort(),
+			['A real/data/m.json B', 'B real/data/m.json A'],
+			'should take a file that two datasets reach by different paths as a path of both'
 		)
-		test.deepEqual(
-			getDeclaringDatasets('b/m.json', true).map(d => d.ds),
-			[b],
-			'should list a path as written'
-		)
-		test.deepEqual(getSharedTpFiles(), [], 'should not take them as a path of both datasets')
 		test.deepEqual(labels('sessions/x.json'), [], 'should not declare a path on disk outside of the data directory')
 
 		// the data directory is a link, and a dataset writes an absolute path with its path on disk

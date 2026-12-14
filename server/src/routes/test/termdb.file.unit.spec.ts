@@ -13,6 +13,7 @@ import { getProtectedRouteMiddlewares } from '#src/auth/AuthMiddleWare.ts'
 import { AuthApiOpen } from '#src/auth/AuthApiOpen.ts'
 import { reportSharedTpFiles } from '#src/auth/tpFile.ts'
 import { api } from '#routes/termdb.file.ts'
+import { copyTestDatasetFiles } from '../../../genome/copyTestDatasetFiles.js'
 import termdbTest from '../../../dataset/termdb.test.ts'
 import protectedTest from '../../../dataset/protected.test.ts'
 
@@ -1326,6 +1327,38 @@ tape('a path that a dataset declares is also declared by its path on disk', asyn
 	test.end()
 })
 
+tape('a file that a dataset with a login and one without reach by different paths is not sent', async test => {
+	// a named file of the dataset without a credential is a link to a named file of the other dataset
+	const open = makeDs('open')
+	open.cohort.matrixplots.plots.push({ name: 'linked', file: 'open/linked.json' })
+	const ctx = setup({
+		datasets: { Open: open, Login: makeDs('login') },
+		creds: { Login: { termdb: { '*': cred('termdb') } } },
+		files: { ...dsFiles('open', 'Open'), ...dsFiles('login', 'Login') },
+		links: { 'open/linked.json': '../login/m.json' }
+	})
+	try {
+		const cookies = login(ctx, 'Login', 'termdb')
+		for (const query of [byName('Open', 'linked'), byName('Login'), byDsPath('Login', 'login/m.json')]) {
+			test.notEqual((await call(ctx, query, { cookies })).statusCode, 200, `should not send ${JSON.stringify(query)}`)
+		}
+		test.equal(await answer(ctx, byName('Open')), '200 matrixPlot', 'should send another file of the first dataset')
+		test.equal(
+			await answer(ctx, { file: 'login/sessions/s.json' }, { cookies }),
+			'200 massSession',
+			'should send another file of the second dataset'
+		)
+		test.deepEqual(
+			reportSharedTpFiles(ctx.auth).map(m => m.split(' is also')[0]),
+			['g/Open: "login/m.json"', 'g/Login: "login/m.json"'],
+			'should report the file by its path on disk'
+		)
+	} finally {
+		ctx.done()
+	}
+	test.end()
+})
+
 tape('a file over the size limit, or outside of the data directory, is not sent', async test => {
 	const ctx = twoOpen({ whiteListPaths: ['free/'] })
 	const outside = fs.mkdtempSync(path.join(os.tmpdir(), 'termdbFileSpecOutside-'))
@@ -1429,6 +1462,8 @@ tape('the route reads no file without the login check of the middleware', async 
 /** TermdbTest and ProtectedTest with server/test/tp as the data directory; ProtectedTest has a termdb credential */
 function setupTestDatasets() {
 	const tp = path.join(import.meta.dirname, '../../../test/tp')
+	// the copies of the files of TermdbTest in the folder of ProtectedTest, as when the genome is loaded
+	copyTestDatasetFiles(tp)
 	serverconfig.tpmasterdir = tp
 	serverconfig.whiteListPaths = []
 	delete serverconfig.maxTpFileBytes
@@ -1532,23 +1567,33 @@ tape('the two test datasets declare no path in common', test => {
 		'should declare every path of ProtectedTest in its own folder'
 	)
 
-	// the folder of ProtectedTest: a link to each entry of the folder of TermdbTest, except for the folders
+	// the folder of ProtectedTest: a copy of each entry of the folder of TermdbTest, except for the folders
 	// of files that are requested by path, which are files of its own
+	copyTestDatasetFiles(tp)
+	test.equal(copyTestDatasetFiles(tp), 0, 'should copy no file again')
 	const dir = (name: string) => path.join(tp, 'files/hg38', name)
 	const ownFolders = ['openSessions', 'sessions']
 	test.deepEqual(
-		fs.readdirSync(dir('ProtectedTest')).sort(),
+		fs
+			.readdirSync(dir('ProtectedTest'))
+			.filter(name => !name.startsWith('.'))
+			.sort(),
 		fs.readdirSync(dir('TermdbTest')).sort(),
 		'should have an entry in the folder of ProtectedTest for each entry of the folder of TermdbTest'
 	)
-	const notLinked = fs
-		.readdirSync(dir('ProtectedTest'))
-		.filter(name => !ownFolders.includes(name))
-		.filter(name => {
-			const entry = path.join(dir('ProtectedTest'), name)
-			return !fs.lstatSync(entry).isSymbolicLink() || fs.readlinkSync(entry) != `../TermdbTest/${name}`
+	const notCopied = fs
+		.readdirSync(dir('ProtectedTest'), { recursive: true, withFileTypes: true })
+		.filter(entry => !entry.name.startsWith('.'))
+		.filter(entry => {
+			const file = path.join(entry.parentPath, entry.name)
+			const rest = path.relative(dir('ProtectedTest'), file)
+			if (ownFolders.includes(rest.split(path.sep)[0])) return false
+			if (entry.isSymbolicLink()) return true
+			if (!entry.isFile()) return false
+			return !fs.readFileSync(file).equals(fs.readFileSync(path.join(dir('TermdbTest'), rest)))
 		})
-	test.deepEqual(notLinked, [], 'should have a relative link to the entry of TermdbTest for each other entry')
+		.map(entry => entry.name)
+	test.deepEqual(notCopied, [], 'should have a copy, and no link, for each other file of TermdbTest')
 	for (const name of ownFolders) {
 		const file = path.join(dir('ProtectedTest'), name, 'barchart.json')
 		test.equal(

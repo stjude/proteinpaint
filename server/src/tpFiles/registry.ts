@@ -42,8 +42,6 @@ type Declared = {
 	kind?: string
 	/** of a key with access "download": true when the dataset declares the path as sent without its login */
 	skipLogin?: true
-	/** true for the path on disk of a declared path, see getPathOnDisk() */
-	onDisk?: true
 }
 
 type Registration = TpFileDataset & {
@@ -107,7 +105,7 @@ function withPathsOnDisk(tpmasterdir: string | undefined, declared: Declared[]):
 	const onDisk: Declared[] = []
 	for (const d of declared) {
 		const path = getPathOnDisk(tpmasterdir, d.path)
-		if (path) onDisk.push({ ...d, path, onDisk: true })
+		if (path) onDisk.push({ ...d, path })
 	}
 	return onDisk.length ? [...declared, ...onDisk] : declared
 }
@@ -228,16 +226,12 @@ export function getDsDeclaration(ds: object, file: string): { kind?: string; ski
  Which registered datasets declare a path: the path itself, or a path above it, under any key.
 
  file: a path relative to tpmasterdir
- asWritten: true to leave out a dataset that declares the path only by the path on disk of another path,
-   such as a dataset whose file is a link to this one
 */
-export function getDeclaringDatasets(file: string, asWritten = false): TpFileDataset[] {
+export function getDeclaringDatasets(file: string): TpFileDataset[] {
 	if (typeof file != 'string' || !file) return []
 	const datasets: TpFileDataset[] = []
 	for (const r of registrations.values()) {
-		if (allDeclared(r).some(d => covers(d, file) && !(asWritten && d.onDisk))) {
-			datasets.push({ genome: r.genome, dslabel: r.dslabel, ds: r.ds })
-		}
+		if (allDeclared(r).some(d => covers(d, file))) datasets.push({ genome: r.genome, dslabel: r.dslabel, ds: r.ds })
 	}
 	return datasets
 }
@@ -245,7 +239,7 @@ export function getDeclaringDatasets(file: string, asWritten = false): TpFileDat
 /**
  The paths that a dataset declares with a kind, so that the route sends them for that dataset, and that
  another dataset declares as well, under any key: the same path, a path under it, or a path above it.
- Paths as written only: a file of a dataset that is a link to a file of another one is not a path of both.
+ With the paths on disk: a file of a dataset that is a link to a file of another one is a path of both.
 
  The path of an item is the lower one of the two declared paths, where both declarations apply.
 
@@ -253,7 +247,7 @@ export function getDeclaringDatasets(file: string, asWritten = false): TpFileDat
 */
 export function getSharedTpFiles(): { path: string; dataset: TpFileDataset; other: TpFileDataset }[] {
 	const shared: { path: string; dataset: TpFileDataset; other: TpFileDataset }[] = []
-	const all = [...registrations.values()].map(r => ({ r, declared: allDeclared(r).filter(d => !d.onDisk) }))
+	const all = [...registrations.values()].map(r => ({ r, declared: allDeclared(r) }))
 	for (const a of all) {
 		const sent = [...new Set(a.declared.filter(d => d.kind).map(d => d.path))]
 		for (const b of all) {
