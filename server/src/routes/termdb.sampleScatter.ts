@@ -5,6 +5,8 @@ import type {
 	Filter,
 	RouteApi,
 	RoutePayload,
+	ScatterCorrelation,
+	ScatterCorrelationMethod,
 	ScatterSample,
 	ShapeLegendEntry,
 	ShapeMap,
@@ -15,12 +17,14 @@ import type {
 	ValidGetDataResponse
 } from '#types'
 import type { ReqQueryAddons } from './types.js'
+import { scatterCorrelationMethods } from '#types'
+import { run_rust } from '@sjcrh/proteinpaint-rust'
 import { getData } from '#src/termdb.matrix.js'
 import { get_active_groupset } from '#src/termdb.sql.js'
 import fs from 'fs'
 import path from 'path'
 import serverconfig from '#src/serverconfig.js'
-import { schemeCategory20, getColors, mclass, dt2label, morigin, isNumericTerm } from '#shared'
+import { schemeCategory20, getColors, mclass, dt2label, morigin, isNumericTerm, isAnalyzedSample } from '#shared'
 import { authApi } from '#src/auth.js'
 import { read_file } from '#src/utils.js'
 import { getDescrStats } from './termdb.descrstats.ts'
@@ -67,8 +71,15 @@ export function validTermdbSampleScatterRequest(input): TermdbSampleScatterReque
 		chartType: !input.chartType ? undefined : validString(input.chartType, 'invalid chartType'),
 		singleCellPlot: input.singleCellPlot as any,
 		colorColumn: input.colorColumn as any,
-		excludeOutliers: validBoolean(input.excludeOutliers)
+		excludeOutliers: validBoolean(input.excludeOutliers),
+		correlationMethod: validCorrelationMethod(input.correlationMethod)
 	}
+}
+
+function validCorrelationMethod(input): ScatterCorrelationMethod | undefined {
+	if (input === undefined) return undefined
+	if (!scatterCorrelationMethods.includes(input)) throw new Error('invalid correlationMethod')
+	return input
 }
 
 /** sample coordinates are retrieved from one of two sources:
@@ -191,6 +202,7 @@ export function init({ genomes }) {
 			// anonymization. The client renders/sizes/labels by this flag instead of sampleId presence, so a
 			// denied request may drop sampleId (below) without a dot being misclassified as a reference dot.
 			markRefDots(result)
+			await mayAddCorrelation(result, q)
 			// the real sampleId was needed above for the server-side annotation join; it must not leave the
 			// server for a request not authorized to display sample ids (see anonymizeSampleIds)
 			if (!authApi.canDisplaySampleIds(req, ds)) anonymizeSampleIds(result)
@@ -238,6 +250,57 @@ export function markRefDots(result: { [index: string]: { samples: any[] } }) {
 			sample.isRef = !('sampleId' in sample)
 		}
 	}
+}
+
+type CorrInput = { id: string; v1: number[]; v2: number[] }
+type CorrOutput = { correlation: number | null; original_p_value: number | null; sample_size: number }
+
+/** Test the correlation of x and y in each chart, when the request has correlationMethod, and set the result as
+ * the .correlation of the chart. Must run after markRefDots, see getCorrelationInput.
+ *
+ * The test is that of cor.test() of R, see rust/src/corr.rs. A chart where it cannot be computed still gets a
+ * .correlation, with a null coefficient and p-value, so that the client can tell it from a test that was not
+ * requested. runCorr is given by a unit test, in place of the corr binary. */
+export async function mayAddCorrelation(
+	result: { [index: string]: { samples: any[]; correlation?: ScatterCorrelation } },
+	q: TermdbSampleScatterRequest,
+	runCorr: (input: string) => Promise<string> = input => run_rust('corr', input)
+) {
+	const method = q.correlationMethod
+	if (!method) return
+	if (q.coordTWs?.length != 2) throw new Error('correlationMethod requires two coordTWs')
+	const terms = getCorrelationInput(result)
+	if (!terms.length) return
+	const output: CorrOutput[] = JSON.parse(await runCorr(JSON.stringify({ method, terms })))
+	if (output.length != terms.length) throw new Error('unexpected number of correlation results')
+	// corr gives one item per term, in the input order
+	for (const [i, t] of output.entries()) {
+		// corr gives a coefficient and a p-value together; should one be missing, the test has no result
+		const computed = t.correlation !== null && t.original_p_value !== null
+		result[terms[i].id].correlation = {
+			method,
+			coefficient: computed ? t.correlation : null,
+			pvalue: computed ? t.original_p_value : null,
+			sampleSize: t.sample_size
+		}
+	}
+}
+
+/** The x and y values to correlate, for each chart: of its samples that are drawn, see isAnalyzedSample, which
+ * the client fits the regression curve on. A reference dot is told by the .isRef that markRefDots sets. */
+export function getCorrelationInput(result: { [index: string]: { samples: any[] } }): CorrInput[] {
+	const terms: CorrInput[] = []
+	for (const [id, chart] of Object.entries(result)) {
+		const term: CorrInput = { id, v1: [], v2: [] }
+		for (const sample of chart.samples || []) {
+			if (!isAnalyzedSample(sample)) continue
+			if (!Number.isFinite(sample.x) || !Number.isFinite(sample.y)) continue
+			term.v1.push(sample.x)
+			term.v2.push(sample.y)
+		}
+		terms.push(term)
+	}
+	return terms
 }
 
 /** Remove every real sampleId and sample name from the scatter response.

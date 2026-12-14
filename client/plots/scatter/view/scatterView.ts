@@ -5,6 +5,7 @@ import { isNumericTerm, numericTypes, dictionaryNumericTypes } from '#shared/ter
 import { roundValueAuto } from '#shared/roundValue.js'
 import { getSingleCellSpecialCase } from '#plots/sc/utils/specialCase.ts'
 import { getLRPathwayInputs } from './lrPathwayControls.ts'
+import { canTestCorrelation } from '../viewmodel/scatterCorrelation.ts'
 
 export const minShapeSize = 0.2
 export const maxShapeSize = 6
@@ -415,16 +416,31 @@ export class ScatterView {
 
 				inputs.push({
 					label: 'Show regression',
+					title:
+						'Draw the regression curve of Y on X: a straight line, a local smoother (Lowess), or a polynomial of order 3',
 					type: 'dropdown',
 					chartType,
 					settingsKey: 'regression',
 					options: [
 						{ label: 'None', value: 'None' },
-						//{ label: 'Loess', value: 'Loess' },
+						{ label: 'Linear', value: 'Linear' },
 						{ label: 'Lowess', value: 'Lowess' },
 						{ label: 'Polynomial', value: 'Polynomial' }
 					]
 				})
+				if (canTestCorrelation(this.scatter.config))
+					inputs.push({
+						label: 'Show correlation',
+						title: 'Test the correlation of X and Y, and show the statistics below each chart',
+						type: 'dropdown',
+						chartType,
+						settingsKey: 'correlation',
+						options: [
+							{ label: 'None', value: 'none' },
+							{ label: 'Pearson', value: 'pearson' },
+							{ label: 'Spearman', value: 'spearman' }
+						]
+					})
 			} else {
 				// TODO set min and max
 				inputs.push({

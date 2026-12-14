@@ -5,6 +5,7 @@ import { getCoordinate } from '#shared'
 
 /** Tests:
  *  - getDataRequestOpts builds expected request payload
+ *  - getDataRequestOpts requests the correlation test of settings.correlation
  *  - createChart converts legends to Map and sets is2DLarge for large cohort
  *  - initRanges honors user scale caps and global min/max settings
  *  - getOpacity, getStrokeWidth, getShape and getCoordinates return expected values
@@ -108,6 +109,32 @@ tape('getDataRequestOpts builds expected request payload', function (test) {
 	test.equal(opts.colorColumn, 'myColorColumn', 'Should include colorColumn.')
 	test.equal(opts.divideByTW, scatter.config.term0, 'Should include divideByTW.')
 	test.equal(opts.scaleDotTW.q.mode, 'continuous', 'Should force continuous mode for scaleDotTW.')
+	test.end()
+})
+
+tape('getDataRequestOpts requests the correlation test of settings.correlation', function (test) {
+	test.timeoutAfter(100)
+	// with a parentId the filter is that of the state, as the mock has no getFilter()
+	const getOpts = (overrides: any = {}) =>
+		new ScatterModel(getMockScatter({ parentId: 'parent', ...overrides }) as any).getDataRequestOpts()
+
+	test.notOk('correlationMethod' in getOpts(), 'Should not request a test by default.')
+	for (const correlation of ['pearson', 'spearman']) {
+		test.equal(
+			getOpts({ settings: { correlation } }).correlationMethod,
+			correlation,
+			`Should request the ${correlation} test.`
+		)
+	}
+	test.notOk(
+		'correlationMethod' in getOpts({ settings: { correlation: 'pearson' }, config: { term2: undefined } }),
+		'Should not request a test without a Y term.'
+	)
+	test.notOk(
+		'correlationMethod' in
+			getOpts({ settings: { correlation: 'pearson' }, config: { term0: { q: { mode: 'continuous' } } } }),
+		'Should not request a test for a 3D plot.'
+	)
 	test.end()
 })
 

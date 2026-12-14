@@ -1,5 +1,5 @@
 import tape from 'tape'
-import { getCoordinate, calculatePadding } from '../scatter.js'
+import { getCoordinate, calculatePadding, isAnalyzedSample } from '../scatter.js'
 
 /**
  * Tests
@@ -7,6 +7,7 @@ import { getCoordinate, calculatePadding } from '../scatter.js'
  *  - getCoordinate returns the value if min and max bounds are null
  *  - calculatePadding returns 0 if either minScale or maxScale is not null
  *  - calculatePadding returns 1% of the range if both minScale and maxScale are null
+ *  - isAnalyzedSample is true for a cohort sample that is not hidden from a legend
  */
 
 /**************
@@ -37,5 +38,27 @@ tape('calculatePadding returns 0 if either minScale or maxScale is not null', fu
 
 tape('calculatePadding returns 1% of the range if both minScale and maxScale are null', function (test) {
 	test.equal(calculatePadding(null, null, 0, 10), 0.1, 'returns 1% of the range if both minScale and maxScale are null')
+	test.end()
+})
+
+tape('isAnalyzedSample is true for a cohort sample that is not hidden from a legend', function (test) {
+	test.equal(isAnalyzedSample({}), true, 'true for a sample without isRef and hidden')
+	test.equal(isAnalyzedSample({ isRef: false, hidden: {} }), true, 'true for a cohort sample with no hidden category')
+	test.equal(
+		isAnalyzedSample({ isRef: false, hidden: { category: false, shape: false } }),
+		true,
+		'true for a cohort sample with a color and a shape category that are shown'
+	)
+	test.equal(isAnalyzedSample({ isRef: true }), false, 'false for a reference dot')
+	test.equal(
+		isAnalyzedSample({ isRef: false, hidden: { category: true, shape: false } }),
+		false,
+		'false for a sample hidden from the color legend'
+	)
+	test.equal(
+		isAnalyzedSample({ isRef: false, hidden: { category: false, shape: true } }),
+		false,
+		'false for a sample hidden from the shape legend'
+	)
 	test.end()
 })

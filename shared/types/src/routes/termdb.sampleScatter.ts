@@ -17,6 +17,25 @@ export type TermdbSampleScatterRequest = {
 	singleCellPlot?: any
 	colorColumn?: any
 	excludeOutliers?: boolean
+	/** The correlation test to run on the two coordTWs, for each chart of the response, see ScatterCorrelation.
+	 * Not given when no test is requested; requires two coordTWs. */
+	correlationMethod?: ScatterCorrelationMethod
+}
+
+export const scatterCorrelationMethods = ['pearson', 'spearman'] as const
+export type ScatterCorrelationMethod = (typeof scatterCorrelationMethods)[number]
+
+/** Correlation test of the x and y values of a chart, as cor.test() of R with its default options. The samples
+ * tested are the cohort samples of the chart that are not hidden from its legend. */
+export type ScatterCorrelation = {
+	method: ScatterCorrelationMethod
+	/** Pearson's r or Spearman's rho, -1 to 1. null when it cannot be computed: for too few samples, or when all
+	 * the samples have the same x or the same y. */
+	coefficient: number | null
+	/** two-sided p-value, not adjusted for the number of charts. null when coefficient is null. */
+	pvalue: number | null
+	/** number of samples tested */
+	sampleSize: number
 }
 
 export type ScatterSample = {
@@ -53,6 +72,8 @@ type ScatterResult = {
 		colorMap?: ColorMap
 		samples?: ScatterSample[]
 		src?: string
+		/** present when the request has correlationMethod */
+		correlation?: ScatterCorrelation
 	}
 }
 

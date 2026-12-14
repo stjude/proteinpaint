@@ -20,7 +20,15 @@ or run the whole unit suite (as CI does):
   cd proteinpaint/server && npm run test:unit
 *********************************************/
 import tape from 'tape'
-import { getSampleCoordinatesByTerms, getSamples, markRefDots, anonymizeSampleIds } from '../termdb.sampleScatter.ts'
+import {
+	getSampleCoordinatesByTerms,
+	getSamples,
+	markRefDots,
+	anonymizeSampleIds,
+	validTermdbSampleScatterRequest,
+	getCorrelationInput,
+	mayAddCorrelation
+} from '../termdb.sampleScatter.ts'
 import { getAuthApi, authApi } from '../../auth.js'
 
 // assign the shared open-access authApi once (idempotent — the live-binding is process-global)
@@ -277,5 +285,125 @@ tape('getSamples: hides sample names for a non-admin under a function policy', a
 		['Cohort1', 'Cohort2'],
 		'a role the policy allows should receive sample names'
 	)
+	t.end()
+})
+
+/*** correlation test of x and y ***/
+
+tape('validTermdbSampleScatterRequest: correlationMethod is one of the supported methods, or not given', t => {
+	const input = { genome: 'hg38-test', dslabel: 'TermdbTest' }
+	for (const method of ['pearson', 'spearman']) {
+		t.equal(
+			validTermdbSampleScatterRequest({ ...input, correlationMethod: method }).correlationMethod,
+			method,
+			`should accept ${method}`
+		)
+	}
+	t.equal(validTermdbSampleScatterRequest(input).correlationMethod, undefined, 'should stay not given')
+	for (const method of ['kendall', 'Pearson', '', 1, null, ['pearson']]) {
+		t.throws(
+			() => validTermdbSampleScatterRequest({ ...input, correlationMethod: method }),
+			/invalid correlationMethod/,
+			`should reject ${JSON.stringify(method)}`
+		)
+	}
+	t.end()
+})
+
+// two charts, as of a divide-by term: A has a reference dot, a sample hidden from each legend and a sample
+// without a y; B has no sample to test
+function makeCorrelationResult(): any {
+	return {
+		A: {
+			samples: [
+				{ isRef: true, x: 100, y: 100 },
+				{ isRef: false, x: 1, y: 2, hidden: { category: false, shape: false } },
+				{ isRef: false, x: 2, y: 4, hidden: {} },
+				{ isRef: false, x: 3, y: 5 },
+				{ isRef: false, x: 50, y: 50, hidden: { category: true } },
+				{ isRef: false, x: 60, y: 60, hidden: { shape: true } },
+				{ isRef: false, x: 4, y: NaN }
+			]
+		},
+		B: { samples: [{ isRef: true, x: 1, y: 1 }] }
+	}
+}
+
+const correlationTerms = [
+	{ id: 'A', v1: [1, 2, 3], v2: [2, 4, 5] },
+	{ id: 'B', v1: [], v2: [] }
+]
+
+tape('getCorrelationInput: the x and y of the cohort samples that are not hidden, for each chart', t => {
+	t.deepEqual(
+		getCorrelationInput(makeCorrelationResult()),
+		correlationTerms,
+		'should leave out the reference dots, the samples hidden from a legend, and those without a number'
+	)
+	t.end()
+})
+
+// stands in for the corr binary: gives the output set for the one input it expects, and throws on any other
+function fakeCorr(method: string, output: any[]) {
+	const calls: string[] = []
+	const run = async (input: string) => {
+		calls.push(input)
+		const expected = JSON.stringify({ method, terms: correlationTerms })
+		if (input != expected) throw new Error(`unexpected corr input: ${input}`)
+		return JSON.stringify(output)
+	}
+	return { run, calls }
+}
+
+tape('mayAddCorrelation: sets the test result of each chart', async t => {
+	const result = makeCorrelationResult()
+	const corr = fakeCorr('spearman', [
+		{ id: 'A', correlation: 1, original_p_value: 0.25, adjusted_p_value: 0.25, sample_size: 3 },
+		{ id: 'B', correlation: null, original_p_value: null, adjusted_p_value: null, sample_size: 0 }
+	])
+	await mayAddCorrelation(result, { ...coordQ, correlationMethod: 'spearman' }, corr.run)
+	t.deepEqual(
+		result.A.correlation,
+		{ method: 'spearman', coefficient: 1, pvalue: 0.25, sampleSize: 3 },
+		'should set the coefficient, the p-value that is not adjusted, and the sample size'
+	)
+	t.deepEqual(
+		result.B.correlation,
+		{ method: 'spearman', coefficient: null, pvalue: null, sampleSize: 0 },
+		'should set a result without numbers for a chart where the test cannot be computed'
+	)
+	t.end()
+})
+
+tape('mayAddCorrelation: does not test when the request has no correlationMethod', async t => {
+	const result = makeCorrelationResult()
+	const corr = fakeCorr('pearson', [])
+	await mayAddCorrelation(result, coordQ, corr.run)
+	t.equal(corr.calls.length, 0, 'should not run corr')
+	t.notOk('correlation' in result.A || 'correlation' in result.B, 'should not set a result')
+	t.end()
+})
+
+tape('mayAddCorrelation: rejects what it cannot test', async t => {
+	const corr = fakeCorr('pearson', [
+		{ id: 'A', correlation: 0.5, original_p_value: 0.5, adjusted_p_value: 0.5, sample_size: 3 }
+	])
+	for (const coordTWs of [undefined, [], [coordQ.coordTWs[0]]]) {
+		try {
+			await mayAddCorrelation(makeCorrelationResult(), { coordTWs, correlationMethod: 'pearson' } as any, corr.run)
+			t.fail(`should throw for ${coordTWs?.length} coordTWs`)
+		} catch (e: any) {
+			t.match(e.message, /requires two coordTWs/, `should throw for ${coordTWs?.length} coordTWs`)
+		}
+	}
+	t.equal(corr.calls.length, 0, 'should not run corr without two coordTWs')
+	const result = makeCorrelationResult()
+	try {
+		await mayAddCorrelation(result, { ...coordQ, correlationMethod: 'pearson' }, corr.run)
+		t.fail('should throw when corr gives one result for two charts')
+	} catch (e: any) {
+		t.match(e.message, /unexpected number/, 'should throw when corr gives one result for two charts')
+	}
+	t.notOk('correlation' in result.A, 'should not set a result from an output that does not match the charts')
 	t.end()
 })

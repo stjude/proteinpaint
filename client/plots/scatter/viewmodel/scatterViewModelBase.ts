@@ -6,6 +6,7 @@ import { ScatterTooltip } from './scatterTooltip.js'
 import { getTitle, getTwTitle } from './scatterLegend.js'
 import { getTransformedName } from '#shared/continuousTransform.js'
 import { ScatterZoom } from './scatterZoom.js'
+import { renderCorrelation } from './scatterCorrelation.ts'
 import type { Scatter } from '../scatter.js'
 import type { ScatterModelBase } from '../model/ScatterModelBase'
 
@@ -256,6 +257,19 @@ export class ScatterViewModelBase {
 				}
 			}
 		}
+		this.mayRenderCorrelation(chart)
+	}
+
+	/** the correlation statistics of the chart when it has them, below the title of the x axis and the chart title that may follow it */
+	mayRenderCorrelation(chart) {
+		const config = this.scatter.config
+		const hasChartTitle = config.term0 && !config.colorTW && !config.shapeTW
+		renderCorrelation(
+			chart.svg,
+			chart.data.correlation,
+			this.model.axisOffset.x + this.scatter.settings.svgw / 2,
+			this.scatter.settings.svgh + this.model.axisOffset.y + (hasChartTitle ? 90 : 65)
+		)
 	}
 
 	/** names on the plot (e.g. of the cell groups, when the cells are colored by a pathway), with a white

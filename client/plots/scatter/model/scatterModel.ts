@@ -1,6 +1,7 @@
 import type { Scatter } from '../scatter'
 import type { ScatterResponse, ScatterDataResult } from '../scatterTypes'
 import { ScatterModelBase } from './ScatterModelBase'
+import { canTestCorrelation } from '../viewmodel/scatterCorrelation.ts'
 // Re-export shapes for consumers that import from this module
 export { shapes } from './ScatterModelBase'
 
@@ -38,6 +39,8 @@ export class ScatterModel extends ScatterModelBase {
 			opts.scaleDotTW = c.scaleDotTW
 		}
 		if (c.term0) opts.divideByTW = c.term0
+		const correlation = this.scatter.settings.correlation
+		if (correlation != 'none' && canTestCorrelation(c)) opts.correlationMethod = correlation
 
 		return opts
 	}

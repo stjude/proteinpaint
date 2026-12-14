@@ -1,3 +1,5 @@
+import type { ScatterCorrelationMethod } from '#types'
+
 export type Settings = {
 	/** Sample size, represents the factor used to scale the sample */
 	size: number
@@ -25,7 +27,12 @@ export type Settings = {
 	opacity: number
 	/** Default color for the elements. Set to #ce768e by default */
 	defaultColor: string
-	regression: 'None' | 'Polynomial' | 'Lowess'
+	/** The regression curve of Y on X that is drawn on each chart, fitted on the samples that are drawn; 'None' for
+	 * no curve. Linear is the least-squares line, Polynomial is of order 3, and Lowess is a local smoother. */
+	regression: 'None' | 'Linear' | 'Polynomial' | 'Lowess'
+	/** The correlation test of X and Y, whose statistics are shown below each chart of a plot of two numeric
+	 * terms; 'none' for no test */
+	correlation: 'none' | ScatterCorrelationMethod
 	/** Field of vision for 3D plots */
 	fov: number
 	/** Sample size for 2D large plots */

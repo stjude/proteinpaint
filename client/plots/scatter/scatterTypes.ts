@@ -1,4 +1,4 @@
-import type { SingleCellPlotDataResult } from '#types'
+import type { ScatterCorrelation, SingleCellPlotDataResult } from '#types'
 import type { ScaleLinear } from 'd3-scale'
 import type { Div, Svg, SvgG } from '../../types/d3'
 
@@ -51,6 +51,8 @@ export type ScatterDataResult = {
 	src?: string
 	/** Total number of samples in a plot. */
 	totalSampleCount?: number
+	/** Correlation test of x and y, present when it is requested with settings.correlation */
+	correlation?: ScatterCorrelation
 }
 
 export type ScatterRanges = DataRange & {
