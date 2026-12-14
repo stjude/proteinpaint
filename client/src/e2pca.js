@@ -4,6 +4,7 @@ import { interpolatePlasma } from 'd3-scale-chromatic'
 import { interpolateRgb } from 'd3-interpolate'
 import { select as d3select, selectAll as d3selectAll } from 'd3-selection'
 import * as client from './client'
+import { getTpFileText } from '#common/tpFile'
 
 /*
 a pca analysis can be done for single cell rna-seq, where the pc1/pc2 values is calculated for each cell
@@ -42,7 +43,7 @@ export function e2pca_inputui(hostURL) {
 				return
 			}
 			// not cached, since a data file may be large
-			client.dofetch2('textfile', { method: 'POST', body: { file: filepca } }).then(data => {
+			getTpFileText(filepca).then(data => {
 				if (data.error) {
 					div.text('Error getting file: ' + data.error)
 					return

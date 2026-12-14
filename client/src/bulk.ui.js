@@ -1,4 +1,5 @@
 import * as client from './client'
+import { getTpFileText } from '#common/tpFile'
 import * as bulk from '#shared/bulk.js'
 import * as bulksnv from '#shared/bulk.snv.js'
 import * as bulksv from '#shared/bulk.sv.js'
@@ -576,7 +577,7 @@ export function bulkembed(arg) {
 
 				if (mset.snvindel) {
 					// not cached, since a data file may be large
-					const task = client.dofetch2('textfile', { method: 'POST', body: { file: mset.snvindel } }).then(data => {
+					const task = getTpFileText(mset.snvindel).then(data => {
 						if (data.error) throw { message: 'error with snvindel file: ' + data.error }
 						const e = parse_snvindel(data.text, flag)
 						if (e) throw { message: 'error with snvindel file: ' + e }
@@ -586,7 +587,7 @@ export function bulkembed(arg) {
 
 				if (mset.cnv) {
 					// not cached, since a data file may be large
-					const task = client.dofetch2('textfile', { method: 'POST', body: { file: mset.cnv } }).then(data => {
+					const task = getTpFileText(mset.cnv).then(data => {
 						if (data.error) throw { message: 'error with cnv file: ' + data.error }
 						const e = parse_cnv(data.text, flag)
 						if (e) throw { message: 'error with cnv file: ' + e }
@@ -596,7 +597,7 @@ export function bulkembed(arg) {
 
 				if (mset.sv) {
 					// not cached, since a data file may be large
-					const task = client.dofetch2('textfile', { method: 'POST', body: { file: mset.sv } }).then(data => {
+					const task = getTpFileText(mset.sv).then(data => {
 						if (data.error) throw { message: 'error with sv file: ' + data.error }
 						const e = parse_sv(data.text, flag, true)
 						if (e) throw { message: 'error with sv file: ' + e }
@@ -606,7 +607,7 @@ export function bulkembed(arg) {
 
 				if (mset.fusion) {
 					// not cached, since a data file may be large
-					const task = client.dofetch2('textfile', { method: 'POST', body: { file: mset.fusion } }).then(data => {
+					const task = getTpFileText(mset.fusion).then(data => {
 						if (data.error) throw { message: 'error with fusion file: ' + data.error }
 						const e = parse_sv(data.text, flag, false)
 						if (e) throw { message: 'error with fusion file: ' + e }
@@ -615,7 +616,7 @@ export function bulkembed(arg) {
 				}
 				if (mset.svjson) {
 					// not cached, since a data file may be large
-					const task = client.dofetch2('textfile', { method: 'POST', body: { file: mset.svjson } }).then(data => {
+					const task = getTpFileText(mset.svjson).then(data => {
 						if (data.error) throw { message: 'error with svjson file: ' + data.error }
 						const e = parse_svjson(data.text, flag, false)
 						if (e) throw { message: 'error with svjson file: ' + e }
@@ -624,7 +625,7 @@ export function bulkembed(arg) {
 				}
 				if (mset.deletion) {
 					// not cached, since a data file may be large
-					const task = client.dofetch2('textfile', { method: 'POST', body: { file: mset.deletion } }).then(data => {
+					const task = getTpFileText(mset.deletion).then(data => {
 						if (data.error) throw { message: 'error with deletion file: ' + data.error }
 						const e = parse_del(data.text, flag, false)
 						if (e) throw { message: 'error with deletion file: ' + e }
@@ -634,7 +635,7 @@ export function bulkembed(arg) {
 
 				if (mset.truncation) {
 					// not cached, since a data file may be large
-					const task = client.dofetch2('textfile', { method: 'POST', body: { file: mset.truncation } }).then(data => {
+					const task = getTpFileText(mset.truncation).then(data => {
 						if (data.error) throw { message: 'error with truncation file: ' + data.error }
 						const e = parse_trunc(data.text, flag, false)
 						if (e) throw { message: 'error with truncation file: ' + e }
@@ -644,7 +645,7 @@ export function bulkembed(arg) {
 
 				if (mset.itd) {
 					// not cached, since a data file may be large
-					const task = client.dofetch2('textfile', { method: 'POST', body: { file: mset.itd } }).then(data => {
+					const task = getTpFileText(mset.itd).then(data => {
 						if (data.error) throw { message: 'error with itd file: ' + data.error }
 						const e = parse_itd(data.text, flag, false)
 						if (e) throw { message: 'error with itd file: ' + e }

@@ -1,5 +1,6 @@
 import { select as d3select } from 'd3-selection'
 import * as client from './client'
+import { getTpFileText } from '#common/tpFile'
 import { renderSandboxFormDiv } from '../dom/sandbox.ts'
 import { scaleLinear } from 'd3-scale'
 import * as d3axis from 'd3-axis'
@@ -65,7 +66,7 @@ export function mavbparseinput(mavb, sayerror, holder) {
 		sayerror('neither .input nor .file given for MA-Volcano plot')
 		return
 	}
-	const body = { file: mavb.file }
+	const file = mavb.file
 	delete mavb.file
 	const wait = holder
 		.append('div')
@@ -75,8 +76,7 @@ export function mavbparseinput(mavb, sayerror, holder) {
 		.text('Loading differential gene expression data ...')
 
 	// not cached, since a data file may be large
-	client
-		.dofetch2('textfile', { method: 'POST', body })
+	getTpFileText(file)
 		.then(data => {
 			if (data.error) throw { message: data.error }
 			if (!data.text) throw { message: 'no data loaded' }

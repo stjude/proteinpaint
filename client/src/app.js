@@ -799,9 +799,9 @@ async function launchmdssamplescatterplot(arg, app) {
 		// validate later
 	} else if (arg.analysisdata_file) {
 		try {
-			const data = await client.dofetch('textfile', { file: arg.analysisdata_file })
-			if (data.error) throw tmp.error
-			else if (data.text) arg.analysisdata = JSON.parse(data.text)
+			const data = await getTpFileJson(arg.analysisdata_file)
+			if (data.error) throw data.error
+			arg.analysisdata = data.json
 		} catch (e) {
 			app.error0(e)
 			return

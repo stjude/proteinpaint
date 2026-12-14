@@ -392,13 +392,11 @@ upon error, throw err message as a string
 		}
 		if (urlp.has('tsnejson')) {
 			const file_str = urlp.get('tsnejson')
-			const data = await client.dofetch('textfile', { file: file_str })
+			const data = await getTpFileJson(file_str)
 			if (data.error) throw data.error
-			else if (data.text) {
-				plot_data = {
-					mdssamplescatterplot: {
-						analysisdata: JSON.parse(data.text)
-					}
+			plot_data = {
+				mdssamplescatterplot: {
+					analysisdata: data.json
 				}
 			}
 		}
@@ -781,10 +779,9 @@ export async function mayGetTkobj(key, value, urlp, genomeobj) {
 	}
 
 	if (key == 'tkjsonfile') {
-		const re = await client.dofetch('textfile', { file: value })
+		const re = await getTpFileJson(value)
 		if (re.error) throw re.error
-		if (!re.text) throw '.text missing'
-		const lst = JSON.parse(re.text)
+		const lst = re.json
 		const tks = []
 		for (const i of lst) {
 			if (i.isfacet) {

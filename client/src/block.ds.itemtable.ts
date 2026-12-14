@@ -1,4 +1,5 @@
 import * as client from './client'
+import { getTpFileImage } from '#common/tpFile'
 import * as common from '#shared/common.js'
 import { escapeHtml } from '#dom'
 // import { stratify } from 'd3-hierarchy'
@@ -2140,19 +2141,18 @@ function variant2imgbutton(m: any, buttonrow: any, imgholder: any, tk: any, _blo
 			}
 			const wait = imgholder.append('div').style('margin', '20px').text('Loading...')
 			try {
-				const data = await client.dofetch('img', {
-					file: [
-						tk.variant2img.path,
-						m.chr + '.' + (m.pos + 1) + '.' + m.ref + '.' + m.alt + '.' + tk.variant2img.ext
-					].join('/')
-				})
-				if (data.error) throw data.error
+				const data = await getTpFileImage(
+					[tk.variant2img.path, m.chr + '.' + (m.pos + 1) + '.' + m.ref + '.' + m.alt + '.' + tk.variant2img.ext].join(
+						'/'
+					)
+				)
+				if (data.kind != 'image') throw data.error
 				wait.remove()
 				imgholder
 					.append('img')
 					.attr('src', data.src)
-					.style('width', data.size.width + 'px')
-					.style('height', data.size.height + 'px')
+					.style('width', data.width + 'px')
+					.style('height', data.height + 'px')
 			} catch (_e) {
 				wait.text('Error loading image')
 			}

@@ -1,4 +1,5 @@
-import { dofetch, dofetch3, sayerror, tab_wait, appear } from '#src/client'
+import { dofetch3, sayerror, tab_wait, appear } from '#src/client'
+import { getTpFileJson } from '#common/tpFile'
 import { newSandboxDiv } from '../dom/sandbox.ts'
 import * as utils from './utils.js'
 import { addGeneSearchbox } from '../dom/genesearch.ts'
@@ -557,8 +558,9 @@ async function showCode(ppcalls, btns) {
 }
 
 async function showJsonCode(ppcalls) {
-	const jsondata = await dofetch('textfile', { file: ppcalls.jsonpath })
-	const json_code = JSON.parse(jsondata.text)
+	const jsondata = await getTpFileJson(ppcalls.jsonpath)
+	if (jsondata.error) throw jsondata.error
+	const json_code = jsondata.json
 
 	const splitpath = ppcalls.jsonpath.split('/')
 	const filename = splitpath[splitpath.length - 1]
