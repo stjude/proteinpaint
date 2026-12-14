@@ -35,12 +35,11 @@ export async function mds3InitNonblocking(ds) {
 
 			if (ds.init.status == 'nonblocking') {
 				if (ds.init.recoverableError) ds.init.status = 'recoverableError'
-				if (ds.init.fatalError) {
-					ds.init.status = 'fatalError'
-					// a dataset whose init ended in a failure has no entries in the generated path list
-					removeGeneratedPaths(getListSource(ds))
-				}
+				if (ds.init.fatalError) ds.init.status = 'fatalError'
 			}
+			// a dataset whose init ended in a failure has no entries in the generated path list; also when the
+			// step itself set the status
+			if (ds.init.status == 'fatalError') removeGeneratedPaths(getListSource(ds))
 		})
 		.catch(e => {
 			if (ds.init.recoverableError) return

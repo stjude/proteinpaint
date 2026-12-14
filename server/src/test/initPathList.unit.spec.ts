@@ -231,7 +231,7 @@ tape('initGenomesDs() fills the generated path list', async test => {
 tape('a failed non-blocking init step removes the entries of its dataset', async test => {
 	const file = 'initPathListSpec/nonblocking/a.gz'
 	// ends: how the step of the dataset ends
-	for (const ends of ['throws', 'sets fatalError', 'succeeds']) {
+	for (const ends of ['throws', 'sets fatalError', 'sets the fatalError status', 'succeeds']) {
 		const ds: any = {
 			label: 'nonblocking',
 			genomename: genomeName,
@@ -239,6 +239,7 @@ tape('a failed non-blocking init step removes the entries of its dataset', async
 				cacheSamples: async (ds: any) => {
 					if (ends == 'throws') throw 'spec: step fails'
 					if (ends == 'sets fatalError') ds.init.fatalError = 'spec: step fails'
+					if (ends == 'sets the fatalError status') ds.init.status = 'fatalError'
 				}
 			}
 		}
