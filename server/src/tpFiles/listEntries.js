@@ -12,13 +12,24 @@ This module imports no other server module.
 	see launch() in app.ts. Sets a missing serverconfig.whiteListPaths[] to an empty array, throws for a value or
 	an entry that is not usable, and reports a negated entry that does not name a folder. In debugmode with the
 	test genome, it also adds the folder of the test track files to serverconfig.whiteListPaths[].
+
+	An entry that is not negated is a literal path, of a file or of a folder: one with a pattern character is
+	not usable, since it would be compared as it is written and not as the pattern that was meant.
 */
 export function checkWhiteListPaths(serverconfig) {
 	if (!('whiteListPaths' in serverconfig)) serverconfig.whiteListPaths = []
 	else if (!Array.isArray(serverconfig.whiteListPaths)) throw 'serverconfig.whiteListPaths must be an array'
 	for (const p of serverconfig.whiteListPaths) {
 		if (typeof p != 'string' || !p) throw 'serverconfig.whiteListPaths: every entry must be a non-empty string'
-		if (p[0] != '!' || negatedFolder(p)) continue
+		if (p[0] != '!') {
+			if (patternChars.test(p))
+				throw (
+					`serverconfig.whiteListPaths: "${p}" has a pattern character (* ? [ ] { }), ` +
+					`an entry must be the literal path of a file or of a folder, relative to tpmasterdir`
+				)
+			continue
+		}
+		if (negatedFolder(p)) continue
 		// a negated entry that does not name a folder, see negatedBlockedFolder()
 		const folder = negatedBlockedFolder(p)
 		if (!folder)
@@ -39,6 +50,9 @@ export function checkWhiteListPaths(serverconfig) {
 		}
 	}
 }
+
+// the characters that an entry that is not negated may not have
+const patternChars = /[*?[\]{}]/
 
 // true for a path segment that a negated entry may have: a folder name as it is on disk
 function isPlainSegment(segment) {

@@ -35,7 +35,7 @@ export function getListSource(owner: object, label = ''): string {
 
 /**
  s: a path relative to tpmasterdir
- p: a list entry that is not a glob pattern
+ p: a list entry, which is a literal path
 
  Returns true if s is the same path as p, or a path under p as a folder. The match is on whole path
  segments, so that an entry a/b or a/b/ matches a/b/c, but not a/bc.

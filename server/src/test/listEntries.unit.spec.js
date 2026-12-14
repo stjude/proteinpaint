@@ -58,6 +58,23 @@ tape('serverconfig.whiteListPaths: must be an array', async test => {
 			delete process.env.PP_SERVERCONFIG_OVERRIDES
 		}
 	}
+	// an entry that is not negated is a literal path
+	for (const [i, entry] of ['a/*.txt', 'a/**', 'a/?', 'a/[bc]', 'a/b]', 'a/{b,c}', 'a/b}', '*', 'a*/b'].entries()) {
+		process.env.PP_SERVERCONFIG_OVERRIDES = JSON.stringify({ whiteListPaths: ['x', entry, 'y/'] })
+		try {
+			checkWhiteListPaths((await import(`../serverconfig.js?white_list_paths=pattern-${i}`)).default)
+			test.fail(`should throw for the entry ${entry}`)
+		} catch (e) {
+			test.equal(
+				String(e.message || e),
+				`serverconfig.whiteListPaths: "${entry}" has a pattern character (* ? [ ] { }), ` +
+					`an entry must be the literal path of a file or of a folder, relative to tpmasterdir`,
+				`should throw for the entry ${entry}, which has a pattern character`
+			)
+		} finally {
+			delete process.env.PP_SERVERCONFIG_OVERRIDES
+		}
+	}
 	// a negated entry must start with a folder
 	for (const [i, entry] of ['!*.txt', '!**/x.bam', '!./a/**', '!/a', '!', '! a/b'].entries()) {
 		process.env.PP_SERVERCONFIG_OVERRIDES = JSON.stringify({ whiteListPaths: ['x', entry] })
@@ -98,7 +115,7 @@ tape('serverconfig.whiteListPaths: must be an array', async test => {
 		)
 	}
 	{
-		const whiteListPaths = ['!a/b', '!a/b/', '!a/b/**', '!a/(b)/**', 'c/(d)/', 'e/*.txt']
+		const whiteListPaths = ['!a/b', '!a/b/', '!a/b/**', '!a/(b)/**', 'c/(d)/', 'e/f.txt', 'g/h+i@j', 'k']
 		process.env.PP_SERVERCONFIG_OVERRIDES = JSON.stringify({ whiteListPaths })
 		try {
 			const { default: config } = await import(`../serverconfig.js?white_list_paths=negated-valid`)
@@ -106,7 +123,7 @@ tape('serverconfig.whiteListPaths: must be an array', async test => {
 			test.deepEqual(
 				config.whiteListPaths.slice(0, whiteListPaths.length),
 				whiteListPaths,
-				'should accept negated entries that name a folder'
+				'should accept negated entries that name a folder, and literal entries'
 			)
 		} finally {
 			delete process.env.PP_SERVERCONFIG_OVERRIDES

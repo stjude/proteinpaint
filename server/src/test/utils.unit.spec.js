@@ -287,14 +287,14 @@ tape('illegalpath()', test => {
 	// by default whiteListPaths is missing; since serverconfig{} is modifiable, assign it
 	serverconfig.whiteListPaths = [
 		'a/b/c', // simple path
-		'm/*/n/*', // wildcard
-		// NOTE: entry order is relevant when a negated pattern starts with a similar parent path as other entries
-		'x/y/a/*', // will be allowed since it's listed before a negated pattern in the same parent path
+		'm/*/n/*', // an entry is a literal path, not a pattern
+		// NOTE: entry order is relevant when a negated entry starts with a similar parent path as other entries
+		'x/y/a', // will be allowed since it's listed before a negated entry in the same parent path
 		'!x/y/**', // begins with ! for reverse match, will not be allowed
-		'x/y/b/*' // will not be allowed since it's listed after a negated pattern in the same parent path
+		'x/y/b' // will not be allowed since it's listed after a negated entry in the same parent path
 	]
 	test.notOk(utils.illegalpath('a/b/c/FI', true), 'a/b/c/FI in white list, good')
-	test.notOk(utils.illegalpath('m/x/n/FI', true), 'm/x/n/FI allowed by wildcard, good')
+	test.ok(utils.illegalpath('m/x/n/FI', true), 'm/x/n/FI not allowed by an entry with wildcards, bad')
 	test.ok(utils.illegalpath('b/c/FI', true), 'b/c/FI not in white list, bad')
 	test.ok(utils.illegalpath('a/b/FI', true), 'a/b/FI not in white list, bad')
 	test.ok(utils.illegalpath('x/y/FI', true), 'x/y/FI not allowed by reverse match, bad')
@@ -332,9 +332,25 @@ tape('illegalpath() whitelist entry matches whole path segments', test => {
 	test.ok(utils.illegalpath('b/dirx', true), 'should not allow a longer name than an entry with a trailing slash')
 	test.notOk(utils.illegalpath('c/file.json', true), 'should allow the file of a file entry')
 	test.ok(utils.illegalpath('c/file.json.bak', true), 'should not allow a longer name than a file entry')
-	test.notOk(utils.illegalpath('d/x.txt', true), 'should allow a glob match')
-	test.ok(utils.illegalpath('d/x.tsv', true), 'should not allow a path that a glob entry does not match')
-	test.ok(utils.illegalpath('d/sub/x.txt', true), 'should not allow a deeper path than a glob entry matches')
+	// an entry is not a pattern
+	test.ok(utils.illegalpath('d/x.txt', true), 'should not allow a path that an entry would match as a pattern')
+	test.ok(utils.illegalpath('d/x.tsv', true), 'should not allow another path under the folder of such an entry')
+	test.ok(utils.illegalpath('d/sub/x.txt', true), 'should not allow a deeper path under the folder of such an entry')
+	for (const [entry, p] of [
+		['d/**', 'd/x'],
+		['d/*', 'd/x'],
+		['d/?.txt', 'd/x.txt'],
+		['d/[xy].txt', 'd/x.txt'],
+		['d/{x,y}.txt', 'd/x.txt'],
+		['d/+(x).txt', 'd/x.txt'],
+		['d/x.(txt|tsv)', 'd/x.txt'],
+		['**', 'd/x'],
+		['*', 'd']
+	]) {
+		serverconfig.whiteListPaths = [entry]
+		test.ok(utils.illegalpath(p, true), `should not allow ${p} by the entry ${entry}`)
+	}
+	serverconfig.whiteListPaths = ['a/sessions', 'b/dir/', 'c/file.json', 'd/*.txt', '!e/**', 'e/x']
 	test.ok(utils.illegalpath('e/x', true), 'should not allow a path that a negated entry matches first')
 	test.ok(utils.illegalpath('!e/x', true), 'should not allow a path that starts like a negated entry')
 
@@ -387,7 +403,7 @@ tape('illegalpath() with the generated path list', test => {
 	test.ok(utils.illegalpath('i/x', true, false), 'should not allow a path that is in neither')
 	serverconfig.whiteListPaths = ['']
 	test.notOk(utils.illegalpath('g/file.gz', true, false), 'should skip an empty hand-written entry')
-	serverconfig.whiteListPaths = ['g/dir/sub/*.json', '!g/dir/**', 'h']
+	serverconfig.whiteListPaths = ['g/dir/sub', '!g/dir/**', 'h']
 	test.ok(utils.illegalpath('g/dir/x', true, false), 'should not allow a generated path that a negated entry rejects')
 	test.notOk(
 		utils.illegalpath('g/dir/sub/y.json', true, false),
@@ -398,7 +414,7 @@ tape('illegalpath() with the generated path list', test => {
 	restoreWhiteListPaths()
 
 	// a path is matched as it is written
-	serverconfig.whiteListPaths = ['h', 'k/**']
+	serverconfig.whiteListPaths = ['h', 'k']
 	for (const p of [
 		'g/dir//x',
 		'g/dir/./x',
@@ -422,7 +438,7 @@ tape('illegalpath() with the generated path list', test => {
 	)
 
 	// a negated entry, for each way that a path under its folder may be written
-	for (const whiteListPaths of [['!g/dir/**'], ['!g/dir/**', 'g'], ['!g/dir/**', 'g/**'], ['!g/dir/sub/**', 'g']]) {
+	for (const whiteListPaths of [['!g/dir/**'], ['!g/dir/**', 'g'], ['!g/dir/**', 'g/'], ['!g/dir/sub/**', 'g']]) {
 		serverconfig.whiteListPaths = whiteListPaths
 		for (const p of [
 			'g/dir/sub/y.json',
@@ -503,7 +519,7 @@ tape('illegalpath() with the generated path list', test => {
 		test.notOk(utils.illegalpath('g/other/x', true, false), `should allow a path under another folder with ${negated}`)
 	}
 	// an entry after the negated one does not allow a path under the folder, and a folder is not a name prefix
-	serverconfig.whiteListPaths = ['!g/dir/*.json', 'g/**', '!h/b', 'h/**']
+	serverconfig.whiteListPaths = ['!g/dir/*.json', 'g', '!h/b', 'h']
 	test.ok(utils.illegalpath('g/dir/x', true, false), 'should not allow a path of a later entry under the folder')
 	test.notOk(utils.illegalpath('g/dirs/x', true, false), 'should allow a path of a folder with a longer name')
 	test.ok(utils.illegalpath('h/b/x', true, false), 'should not allow a path under a negated folder')
@@ -513,7 +529,7 @@ tape('illegalpath() with the generated path list', test => {
 	// code points: the spellings that a file system may take as the same name
 	for (const s of ['h/B/x', 'H/b/x', 'G/Dir/x'])
 		test.ok(utils.illegalpath(s, true, false), `should not allow ${s}, another letter case of a negated folder`)
-	serverconfig.whiteListPaths = ['!h/\u00e9', 'h/**']
+	serverconfig.whiteListPaths = ['!h/\u00e9', 'h']
 	test.ok(utils.illegalpath('h/e\u0301/x', true, false), 'should not allow another unicode form of a negated folder')
 	for (const [folder, spelling] of [
 		['secret', '\u017fecret'],
@@ -526,12 +542,12 @@ tape('illegalpath() with the generated path list', test => {
 		['\u03bc', '\u00b5'],
 		['k', '\u212a']
 	]) {
-		serverconfig.whiteListPaths = [`!h/${folder}`, 'h/**']
+		serverconfig.whiteListPaths = [`!h/${folder}`, 'h']
 		test.ok(utils.illegalpath(`h/${spelling}/x`, true, false), `should not allow h/${spelling}/x with !h/${folder}`)
-		serverconfig.whiteListPaths = [`!h/${spelling}`, 'h/**']
+		serverconfig.whiteListPaths = [`!h/${spelling}`, 'h']
 		test.ok(utils.illegalpath(`h/${folder}/x`, true, false), `should not allow h/${folder}/x with !h/${spelling}`)
 	}
-	serverconfig.whiteListPaths = ['!h/secret', 'h/**']
+	serverconfig.whiteListPaths = ['!h/secret', 'h']
 	test.notOk(utils.illegalpath('h/secrets/x', true, false), 'should allow a folder with a longer name')
 	// a code point that is not visible is in no path
 	for (const c of ['\u200b', '\u200c', '\u200d', '\u200e', '\u202e', '\u2060', '\ufeff']) {
@@ -557,10 +573,10 @@ tape('illegalpath() with the generated path list', test => {
 	}
 	setGeneratedPaths(source, ['g/file.gz', 'g/dir/'])
 
-	// a folder name with glob characters, in an entry that is not negated
-	serverconfig.whiteListPaths = ['h/(v2)/', 'h/[x]']
+	// a folder name with parentheses, in an entry that is not negated
+	serverconfig.whiteListPaths = ['h/(v2)/', 'h/x(1)']
 	test.notOk(utils.illegalpath('h/(v2)/x', true, false), 'should allow a path under a folder entry with parentheses')
-	test.notOk(utils.illegalpath('h/[x]/y', true, false), 'should allow a path under a folder entry with brackets')
+	test.notOk(utils.illegalpath('h/x(1)/y', true, false), 'should allow a path under another such folder entry')
 	test.ok(utils.illegalpath('h/v2/x', true, false), 'should not allow another folder by that entry')
 	restoreWhiteListPaths()
 

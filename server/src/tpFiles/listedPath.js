@@ -1,4 +1,3 @@
-import pm from 'picomatch'
 import serverconfig from '../serverconfig.js'
 import { negatedBlockedFolder, foldSpelling, ignorableChars } from './listEntries.js'
 import { isGeneratedPath, isSameOrUnderEntry } from './pathList.ts'
@@ -62,11 +61,13 @@ export function logUnlistedPath(s) {
 	Returns true if the path is in the list. Without any entry, no path is.
 
 	serverconfig.whiteListPaths[] is read in the order as entered:
-	- an entry allows the same path, and a path under it as a folder, on whole path segments: a/b allows a/b and
-	  a/b/c, but not a/bc. An entry that is a glob also allows a path that it matches.
+	- an entry is a literal path, of a file or of a folder. It allows the same path, and a path under it as a
+	  folder, on whole path segments: a/b allows a/b and a/b/c, but not a/bc. It is not a pattern: no character
+	  of an entry has a special meaning, and the server does not start with an entry that has a pattern
+	  character, see checkWhiteListPaths() in listEntries.js.
 	- a negated entry never allows a path. It names one folder, as !a/b, !a/b/ or !a/b/**, and rejects that
 	  folder and every path under it, also a path of the generated list, unless an entry before it allows the
-	  path. The folder is taken as it is written and is not a glob, see negatedFolder() in listEntries.js.
+	  path. The folder is taken as it is written and is not a pattern, see negatedFolder() in listEntries.js.
 	  An entry that does not name a folder rejects every path under the folders that it starts with, see
 	  negatedBlockedFolder() there; without such a folder, no path is in the list. The comparison to the folder
 	  of a negated entry does not regard letter case.
@@ -98,7 +99,7 @@ export function checkListEntries(s) {
 	for (const p of serverconfig.whiteListPaths) {
 		if (typeof p != 'string' || !p) continue // not a usable entry, allows nothing
 		if (p[0] != '!') {
-			if (isSameOrUnderEntry(s, p) || pm.isMatch(s, p)) return true
+			if (isSameOrUnderEntry(s, p)) return true
 			continue
 		}
 		// NOTE for safety:
