@@ -10,7 +10,9 @@
 			"access": "init"
 		},
 		"cohort.cumburden.dir": {
-			"access": "route"
+			"access": "route",
+			"pathCheck": "none",
+			"dir": true
 		},
 		"cohort.db.file": {
 			"access": "init"
@@ -34,34 +36,45 @@
 			]
 		},
 		"cohort.mutationset[].cnv": {
-			"access": "route"
+			"access": "route",
+			"pathCheck": "none"
 		},
 		"cohort.mutationset[].deletion": {
-			"access": "route"
+			"access": "route",
+			"pathCheck": "none"
 		},
 		"cohort.mutationset[].fusion": {
-			"access": "route"
+			"access": "route",
+			"pathCheck": "none"
 		},
 		"cohort.mutationset[].itd": {
-			"access": "route"
+			"access": "route",
+			"pathCheck": "none"
 		},
 		"cohort.mutationset[].snvindel": {
-			"access": "route"
+			"access": "route",
+			"pathCheck": "none"
 		},
 		"cohort.mutationset[].sv": {
-			"access": "route"
+			"access": "route",
+			"pathCheck": "none"
 		},
 		"cohort.mutationset[].svjson": {
-			"access": "route"
+			"access": "route",
+			"pathCheck": "none"
 		},
 		"cohort.mutationset[].truncation": {
-			"access": "route"
+			"access": "route",
+			"pathCheck": "none"
 		},
 		"cohort.scatterplots.bySample.foldername": {
-			"access": "route"
+			"access": "route",
+			"pathCheck": "none",
+			"dir": true
 		},
 		"cohort.scatterplots.plots[].file": {
-			"access": "route"
+			"access": "route",
+			"pathCheck": "none"
 		},
 		"cohort.termdb.numericDictTermCluster.plots[].file": {
 			"access": "download",
@@ -85,6 +98,7 @@
 		},
 		"queries.*.file": {
 			"access": "route",
+			"pathCheck": "none",
 			"dsTypes": [
 				"mds"
 			]
@@ -97,6 +111,7 @@
 		},
 		"queries.*.tracks[].file": {
 			"access": "route",
+			"pathCheck": "none",
 			"dsTypes": [
 				"mds"
 			]
@@ -104,35 +119,50 @@
 		"queries.NIdata.references.*.laterality.file": {
 			"access": "init"
 		},
+		"queries.NIdata.references.*.projections": {
+			"access": "route",
+			"pathCheck": "none",
+			"dir": true
+		},
 		"queries.NIdata.references.*.referenceFile": {
-			"access": "route"
+			"access": "route",
+			"pathCheck": "none"
 		},
 		"queries.NIdata.references.*.samples": {
-			"access": "route"
+			"access": "route",
+			"pathCheck": "none",
+			"dir": true
 		},
 		"queries.chemicalSensitivity.doseResponseFolder": {
-			"access": "init"
+			"access": "init",
+			"dir": true
 		},
 		"queries.chemicalSensitivity.file": {
 			"access": "init"
 		},
 		"queries.chemicalSensitivity.moleculeImageFolder": {
-			"access": "init"
+			"access": "init",
+			"dir": true
 		},
 		"queries.cnv.file": {
-			"access": "route"
+			"access": "route",
+			"pathCheck": "none"
 		},
 		"queries.dnaMethylation.cpgByChr": {
-			"access": "route"
+			"access": "route",
+			"pathCheck": "none",
+			"template": true
 		},
 		"queries.dnaMethylation.elements.*.file": {
-			"access": "route"
+			"access": "route",
+			"pathCheck": "none"
 		},
 		"queries.dnaMethylation.expressionLinks.file": {
 			"access": "init"
 		},
 		"queries.dnaMethylation.expressionLinks.scan.file": {
-			"access": "route"
+			"access": "route",
+			"pathCheck": "none"
 		},
 		"queries.dnaMethylation.expressionLinks.subsetFile": {
 			"access": "init"
@@ -141,58 +171,78 @@
 			"access": "init"
 		},
 		"queries.dnaMethylation.file": {
-			"access": "route"
+			"access": "route",
+			"pathCheck": "none"
 		},
 		"queries.dnaMethylation.promoter.file": {
-			"access": "route"
+			"access": "route",
+			"pathCheck": "none"
 		},
 		"queries.geneExpression.file": {
-			"access": "route"
+			"access": "route",
+			"pathCheck": "none"
 		},
 		"queries.geneRanking.rankings.*": {
-			"access": "route"
+			"access": "route",
+			"pathCheck": "none"
 		},
 		"queries.images.folder": {
-			"access": "route"
+			"access": "route",
+			"pathCheck": "none",
+			"dir": true
 		},
 		"queries.isoformExpression.file": {
-			"access": "route"
+			"access": "route",
+			"pathCheck": "none"
 		},
 		"queries.isoformExpressionCount.file": {
-			"access": "route"
+			"access": "route",
+			"pathCheck": "none"
 		},
 		"queries.itd.file": {
-			"access": "route"
+			"access": "route",
+			"pathCheck": "none"
 		},
 		"queries.junction.cluster.file": {
-			"access": "route"
+			"access": "route",
+			"pathCheck": "none"
 		},
 		"queries.junction.file": {
-			"access": "route"
+			"access": "route",
+			"pathCheck": "none"
 		},
 		"queries.junction.sampleEvents.folder": {
-			"access": "route"
+			"access": "route",
+			"pathCheck": "server",
+			"dir": true
 		},
 		"queries.ld.tracks[].file": {
-			"access": "route"
+			"access": "route",
+			"pathCheck": "client"
 		},
 		"queries.metaboliteIntensity.file": {
-			"access": "route"
+			"access": "route",
+			"pathCheck": "none"
 		},
 		"queries.proteome.dbfile": {
 			"access": "init"
 		},
 		"queries.proteome.organisms.*.assays.*.cohorts.*.DAPfile": {
-			"access": "route"
+			"access": "route",
+			"pathCheck": "none"
 		},
 		"queries.proteome.organisms.*.assays.*.cohorts.*.qcFigures[].file": {
-			"access": "route"
+			"access": "route",
+			"pathCheck": "client"
 		},
 		"queries.rnaseqGeneCount.file": {
-			"access": "route"
+			"access": "route",
+			"pathCheck": "none"
 		},
 		"queries.singleCell.LR.folder": {
-			"access": "route"
+			"access": "route",
+			"pathCheck": "none",
+			"dir": true
 		},
 		"queries.singleCell.LR.groupFile": {
 			"access": "init"
@@ -201,52 +251,76 @@
 			"access": "init"
 		},
 		"queries.singleCell.LR.matrix.*": {
-			"access": "route"
+			"access": "route",
+			"pathCheck": "none"
 		},
 		"queries.singleCell.data.plots[].folder": {
-			"access": "route"
+			"access": "route",
+			"pathCheck": "none",
+			"dir": true
 		},
 		"queries.singleCell.geneExpression.folder": {
-			"access": "route"
+			"access": "route",
+			"pathCheck": "none",
+			"dir": true
 		},
 		"queries.singleCell.images.folder": {
-			"access": "route"
+			"access": "route",
+			"pathCheck": "client",
+			"dir": true
 		},
 		"queries.singleCell.pseudobulk.*.*.folder": {
-			"access": "route"
+			"access": "route",
+			"pathCheck": "none",
+			"dir": true
 		},
 		"queries.singleSampleGbtk.*.folder": {
-			"access": "route"
+			"access": "route",
+			"pathCheck": "client",
+			"dir": true
 		},
 		"queries.singleSampleGenomeQuantification.*.folder": {
-			"access": "route"
+			"access": "route",
+			"pathCheck": "none",
+			"dir": true
 		},
 		"queries.singleSampleMutation.folder": {
-			"access": "route"
+			"access": "route",
+			"pathCheck": "server",
+			"dir": true
 		},
 		"queries.snvindel.byrange.bcfMafFile.bcffile": {
-			"access": "route"
+			"access": "route",
+			"pathCheck": "none"
 		},
 		"queries.snvindel.byrange.bcfMafFile.maffile": {
-			"access": "route"
+			"access": "route",
+			"pathCheck": "none"
 		},
 		"queries.snvindel.byrange.bcffile": {
-			"access": "route"
+			"access": "route",
+			"pathCheck": "none"
 		},
 		"queries.snvindel.byrange.chr2bcffile.*": {
-			"access": "route"
+			"access": "route",
+			"pathCheck": "none"
 		},
 		"queries.ssGSEA.file": {
-			"access": "route"
+			"access": "route",
+			"pathCheck": "none"
 		},
 		"queries.svfusion.byname.file": {
-			"access": "route"
+			"access": "route",
+			"pathCheck": "none"
 		},
 		"queries.svfusion.byrange.file": {
-			"access": "route"
+			"access": "route",
+			"pathCheck": "none"
 		},
 		"queries.svfusion.eventImages.folder": {
-			"access": "route"
+			"access": "route",
+			"pathCheck": "none",
+			"dir": true
 		},
 		"queries.swimmer.pointFile": {
 			"access": "init"
@@ -258,22 +332,30 @@
 			"access": "init"
 		},
 		"queries.w2.folder": {
-			"access": "route"
+			"access": "route",
+			"pathCheck": "none",
+			"dir": true
 		},
 		"queries.w2.sequenceFolder": {
-			"access": "route"
+			"access": "route",
+			"pathCheck": "none",
+			"dir": true
 		},
 		"queries.w2.wsiFolder": {
-			"access": "route"
+			"access": "route",
+			"pathCheck": "none",
+			"dir": true
 		},
 		"queries[].dsblocktracklst[].file": {
 			"access": "route",
+			"pathCheck": "none",
 			"dsTypes": [
 				"legacy"
 			]
 		},
 		"queries[].vcffile": {
 			"access": "route",
+			"pathCheck": "none",
 			"dsTypes": [
 				"legacy"
 			]
@@ -310,5 +392,63 @@
 	"rootAliases": {
 		"termdb": "cohort.termdb",
 		"scatterplots": "cohort.scatterplots"
+	},
+	"genomeFileKeys": {
+		"blacklists[].file": {
+			"access": "route",
+			"pathCheck": "none"
+		},
+		"genedb.dbfile": {
+			"access": "init"
+		},
+		"genomefile": {
+			"access": "route",
+			"pathCheck": "none"
+		},
+		"hicdomain.groups.*.sets.*.file": {
+			"access": "route",
+			"pathCheck": "none"
+		},
+		"hicenzymefragment[].file": {
+			"access": "route",
+			"pathCheck": "client"
+		},
+		"proteindomain.dbfile": {
+			"access": "init"
+		},
+		"repeatmasker.dbfile": {
+			"access": "init"
+		},
+		"snp.bigbedfile": {
+			"access": "route",
+			"pathCheck": "none"
+		},
+		"termdbs.*.cohort.db.file": {
+			"access": "init"
+		},
+		"tracks[].bedfile": {
+			"access": "route",
+			"pathCheck": "client"
+		},
+		"tracks[].file": {
+			"access": "route",
+			"pathCheck": "client"
+		},
+		"tracks[].file2": {
+			"access": "route",
+			"pathCheck": "client"
+		},
+		"tracks[].tracks[].file": {
+			"access": "route",
+			"pathCheck": "client"
+		},
+		"tracks[].tracks[].rnapegfile": {
+			"access": "route",
+			"pathCheck": "client"
+		}
+	},
+	"genomeExcludedKeys": {
+		"driverKb.file": "a path under the server package, not under tpmasterdir",
+		"rawdslst[].jsfile": "a dataset file of the server, not under tpmasterdir"
 	}
 }

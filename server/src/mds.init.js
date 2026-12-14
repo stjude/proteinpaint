@@ -5,6 +5,7 @@ import serverconfig from './serverconfig.js'
 import * as common from '#shared/common.js'
 import * as vcf from '#shared/vcf.js'
 import { parse_textfilewithheader } from './parse_textfilewithheader.js'
+import { addDsTrackFiles } from './dsFileKeys.ts'
 
 // const hicstraw = serverconfig.hicstraw
 
@@ -90,6 +91,8 @@ export async function mds_init(ds, genome, rawds) {
 			ds.sampleAssayTrack.samples.get(sample).push(tk)
 			count++
 		}
+		// the client requests the track files by path
+		addDsTrackFiles(ds, [...ds.sampleAssayTrack.samples.values()], serverconfig.tpmasterdir)
 
 		console.log(count + ' assay-tracks from ' + ds.sampleAssayTrack.samples.size + ' samples (' + ds.label + ')')
 		if (unannotated.size) {

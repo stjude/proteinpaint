@@ -73,6 +73,7 @@ import { isNumeric } from '#shared/helpers.js'
 import { validate_query_junction } from './j2/validate.ts'
 import { runToolOutput } from './tools/index.ts'
 import { setHostpathOptions } from './xfetch.hostpath.ts'
+import { addDsTrackFiles } from './dsFileKeys.ts'
 
 /*
 init
@@ -2780,6 +2781,8 @@ async function validate_query_trackLst(ds, genome) {
 		} else {
 			throw 'unknown structure of json trackLst file'
 		}
+		// the client requests the track files by path
+		addDsTrackFiles(ds, q.facets, serverconfig.tpmasterdir)
 	} catch (e) {
 		throw 'trackLst error: ' + e
 	}

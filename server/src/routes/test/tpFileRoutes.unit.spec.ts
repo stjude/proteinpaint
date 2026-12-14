@@ -3,6 +3,7 @@ import fs from 'fs'
 import os from 'os'
 import path from 'path'
 import serverconfig from '#src/serverconfig.js'
+import { setGeneratedPaths, removeGeneratedPaths } from '#src/tpFiles/pathList.ts'
 import * as textfile from '#src/routes/textfile.ts'
 import * as svmr from '#src/routes/svmr.ts'
 import * as img from '#src/routes/img.ts'
@@ -12,9 +13,13 @@ import * as study from '#src/routes/study.ts'
 Tests:
 	/textfile, /svmr, /img and /study respond with the content of a file under tpmasterdir
 	/textfile, /svmr, /img and /study respond with an error for a file that is not read
+	/textfile, /svmr, /img and /study respond with an error for a file that is not in the path list
 
 the handlers are called with the query of a request, and a tpmasterdir of real files and symlinks in a temp dir
 */
+
+// the name of the entries of this spec in the generated path list
+const source = 'tpFileRoutes.spec'
 
 // a 1x1 png
 const png = Buffer.from(
@@ -30,6 +35,13 @@ function request(route: any, query: any): Promise<any> {
 		const res = { send: resolve, status: () => res }
 		handler({ query }, res)
 	})
+}
+
+// the hand-written entries of the server config, to set back after a test replaced them
+const whiteListPaths = serverconfig.whiteListPaths
+function restoreWhiteListPaths() {
+	if (whiteListPaths === undefined) delete serverconfig.whiteListPaths
+	else serverconfig.whiteListPaths = whiteListPaths
 }
 
 tape('\n', test => {
@@ -60,7 +72,22 @@ tape('/textfile, /svmr, /img and /study', async test => {
 		await fs.promises.writeFile(path.join(tp, 'a/b/studyUp.json'), cohort(['../outside/anno.tsv']))
 		serverconfig.tpmasterdir = tp
 
-		// content of a file under tpmasterdir
+		// no entry in the path list
+		for (const [route, name, file] of [
+			[textfile, '/textfile', 'a/b/x.txt'],
+			[svmr, '/svmr', 'a/b/x.txt'],
+			[img, '/img', 'a/b/x.png'],
+			[study, '/study', 'a/b/study']
+		] as [any, string, string][]) {
+			const result = await request(route, { file })
+			test.ok(
+				result.error && !result.text && !result.raw && !result.src && !result.cohort,
+				`${name} should not respond with content when the path list has no entry for the file`
+			)
+		}
+
+		// content of a file under tpmasterdir, which is in the generated path list
+		setGeneratedPaths(source, ['a/b/'])
 		test.deepEqual(
 			await request(textfile, { file: 'a/b/x.txt' }),
 			{ text: 'line1\nline2' },
@@ -115,7 +142,16 @@ tape('/textfile, /svmr, /img and /study', async test => {
 			test.notOk(result.error.includes(root), `/study error should not have the full path for file=${file}`)
 		}
 
-		// the whitelist applies to /textfile, /svmr and /img
+		// a file that is listed, and names a file that is not
+		await fs.promises.writeFile(path.join(tp, 'a/b/studyOther.json'), cohort(['a/b-other/anno.tsv']))
+		await fs.promises.writeFile(path.join(tp, 'a/b-other/anno.tsv'), 'sample\tage\ns3\t5\n')
+		{
+			const result = await request(study, { file: 'a/b/studyOther' })
+			test.ok(result.error && !result.cohort, '/study should not read a named file that is not in the path list')
+		}
+
+		// the hand-written entries apply as well
+		removeGeneratedPaths(source)
 		serverconfig.whiteListPaths = ['a/b']
 		test.equal(
 			(await request(textfile, { file: 'a/b/x.txt' })).text,
@@ -132,8 +168,14 @@ tape('/textfile, /svmr, /img and /study', async test => {
 				`${name} should not allow a file in a sibling dir of an entry`
 			)
 		}
+		test.deepEqual(
+			(await request(study, { file: 'a/b/study' })).cohort?.annotations?.data,
+			{ s1: [{ sample: 's1', age: '3' }] },
+			'/study should allow a study and a named file under an entry'
+		)
 	} finally {
-		delete serverconfig.whiteListPaths
+		removeGeneratedPaths(source)
+		restoreWhiteListPaths()
 		serverconfig.tpmasterdir = tpmasterdir
 		await fs.promises.rm(root, { recursive: true, force: true })
 	}

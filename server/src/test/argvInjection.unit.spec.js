@@ -13,6 +13,7 @@ import { handle_mdssurvivalplot } from '../km.js'
 import { getMds3LDdata } from '../routes/termdb.mds3.ld.ts'
 import { getTestRoutes } from './testRoutes.js'
 import { readBcfRecords } from '../bcf.ts'
+import { listSpecPaths, unlistSpecPaths } from './specPathList.js'
 
 /*
 Regression specs for argument injection (CWE-88) into samtools/tabix argv.
@@ -72,6 +73,13 @@ function sha(file) {
 
 // the url payloads below must reach the url checks, which only run when remote files are allowed
 const allowRemoteFile = serverconfig.features.ALLOW_remotefilefromurl
+
+// the files that this spec requests, which no loaded genome or dataset declares
+listSpecPaths('argvInjection', [
+	'files/hg38/TermdbTest/TermdbTest_ITD.gz',
+	'files/hg38/TermdbTest/trackLst/bam.bam',
+	'files/hg38/TermdbTest/trackLst/facet.json'
+])
 
 tape('\n', function (test) {
 	test.comment('-***- argv injection specs -***-')
@@ -331,3 +339,5 @@ tape('cleanup', test => {
 	fs.rmSync(tmpdir, { recursive: true, force: true })
 	test.end()
 })
+
+unlistSpecPaths('argvInjection')

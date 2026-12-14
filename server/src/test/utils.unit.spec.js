@@ -4,6 +4,9 @@ import os from 'os'
 import path from 'path'
 import serverconfig, { lockServerconfig } from '../serverconfig.js'
 import * as utils from '../utils.js'
+import { negatedFolder, negatedBlockedFolder, hasPatternChars } from '../tpFiles/listEntries.js'
+import { isListedPath, resetUnlistedPathLog } from '../tpFiles/listedPath.js'
+import { setGeneratedPaths, removeGeneratedPaths, getGeneratedPaths } from '../tpFiles/pathList.ts'
 
 /* test sections
 
@@ -12,6 +15,9 @@ cachedFetch
 validateRglst
 illegalpath()
 illegalpath() whitelist entry matches whole path segments
+illegalpath() with the generated path list
+illegalpath() logs a path that is not in the list
+illegalpath() callers check the path list
 readTpFile()
 doUpdateAttr
 get_fasta
@@ -22,6 +28,13 @@ snpgtCacheFile()
 
 // the fileurl() specs exercise url handling, which only runs when remote files are allowed
 const allowRemoteFile = serverconfig.features.ALLOW_remotefilefromurl
+
+// the hand-written entries of the server config, to set back after a test replaced them
+const whiteListPaths = serverconfig.whiteListPaths
+function restoreWhiteListPaths() {
+	if (whiteListPaths === undefined) delete serverconfig.whiteListPaths
+	else serverconfig.whiteListPaths = whiteListPaths
+}
 
 tape('\n', function (test) {
 	test.comment('-***- server/utils specs -***-')
@@ -274,14 +287,14 @@ tape('illegalpath()', test => {
 	// by default whiteListPaths is missing; since serverconfig{} is modifiable, assign it
 	serverconfig.whiteListPaths = [
 		'a/b/c', // simple path
-		'm/*/n/*', // wildcard
-		// NOTE: entry order is relevant when a negated pattern starts with a similar parent path as other entries
-		'x/y/a/*', // will be allowed since it's listed before a negated pattern in the same parent path
+		'm/*/n/*', // an entry is a literal path, not a pattern
+		// NOTE: entry order is relevant when a negated entry starts with a similar parent path as other entries
+		'x/y/a', // will be allowed since it's listed before a negated entry in the same parent path
 		'!x/y/**', // begins with ! for reverse match, will not be allowed
-		'x/y/b/*' // will not be allowed since it's listed after a negated pattern in the same parent path
+		'x/y/b' // will not be allowed since it's listed after a negated entry in the same parent path
 	]
 	test.notOk(utils.illegalpath('a/b/c/FI', true), 'a/b/c/FI in white list, good')
-	test.notOk(utils.illegalpath('m/x/n/FI', true), 'm/x/n/FI allowed by wildcard, good')
+	test.ok(utils.illegalpath('m/x/n/FI', true), 'm/x/n/FI not allowed by an entry with wildcards, bad')
 	test.ok(utils.illegalpath('b/c/FI', true), 'b/c/FI not in white list, bad')
 	test.ok(utils.illegalpath('a/b/FI', true), 'a/b/FI not in white list, bad')
 	test.ok(utils.illegalpath('x/y/FI', true), 'x/y/FI not allowed by reverse match, bad')
@@ -301,7 +314,7 @@ tape('illegalpath()', test => {
 
 	// since serverconfig is loaded once in the same runtime,
 	// must clear whitelistPaths that could affect other unit or integration specs
-	delete serverconfig.whiteListPaths
+	restoreWhiteListPaths()
 
 	test.end()
 })
@@ -319,17 +332,370 @@ tape('illegalpath() whitelist entry matches whole path segments', test => {
 	test.ok(utils.illegalpath('b/dirx', true), 'should not allow a longer name than an entry with a trailing slash')
 	test.notOk(utils.illegalpath('c/file.json', true), 'should allow the file of a file entry')
 	test.ok(utils.illegalpath('c/file.json.bak', true), 'should not allow a longer name than a file entry')
-	test.notOk(utils.illegalpath('d/x.txt', true), 'should allow a glob match')
-	test.ok(utils.illegalpath('d/x.tsv', true), 'should not allow a path that a glob entry does not match')
-	test.ok(utils.illegalpath('d/sub/x.txt', true), 'should not allow a deeper path than a glob entry matches')
+	// an entry is not a pattern
+	test.ok(utils.illegalpath('d/x.txt', true), 'should not allow a path that an entry would match as a pattern')
+	test.ok(utils.illegalpath('d/x.tsv', true), 'should not allow another path under the folder of such an entry')
+	test.ok(utils.illegalpath('d/sub/x.txt', true), 'should not allow a deeper path under the folder of such an entry')
+	for (const [entry, p] of [
+		['d/**', 'd/x'],
+		['d/*', 'd/x'],
+		['d/?.txt', 'd/x.txt'],
+		['d/[xy].txt', 'd/x.txt'],
+		['d/{x,y}.txt', 'd/x.txt'],
+		['d/+(x).txt', 'd/x.txt'],
+		['d/x.(txt|tsv)', 'd/x.txt'],
+		['**', 'd/x'],
+		['*', 'd']
+	]) {
+		serverconfig.whiteListPaths = [entry]
+		test.ok(utils.illegalpath(p, true), `should not allow ${p} by the entry ${entry}`)
+	}
+	serverconfig.whiteListPaths = ['a/sessions', 'b/dir/', 'c/file.json', 'd/*.txt', '!e/**', 'e/x']
 	test.ok(utils.illegalpath('e/x', true), 'should not allow a path that a negated entry matches first')
 	test.ok(utils.illegalpath('!e/x', true), 'should not allow a path that starts like a negated entry')
 
 	serverconfig.whiteListPaths = ['']
 	test.ok(utils.illegalpath('a/b', true), 'should not allow a path by an empty entry')
 
-	delete serverconfig.whiteListPaths
-	test.notOk(utils.illegalpath('a/sessions-other/x', true), 'should allow a path when there is no whitelist')
+	restoreWhiteListPaths()
+	test.end()
+})
+
+tape('illegalpath() with the generated path list', test => {
+	const source = 'utils.unit.spec'
+	// the entries of other sources, such as of a spec that ran before in the same process, are not changed
+	const paths = ['g/file.gz', 'g/dir/x', 'g/dir/sub/y.json', 'g/dirx', 'g/file.gz.tbi', 'h/x']
+	const notListed = paths.filter(p => !isListedPath(p))
+	test.deepEqual(notListed, paths, 'should not have the test paths in the list at the start')
+
+	// no entry
+	test.ok(utils.illegalpath('g/file.gz', true, false), 'should not allow a path when the list has no entry for it')
+	test.notOk(utils.illegalpath('g/file.gz', false, false), 'should allow the path when the list is not checked')
+	serverconfig.whiteListPaths = []
+	test.ok(utils.illegalpath('g/file.gz', true, false), 'should not allow a path with an empty whiteListPaths[]')
+	restoreWhiteListPaths()
+
+	// generated entries: a file and a folder
+	setGeneratedPaths(source, ['g/file.gz', 'g/dir/'])
+	test.ok(getGeneratedPaths().includes('g/dir/'), 'should have the entries in the generated list')
+	test.notOk(utils.illegalpath('g/file.gz', true, false), 'should allow the file of a file entry')
+	test.ok(utils.illegalpath('g/file.gz.tbi', true, false), 'should not allow a longer name than a file entry')
+	test.ok(utils.illegalpath('g/file.gz/x', true, false), 'should not allow a path under a file entry')
+	test.ok(utils.illegalpath('g/file', true, false), 'should not allow a shorter name than a file entry')
+	test.notOk(utils.illegalpath('g/dir/x', true, false), 'should allow a file under a folder entry')
+	test.notOk(utils.illegalpath('g/dir/sub/y.json', true, false), 'should allow a nested file under a folder entry')
+	test.ok(utils.illegalpath('g/dirx', true, false), 'should not allow a longer name than a folder entry')
+	test.ok(utils.illegalpath('g/dir', true, false), 'should not allow the folder of a folder entry as a file')
+	test.ok(utils.illegalpath('g', true, false), 'should not allow the parent of an entry')
+	test.ok(utils.illegalpath('h/x', true, false), 'should not allow a path that no entry has')
+
+	// the other rules still apply to a listed path
+	test.ok(utils.illegalpath('g/dir/../../x', true, false), 'should not allow ".." under a folder entry')
+	test.ok(utils.illegalpath('/g/file.gz', true, false), 'should not allow an absolute path')
+	test.ok(utils.illegalpath('g/dir/a b', true, false), 'should not allow whitespace under a folder entry')
+	test.ok(utils.illegalpath(['g/file.gz'], true, false), 'should not allow an array')
+	test.ok(utils.illegalpath('g/file.gz', true, true), 'should apply the extension blacklist to a listed path')
+
+	// combined with the hand-written entries
+	serverconfig.whiteListPaths = ['h']
+	test.notOk(utils.illegalpath('h/x', true, false), 'should allow a path of a hand-written entry')
+	test.notOk(utils.illegalpath('g/file.gz', true, false), 'should allow a path of a generated entry as well')
+	test.ok(utils.illegalpath('i/x', true, false), 'should not allow a path that is in neither')
+	serverconfig.whiteListPaths = ['']
+	test.notOk(utils.illegalpath('g/file.gz', true, false), 'should skip an empty hand-written entry')
+	serverconfig.whiteListPaths = ['g/dir/sub', '!g/dir/**', 'h']
+	test.ok(utils.illegalpath('g/dir/x', true, false), 'should not allow a generated path that a negated entry rejects')
+	test.notOk(
+		utils.illegalpath('g/dir/sub/y.json', true, false),
+		'should allow a path that an entry before the negated entry allows'
+	)
+	test.notOk(utils.illegalpath('g/file.gz', true, false), 'should allow a generated path that no negated entry rejects')
+	test.notOk(utils.illegalpath('h/x', true, false), 'should allow a hand-written path after a negated entry')
+	restoreWhiteListPaths()
+
+	// a path is matched as it is written
+	serverconfig.whiteListPaths = ['h', 'k']
+	for (const p of [
+		'g/dir//x',
+		'g/dir/./x',
+		'g/dir/.',
+		'g/dir/',
+		'./g/file.gz',
+		'g//file.gz',
+		'h//x',
+		'h/./x',
+		'h/',
+		'k//x'
+	])
+		test.ok(utils.illegalpath(p, true, false), `should not allow ${p}, with an empty or "." segment`)
+	test.notOk(
+		utils.illegalpath('g/dir/.x', true, false),
+		'should allow a name that starts with a dot under a folder entry'
+	)
+	test.notOk(
+		utils.illegalpath('g/dir//x', false, false),
+		'should not apply the segment rule when the list is not checked'
+	)
+
+	// a negated entry, for each way that a path under its folder may be written
+	for (const whiteListPaths of [['!g/dir/**'], ['!g/dir/**', 'g'], ['!g/dir/**', 'g/'], ['!g/dir/sub/**', 'g']]) {
+		serverconfig.whiteListPaths = whiteListPaths
+		for (const p of [
+			'g/dir/sub/y.json',
+			'g/dir/sub/./y.json',
+			'g/dir/sub//y.json',
+			'g/dir/./sub/y.json',
+			'g/dir//sub/y.json',
+			'g//dir/sub/y.json',
+			'g/./dir/sub/y.json',
+			'g/dir/sub/.y',
+			'g/dir/sub/.z/y'
+		])
+			test.ok(utils.illegalpath(p, true, false), `should not allow ${p} with ${JSON.stringify(whiteListPaths)}`)
+		test.notOk(utils.illegalpath('g/file.gz', true, false), 'should allow a path that is not under the negated folder')
+	}
+
+	// the forms of a negated entry that name a folder
+	for (const negated of ['!g/dir', '!g/dir/', '!g/dir/**']) {
+		serverconfig.whiteListPaths = [negated]
+		for (const p of ['g/dir/x', 'g/dir/sub/y.json', 'g/dir/sub/.z/y'])
+			test.ok(utils.illegalpath(p, true, false), `should not allow ${p} with ${negated}`)
+		test.notOk(utils.illegalpath('g/file.gz', true, false), `should allow a path outside the folder with ${negated}`)
+	}
+	test.deepEqual(
+		['!a/b', '!a/b/', '!a/b/**', '!a/(b)/**', '!a/[x]/', '!a/{x,y}', '!!a/**', '!a+b@c'].map(p => negatedFolder(p)),
+		['a/b', 'a/b', 'a/b', 'a/(b)', 'a/[x]', 'a/{x,y}', '!a', 'a+b@c'],
+		'negatedFolder() should return the folder of a negated entry, as it is written'
+	)
+	for (const p of [
+		'!',
+		'!/',
+		'!/a/**',
+		'!a/*',
+		'!a/*.txt',
+		'!**',
+		'!a/**/',
+		'!a/***',
+		'!a/b//',
+		'!a//b/**',
+		'!./a/**',
+		'!a/./b',
+		'!a/../b',
+		'!a/\\(v2\\)/**',
+		'!a/b?',
+		'!a/b ',
+		'! a/b',
+		'a/b',
+		undefined
+	])
+		test.equal(negatedFolder(p), undefined, `negatedFolder() should return no folder for ${JSON.stringify(p)}`)
+
+	// a folder name with glob characters, in a negated entry
+	setGeneratedPaths(source, ['g/file.gz', 'g/(v2)/', 'g/v2/', 'g/[x]/'])
+	serverconfig.whiteListPaths = ['!g/(v2)/**', '!g/[x]']
+	test.ok(utils.illegalpath('g/(v2)/f', true, false), 'should not allow a path under a negated folder with parentheses')
+	test.ok(utils.illegalpath('g/[x]/f', true, false), 'should not allow a path under a negated folder with brackets')
+	test.notOk(
+		utils.illegalpath('g/v2/f', true, false),
+		'should allow another folder, which the name would match as a glob'
+	)
+	test.notOk(utils.illegalpath('g/file.gz', true, false), 'should allow a path outside of the negated folders')
+
+	// a negated entry that does not name a folder allows no path under the folders that it starts with
+	test.deepEqual(
+		['!a/b/**', '!a/b/*.txt', '!a/b//c', '!a/b/**/', '!a/b/c d', '!a/\\(b\\)/**', '!a/*', '!a/./b'].map(p =>
+			negatedBlockedFolder(p)
+		),
+		['a/b', 'a/b', 'a/b', 'a/b', 'a/b', 'a', 'a', 'a'],
+		'negatedBlockedFolder() should return the folders that an entry starts with'
+	)
+	for (const p of ['!', '!/', '!/a/**', '!*', '!*.txt', '!**/x', '!./a/**', '!../a', '! a/b', 'a/b', undefined])
+		test.equal(negatedBlockedFolder(p), undefined, `negatedBlockedFolder() should return no folder for ${p}`)
+	setGeneratedPaths(source, ['g/file.gz', 'g/dir/', 'g/other/'])
+	for (const negated of ['!g/dir/*.json', '!g/dir/**/', '!g/dir//x', '!g/dir/a b']) {
+		serverconfig.whiteListPaths = [negated]
+		test.ok(utils.illegalpath('g/dir/x', true, false), `should not allow a path under g/dir with ${negated}`)
+		test.ok(utils.illegalpath('g/dir/a.json', true, false), `should not allow another path under g/dir with ${negated}`)
+		test.notOk(utils.illegalpath('g/other/x', true, false), `should allow a path under another folder with ${negated}`)
+	}
+	// an entry after the negated one does not allow a path under the folder, and a folder is not a name prefix
+	serverconfig.whiteListPaths = ['!g/dir/*.json', 'g', '!h/b', 'h']
+	test.ok(utils.illegalpath('g/dir/x', true, false), 'should not allow a path of a later entry under the folder')
+	test.notOk(utils.illegalpath('g/dirs/x', true, false), 'should allow a path of a folder with a longer name')
+	test.ok(utils.illegalpath('h/b/x', true, false), 'should not allow a path under a negated folder')
+	test.notOk(utils.illegalpath('h/b.gz', true, false), 'should allow a file that starts with the folder name')
+	test.notOk(utils.illegalpath('h/bc/x', true, false), 'should allow a path of a folder that starts with the name')
+	// the folder of a negated entry is compared without regard to letter case, unicode form and ignorable
+	// code points: the spellings that a file system may take as the same name
+	for (const s of ['h/B/x', 'H/b/x', 'G/Dir/x'])
+		test.ok(utils.illegalpath(s, true, false), `should not allow ${s}, another letter case of a negated folder`)
+	serverconfig.whiteListPaths = ['!h/\u00e9', 'h']
+	test.ok(utils.illegalpath('h/e\u0301/x', true, false), 'should not allow another unicode form of a negated folder')
+	for (const [folder, spelling] of [
+		['secret', '\u017fecret'],
+		['secret', 'SECRET'],
+		['class', 'cla\u00df'],
+		['class', 'CLA\u1e9e'],
+		['files', '\ufb01les'],
+		['\u03b1\u03c3', '\u0391\u03a3'],
+		['\u03b1\u03c3', '\u03b1\u03c2'],
+		['\u03bc', '\u00b5'],
+		['k', '\u212a']
+	]) {
+		serverconfig.whiteListPaths = [`!h/${folder}`, 'h']
+		test.ok(utils.illegalpath(`h/${spelling}/x`, true, false), `should not allow h/${spelling}/x with !h/${folder}`)
+		serverconfig.whiteListPaths = [`!h/${spelling}`, 'h']
+		test.ok(utils.illegalpath(`h/${folder}/x`, true, false), `should not allow h/${folder}/x with !h/${spelling}`)
+	}
+	serverconfig.whiteListPaths = ['!h/secret', 'h']
+	test.notOk(utils.illegalpath('h/secrets/x', true, false), 'should allow a folder with a longer name')
+	// a code point that is not visible is in no path
+	for (const c of ['\u200b', '\u200c', '\u200d', '\u200e', '\u202e', '\u2060', '\ufeff']) {
+		const hex = c.codePointAt(0).toString(16)
+		test.ok(utils.illegalpath(`h/sec${c}ret/x`, true, false), `should not allow a path with u+${hex}`)
+		test.ok(utils.illegalpath(`g/other/x${c}`, true, false), `should not allow a generated path with u+${hex}`)
+	}
+	test.deepEqual(
+		['a/b', 'a/(v2)', 'a/run+1', 'a@b', 'a/x(1)', 'a/\u00e9', 'a/b!'].map(hasPatternChars),
+		[false, false, false, false, false, false, false],
+		'hasPatternChars() should be false for a folder name that is not written as a pattern'
+	)
+	test.deepEqual(
+		['a/{b,c}', 'a/[bc]', '!a', 'a/+(b)', 'a/@(b)', 'a/!(b)', 'a/b|c', 'a/b\u200b', 'a/b\u0001'].map(hasPatternChars),
+		[true, true, true, true, true, true, true, true, true],
+		'hasPatternChars() should be true for a folder that is written as a pattern, or has a character that is not visible'
+	)
+	// without a folder that it starts with: the server does not start with such an entry, see the serverconfig spec
+	for (const negated of ['!*.json', '!./g/dir/**', '!/g/dir', '!']) {
+		serverconfig.whiteListPaths = ['h', negated]
+		test.notOk(utils.illegalpath('h/x', true, false), `should allow a path of an entry before ${negated}`)
+		test.ok(utils.illegalpath('g/file.gz', true, false), `should not allow a generated path after ${negated}`)
+	}
+	setGeneratedPaths(source, ['g/file.gz', 'g/dir/'])
+
+	// a folder name with parentheses, in an entry that is not negated
+	serverconfig.whiteListPaths = ['h/(v2)/', 'h/x(1)']
+	test.notOk(utils.illegalpath('h/(v2)/x', true, false), 'should allow a path under a folder entry with parentheses')
+	test.notOk(utils.illegalpath('h/x(1)/y', true, false), 'should allow a path under another such folder entry')
+	test.ok(utils.illegalpath('h/v2/x', true, false), 'should not allow another folder by that entry')
+	restoreWhiteListPaths()
+
+	// length
+	setGeneratedPaths(source, ['g/file.gz', 'g/dir/'])
+	test.notOk(
+		utils.illegalpath('g/dir/' + ('a'.repeat(99) + '/').repeat(40) + 'x', true, false),
+		'should allow a long path under a folder entry'
+	)
+	test.ok(
+		utils.illegalpath('g/dir/' + ('a'.repeat(99) + '/').repeat(41) + 'x', true, false),
+		'should not allow a path over the length limit'
+	)
+	test.ok(utils.illegalpath('g/' + 'a'.repeat(4096), false, false), 'should apply the length limit without the list')
+	test.notOk(utils.illegalpath('g/dir/' + 'a'.repeat(255), true, false), 'should allow a segment of 255 characters')
+	test.ok(utils.illegalpath('g/dir/' + 'a'.repeat(256), true, false), 'should not allow a longer segment')
+
+	// entries that stand for all of tpmasterdir are not kept
+	setGeneratedPaths(source, ['/', '', undefined, 'g/dir/'])
+	test.deepEqual(getGeneratedPaths(source), ['g/dir/'], 'should not keep an entry that is empty or "/"')
+	test.ok(utils.illegalpath('h/x', true, false), 'should not allow a path by an unusable entry')
+
+	removeGeneratedPaths(source)
+	test.ok(utils.illegalpath('g/dir/x', true, false), 'should not allow a path after its entries are removed')
+	test.end()
+})
+
+tape('illegalpath() logs a path that is not in the list', test => {
+	// the lines that a call logs; console.log is set back before an assertion, since tape prints with it
+	const log = console.log
+	function logged(call) {
+		const lines = []
+		console.log = line => lines.push(line)
+		try {
+			call()
+		} finally {
+			console.log = log
+		}
+		return lines
+	}
+	const prefix = 'file path is not in the path list: '
+	const now = Date.now
+	// the log has a limit per time window, which may hold paths of the specs that ran before in this process
+	resetUnlistedPathLog()
+	try {
+		const long = 'logSpec/' + 'a'.repeat(3000)
+		test.deepEqual(
+			logged(() => {
+				utils.illegalpath(long, true, false)
+				utils.illegalpath(long + 'b', true, false)
+			}),
+			[prefix + long.slice(0, 300)],
+			'should log the start of a long path, one time for paths with the same start'
+		)
+		test.deepEqual(
+			logged(() => utils.illegalpath('logSpec/\u0085x\u00e9', true, false)),
+			[prefix + 'logSpec/\\u{85}x\\u{e9}'],
+			'should log the code of a character that is not printable ASCII'
+		)
+		test.deepEqual(
+			logged(() => utils.illegalpath('logSpec/../x', true, false)),
+			[],
+			'should not log a path that another rule rejects'
+		)
+		// 2 paths are logged above
+		const lines = logged(() => {
+			for (let i = 0; i < 1100; i++) utils.illegalpath('logSpec/n' + i, true, false)
+		})
+		test.equal(lines.length, 499, 'should log up to the limit of 500 paths, and one more line')
+		test.match(String(lines.at(-1)), /no more are logged/, 'should log that the limit is reached')
+		test.deepEqual(
+			logged(() => utils.illegalpath('logSpec/afterLimit', true, false)),
+			[],
+			'should not log a path after the limit'
+		)
+		const later = now() + 61 * 60 * 1000
+		Date.now = () => later
+		test.deepEqual(
+			logged(() => utils.illegalpath('logSpec/afterLimit', true, false)),
+			[prefix + 'logSpec/afterLimit'],
+			'should log again after the time window'
+		)
+	} finally {
+		Date.now = now
+		// so that a path that a later spec is missing in the list is logged
+		resetUnlistedPathLog()
+	}
+	test.end()
+})
+
+tape('illegalpath() callers check the path list', async test => {
+	const source = 'utils.unit.spec'
+	const listed = 'g/tracks/x.gz'
+	const notListed = 'g/other/x.gz'
+	setGeneratedPaths(source, ['g/tracks/'])
+	try {
+		test.equal(utils.fileurl({ query: { file: listed } })[0], null, 'fileurl() should allow a listed file')
+		test.equal(
+			utils.fileurl({ query: { file: notListed } })[0],
+			'illegal file path',
+			'fileurl() should not allow a file that is not listed'
+		)
+		test.doesNotThrow(() => utils.checkTrackFile(listed), 'checkTrackFile() should allow a listed file')
+		test.throws(
+			() => utils.checkTrackFile(notListed),
+			/illegal file path/,
+			'checkTrackFile() should not allow a file that is not listed'
+		)
+		test.doesNotThrow(() => utils.checkTrackFile(''), 'checkTrackFile() should allow an empty value')
+		try {
+			await utils.readTpFile(notListed, { checkBlackList: false })
+			test.fail('readTpFile() should not read a file that is not listed')
+		} catch (e) {
+			test.equal(e, 'illegal file path', 'readTpFile() should not read a file that is not listed')
+		}
+		test.notOk(utils.illegalPathSegment('x.gz'), 'illegalPathSegment() should not check the list')
+	} finally {
+		removeGeneratedPaths(source)
+	}
 	test.end()
 })
 
@@ -370,6 +736,9 @@ tape('readTpFile()', async test => {
 
 		serverconfig.tpmasterdir = tp
 		delete serverconfig.maxTpFileBytes
+		await rejects(utils.readTpFile('a/sessions/x.txt'), 'illegal file path', 'should reject a file that is not listed')
+		// the files of this test are in the path list, except where the hand-written entries are tested
+		setGeneratedPaths('readTpFile.spec', ['a/'])
 		test.equal(await utils.readTpFile('a/sessions/x.txt'), 'inside', 'should read a file inside tp as text')
 		const buf = await utils.readTpFile('a/x.png', { encoding: null })
 		test.ok(Buffer.isBuffer(buf) && buf.length == 4 && buf[0] == 0x89, 'should read a file as a Buffer')
@@ -379,6 +748,32 @@ tape('readTpFile()', async test => {
 			'inside',
 			'should read a file under a symlink to a dir inside tp'
 		)
+		{
+			// a negated entry also applies to the path that a link resolves to
+			const whiteListPaths = serverconfig.whiteListPaths
+			serverconfig.whiteListPaths = ['!a/sessions']
+			try {
+				await rejects(
+					utils.readTpFile('a/linkInside.txt'),
+					'illegal file path',
+					'should reject a symlink to a file under a negated folder'
+				)
+				await rejects(
+					utils.readTpFile('a/dirLinkInside/x.txt'),
+					'illegal file path',
+					'should reject a file under a symlink to a negated folder'
+				)
+				test.equal(await utils.readTpFile('a/x.bam', { checkBlackList: false }), 'bam', 'should read another file')
+				serverconfig.whiteListPaths = ['a/sessions', '!a/sessions']
+				test.equal(
+					await utils.readTpFile('a/linkInside.txt'),
+					'inside',
+					'should read a symlink to a file that an entry before the negated one allows'
+				)
+			} finally {
+				serverconfig.whiteListPaths = whiteListPaths
+			}
+		}
 		await rejects(
 			utils.readTpFile('a/linkOutside.txt'),
 			'file is not under tpmasterdir',
@@ -445,6 +840,7 @@ tape('readTpFile()', async test => {
 			'bam',
 			'should skip the extension blacklist by option'
 		)
+		removeGeneratedPaths('readTpFile.spec')
 		serverconfig.whiteListPaths = ['a/sessions']
 		test.equal(await utils.readTpFile('a/sessions/x.txt'), 'inside', 'should read a file under a whitelist entry')
 		await rejects(
@@ -462,7 +858,8 @@ tape('readTpFile()', async test => {
 			'other',
 			'should skip the whitelist by option'
 		)
-		delete serverconfig.whiteListPaths
+		restoreWhiteListPaths()
+		setGeneratedPaths('readTpFile.spec', ['a/'])
 
 		// tpmasterdir is a symlink
 		serverconfig.tpmasterdir = path.join(root, 'tpLink')
@@ -510,7 +907,8 @@ tape('readTpFile()', async test => {
 		await fs.promises.writeFile(path.join(tp, 'a/empty.txt'), '')
 		test.equal(await utils.readTpFile('a/empty.txt'), '', 'should read an empty file')
 	} finally {
-		delete serverconfig.whiteListPaths
+		removeGeneratedPaths('readTpFile.spec')
+		restoreWhiteListPaths()
 		serverconfig.tpmasterdir = tpmasterdir
 		if (maxTpFileBytes === undefined) delete serverconfig.maxTpFileBytes
 		else serverconfig.maxTpFileBytes = maxTpFileBytes

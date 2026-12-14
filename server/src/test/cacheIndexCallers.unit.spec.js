@@ -8,6 +8,7 @@ import serverconfig from '../serverconfig.js'
 import * as common from '#shared/common.js'
 import { getTestRoutes } from './testRoutes.js'
 import { init as onesampletkInit } from '../j2/onesampletk.ts'
+import { listSpecPaths, unlistSpecPaths } from './specPathList.js'
 
 /*
 Specs for each caller of utils.cache_index() that is reached from a request.
@@ -279,6 +280,9 @@ const configCallers = ['km.js', 'mds3.init.js']
 // that is given without one, see the url file section of tabix.unit.spec.ts
 const libraryCallers = ['indexedFile.ts']
 
+// the files that this spec requests, which no loaded genome or dataset declares
+listSpecPaths('cacheIndexCallers', ['files/hg38/TermdbTest/TermdbTest_ITD.gz'])
+
 tape('\n', async function (test) {
 	test.comment('-***- cache_index() caller specs -***-')
 	await startServer()
@@ -364,3 +368,5 @@ tape('cleanup', test => {
 	fs.rmSync(tmpdir, { recursive: true, force: true })
 	test.end()
 })
+
+unlistSpecPaths('cacheIndexCallers')

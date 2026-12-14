@@ -164,11 +164,15 @@ export async function validate_query_singleSampleMutation(ds: any, _genome: any)
 			// *pre* screening of file name. in case sample name has "../" to traverse back on dir structure, this will be allowed by path.join() resulting in unauthorized access, thus must be screened outside of fileurl()
 			if (illegalpath(sample)) throw 'invalid sample name'
 			// simulate a req obj as fileurl() input; MUST run this to guard against sample=../../../xx
-			const tmp: any = fileurl({
-				query: {
-					file: path.join(_q.folder, sample)
-				}
-			})
+			// without the path list: the path is under the folder of this dataset, which is not an entry of the list
+			const tmp: any = fileurl(
+				{
+					query: {
+						file: path.join(_q.folder, sample)
+					}
+				},
+				false
+			)
 			if (tmp[0]) throw tmp[0]
 			const file: string = tmp[1]
 			if (!file) throw 'no file returned'

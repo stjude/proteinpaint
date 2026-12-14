@@ -9,12 +9,12 @@ import serverconfig from './serverconfig.js'
 import { cacheUrlProtocols } from './CacheManager.ts'
 import { Readable } from 'stream'
 import { pipeline } from 'stream/promises'
-import pm from 'picomatch'
 import { readFastaRegion } from './fasta.ts'
 import { readTabixLines, readTabixHeader, listTabixChrs } from './tabix.ts'
 import { listBamChrs } from './bamFile.ts'
 import { readBigbedLines, readBigbedByteSize, readBigbedByName, isBigbedFile } from './bigbed.ts'
 import { parseJsonParam } from './routes/common.ts'
+import { isListedPath, checkListEntries, logUnlistedPath } from './tpFiles/listedPath.js'
 
 // a module-local copy, since serverconfig.cachedir is deleted before the server starts listening
 const cachedir = serverconfig.cachedir
@@ -143,6 +143,13 @@ async function touchCacheFiles(files) {
 	await Promise.all(files.map(f => fs.promises.utimes(f, now, now).catch(() => {})))
 }
 
+/*
+	req.query.file: a path relative to tpmasterdir; it is checked with illegalpath(), by default with the path
+		list, see isListedPath()
+	req.query.url: used when there is no file
+
+	returns [error], or [null, file, isurl] with the full path of the file, or the url
+*/
 export function fileurl(req, checkWhiteList = true) {
 	// must use it to scrutinize every requested file path
 	let file = null,
@@ -181,16 +188,29 @@ const fileExtensionBlackList = Object.freeze(['.bam', '.bai', '.gz', '.tbi', '.c
 
 /*
 	file: a request track file path, relative to tpmasterdir
-	throws unless file is a legal path; an empty value is allowed, for a track that uses a url instead
+	throws unless file is a legal path that is in the path list, see isListedPath();
+	an empty value is allowed, for a track that uses a url instead
 */
 export function checkTrackFile(file) {
 	if (file === undefined || file === null || file === '') return
-	if (illegalpath(file, false, false)) throw 'illegal file path'
+	if (illegalpath(file, true, false)) throw 'illegal file path'
 }
 
+// the upper limit of the length of a path, as of a file system
+const maxPathLength = 4096
+/*
+	s: a path relative to tpmasterdir
+	checkWhiteList: true to also require that the path is in the path list, see isListedPath(). To be set for a
+		path that comes from a request, and for a path that is built from a request value. The default is false
+		for the callers that check a path from a genome or dataset file at init, or one path segment.
+	checkBlackList: true to reject the extensions of fileExtensionBlackList[]
+
+	returns true if the path is not allowed
+*/
 export function illegalpath(s, checkWhiteList = false, checkBlackList = true) {
 	// a non-string, such as an array from a repeated query parameter, could bypass the substring checks below
 	if (typeof s != 'string' || !s) return true
+	if (s.length > maxPathLength) return true // longer than a file system allows, and costly to match
 	if (s[0] == '/' || path.isAbsolute(s)) return true // must not be relative to mount root
 	if (s.includes('"') || s.includes("'")) return true // must not include quotes, apostrophe
 	if (s.includes('|') || s.includes('&')) return true // must not include operator characters
@@ -198,28 +218,9 @@ export function illegalpath(s, checkWhiteList = false, checkBlackList = true) {
 	if (/[\x00-\x1f\x7f]/.test(s)) return true // must not include null byte or other control characters
 	if (s.indexOf('..') != -1) return true
 	if (s.match(/(\<script|script\>)/i)) return true // avoid the potential for parsing injected code in client side error message
-	if (checkWhiteList && serverconfig.whiteListPaths) {
-		// no need to sort, in order to respect the list order as entered in whitelistPaths
-		const whiteListPaths = serverconfig.whiteListPaths.slice() //.sort((a, b) => a[0] == '!' ? 1 : b[0] == '!' ? -1 : 0)
-		// as /textfile route is dangerous, this server whitelists path pattern for it.
-		// a path is allowed only if it glob-matches an entry, or is the same as or under an entry that is not a glob
-		let notlegal = true // safer default to illegal
-		for (const p of whiteListPaths) {
-			if (typeof p != 'string' || !p) continue // not a usable entry, allows nothing
-			if (p[0] != '!' && (pm.isMatch(s, p) || isSameOrUnderEntry(s, p))) {
-				// all allowed path requires matching a NON-NEGATED entry in whitelistPaths[]
-				notlegal = false
-				break
-			}
-			if (p[0] == '!' && !pm.isMatch(s, p)) {
-				// NOTE for safety:
-				// negated patterns will only be used to detect an illegal path,
-				// not matching a negated pattern does not imply a path is legal
-				notlegal = true
-				break
-			}
-		}
-		if (notlegal) return true
+	if (checkWhiteList && !isListedPath(s)) {
+		logUnlistedPath(s)
+		return true
 	}
 	/*** disable for now ***/
 	if (checkBlackList) {
@@ -228,18 +229,6 @@ export function illegalpath(s, checkWhiteList = false, checkBlackList = true) {
 		}
 	}
 	return false
-}
-
-/*
-	s: a path relative to tpmasterdir
-	p: a whiteListPaths entry that is not negated
-
-	returns true if p is not a glob, and s is the same path as p or a path under p as a directory;
-	the match is on whole path segments, so that an entry a/b matches a/b and a/b/c, but not a/bc
-*/
-function isSameOrUnderEntry(s, p) {
-	if (pm.scan(p).isGlob) return false
-	return s == p || s.startsWith(p.endsWith('/') ? p : p + '/')
 }
 
 // default upper limit of the size of a file that readTpFile() reads, in bytes; a file is read into memory
@@ -252,7 +241,8 @@ const cannotReadTpFile = 'cannot read file'
 	Reads a whole file under tpmasterdir. To be used for a path that comes from a request, or from a file
 	that a request names. The checks are done here, in this order, so that a caller does not repeat them:
 	- illegalpath(), with the whitelist and the extension blacklist as set in opts
-	- the path, with symlinks resolved, must be a regular file inside the resolved tpmasterdir
+	- the path, with symlinks resolved, must be a regular file inside the resolved tpmasterdir, and with
+	  opts.checkWhiteList not one that a negated entry of serverconfig.whiteListPaths[] rejects
 	- the file size must not be over the limit
 
 	relPath: a file path relative to tpmasterdir
@@ -276,6 +266,12 @@ export async function readTpFile(relPath, opts = {}) {
 		// resolve, check the prefix, and read with the same variable
 		const resolved = await fs.promises.realpath(path.resolve(tp, relPath))
 		if (!resolved.startsWith(tp + path.sep)) throw 'file is not under tpmasterdir'
+		if (checkWhiteList) {
+			// the path as it is on disk, which differs from the given one for a link, or for another spelling of a
+			// name that the file system takes as the same: a negated entry also applies to it
+			const onDisk = path.relative(tp, resolved).split(path.sep).join('/')
+			if (onDisk != relPath && checkListEntries(onDisk) === false) throw 'illegal file path'
+		}
 		// stat before open, since opening a file that is not regular, such as a named pipe, may not return
 		if (!(await fs.promises.stat(resolved)).isFile()) throw cannotReadTpFile
 		handle = await fs.promises.open(resolved, 'r')

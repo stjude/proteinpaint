@@ -1332,7 +1332,8 @@ tape('Custom bcf with sample', test => {
 			{
 				type: 'mds3',
 				name: 'custom bcf',
-				bcf: { file: 'files/hg38/TermdbTest/TermdbTest.bcf.gz' },
+				// a copy of the bcf file of TermdbTest, in the folder of the track files that a test requests by path
+				bcf: { file: 'files/hg38/TermdbTest/trackLst/custom.bcf.gz' },
 				callbackOnRender
 			}
 		]

@@ -1,6 +1,7 @@
 import tape from 'tape'
 import path from 'path'
 import { handle_singlecell_closure } from '../singlecell.js'
+import { listSpecPaths, unlistSpecPaths } from './specPathList.js'
 
 /*
 Tests for /singlecell parameter checks and file reading.
@@ -43,6 +44,9 @@ function getpcdQuery(overrides = {}) {
 		...overrides
 	}
 }
+
+// the files that this spec requests, which no loaded genome or dataset declares
+listSpecPaths('singlecell', [reldir, reldir + '/'])
 
 tape('\n', test => {
 	test.comment('-***- server/singlecell -***-')
@@ -136,3 +140,5 @@ tape('gene expression requests are no longer supported', async test => {
 	test.equal(heat?.error, 'unknown request', 'should reject getheatmap')
 	test.end()
 })
+
+unlistSpecPaths('singlecell')

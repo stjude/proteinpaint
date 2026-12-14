@@ -52,7 +52,7 @@ async function handle_mdssvcnv(req, res) {
 		if (req.query.iscustom) {
 			// is custom track
 			if (req.query.file) {
-				if (utils.illegalpath(req.query.file, false, false)) throw 'invalid svcnv file'
+				if (utils.illegalpath(req.query.file, true, false)) throw 'invalid svcnv file'
 				await utils.file_is_readable(path.join(serverconfig.tpmasterdir, req.query.file))
 			}
 
@@ -69,7 +69,7 @@ async function handle_mdssvcnv(req, res) {
 				if (!req.query.checkexpressionrank.file && !req.query.checkexpressionrank.url)
 					throw 'no file or url for checkexpressionrank'
 				if (req.query.checkexpressionrank.file) {
-					if (utils.illegalpath(req.query.checkexpressionrank.file, false, false)) throw 'invalid expression file'
+					if (utils.illegalpath(req.query.checkexpressionrank.file, true, false)) throw 'invalid expression file'
 					await utils.file_is_readable(path.join(serverconfig.tpmasterdir, req.query.checkexpressionrank.file))
 				}
 				dsquery.checkexpressionrank = {
@@ -83,7 +83,7 @@ async function handle_mdssvcnv(req, res) {
 				const vcf = parseJsonParam(req.query.checkvcf, 'checkvcf')
 				if (!vcf.file && !vcf.url) throw 'no file or url for custom VCF track'
 				if (vcf.file) {
-					if (utils.illegalpath(vcf.file, false, false)) throw 'invalid vcf file'
+					if (utils.illegalpath(vcf.file, true, false)) throw 'invalid vcf file'
 					await utils.file_is_readable(path.join(serverconfig.tpmasterdir, vcf.file))
 				}
 				vcf.type = common.mdsvcftype.vcf

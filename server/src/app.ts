@@ -18,6 +18,7 @@ import { setPythonBinPath } from '@sjcrh/proteinpaint-python'
 import { CacheManager } from './CacheManager.ts'
 import { freezeRoutes } from './freezeRoutes.ts'
 import { emitDsFileKeys } from './dsFileKeys.ts'
+import { checkWhiteListPaths } from './tpFiles/listEntries.js'
 
 // a module-local copy, since serverconfig.cachedir is deleted before the server starts listening
 const cachedir = serverconfig.cachedir
@@ -29,6 +30,9 @@ if (serverconfig.python) setPythonBinPath(serverconfig.python)
 
 export async function launch() {
 	try {
+		// before any other step, such as the cache dir setup, a genome or dataset load, or a request
+		checkWhiteListPaths(serverconfig)
+
 		new CacheManager(
 			Object.assign({ cachedir }, serverconfig.features?.cacheMonitor || {}, {
 				mustExitPendingValidation: serverconfig.features?.mustExitPendingValidation,

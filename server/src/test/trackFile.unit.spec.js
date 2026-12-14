@@ -3,13 +3,15 @@ import serverconfig from '../serverconfig.js'
 import * as common from '#shared/common.js'
 import * as utils from '../utils.js'
 import { getTestRoutes } from './testRoutes.js'
+import { listSpecPaths, unlistSpecPaths } from './specPathList.js'
 
 /*
 Specs for the custom track file paths of the mds routes.
 
-A custom track file is relative to serverconfig.tpmasterdir. Each route below is driven twice:
+A custom track file is relative to serverconfig.tpmasterdir. Each route below is driven with each of:
 - with a legal file, the request must not be rejected for its file path
 - with a file that has ".." segments, the request must be rejected for its file path
+- with a file that is not in the path list, the request must be rejected for its file path
 
 test sections:
 - checkTrackFile()
@@ -18,6 +20,8 @@ test sections:
 
 const legalFile = 'files/hg38/TermdbTest/TermdbTest_ITD.gz'
 const dotdotFile = '../'.repeat(10) + 'x/t.gz'
+// a legal path that is not in the path list
+const unlistedFile = 'files/hg38/TermdbTest/trackFileSpec/notListed.gz'
 const rglst = () => [{ chr: 'chr1', start: 1, stop: 100, width: 100 }]
 let routes
 
@@ -39,6 +43,7 @@ function send(handler, query) {
 	name: for the test message
 	route: path in the route table
 	query(file): request query
+	error: the error for a file path that is not allowed; default 'illegal file path'
 */
 const routeCases = [
 	{
@@ -50,6 +55,30 @@ const routeCases = [
 		name: 'mdsjunction file2',
 		route: '/mdsjunction',
 		query: file2 => ({ genome: 'hg38', iscustom: 1, file2, rglst: rglst() })
+	},
+	{
+		name: 'mdssvcnv file',
+		route: '/mdssvcnv',
+		query: file => ({ genome: 'hg38', iscustom: 1, file, rglst: rglst() }),
+		error: 'invalid svcnv file'
+	},
+	{
+		name: 'mdssvcnv checkexpressionrank',
+		route: '/mdssvcnv',
+		query: file => ({ genome: 'hg38', iscustom: 1, file: legalFile, checkexpressionrank: { file }, rglst: rglst() }),
+		error: 'invalid expression file'
+	},
+	{
+		name: 'mdssvcnv checkvcf',
+		route: '/mdssvcnv',
+		query: file => ({
+			genome: 'hg38',
+			iscustom: 1,
+			file: legalFile,
+			checkvcf: JSON.stringify({ file }),
+			rglst: rglst()
+		}),
+		error: 'invalid vcf file'
 	},
 	{
 		name: 'mdsexpressionrank',
@@ -87,6 +116,9 @@ const routeCases = [
 	}))
 ]
 
+// the files that this spec requests, which no loaded genome or dataset declares
+listSpecPaths('trackFile', [legalFile])
+
 tape('\n', function (test) {
 	test.comment('-***- track file specs -***-')
 	const genomes = {
@@ -118,9 +150,14 @@ for (const c of routeCases) {
 		test.equal(typeof handler, 'function', 'should be a mounted route')
 		const r1 = await send(handler, c.query(legalFile))
 		test.notOk(r1?.timeout, 'should respond to a legal file')
-		test.notEqual(r1?.error, 'illegal file path', 'should not reject a legal file for its path')
+		const error = c.error || 'illegal file path'
+		test.notEqual(r1?.error, error, 'should not reject a legal file for its path')
 		const r2 = await send(handler, c.query(dotdotFile))
-		test.equal(r2?.error, 'illegal file path', 'should reject a file with ".." segments')
+		test.equal(r2?.error, error, 'should reject a file with ".." segments')
+		const r3 = await send(handler, c.query(unlistedFile))
+		test.equal(r3?.error, error, 'should reject a file that is not in the path list')
 		test.end()
 	})
 }
+
+unlistSpecPaths('trackFile')
