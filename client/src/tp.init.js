@@ -1,6 +1,9 @@
 import * as client from './client'
 import vcf2dstk from './vcf.tkconvert'
-import { bulkin } from './bulk.ui'
+import { bulkin, loadMutationSetFiles } from './bulk.ui'
+import { init_bulk_flag } from '#shared/bulk.js'
+import { getTpFileJson, getTpFileText } from '#common/tpFile'
+import { tsvParse } from 'd3'
 import { string2pos, invalidcoord } from '#shared/common.js'
 import { scaleOrdinal } from 'd3-scale'
 import { schemeCategory10 } from 'd3-scale-chromatic'
@@ -228,71 +231,105 @@ export function tpinit(cohort) {
 	return
 }
 
-export function loadstudycohort(genomes, file, holder, hostURL, noshow, app) {
+export async function loadstudycohort(genomes, file, holder, hostURL, noshow, app) {
 	/*
 	tp entry point
-	app.js calls this to load a study json file from server
+	app.js calls this to load a study json file from server, and the data files that it names
 
 	noshow will not call tpui, to load assay tracks only, to work with block view and make the tracks searchable there
 	*/
 
 	const wait = holder.append('div').style('color', '#858585')
 	wait.text('Loading ' + file + ' ...')
-	return client.dofetch3('study', { method: 'POST', body: { file } }).then(data => {
-		if (!data) {
-			wait.text('Server error!')
-			return
-		}
-		if (data.error) {
-			wait.text('Error loading study: ' + data.error)
-			return
-		}
-		const cohort = data.cohort
-		if (!cohort) {
-			wait.text('.cohort missing')
-			return
-		}
-		if (!cohort.genome) {
-			wait.text('No genome specified in the cohort JSON content')
-			return
-		}
-		const g = genomes[cohort.genome]
-		if (!g) {
-			wait.text('Invalid genome from cohort: ' + cohort.genome)
-			return
-		}
+	const study = await getTpFileJson(file.endsWith('.json') ? file : file + '.json')
+	if (study.error) {
+		wait.text('Error loading study: ' + study.error)
+		return
+	}
+	const cohort = study.json
+	if (!cohort || typeof cohort != 'object') {
+		wait.text('.cohort missing')
+		return
+	}
+	if (!cohort.genome) {
+		wait.text('No genome specified in the cohort JSON content')
+		return
+	}
+	const g = genomes[cohort.genome]
+	if (!g) {
+		wait.text('Invalid genome from cohort: ' + cohort.genome)
+		return
+	}
 
-		cohort.genome = g
+	let flags
+	try {
+		flags = await loadStudyFiles(cohort)
+	} catch (e) {
+		wait.text('Error loading study: ' + (e.message || e))
+		return
+	}
 
-		if (!data.flagset) {
-			wait.text('.flagset missing')
-			return
-		}
-		wait.text('')
-		cohort.dsset = {}
-		for (const k in data.flagset) {
-			const flag = data.flagset[k]
-			flag.genome = g
-			bulkin({
-				flag: flag,
-				filename: file,
-				cohort: cohort,
-				err: m => client.sayerror(wait, m)
-			})
-		}
-		const err = tpinit(cohort)
-		if (err) {
-			client.sayerror(wait, err)
-		}
+	cohort.genome = g
+	wait.text('')
+	cohort.dsset = {}
+	for (const flag of flags) {
+		flag.genome = g
+		bulkin({
+			flag: flag,
+			filename: file,
+			cohort: cohort,
+			err: m => client.sayerror(wait, m)
+		})
+	}
+	const err = tpinit(cohort)
+	if (err) {
+		client.sayerror(wait, err)
+	}
 
-		if (!noshow) {
-			return import('./tp.ui').then(async p => {
-				getsjcharts().catch(console.error)
-				p.default(cohort, holder, hostURL, app)
-				return app
-			})
+	if (!noshow) {
+		return import('./tp.ui').then(async p => {
+			getsjcharts().catch(console.error)
+			p.default(cohort, holder, hostURL, app)
+			return app
+		})
+	}
+}
+
+/*
+	Loads the data files that a study names: the files of each set of cohort.mutationset[], parsed into one
+	flag per set, and the annotation files, parsed into cohort.annotations.data{}.
+	cohort.genome is the genome name. Returns the flags.
+*/
+async function loadStudyFiles(cohort) {
+	const flags = []
+	const msets = cohort.mutationset || []
+	let nameless = 0
+	for (const mset of msets) {
+		const flag = init_bulk_flag(cohort.genome)
+		if (!flag) throw 'init_bulk_flag() failed'
+		if (msets.length > 1) {
+			flag.tpsetname = mset.name ? mset.name : 'set' + ++nameless
 		}
-	})
+		await loadMutationSetFiles(mset, flag)
+		flags.push(flag)
+	}
+	if (cohort.annotations) {
+		const idkey = cohort.annotations.idkey ? cohort.annotations.idkey : 'sample'
+		cohort.annotations.data = {}
+		for (const filename of cohort.annotations.files) {
+			const data = await getTpFileText(filename)
+			if (data.error) throw 'error with annotation file: ' + data.error
+			for (const d of tsvParse(data.text)) {
+				const id = d[idkey].trim()
+				if (!cohort.annotations.data[id]) {
+					cohort.annotations.data[id] = []
+				}
+				cohort.annotations.data[id].push(d)
+			}
+		}
+	}
+	delete cohort.mutationset
+	return flags
 }
 
 function tidy_qtk(tk, config) {
