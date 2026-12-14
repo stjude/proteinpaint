@@ -43,6 +43,9 @@ export interface RxApp {
 	wasDestroyed: boolean
 }
 
+/** what dispatch() resolves with. error is set only when the action failed */
+export type DispatchResult = { error?: unknown }
+
 export class AppApi {
 	type = 'app'
 	id: string
@@ -107,7 +110,12 @@ export class AppApi {
 		if (this.#App.bus) this.#App.bus.emit('postInit')
 	}
 
-	async dispatch(action?: any) {
+	/**
+	 * Runs the action through the store, and notifies the components.
+	 * Resolves with the error of an action that failed, after the error is printed, so that a caller that must
+	 * know, such as a guided tour, can stop. An action that is cancelled or stale is not a failure.
+	 */
+	async dispatch(action?: any): Promise<DispatchResult> {
 		const self = this.#App
 		self.bus.emit('preDispatch')
 		// any active but stale async operation, like fetch, should be canceled
@@ -122,12 +130,13 @@ export class AppApi {
 			this.#abortController = new AbortController()
 		}
 
+		let failure: DispatchResult = {}
 		try {
 			if (this.#middlewares.length) {
 				for (const fxn of this.#middlewares.slice()) {
 					const result = await fxn(action)
 					if (result) {
-						if (result.cancel) return
+						if (result.cancel) return {}
 						if (result.error) throw result.error
 						if (result.deactivate) {
 							this.#middlewares.splice(this.#middlewares.indexOf(fxn), 1)
@@ -159,15 +168,17 @@ export class AppApi {
 			if (this.isAbortError(e) || (e && typeof e == 'object' && e.level === 'warn')) {
 				self.bus.emit('postRender')
 				console.debug(String(e))
-				return
+				return {}
 			}
-			if (self.wasDestroyed) return
+			if (self.wasDestroyed) return {}
 			if (self.bus && this.#latestActionSequenceId == action?.sequenceId) self.bus.emit('error')
 			self.printError!(e)
+			failure = { error: e }
 		}
 		// do not emit a postRender event if the action has become stale
 		if (self.bus && this.#latestActionSequenceId == action?.sequenceId) self.bus.emit('postRender')
 		//this.#abortController = undefined
+		return failure
 	}
 
 	// action: RxAction

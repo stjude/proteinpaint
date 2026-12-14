@@ -161,7 +161,7 @@ async function runDispatchStep(step: Extract<TutorialStep, { type: 'dispatch' }>
 	if (action.type == 'plot_create') {
 		// the store gives the new plot its id, and writes it to the action during the dispatch. Matching the plot by that
 		// id, not by what is new, keeps another plot made in the meantime, or a child plot, from being taken for it
-		await app.dispatch(action)
+		await dispatchAction(app, action)
 		const created = action.id && getPlots(app).find(p => p.id == action.id)
 		if (!created) throw new Error('the plot_create action did not create a plot')
 		ctx.plotId = created.id
@@ -170,7 +170,7 @@ async function runDispatchStep(step: Extract<TutorialStep, { type: 'dispatch' }>
 			if (!ctx.plotId) throw new Error(`the ${action.type} action has no id, and no earlier step made or found a plot`)
 			action.id = ctx.plotId
 		}
-		await app.dispatch(action)
+		await dispatchAction(app, action)
 	}
 	return 'next'
 }
@@ -212,6 +212,15 @@ async function watchForNewPlot(app: AppApi, chartType: string, before: Set<strin
 		const plot = getPlots(app).find(p => p.chartType == chartType && !before.has(p.id))
 		if (plot) return plot
 		await new Promise(r => setTimeout(r, 100))
+	}
+}
+
+/** dispatch() prints an error of the action and resolves, so this throws it, to end the tour instead of going on */
+async function dispatchAction(app: AppApi, action: any) {
+	const result = await app.dispatch(action)
+	if (result?.error) {
+		const message = (result.error as any)?.message || String(result.error)
+		throw new Error(`the ${action.type} action failed: ${message}`)
 	}
 }
 

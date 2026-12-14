@@ -369,6 +369,38 @@ tape('dispatch steps end the tour with an error when they cannot run', async tes
 		true,
 		'Should end with an error when plot_create makes no plot'
 	)
+
+	// the app prints the error of an action that fails and resolves, and the result says that it failed
+	const failing: any = {
+		getState: () => ({ plots: [] }),
+		dispatch: async () => ({ error: new Error('no such action') })
+	}
+	const failed = await runTutorial(
+		{
+			title: 't',
+			steps: [
+				{ type: 'dispatch', action: { type: 'tab_typo' } },
+				{ type: 'info', title: 'x', text: 'x' }
+			]
+		},
+		{ app: failing }
+	)
+	test.deepEqual(
+		failed,
+		{ status: 'error', stepIndex: 0, message: 'the tab_typo action failed: no such action' },
+		'Should end the tour with the error of an action that failed'
+	)
+
+	// the real app, with an action that its store cannot run
+	const realFailed = await runTutorial(
+		{ title: 't', steps: [{ type: 'dispatch', action: { type: 'tab_typo' } }] },
+		{ app }
+	)
+	test.equal(
+		realFailed.status == 'error' && realFailed.message.includes('the tab_typo action failed'),
+		true,
+		'Should end the tour when the app cannot run the action'
+	)
 	test.end()
 })
 
