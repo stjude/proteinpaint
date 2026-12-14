@@ -4,6 +4,9 @@ All notable changes to this project will be documented in this file.
 
 ## Unreleased
 
+Features:
+- Tutorial feature added to the About tab in the mass UI. The tutorial cards launches a guide tour of the component or plot within the mass UI. The tutorials are configurable in the dataset file. See the README in `client/mass/tutorial`.
+
 Fixes:
 - a vcf variant annotated as transcript_ablation is a snvindel
 
