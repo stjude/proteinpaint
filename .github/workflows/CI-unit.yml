@@ -157,7 +157,7 @@ jobs:
         run: npm run test:unit --workspace="server"
 
       # launches a full server; the TermdbTest dataset also requires tabix and h5dump to load
-      - name: 🔐 Server auth request tests
+      - name: 🔎 Server request tests
         if: contains(env.WS_TO_TEST, 'server')
         run: npm run test:request --workspace="server"
 
