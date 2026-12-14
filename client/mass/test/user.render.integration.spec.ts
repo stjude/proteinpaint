@@ -877,7 +877,9 @@ tape('MassUser option button while its callback is in progress', async test => {
 	// a callback that fails, such as from a network error
 	const ignoreRejection = (event: PromiseRejectionEvent) => event.preventDefault()
 	window.addEventListener('unhandledrejection', ignoreRejection)
-	user.sessionOptions.find((o: any) => o.label == 'Share').callback = async () => {
+	const shareOption = user.sessionOptions.find((o: any) => o.label == 'Share')
+	if (!shareOption) throw new Error('missing the Share session option')
+	shareOption.callback = async () => {
 		throw new Error('test: failed callback')
 	}
 	user.renderSessionOptions()
