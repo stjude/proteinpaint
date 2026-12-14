@@ -303,7 +303,7 @@ order of entries is severity
 from this array derives multiple types of lookup tables to perform mapping on both ways
 */
 const SOterms = [
-	//transcript_ablation // not supported: 1) do not expect this in maf/vcf 2) should be represented as cnv deletion but not the legacy unused value "dtdel"; if needed can reenable
+	//transcript_ablation // not supported: 1) rare in maf/vcf, seen where an indel spans a short transcript; vepinfo() gives it the nonstandard class 2) should be represented as cnv deletion but not the legacy unused value "dtdel"; if needed can reenable
 	['splice_acceptor_variant', 'L'],
 	['splice_donor_variant', 'L'],
 	['stop_gained', 'N'],
@@ -553,8 +553,9 @@ export const vepinfo = function (s) {
 	const l = s.toLowerCase().split(',')
 	let rank = 1
 	if (l.indexOf('transcript_ablation') != -1) {
-		// FIXME no class for whole gene deletion
-		return [dtdel, mclassdel, rank]
+		/* no class for whole gene deletion. the variant is a vcf record with ref/alt alleles, so it stays dtsnvindel;
+		the legacy dtdel is not supported by mds3 tk */
+		return [dtsnvindel, mclassnonstandard, rank]
 	}
 	rank++
 	if (l.indexOf('splice_acceptor_variant') != -1) return [dtsnvindel, 'L', rank]
