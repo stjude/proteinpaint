@@ -304,3 +304,24 @@ tape('component abort signal versus skipped app action', async function (test) {
 	}
 	test.end()
 })
+
+tape('dispatch() resolves with the error of an action that failed', async function (test) {
+	const holder = document.createElement('div')
+	document.body.appendChild(holder)
+	const app = await appInit({ debug: 1, state: {}, holder })
+	const logged: any[] = []
+	const consoleError = console.error
+	console.error = (...args) => logged.push(args)
+	let failed, worked
+	try {
+		failed = await app.dispatch({ type: 'no_such_action' })
+		worked = await app.dispatch({ type: 'app_refresh', state: {} })
+	} finally {
+		console.error = consoleError
+	}
+	test.ok(failed?.error, 'should have the error of an action that the store cannot run')
+	test.deepEqual(worked, {}, 'should not have an error when the action ran')
+	test.ok(logged.length, 'should still print the error')
+	if ((test as any)._ok) holder.remove()
+	test.end()
+})

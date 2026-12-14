@@ -15,6 +15,9 @@ import { MassAbout } from '../about'
 	.main() - sunburst update
 	.initSunburst() - placement and heading
 	.initActiveItems() - placement and heading
+	.initTutorials()
+	.initTutorials() - a click starts a tour, and a tour that fails shows a message
+	.destroy() - ends a running tour and removes what it drew
 
 TODO:
     - initCohort
@@ -435,5 +438,148 @@ tape('.initActiveItems() - placement and heading', test => {
 		test.notOk(holder.select(titleSel).node(), 'Should not render a heading without a title')
 		if (test['_ok']) holder.remove()
 	}
+	test.end()
+})
+
+tape('.initTutorials()', test => {
+	test.timeoutAfter(500)
+	const holder = getHolder() as any
+	const good = { title: 'Make a chart', subtitle: 'In four steps', steps: [{ type: 'info', title: 'Hi', text: 'x' }] }
+	const mockAbout = getAbout({
+		holder,
+		aboutOverrides: {
+			tutorials: {
+				title: 'Learn',
+				description: 'Short tours',
+				items: [good, { title: 'Second', steps: good.steps }]
+			}
+		}
+	})
+	mockAbout.initTutorials()
+
+	const cards = mockAbout.subheader.selectAll('[data-testid="sjpp-about-tutorial-card"]')
+	test.deepEqual(
+		cards.nodes().map((n: any) => n.querySelector('.sjpp-about-card-title').textContent),
+		['Make a chart', 'Second'],
+		'Should render a card for each tutorial'
+	)
+	test.equal(
+		(cards.nodes()[0] as any).querySelector('.sjpp-about-card-subtitle').textContent,
+		'In four steps',
+		'Should render the subtitle'
+	)
+	test.equal(
+		mockAbout.subheader.select('[data-testid="sjpp-about-section-title"]').text(),
+		'Learn',
+		'Should render the section heading'
+	)
+
+	const none = getHolder() as any
+	getAbout({ holder: none, aboutOverrides: { tutorials: { items: [] } } }).initTutorials()
+	test.equal(
+		none.select('[data-testid="sjpp-about-tutorials"]').size(),
+		0,
+		'Should not render the section when there are no tutorials'
+	)
+	const without = getHolder() as any
+	getAbout({ holder: without, aboutOverrides: {} }).initTutorials()
+	test.equal(without.select('[data-testid="sjpp-about-tutorials"]').size(), 0, 'Should not render without tutorials')
+
+	if (test['_ok']) {
+		holder.remove()
+		none.remove()
+		without.remove()
+	}
+	test.end()
+})
+
+tape('.initTutorials() - a click starts a tour, and a tour that fails shows a message', async test => {
+	test.timeoutAfter(5000)
+	const holder = getHolder() as any
+	const mockAbout = getAbout({
+		holder,
+		aboutOverrides: {
+			tutorials: {
+				items: [
+					{ title: 'Works', steps: [{ type: 'info', title: 'First step', text: 'x' }] },
+					{ title: 'Fails', steps: [{ type: 'waitFor', target: 'never-there', timeoutMs: 100 }] }
+				]
+			}
+		}
+	})
+	mockAbout.initTutorials()
+	const cards = mockAbout.subheader.selectAll('[data-testid="sjpp-about-tutorial-card"]').nodes() as HTMLElement[]
+	const popoverTitle = () => document.querySelector('.driver-popover-title')?.textContent
+	const until = async (fn: () => any) => {
+		for (let i = 0; i < 100 && !fn(); i++) await new Promise(r => setTimeout(r, 20))
+		return fn()
+	}
+
+	cards[0].click()
+	test.equal(
+		await until(() => popoverTitle() == 'First step'),
+		true,
+		'Should show the first step when a card is clicked'
+	)
+	// a click on another card while the tour runs does not start it over
+	cards[1].click()
+	await new Promise(r => setTimeout(r, 300))
+	test.equal(popoverTitle(), 'First step', 'Should not start a second tour while one runs')
+	;(document.querySelector('.driver-popover-close-btn') as HTMLElement).click()
+	test.equal(
+		await until(() => !document.querySelector('.driver-popover')),
+		true,
+		'Should remove the popover when closed'
+	)
+	// the popover goes at once, and the tutorial ends a moment later
+	await new Promise(r => setTimeout(r, 100))
+
+	cards[1].click()
+	const msg = mockAbout.dom.tutorialMsg!
+	test.equal(
+		await until(() => msg.text().includes('The tutorial stopped at step 1')),
+		true,
+		'Should show a message when the tutorial fails'
+	)
+	test.true(msg.text().includes('data-testid="never-there"'), 'Should say why')
+
+	cards[0].click()
+	test.equal(
+		await until(() => popoverTitle() == 'First step'),
+		true,
+		'Should start a tour again once the last one ended'
+	)
+	test.equal(msg.text(), '', 'Should clear the message when a tutorial starts')
+	;(document.querySelector('.driver-popover-close-btn') as HTMLElement).click()
+
+	if (test['_ok']) holder.remove()
+	test.end()
+})
+
+tape('.destroy() - ends a running tour and removes what it drew', async test => {
+	test.timeoutAfter(5000)
+	const holder = getHolder() as any
+	const mockAbout = getAbout({
+		holder,
+		aboutOverrides: {
+			tutorials: { items: [{ title: 'Works', steps: [{ type: 'info', title: 'First step', text: 'x' }] }] }
+		}
+	})
+	mockAbout.initTutorials()
+	const card = mockAbout.subheader.select('[data-testid="sjpp-about-tutorial-card"]').node() as HTMLElement
+	const until = async (fn: () => any) => {
+		for (let i = 0; i < 100 && !fn(); i++) await new Promise(r => setTimeout(r, 20))
+		return fn()
+	}
+	card.click()
+	test.ok(await until(() => document.querySelector('.driver-popover')), 'Should show the first step')
+	mockAbout.destroy()
+	test.equal(await until(() => !document.querySelector('.driver-popover')), true, 'Should remove the popover')
+	test.equal(await until(() => !mockAbout.runningTutorial), true, 'Should end the tour')
+	test.equal(mockAbout.dom.tutorialMsg!.text(), '', 'Should not say that the tour failed')
+	card.click()
+	await new Promise(r => setTimeout(r, 200))
+	test.equal(document.querySelector('.driver-popover'), null, 'Should not start a tour after it was destroyed')
+	if (test['_ok']) holder.remove()
 	test.end()
 })

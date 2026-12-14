@@ -19,7 +19,7 @@ class MassDict {
 	constructor(opts) {
 		this.type = MassDict.type
 		this.dom = {
-			holder: opts.holder.style('padding', '20px'),
+			holder: opts.holder.style('padding', '20px').attr('data-testid', 'sjpp-dictionary-tree'),
 			header: opts.header
 		}
 	}
