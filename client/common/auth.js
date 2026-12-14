@@ -307,3 +307,25 @@ function decodeJwtPayload(token) {
 function convertAtoBresult(c) {
 	return '%' + ('00' + c.charCodeAt(0).toString(16)).slice(-2)
 }
+
+/*
+	Asks for the login of a dataset that a response named, when the request itself did not name the
+	dataset, such as for a saved session that was requested by its path.
+
+	dslabel: the dataset to log in to
+	route: the route key of the dataset credential, such as 'termdb'
+
+	Returns the saved session token of the dataset for the route, if there is one after this.
+*/
+export async function mayLoginToDataset(dslabel, route) {
+	const a = getRequiredAuth(dslabel, route)
+	if (a?.type == 'basic') {
+		// setDomRefs: so that the form resolves instead of reloading the page
+		await authUi(dslabel, a, { setDomRefs: () => {} })
+	} else if (a?.type == 'jwt' && getDatasetAccessToken) {
+		// share one in-flight login across concurrent requests
+		a.login ||= loginWithEmbedderToken(a).finally(() => delete a.login)
+		await a.login
+	}
+	return getSavedToken(dslabel, route)
+}
