@@ -89,6 +89,7 @@ export const routeFiles = [
 	import('./routes/termdb.dmrBatch.ts'),
 	import('./routes/termdb.geneBodyMeth.ts'),
 	import('./routes/termdb.facet.ts'),
+	import('./routes/termdb.file.ts'),
 	import('./routes/termdb.filterTermValues.ts'),
 	import('./routes/termdb.isoformAvailability.ts'),
 	import('./routes/termdb.geneRanking.ts'),

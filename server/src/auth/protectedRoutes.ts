@@ -14,6 +14,9 @@ import { getAuthApiByApp, authApi, type ProtectedRouteMiddlewares } from '../aut
 	  based on the termdb credential, so that dataset code may require a minimum sample size
 	  for a logged-out request
 
+	tpFile: for the route that sends a file of a dataset as it is, gives the request the login check of a
+	  dataset, which the route requires for the dataset of the file before it reads the file
+
 	Each middleware delegates to the authApi that was set up for the request's express app,
 	and has a protectedRoute property with its name, which is emitted by augen.getProtectedRoutes().
 	see getProtectedRouteMiddlewares() in ./AuthMiddleWare.ts for the implementation.
@@ -24,7 +27,8 @@ import { getAuthApiByApp, authApi, type ProtectedRouteMiddlewares } from '../aut
 export const protectedRoutes = Object.freeze({
 	termdb: protectedRoute('termdb'),
 	samples: protectedRoute('samples'),
-	minSampleSize: protectedRoute('minSampleSize')
+	minSampleSize: protectedRoute('minSampleSize'),
+	tpFile: protectedRoute('tpFile')
 })
 
 // returns a middleware that delegates to the authApi of the request's express app,

@@ -1,0 +1,327 @@
+import fs from 'fs'
+import path from 'path'
+import type { TpFileRequest, TpFileContent, TpFileKind } from '#types'
+import serverconfig from '../serverconfig.js'
+import { readTpFile, illegalpath } from '../utils.js'
+import { imageSize, type ImageSize } from '../utils/imageSize.ts'
+import { toListEntry } from './pathList.ts'
+import { getDsDeclaration, getDeclaringDatasets, type TpFileDataset } from './registry.ts'
+
+/*
+A request of the termdb/file route, see routes/termdb.file.ts: from the request to the content of one file
+under serverconfig.tpmasterdir.
+
+- validTpFileRequest() returns the request with only its own keys
+- resolveTpFileRequest() gives the path of the file, and the dataset of the request when it names one
+- checkTpFileRequest() is the one set of checks for every resolved request, and reads the file. No other
+  function of the route reads a file.
+
+A request is one of
+- by name { genome, dslabel, kind, name }: a file that the dataset declares in an entry with that name
+- by path with a dataset { genome, dslabel, file }: a file that the dataset declares, or that is in a folder
+  that it declares, for this route
+- by path alone { file }: a file that no dataset declares, which is sent without a login when the path list
+  has it; or a saved session in a session folder of a dataset, where the session names its dataset
+
+The dataset that a request names, or that a session names, is a claim: the registry, see registry.ts, must
+show that this dataset declares the path, before the login of the dataset is asked for and the file is sent.
+*/
+
+/** The login of a dataset for one request, as given by the tpFile middleware, see auth/tpFile.ts */
+export type TpFileLogin = {
+	/** true when the request has a valid session for each credential that the dataset requires for this
+	 * route; otherwise the HTTP status and the message of the response */
+	require(dataset: TpFileDataset): true | { status: number; error: string }
+	/** true when the dataset has a credential for this route that requires a login, for any embedder */
+	has(dataset: TpFileDataset): boolean
+}
+
+/** What is thrown for a request that is not answered with content: the HTTP status and the message */
+export type TpFileFailure = { status: number; error: string; dslabel?: string }
+
+export type ResolvedTpFile = {
+	/** relative to tpmasterdir */
+	file: string
+	/** the dataset that the request names */
+	dataset?: TpFileDataset
+	/** of a request by name: the kind that the request names */
+	kind?: string
+}
+
+const fail = (status: number, error: string): TpFileFailure => ({ status, error })
+// one message for every file that the route does not send, so that it does not tell why
+const notAvailable = () => fail(404, 'file is not available')
+// the same as for a file that does not exist
+const cannotRead = () => fail(404, 'cannot read file')
+
+const requestKeys = ['genome', 'dslabel', 'kind', 'name', 'file']
+
+/** returns the request with only its own keys, as strings; throws a string for an invalid request */
+export function validTpFileRequest(input: any): TpFileRequest {
+	if (!input || typeof input != 'object') throw 'invalid request'
+	const given = (key: string) => input[key] !== undefined
+	for (const key of requestKeys) {
+		if (given(key) && (typeof input[key] != 'string' || !input[key])) throw `${key} must be a non-empty string`
+	}
+	if (given('genome') != given('dslabel')) throw 'genome and dslabel are used together'
+	if (given('file')) {
+		for (const key of ['kind', 'name']) {
+			if (given(key)) throw `${key} is not used with file`
+		}
+		return given('dslabel') ? { genome: input.genome, dslabel: input.dslabel, file: input.file } : { file: input.file }
+	}
+	for (const key of ['genome', 'dslabel', 'kind', 'name']) {
+		if (!given(key)) throw `${key} must be a non-empty string`
+	}
+	return { genome: input.genome, dslabel: input.dslabel, kind: input.kind, name: input.name }
+}
+
+// the loaded dataset of a genome, by the names of a request or of a session
+function getDataset(genomes: any, genome: unknown, dslabel: unknown): TpFileDataset | undefined {
+	if (typeof genome != 'string' || typeof dslabel != 'string') return
+	if (!genomes || !Object.hasOwn(genomes, genome)) return
+	const datasets = genomes[genome]?.datasets
+	if (!datasets || !Object.hasOwn(datasets, dslabel)) return
+	const ds = datasets[dslabel]
+	if (!ds || typeof ds != 'object') return
+	return { genome, dslabel, ds }
+}
+
+/**
+ From a request to the path of its file, and its dataset when the request names one.
+
+ q: as returned by validTpFileRequest()
+ genomes: the genomes of the server, with their datasets
+
+ By name, the path is the value of the entry of the dataset with that kind and name, as found when the dataset
+ was loaded, see trackDsFileKeys() in dsFileKeys.ts. The request value is not part of the path.
+ Throws a TpFileFailure for a dataset that is not loaded, or a name that is not one entry.
+*/
+export function resolveTpFileRequest(q: TpFileRequest, genomes: any): ResolvedTpFile {
+	if (!('dslabel' in q)) return { file: q.file }
+	const dataset = getDataset(genomes, q.genome, q.dslabel)
+	if (!dataset) throw notAvailable()
+	if ('file' in q) return { file: q.file, dataset }
+	const files = new Set<string>()
+	for (const e of (dataset.ds as any).__fileKeys?.entries || []) {
+		if (e.access != 'download' || e.isDir || e.kind !== q.kind || e.name !== q.name) continue
+		const file = toListEntry(e.value, false, serverconfig.tpmasterdir)
+		if (file) files.add(file)
+	}
+	// no entry, or two entries with the same name and different files
+	if (files.size != 1) throw notAvailable()
+	return { file: [...files][0], dataset, kind: q.kind }
+}
+
+// how a file of each kind is sent
+const formats: { [kind in TpFileKind]: 'json' | 'text' | 'image' } = {
+	matrixPlot: 'json',
+	numericDictTermClusterPlot: 'json',
+	massSession: 'json',
+	image: 'image',
+	json: 'json',
+	text: 'text'
+}
+
+const imageExtensions = new Set(['.png', '.jpg', '.jpeg', '.gif', '.svg'])
+
+// the kind of a file that no dataset declares, from the extension of its name
+function kindByExtension(file: string): TpFileKind {
+	const ext = path.posix.extname(file).toLowerCase()
+	return ext == '.json' ? 'json' : imageExtensions.has(ext) ? 'image' : 'text'
+}
+
+// the status of an error that readTpFile() throws as a string
+const readErrorStatus: { [error: string]: number } = {
+	'illegal file path': 400,
+	'file is too large': 413,
+	'file access denied': 403,
+	'file is not under tpmasterdir': 400,
+	// a missing file, or one that is not a regular file
+	'cannot read file': 404
+}
+
+// reads through readTpFile(), with all of its checks
+async function read(file: string, encoding: 'utf8' | null): Promise<string | Buffer> {
+	try {
+		return await readTpFile(file, { encoding, checkWhiteList: true, checkBlackList: true })
+	} catch (e: any) {
+		const error = typeof e == 'string' ? e : 'cannot read file'
+		throw fail(readErrorStatus[error] || 500, error)
+	}
+}
+
+// a text file may start with a byte order mark, which is not part of its JSON
+const withoutByteOrderMark = (text: string) => (text.charCodeAt(0) == 0xfeff ? text.slice(1) : text)
+
+/*
+	The dataset that a saved session names, for a session file that is requested by its path alone: the
+	genome and dataset of its vocab{}. A session without them, such as one with its own terms, is in no
+	dataset, and is not sent from the session folder of a dataset.
+*/
+function getSessionDataset(text: string, genomes: any): TpFileDataset {
+	let vocab: any
+	try {
+		vocab = JSON.parse(withoutByteOrderMark(text))?.vocab
+	} catch (_) {
+		throw notAvailable()
+	}
+	const dataset = vocab && typeof vocab == 'object' ? getDataset(genomes, vocab.genome, vocab.dslabel) : undefined
+	if (!dataset) throw notAvailable()
+	return dataset
+}
+
+/** the path of a file as it is on disk, relative to the data directory, with links resolved */
+async function getPathOnDisk(file: string): Promise<string> {
+	try {
+		const tp = await fs.promises.realpath(serverconfig.tpmasterdir)
+		const resolved = await fs.promises.realpath(path.resolve(tp, file))
+		return path.relative(tp, resolved).split(path.sep).join('/')
+	} catch (_) {
+		throw cannotRead()
+	}
+}
+
+// true when a file of the dataset is sent only with the login of the dataset
+function needsLogin(dataset: TpFileDataset, file: string, login: TpFileLogin): boolean {
+	return login.has(dataset) && getDsDeclaration(dataset.ds, file)?.skipLogin !== true
+}
+
+/*
+	The path of the file as it is on disk differs from the requested path for a link, or for another spelling
+	of a name that the file system takes as the same. The checks before this one were for the requested path,
+	so the registry is asked again for the path on disk:
+	- when the dataset of the request declares it, it must declare it in the same way as the requested path
+	- when another dataset declares it, the file is not sent for a request without a dataset, or when that
+	  dataset sends it only with its login
+	A path on disk that no dataset declares is sent. The response is the one for a file that does not exist.
+*/
+async function checkPathOnDisk(
+	file: string,
+	dataset: TpFileDataset | undefined,
+	declaration: { kind?: string; skipLogin?: true } | undefined,
+	login: TpFileLogin
+) {
+	const onDisk = await getPathOnDisk(file)
+	if (onDisk == file) return
+	for (const d of getDeclaringDatasets(onDisk)) {
+		if (dataset && d.ds === dataset.ds) {
+			const other = getDsDeclaration(d.ds, onDisk)
+			if (!other?.kind || other.kind !== declaration?.kind || other.skipLogin !== declaration?.skipLogin) {
+				throw cannotRead()
+			}
+		} else if (!dataset || needsLogin(d, onDisk, login)) throw cannotRead()
+	}
+}
+
+// the media type of an image, from the format that its content has
+const imageTypes = { png: 'image/png', jpg: 'image/jpeg', gif: 'image/gif', svg: 'image/svg+xml' }
+
+// the response for the content of a file, in the format of its kind
+function toContent(kind: TpFileKind, data: string | Buffer): TpFileContent {
+	const format = formats[kind]
+	if (format == 'json') {
+		try {
+			return { kind, format, json: JSON.parse(withoutByteOrderMark(data as string)) }
+		} catch (_) {
+			throw fail(500, 'file is not valid JSON')
+		}
+	}
+	if (format == 'text') return { kind, format, text: data as string }
+	let size: ImageSize
+	try {
+		size = imageSize(data as Buffer)
+	} catch (_) {
+		throw fail(500, 'file is not a supported image')
+	}
+	// a size that is not a positive number, such as from a width that is too long to be a number
+	if (!(Number.isFinite(size.width) && Number.isFinite(size.height) && size.width > 0 && size.height > 0)) {
+		throw fail(500, 'file is not a supported image')
+	}
+	const src = `data:${imageTypes[size.type]};base64,${(data as Buffer).toString('base64')}`
+	return { kind, format, src, width: size.width, height: size.height }
+}
+
+/**
+ The checks of every request of the route, and the read of its file.
+
+ resolved: as returned by resolveTpFileRequest()
+ genomes: the genomes of the server, with their datasets
+ login: of this request, from the tpFile middleware; without it no file is read
+
+ In this order:
+ 1. the path rules and the path list of illegalpath(), for every request, also for one by name
+ 2. the registry, see registry.ts:
+    - a request with a dataset: the dataset must declare the path for this route; by name, as the kind of
+      the request
+    - a request without a dataset, for a path that no dataset declares: the file is sent without a login
+    - a request without a dataset, for a path in a session folder of a dataset: the file is read, and the
+      dataset that the session names is taken as the dataset of the request, which must declare the path
+      as a session folder like any other dataset of a request
+    - a request without a dataset for any other path that a dataset declares is not answered
+    A path that the dataset of the request sends only with its login, and that another dataset declares and
+    sends without one, or the reverse, is not sent.
+ 3. the login of the dataset, unless the dataset declares the path as sent without it
+ 4. the path as it is on disk, see checkPathOnDisk()
+ 5. the read with readTpFile(), which has its own checks of the path, of the path on disk and of the size
+
+ Returns the content in the format of its kind. Throws a TpFileFailure.
+*/
+export async function checkTpFileRequest(
+	resolved: ResolvedTpFile,
+	genomes: any,
+	login: TpFileLogin | undefined
+): Promise<TpFileContent> {
+	if (typeof login?.require != 'function' || typeof login?.has != 'function') throw fail(500, 'cannot read file')
+	const { file } = resolved
+	let { dataset } = resolved
+
+	if (illegalpath(file, true, true)) throw fail(400, 'illegal file path')
+
+	let kind: string | undefined
+	let declaration: { kind?: string; skipLogin?: true } | undefined
+	// the content of a session file that was read to know its dataset
+	let sessionText: string | undefined
+	if (!dataset) {
+		const declaring = getDeclaringDatasets(file)
+		if (!declaring.length) kind = kindByExtension(file)
+		else {
+			if (!declaring.some(d => getDsDeclaration(d.ds, file)?.kind == 'massSession')) throw notAvailable()
+			sessionText = (await read(file, 'utf8')) as string
+			dataset = getSessionDataset(sessionText, genomes)
+		}
+	}
+
+	if (dataset) {
+		declaration = getDsDeclaration(dataset.ds, file)
+		kind = declaration?.kind
+		if (!kind || (resolved.kind && kind != resolved.kind)) throw notAvailable()
+		if (sessionText !== undefined && kind != 'massSession') throw notAvailable()
+		const withLogin = needsLogin(dataset, file, login)
+		for (const other of getDeclaringDatasets(file)) {
+			if (other.ds !== dataset.ds && needsLogin(other, file, login) != withLogin) throw notAvailable()
+		}
+		if (declaration?.skipLogin !== true) {
+			const result = login.require(dataset)
+			if (result !== true) {
+				throw result.status == 401 ? { ...result, dslabel: dataset.dslabel } : fail(result.status, result.error)
+			}
+		}
+	}
+	if (!kind || !Object.hasOwn(formats, kind)) throw notAvailable()
+
+	await checkPathOnDisk(file, dataset, declaration, login)
+
+	const data = sessionText ?? (await read(file, formats[kind as TpFileKind] == 'image' ? null : 'utf8'))
+	return toContent(kind as TpFileKind, data)
+}
+
+/** the HTTP status and the body of the response for what a function of this file threw */
+export function toTpFileError(e: any): { status: number; body: { error: string; dslabel?: string } } {
+	const known = Number.isInteger(e?.status) && e.status >= 400 && typeof e?.error == 'string'
+	// only a message that this file made: an unexpected error may have a path
+	if (!known) return { status: 500, body: { error: 'cannot read file' } }
+	const body: { error: string; dslabel?: string } = { error: e.error }
+	if (e.status == 401 && typeof e.dslabel == 'string') body.dslabel = e.dslabel
+	return { status: e.status, body }
+}

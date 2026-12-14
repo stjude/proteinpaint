@@ -2017,7 +2017,7 @@ tape('AuthApi.routeMiddlewares: are frozen and named for the protectedRoutes jso
 	const { authApi } = makeAuthApi()
 	test.deepEqual(
 		Object.keys(authApi.routeMiddlewares),
-		['termdb', 'samples', 'minSampleSize'],
+		['termdb', 'samples', 'minSampleSize', 'tpFile'],
 		'should have the protected route middleware keys'
 	)
 	test.ok(Object.isFrozen(authApi.routeMiddlewares), 'should be frozen')

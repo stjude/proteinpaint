@@ -1,0 +1,45 @@
+/** What a file is. For a file of a dataset, as declared by the dataset key that holds its path, see
+ * server/src/dsFileKeys.ts. For a file that is in no dataset, the kind is only how the file is sent, from the
+ * extension of its name: 'json', 'image' or 'text'. */
+export type TpFileKind = 'matrixPlot' | 'numericDictTermClusterPlot' | 'massSession' | 'image' | 'json' | 'text'
+
+/** A file that a dataset declares, requested by the name of its entry in the dataset */
+export type TpFileByName = {
+	genome: string
+	dslabel: string
+	kind: TpFileKind
+	name: string
+}
+
+/** A file that a dataset declares, requested by its path relative to the data directory of the server.
+ * The dataset must declare the path, or a folder above it, for this route. */
+export type TpFileByDsPath = {
+	genome: string
+	dslabel: string
+	file: string
+}
+
+/** A file requested by its path alone, relative to the data directory of the server: either a file that no
+ * dataset declares, in a folder that the server config lists; or a saved session in a session folder of the
+ * dataset that the session names, such as from a link. */
+export type TpFileByPath = {
+	file: string
+}
+
+export type TpFileRequest = TpFileByName | TpFileByDsPath | TpFileByPath
+
+/** The content of the file, in the format of its kind */
+export type TpFileContent = { kind: TpFileKind } & (
+	| { format: 'json'; json: unknown }
+	| { format: 'text'; text: string }
+	| { format: 'image'; src: string; width: number; height: number }
+)
+
+/** Sent with an HTTP error status */
+export type TpFileError = {
+	error: string
+	/** with status 401: the dataset to log in to */
+	dslabel?: string
+}
+
+export type TpFileResponse = TpFileContent | TpFileError
