@@ -119,6 +119,11 @@
 		"queries.NIdata.references.*.laterality.file": {
 			"access": "init"
 		},
+		"queries.NIdata.references.*.projections": {
+			"access": "route",
+			"pathCheck": "none",
+			"dir": true
+		},
 		"queries.NIdata.references.*.referenceFile": {
 			"access": "route",
 			"pathCheck": "none"

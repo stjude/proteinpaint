@@ -192,6 +192,8 @@ export const dsFileKeys: { [keyPath: string]: DsFileKey } = {
 	// brainImaging/brainImaging.ts, brainImaging/brainImagingSamples.ts; samples is a folder
 	'queries.NIdata.references.*.referenceFile': { access: 'route', pathCheck: 'none' },
 	'queries.NIdata.references.*.samples': { access: 'route', pathCheck: 'none', dir: true },
+	// brainImaging/brainImaging.ts, and checked at init in mds3.init.js; a folder
+	'queries.NIdata.references.*.projections': { access: 'route', pathCheck: 'none', dir: true },
 	// read at init: mds3.init.js
 	'queries.NIdata.references.*.laterality.file': { access: 'init' },
 	// read at init: routes/termdb.swimmer.ts
