@@ -656,6 +656,9 @@ tape('addDsTrackFiles() adds the track files that a dataset declares in a file',
 				{ type: 'bedj', name: 'bed 1', file: '/tp/t/x/bed1.gz' },
 				{ type: 'bigwig', name: 'by url', url: 'https://a.org/x.bw' },
 				{ type: 'junction', tracks: [{ file: 't/x/j.gz' }] },
+				{ type: 'junction', tracks: [{ rnapegfile: 't/x/rnapeg.gz' }] },
+				{ type: 'mdsjunction', file2: 't/x/j2.gz' },
+				{ type: 'hicstraw', file: 't/x/a.hic', bedfile: 't/x/hic.bed.gz' },
 				{ type: 'bigwig', name: 'bad', file: '../outside.bw' }
 			]
 		}
@@ -663,8 +666,12 @@ tape('addDsTrackFiles() adds the track files that a dataset declares in a file',
 	try {
 		test.deepEqual(
 			addDsTrackFiles(ds, facets, '/tp').sort(),
-			['t/x/bed1.gz', 't/x/bw1.bw', 't/x/j.gz'],
+			['t/x/a.hic', 't/x/bed1.gz', 't/x/bw1.bw', 't/x/hic.bed.gz', 't/x/j.gz', 't/x/j2.gz', 't/x/rnapeg.gz'],
 			'should take the file of each track, and skip a url and a path outside of tpmasterdir'
+		)
+		test.ok(
+			isGeneratedPath('t/x/j2.gz') && isGeneratedPath('t/x/rnapeg.gz') && isGeneratedPath('t/x/hic.bed.gz'),
+			'should add the files under the other keys of a track that hold a path'
 		)
 		test.ok(isGeneratedPath('t/x/bw1.bw') && isGeneratedPath('t/x/j.gz'), 'should add the files to the list')
 		test.notOk(isGeneratedPath('t/x/other.bw'), 'should not add the folder of a track file')

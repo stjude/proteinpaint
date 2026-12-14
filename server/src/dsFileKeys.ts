@@ -600,14 +600,19 @@ Adds to the generated path list the files of the tracks that a dataset declares 
 names, such as queries.trackLst.jsonFile, which is read at init. The client requests these tracks by path.
 
 ds: the dataset object, as given to trackDsFileKeys()
-tracks: track objects, or any value that holds them; every string under a key named "file" is taken as a path
+tracks: track objects, or any value that holds them; every string under a key of trackFileKeys is taken as a path
 */
+// the keys of a track object that hold a file path, which the client sends to a track route: file of most track
+// types, file2 of a junction track of the mds format, rnapegfile of a member of a junction track, and bedfile
+// of a hic track
+const trackFileKeys = new Set<unknown>(['file', 'file2', 'rnapegfile', 'bedfile'])
+
 export function addDsTrackFiles(ds: any, tracks: unknown, tpmasterdir?: string) {
 	const entries = new Set<string>()
 	const visit = (v: any, depth: number) => {
 		if (!v || typeof v != 'object' || depth > 6) return
 		for (const [key, value] of Array.isArray(v) ? v.entries() : Object.entries(v)) {
-			if (key === 'file' && typeof value == 'string') {
+			if (trackFileKeys.has(key) && typeof value == 'string') {
 				const entry = toListEntry(value, false, tpmasterdir)
 				if (entry) entries.add(entry)
 			} else visit(value, depth + 1)
