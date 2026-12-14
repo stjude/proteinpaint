@@ -1,3 +1,5 @@
+import fs from 'fs'
+import path from 'path'
 import { toListEntry, getGeneratedPaths, getGeneratedPathsVersion, getListSource } from './pathList.ts'
 import type { DsFileKeysResult } from '../dsFileKeys.ts'
 
@@ -16,7 +18,9 @@ sends the files of the keys with access "download", whose kind is the kind of th
   setDsListEntries() in initPathList.js
 - a registration is kept by dataset object, and is not removed when the init of the dataset fails: its paths
   are then still declared, and not sent, since a request cannot name a dataset that is not loaded
-- a path is compared as it is written, on whole path segments
+- a path is compared as it is written, on whole path segments. A declared path that is at another place on
+  disk, such as under a folder that is a link, is also declared by its path on disk, in the same way: see
+  getPathOnDisk(). That is as the disk is when the dataset is registered, or when it adds a path.
 
 This module does not read a file and does not know a login: see checkTpFileRequest() in fileRequest.ts for
 the checks of a request.
@@ -38,9 +42,12 @@ type Declared = {
 	kind?: string
 	/** of a key with access "download": true when the dataset declares the path as sent without its login */
 	skipLogin?: true
+	/** true for the path on disk of a declared path, see getPathOnDisk() */
+	onDisk?: true
 }
 
 type Registration = TpFileDataset & {
+	tpmasterdir?: string
 	declared: Declared[]
 	/** declared[] with the paths that the dataset added to the generated path list, for that version of the list */
 	all?: { version: number; declared: Declared[] }
@@ -52,6 +59,57 @@ const registrations = new Map<object, Registration>()
 /** Removes all registrations, such as before the genomes and datasets are loaded, or in a test */
 export function clearTpFileRegistry() {
 	registrations.clear()
+	pathsOnDisk.clear()
+}
+
+// tpmasterdir and a path under it => the path on disk, or undefined when it is the same or is not known
+const pathsOnDisk = new Map<string, string | undefined>()
+
+/*
+	The path of a declared path as it is on disk, relative to tpmasterdir, when that differs from the path as
+	written: a link, or a folder above it that is a link, or another spelling that the file system takes as
+	the same name. For a path that does not exist, the part of it that exists is resolved.
+	Returns undefined when the path on disk is the same, is outside of tpmasterdir, or cannot be read.
+*/
+function getPathOnDisk(tpmasterdir: string | undefined, declared: string): string | undefined {
+	if (!tpmasterdir) return
+	const key = `${tpmasterdir}\0${declared}`
+	if (!pathsOnDisk.has(key)) pathsOnDisk.set(key, resolveOnDisk(tpmasterdir, declared))
+	return pathsOnDisk.get(key)
+}
+
+// realpathSync.native(), as the check of a request does: it also gives the letter case that a name has on disk
+function resolveOnDisk(tpmasterdir: string, declared: string): string | undefined {
+	try {
+		const tp = fs.realpathSync.native(tpmasterdir)
+		const segments = declared.split('/')
+		const rest: string[] = []
+		while (segments.length) {
+			let resolved: string
+			try {
+				resolved = fs.realpathSync.native(path.join(tp, ...segments))
+			} catch (_) {
+				// this part does not exist, or cannot be read: resolve what is above it
+				rest.unshift(segments.pop() as string)
+				continue
+			}
+			const onDisk = toListEntry(path.join(resolved, ...rest), false, tp)
+			return onDisk && onDisk != declared ? onDisk : undefined
+		}
+	} catch (_) {
+		// as written only
+	}
+	return
+}
+
+// the declared paths, with the path on disk of each one that is at another place on disk
+function withPathsOnDisk(tpmasterdir: string | undefined, declared: Declared[]): Declared[] {
+	const onDisk: Declared[] = []
+	for (const d of declared) {
+		const path = getPathOnDisk(tpmasterdir, d.path)
+		if (path) onDisk.push({ ...d, path, onDisk: true })
+	}
+	return onDisk.length ? [...declared, ...onDisk] : declared
 }
 
 /**
@@ -74,8 +132,15 @@ export function setDsTpFiles(
 	opts: { tpmasterdir?: string; chrs?: string[] } = {}
 ) {
 	const declared: Declared[] = []
+	let tpOnDisk: string | undefined
+	try {
+		if (opts.tpmasterdir) tpOnDisk = fs.realpathSync.native(opts.tpmasterdir)
+	} catch (_) {
+		// as written only
+	}
 	const add = (value: unknown, isDir: boolean, kind?: string, skipLogin?: boolean) => {
-		const entry = toListEntry(value, isDir, opts.tpmasterdir)
+		// an absolute path may be written with tpmasterdir as it is on disk
+		const entry = toListEntry(value, isDir, opts.tpmasterdir) || toListEntry(value, isDir, tpOnDisk)
 		if (!entry) return
 		const d: Declared = { path: entry.replace(/\/$/, ''), isDir, kind }
 		if (kind && skipLogin === true) d.skipLogin = true
@@ -87,7 +152,9 @@ export function setDsTpFiles(
 		const kind = e.access == 'download' && typeof e.kind == 'string' && e.kind ? e.kind : undefined
 		for (const v of values) add(v, !!e.isDir, kind, e.skipLogin)
 	}
-	registrations.set(ds, { genome: String(ds.genomename), dslabel: String(ds.label), ds, declared })
+	const r: Registration = { genome: String(ds.genomename), dslabel: String(ds.label), ds, declared }
+	r.tpmasterdir = opts.tpmasterdir
+	registrations.set(ds, r)
 
 	const dirs = ds.cohort?.massSessionDirs
 	if (dirs === undefined) return
@@ -126,7 +193,7 @@ function withAddedPaths(r: Registration): Declared[] {
 		const path = entry.replace(/\/$/, '')
 		if (!paths.has(path)) added.push({ path, isDir: entry.endsWith('/') })
 	}
-	return added.length ? [...r.declared, ...added] : r.declared
+	return withPathsOnDisk(r.tpmasterdir, added.length ? [...r.declared, ...added] : r.declared)
 }
 
 /**
@@ -161,12 +228,16 @@ export function getDsDeclaration(ds: object, file: string): { kind?: string; ski
  Which registered datasets declare a path: the path itself, or a path above it, under any key.
 
  file: a path relative to tpmasterdir
+ asWritten: true to leave out a dataset that declares the path only by the path on disk of another path,
+   such as a dataset whose file is a link to this one
 */
-export function getDeclaringDatasets(file: string): TpFileDataset[] {
+export function getDeclaringDatasets(file: string, asWritten = false): TpFileDataset[] {
 	if (typeof file != 'string' || !file) return []
 	const datasets: TpFileDataset[] = []
 	for (const r of registrations.values()) {
-		if (allDeclared(r).some(d => covers(d, file))) datasets.push({ genome: r.genome, dslabel: r.dslabel, ds: r.ds })
+		if (allDeclared(r).some(d => covers(d, file) && !(asWritten && d.onDisk))) {
+			datasets.push({ genome: r.genome, dslabel: r.dslabel, ds: r.ds })
+		}
 	}
 	return datasets
 }
@@ -174,6 +245,7 @@ export function getDeclaringDatasets(file: string): TpFileDataset[] {
 /**
  The paths that a dataset declares with a kind, so that the route sends them for that dataset, and that
  another dataset declares as well, under any key: the same path, a path under it, or a path above it.
+ Paths as written only: a file of a dataset that is a link to a file of another one is not a path of both.
 
  The path of an item is the lower one of the two declared paths, where both declarations apply.
 
@@ -181,7 +253,7 @@ export function getDeclaringDatasets(file: string): TpFileDataset[] {
 */
 export function getSharedTpFiles(): { path: string; dataset: TpFileDataset; other: TpFileDataset }[] {
 	const shared: { path: string; dataset: TpFileDataset; other: TpFileDataset }[] = []
-	const all = [...registrations.values()].map(r => ({ r, declared: allDeclared(r) }))
+	const all = [...registrations.values()].map(r => ({ r, declared: allDeclared(r).filter(d => !d.onDisk) }))
 	for (const a of all) {
 		const sent = [...new Set(a.declared.filter(d => d.kind).map(d => d.path))]
 		for (const b of all) {

@@ -100,7 +100,7 @@ type Ctx = {
 	creds{}: dsCredentials as the Auth class takes them; without it, the open-access middleware
 	whiteListPaths[]: the hand-written entries of the path list
 */
-function setup(opts: { datasets?: any; files?: any; creds?: any; whiteListPaths?: string[] } = {}): Ctx {
+function setup(opts: { datasets?: any; files?: any; links?: any; creds?: any; whiteListPaths?: string[] } = {}): Ctx {
 	const tp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'termdbFileSpec-')))
 	const write = (file: string, content: string | Buffer) => {
 		fs.mkdirSync(path.dirname(path.join(tp, file)), { recursive: true })
@@ -111,6 +111,8 @@ function setup(opts: { datasets?: any; files?: any; creds?: any; whiteListPaths?
 		fs.symlinkSync(target, path.join(tp, file))
 	}
 	for (const [file, content] of Object.entries<any>(opts.files || {})) write(file, content)
+	// path => target, made before the datasets are registered
+	for (const [file, target] of Object.entries<any>(opts.links || {})) link(file, target)
 	serverconfig.tpmasterdir = tp
 	serverconfig.whiteListPaths = opts.whiteListPaths || []
 	delete serverconfig.maxTpFileBytes
@@ -1197,8 +1199,10 @@ tape('the path on disk is checked when it differs from the requested path', asyn
 		ctx.link('free/toLogin.json', '../login/sessions/s.json')
 		ctx.link('free/toDb.txt', '../open/db')
 		ctx.link('free/toFree.json', 'x.json')
-		ctx.link('free/toUndeclared.json', '../undeclared/x.json')
-		for (const name of ['toOpen.json', 'toLogin.json', 'toDb.txt'])
+		ctx.write('undeclared/y.json', '{}')
+		ctx.link('free/toUndeclared.json', '../undeclared/y.json')
+		ctx.link('free/toNamedTarget.json', '../undeclared/x.json')
+		for (const name of ['toOpen.json', 'toLogin.json', 'toDb.txt', 'toNamedTarget.json'])
 			test.equal(
 				await answer(ctx, { file: `free/${name}` }),
 				cannotRead,
@@ -1263,6 +1267,59 @@ tape('the path on disk is checked when it differs from the requested path', asyn
 			)
 			test.equal(await answer(ctx, { file: 'free/X.JSON' }), '200 json', 'should send a free file in another case')
 		}
+	} finally {
+		ctx.done()
+	}
+	test.end()
+})
+
+tape('a path that a dataset declares is also declared by its path on disk', async test => {
+	// the data folder of the dataset with a credential is a link to a folder under a hand-written entry
+	const ctx = setup({
+		datasets: { Open: makeDs('open'), Login: makeDs('login') },
+		creds: { Login: { termdb: { '*': cred('termdb') } } },
+		whiteListPaths: ['storage/'],
+		files: {
+			...dsFiles('open', 'Open'),
+			'storage/login/sessions/s.json': session('Login'),
+			'storage/login/m.json': '{"m":1}',
+			'storage/login/db': 'db',
+			'storage/other/x.json': '{}'
+		},
+		links: { login: 'storage/login' }
+	})
+	try {
+		const cookies = login(ctx, 'Login', 'termdb')
+		test.equal(await answer(ctx, byName('Login'), { cookies }), '200 matrixPlot', 'should send a file by name')
+		test.equal(
+			await answer(ctx, { file: 'login/sessions/s.json' }, { cookies }),
+			'200 massSession',
+			'should send a session by its path as written'
+		)
+		for (const file of ['storage/login/m.json', 'storage/login/db']) {
+			test.equal(
+				await answer(ctx, { file }),
+				notAvailable,
+				`should not send ${file} without a dataset, under a hand-written entry`
+			)
+		}
+		test.equal(
+			(await call(ctx, { file: 'storage/login/sessions/s.json' })).statusCode,
+			401,
+			'should require the login for a session by its path on disk'
+		)
+		test.equal(
+			await answer(ctx, { file: 'storage/login/sessions/s.json' }, { cookies }),
+			'200 massSession',
+			'should send it with the login'
+		)
+		test.equal(
+			await answer(ctx, byDsPath('Open', 'storage/login/m.json')),
+			notAvailable,
+			'should not for another dataset'
+		)
+		test.equal(await answer(ctx, { file: 'storage/other/x.json' }), '200 json', 'should send a file next to the folder')
+		test.deepEqual(reportSharedTpFiles(ctx.auth), [], 'should report nothing')
 	} finally {
 		ctx.done()
 	}

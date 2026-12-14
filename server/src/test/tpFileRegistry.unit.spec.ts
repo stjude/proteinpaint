@@ -1,4 +1,7 @@
 import tape from 'tape'
+import fs from 'fs'
+import os from 'os'
+import path from 'path'
 import { walkDsFileKeys, addDsTrackFiles } from '#src/dsFileKeys.ts'
 import { clearGeneratedPaths, setGeneratedPaths, getListSource } from '#src/tpFiles/pathList.ts'
 import {
@@ -344,6 +347,93 @@ tape('cohort.massSessionDirs must be an array of objects with a dir', test => {
 	test.doesNotThrow(() => register('A', { cohort: { massSessionDirs: [] } }), 'should accept an empty array')
 	test.doesNotThrow(() => register('B', { cohort: {} }), 'should accept a dataset without the key')
 	reset()
+	test.end()
+})
+
+tape('a declared path is also declared by its path on disk', test => {
+	const tp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'tpFileRegistrySpec-')))
+	const outside = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'tpFileRegistrySpecOutside-')))
+	try {
+		fs.mkdirSync(path.join(tp, 'real/data/sessions'), { recursive: true })
+		fs.writeFileSync(path.join(tp, 'real/data/db'), '')
+		fs.writeFileSync(path.join(tp, 'real/data/m.json'), '{}')
+		fs.symlinkSync('real/data', path.join(tp, 'a'))
+		fs.symlinkSync(outside, path.join(tp, 'out'))
+		fs.mkdirSync(path.join(tp, 'b'))
+		fs.symlinkSync('../real/data/m.json', path.join(tp, 'b/m.json'))
+		reset()
+		const a = register(
+			'A',
+			{
+				cohort: {
+					db: { file: 'a/db' },
+					matrixplots: { plots: [{ name: 'm', file: 'a/m.json' }] },
+					massSessionDirs: [{ dir: 'a/sessions', skipLogin: true }, { dir: 'a/later' }, { dir: 'out/sessions' }]
+				}
+			},
+			{ tpmasterdir: tp }
+		)
+		const b = register(
+			'B',
+			{ cohort: { matrixplots: { plots: [{ name: 'm', file: 'b/m.json' }] } } },
+			{ tpmasterdir: tp }
+		)
+		test.deepEqual(getDsDeclaration(a, 'real/data/m.json'), { kind: 'matrixPlot' }, 'should give the kind of a file')
+		test.deepEqual(
+			getDsDeclaration(a, 'real/data/sessions/x.json'),
+			{ kind: 'massSession', skipLogin: true },
+			'should give the kind and the flag of a folder'
+		)
+		test.deepEqual(getDsDeclaration(a, 'real/data/db'), { kind: undefined }, 'should give no kind for another key')
+		test.deepEqual(
+			getDsDeclaration(a, 'real/data/later/x.json'),
+			{ kind: 'massSession' },
+			'should resolve the part that exists of a path that does not exist'
+		)
+		test.equal(getDsDeclaration(a, 'real/data/other.json'), undefined, 'should not declare a file next to them')
+		test.deepEqual(getDsDeclaration(a, 'a/m.json'), { kind: 'matrixPlot' }, 'should keep the path as written')
+		test.deepEqual(labels('real/data/m.json'), ['A', 'B'], 'should list each dataset with a path to the file')
+		test.deepEqual(
+			getDeclaringDatasets('real/data/m.json', true).map(d => d.dslabel),
+			[],
+			'should list none of them by paths as written'
+		)
+		test.deepEqual(
+			getDeclaringDatasets('b/m.json', true).map(d => d.ds),
+			[b],
+			'should list a path as written'
+		)
+		test.deepEqual(getSharedTpFiles(), [], 'should not take them as a path of both datasets')
+		test.deepEqual(labels('sessions/x.json'), [], 'should not declare a path on disk outside of the data directory')
+
+		// the data directory is a link, and a dataset writes an absolute path with its path on disk
+		const tpLink = path.join(outside, 'tp')
+		fs.symlinkSync(tp, tpLink)
+		reset()
+		const c = register('C', { cohort: { db: { file: path.join(tp, 'real/data/db') } } }, { tpmasterdir: tpLink })
+		test.deepEqual(getDsDeclaration(c, 'real/data/db'), { kind: undefined }, 'should declare an absolute path on disk')
+
+		// a file system that takes another letter case as the same name
+		if (fs.existsSync(path.join(tp, 'REAL'))) {
+			reset()
+			const d = register(
+				'D',
+				{
+					cohort: { massSessionDirs: [{ dir: 'real/data/sessions', skipLogin: true }, { dir: 'real/data/SESSIONS' }] }
+				},
+				{ tpmasterdir: tp }
+			)
+			test.deepEqual(
+				getDsDeclaration(d, 'real/data/sessions/x.json'),
+				{ kind: 'massSession' },
+				'should keep the login of a folder that is declared twice, in another letter case'
+			)
+		}
+	} finally {
+		reset()
+		fs.rmSync(tp, { recursive: true, force: true })
+		fs.rmSync(outside, { recursive: true, force: true })
+	}
 	test.end()
 })
 

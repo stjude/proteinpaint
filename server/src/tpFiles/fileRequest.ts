@@ -306,7 +306,7 @@ export async function checkTpFileRequest(
 		if (!kind || (resolved.kind && kind != resolved.kind)) throw notAvailable()
 		if (session && kind != 'massSession') throw notAvailable()
 		const withLogin = needsLogin(dataset, file, login)
-		for (const other of getDeclaringDatasets(file)) {
+		for (const other of getDeclaringDatasets(file, true)) {
 			if (other.ds !== dataset.ds && needsLogin(other, file, login) != withLogin) throw notAvailable()
 		}
 		if (declaration?.skipLogin === true) {
