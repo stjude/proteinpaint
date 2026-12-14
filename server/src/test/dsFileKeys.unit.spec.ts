@@ -646,6 +646,27 @@ tape('the generated path list is kept by source', function (test) {
 	test.end()
 })
 
+tape('the other file keys of a genome track give a list entry', function (test) {
+	const genome = {
+		label: 'gx',
+		tracks: [
+			{ type: 'bedj', file: 'anno/refGene.gx.gz' },
+			{ type: 'hicstraw', name: 'hic 1', bedfile: 'gx/hic/overlay.gz' },
+			{ type: 'mdsjunction', file2: 'gx/junction/j2.gz' },
+			{ type: 'junction', tracks: [{ file: 'gx/junction/a.gz' }, { rnapegfile: 'gx/junction/b.rnapeg.gz' }] },
+			{ type: 'bigwig', url: 'https://a.org/x.bw' }
+		]
+	}
+	const result = walkGenomeFileKeys(genome)
+	test.deepEqual(result.unclassified, [], 'should not report a file key of a track as unclassified')
+	test.deepEqual(
+		getListEntries(result, { tpmasterdir: '/tp' }).sort(),
+		['anno/refGene.gx.gz', 'gx/hic/overlay.gz', 'gx/junction/a.gz', 'gx/junction/b.rnapeg.gz', 'gx/junction/j2.gz'],
+		'should make an entry for each file of a track, also under bedfile, file2 and a member of a junction track'
+	)
+	test.end()
+})
+
 tape('addDsTrackFiles() adds the track files that a dataset declares in a file', function (test) {
 	const ds = { label: 'specTracks' }
 	const facets = [

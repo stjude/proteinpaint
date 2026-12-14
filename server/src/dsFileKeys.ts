@@ -508,6 +508,12 @@ export const genomeFileKeys: { [keyPath: string]: DsFileKey } = {
 	'snp.bigbedfile': { access: 'route', pathCheck: 'none' },
 	// the native tracks, which the client requests by path from the track routes: bedj.js
 	'tracks[].file': { access: 'route', pathCheck: 'client' },
+	// the other keys of a track that hold a file path, as trackFileKeys: the overlay file of a hic track, the
+	// second file of a junction track of the mds format, and the files of the members of a junction track
+	'tracks[].bedfile': { access: 'route', pathCheck: 'client' },
+	'tracks[].file2': { access: 'route', pathCheck: 'client' },
+	'tracks[].tracks[].file': { access: 'route', pathCheck: 'client' },
+	'tracks[].tracks[].rnapegfile': { access: 'route', pathCheck: 'client' },
 	'hicenzymefragment[].file': { access: 'route', pathCheck: 'client' },
 	// made a full path and checked at init: initGenomesDs.js
 	'hicdomain.groups.*.sets.*.file': { access: 'route', pathCheck: 'none' },

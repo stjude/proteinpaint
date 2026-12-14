@@ -426,7 +426,23 @@
 		"termdbs.*.cohort.db.file": {
 			"access": "init"
 		},
+		"tracks[].bedfile": {
+			"access": "route",
+			"pathCheck": "client"
+		},
 		"tracks[].file": {
+			"access": "route",
+			"pathCheck": "client"
+		},
+		"tracks[].file2": {
+			"access": "route",
+			"pathCheck": "client"
+		},
+		"tracks[].tracks[].file": {
+			"access": "route",
+			"pathCheck": "client"
+		},
+		"tracks[].tracks[].rnapegfile": {
 			"access": "route",
 			"pathCheck": "client"
 		}
