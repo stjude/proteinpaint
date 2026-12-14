@@ -220,7 +220,7 @@ export class TabsRenderer {
 				.style('opacity', 0.5)
 				.style('margin-top', '5px')
 				.text(
-					"Per-sample DNA methylation over the view range, shown by default after a search. After a gene search, it is shown next to that gene's expression; the gene can be changed in the track's CONFIG menu."
+					"Per-sample DNA methylation over the view range. After a gene search, it is shown next to that gene's expression; the gene can be changed in the track's CONFIG menu."
 				)
 		}
 		if (this.state.config.ld) {
