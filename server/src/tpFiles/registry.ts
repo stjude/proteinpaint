@@ -1,4 +1,4 @@
-import { toListEntry, getGeneratedPaths, getListSource } from './pathList.ts'
+import { toListEntry, getGeneratedPaths, getGeneratedPathsVersion, getListSource } from './pathList.ts'
 import type { DsFileKeysResult } from '../dsFileKeys.ts'
 
 /*
@@ -40,7 +40,11 @@ type Declared = {
 	skipLogin?: true
 }
 
-type Registration = TpFileDataset & { declared: Declared[] }
+type Registration = TpFileDataset & {
+	declared: Declared[]
+	/** declared[] with the paths that the dataset added to the generated path list, for that version of the list */
+	all?: { version: number; declared: Declared[] }
+}
 
 // dataset object => its registration
 const registrations = new Map<object, Registration>()
@@ -59,8 +63,10 @@ export function clearTpFileRegistry() {
 	.tpmasterdir  optional, to accept a value that is an absolute path under it
 	.chrs[]       optional, the chromosome names by which a {chr} template is expanded
 
- Throws for a cohort.massSessionDirs that is not an array of { dir } objects, after the registration, so that
- the dataset is not loaded with a session folder that is not known as one.
+ Throws for a cohort.massSessionDirs that is not an array of { dir } objects, or that has a folder which the
+ key table did not give as a session folder, such as for a type of dataset that the key is not read for. It
+ throws after the registration, so that the dataset is not loaded with a session folder that is not known as
+ one.
 */
 export function setDsTpFiles(
 	ds: any,
@@ -86,10 +92,19 @@ export function setDsTpFiles(
 	const dirs = ds.cohort?.massSessionDirs
 	if (dirs === undefined) return
 	const valid = Array.isArray(dirs) && dirs.every(d => d && typeof d == 'object' && typeof d.dir == 'string' && d.dir)
-	if (valid) return
+	// every folder must have been registered above as a session folder; a value that is not a path under
+	// tpmasterdir is in no list, and no request can name it
+	const isSessionDir = (dir: unknown) => {
+		const path = toListEntry(dir, true, opts.tpmasterdir)?.replace(/\/$/, '')
+		return !path || declared.some(d => d.path == path && d.isDir && d.kind == 'massSession')
+	}
+	if (valid && dirs.every(d => isSessionDir(d.dir))) return
 	// what can be read from the value is declared, without a kind
 	for (const d of Array.isArray(dirs) ? dirs : [dirs]) add(typeof d == 'string' ? d : d?.dir, true)
-	throw `${ds.label}: cohort.massSessionDirs must be an array of objects with a dir, such as [{ dir: "a/sessions" }]`
+	if (!valid) {
+		throw `${ds.label}: cohort.massSessionDirs must be an array of objects with a dir, such as [{ dir: "a/sessions" }]`
+	}
+	throw `${ds.label}: cohort.massSessionDirs has a dir that cannot be used as a session folder of this dataset`
 }
 
 // true if the file is the declared path, or under it
@@ -99,6 +114,12 @@ function covers(d: Declared, file: string): boolean {
 
 // the paths of a registration, with those that the dataset added to the generated path list during its init
 function allDeclared(r: Registration): Declared[] {
+	const version = getGeneratedPathsVersion()
+	if (r.all?.version !== version) r.all = { version, declared: withAddedPaths(r) }
+	return r.all.declared
+}
+
+function withAddedPaths(r: Registration): Declared[] {
 	const paths = new Set(r.declared.map(d => d.path))
 	const added: Declared[] = []
 	for (const entry of getGeneratedPaths(getListSource(r.ds))) {
@@ -154,6 +175,8 @@ export function getDeclaringDatasets(file: string): TpFileDataset[] {
  The paths that a dataset declares with a kind, so that the route sends them for that dataset, and that
  another dataset declares as well, under any key: the same path, a path under it, or a path above it.
 
+ The path of an item is the lower one of the two declared paths, where both declarations apply.
+
  Returns one item per path and pair of datasets, for the report when the server starts, see auth/tpFile.ts.
 */
 export function getSharedTpFiles(): { path: string; dataset: TpFileDataset; other: TpFileDataset }[] {
@@ -163,8 +186,15 @@ export function getSharedTpFiles(): { path: string; dataset: TpFileDataset; othe
 		const sent = [...new Set(a.declared.filter(d => d.kind).map(d => d.path))]
 		for (const b of all) {
 			if (a === b) continue
+			const paths = new Set<string>()
 			for (const path of sent) {
-				if (!b.declared.some(d => covers(d, path) || d.path.startsWith(path + '/'))) continue
+				for (const d of b.declared) {
+					if (covers(d, path)) paths.add(path)
+					// a path of the other dataset under this one, when this dataset sends it
+					else if (d.path.startsWith(path + '/') && getDsDeclaration(a.r.ds, d.path)?.kind) paths.add(d.path)
+				}
+			}
+			for (const path of paths) {
 				shared.push({
 					path,
 					dataset: { genome: a.r.genome, dslabel: a.r.dslabel, ds: a.r.ds },

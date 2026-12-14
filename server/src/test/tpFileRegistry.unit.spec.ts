@@ -196,6 +196,31 @@ tape('a session folder is sent without the login only when every entry of that f
 		'should skip the login of a folder with skipLogin under a folder without it'
 	)
 	reset()
+	// the flag is of a session folder only
+	const ds = register('A', {
+		cohort: {
+			massSessionDirs: [{ dir: 'a/open', skipLogin: true }],
+			matrixplots: {
+				plots: [
+					{ name: 'm', file: 'a/open/m.json' },
+					{ name: 'n', file: 'a/n.json', skipLogin: true }
+				]
+			}
+		},
+		queries: { singleCell: { images: { folder: 'a/open/img', skipLogin: true } } }
+	})
+	test.deepEqual(
+		getDsDeclaration(ds, 'a/open/m.json'),
+		{ kind: 'matrixPlot' },
+		'should keep the login of a named file in a folder with skipLogin'
+	)
+	test.deepEqual(
+		getDsDeclaration(ds, 'a/open/img/x.png'),
+		{ kind: 'image' },
+		'should keep the login of a folder of another key in a folder with skipLogin'
+	)
+	test.deepEqual(getDsDeclaration(ds, 'a/n.json'), { kind: 'matrixPlot' }, 'should not read the flag at another key')
+	reset()
 	test.end()
 })
 
@@ -288,6 +313,33 @@ tape('cohort.massSessionDirs must be an array of objects with a dir', test => {
 			test.deepEqual(getDsDeclaration(ds, 'a/sessions/x.json'), { kind: undefined }, 'should give it no kind')
 		}
 	}
+	// a folder that the key table does not give as a session folder
+	class Dir {
+		dir = 'a/sessions'
+	}
+	for (const [title, ds] of [
+		[
+			'a dataset of a type that the key is not read for',
+			{ isMds: true, cohort: { massSessionDirs: [{ dir: 'a/sessions' }] } }
+		],
+		['an entry that is not a plain object', { isMds3: true, cohort: { massSessionDirs: [new Dir()] } }]
+	] as [string, any][]) {
+		reset()
+		ds.label = 'A'
+		ds.genomename = genome
+		test.throws(
+			() => setDsTpFiles(ds, walkDsFileKeys(ds)),
+			/cohort.massSessionDirs has a dir that cannot be used as a session folder/,
+			`should throw for ${title}`
+		)
+		test.deepEqual(labels('a/sessions/x.json'), ['A'], 'should declare the folder')
+		test.deepEqual(getDsDeclaration(ds, 'a/sessions/x.json'), { kind: undefined }, 'should give it no kind')
+	}
+	reset()
+	test.doesNotThrow(
+		() => register('A', { cohort: { massSessionDirs: [{ dir: '/outside/sessions' }, { dir: 'a/../b' }] } }),
+		'should accept a dir that is not a path under the data directory, which is in no list'
+	)
 	reset()
 	test.doesNotThrow(() => register('A', { cohort: { massSessionDirs: [] } }), 'should accept an empty array')
 	test.doesNotThrow(() => register('B', { cohort: {} }), 'should accept a dataset without the key')
@@ -314,8 +366,8 @@ tape('getSharedTpFiles() lists the paths that a dataset sends and another datase
 		.sort()
 	test.deepEqual(
 		shared,
-		['A a/sessions C', 'A shared/m.json B', 'A shared/sessions B', 'B shared/m.json A'],
-		'should list a file that both declare, and a folder with a path of the other dataset under it'
+		['A a/sessions/sub/db C', 'A shared/m.json B', 'A shared/sessions/b B', 'B shared/m.json A'],
+		'should list a file that both declare, and a path of the other dataset under a folder'
 	)
 	reset()
 	register('A', { cohort: { massSessionDirs: [{ dir: 'all/a/sessions' }] } })
@@ -324,6 +376,21 @@ tape('getSharedTpFiles() lists the paths that a dataset sends and another datase
 		getSharedTpFiles().map(s => `${s.dataset.dslabel} ${s.path} ${s.other.dslabel}`),
 		['A all/a/sessions B'],
 		'should list a folder that is under a folder of the other dataset'
+	)
+	reset()
+	// the path of an item is where both declarations apply
+	const a = register('A', { cohort: { massSessionDirs: [{ dir: 's' }] } })
+	const b = register('B', { cohort: { massSessionDirs: [{ dir: 's/open', skipLogin: true }] } })
+	const items = getSharedTpFiles()
+	test.deepEqual(
+		items.map(s => `${s.dataset.dslabel} ${s.path} ${s.other.dslabel}`).sort(),
+		['A s/open B', 'B s/open A'],
+		'should list the lower folder for a folder of one dataset under a folder of the other'
+	)
+	test.deepEqual(
+		[getDsDeclaration(a, 's/open'), getDsDeclaration(b, 's/open'), getDsDeclaration(b, 's')],
+		[{ kind: 'massSession' }, { kind: 'massSession', skipLogin: true }, undefined],
+		'should have a declaration of both datasets at that path, and not at the upper one'
 	)
 	reset()
 	test.deepEqual(getSharedTpFiles(), [], 'should list nothing without a dataset')

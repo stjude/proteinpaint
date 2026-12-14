@@ -159,16 +159,19 @@ const withoutByteOrderMark = (text: string) => (text.charCodeAt(0) == 0xfeff ? t
 	genome and dataset of its vocab{}. A session without them, such as one with its own terms, is in no
 	dataset, and is not sent from the session folder of a dataset.
 */
-function getSessionDataset(text: string, genomes: any): TpFileDataset {
-	let vocab: any
+async function readSession(file: string, genomes: any): Promise<{ json: any; dataset: TpFileDataset }> {
+	let json: any
 	try {
-		vocab = JSON.parse(withoutByteOrderMark(text))?.vocab
+		json = JSON.parse(withoutByteOrderMark((await read(file, 'utf8')) as string))
 	} catch (_) {
+		// one response for a file that is missing, that cannot be read, or that is not a session of a dataset:
+		// this read is before the login of a dataset
 		throw notAvailable()
 	}
+	const vocab = json?.vocab
 	const dataset = vocab && typeof vocab == 'object' ? getDataset(genomes, vocab.genome, vocab.dslabel) : undefined
 	if (!dataset) throw notAvailable()
-	return dataset
+	return { json, dataset }
 }
 
 /** the path of a file as it is on disk, relative to the data directory, with links resolved */
@@ -280,15 +283,15 @@ export async function checkTpFileRequest(
 
 	let kind: string | undefined
 	let declaration: { kind?: string; skipLogin?: true } | undefined
-	// the content of a session file that was read to know its dataset
-	let sessionText: string | undefined
+	// a session file that was read to know its dataset
+	let session: { json: any; dataset: TpFileDataset } | undefined
 	if (!dataset) {
 		const declaring = getDeclaringDatasets(file)
 		if (!declaring.length) kind = kindByExtension(file)
 		else {
 			if (!declaring.some(d => getDsDeclaration(d.ds, file)?.kind == 'massSession')) throw notAvailable()
-			sessionText = (await read(file, 'utf8')) as string
-			dataset = getSessionDataset(sessionText, genomes)
+			session = await readSession(file, genomes)
+			dataset = session.dataset
 		}
 	}
 
@@ -296,7 +299,7 @@ export async function checkTpFileRequest(
 		declaration = getDsDeclaration(dataset.ds, file)
 		kind = declaration?.kind
 		if (!kind || (resolved.kind && kind != resolved.kind)) throw notAvailable()
-		if (sessionText !== undefined && kind != 'massSession') throw notAvailable()
+		if (session && kind != 'massSession') throw notAvailable()
 		const withLogin = needsLogin(dataset, file, login)
 		for (const other of getDeclaringDatasets(file)) {
 			if (other.ds !== dataset.ds && needsLogin(other, file, login) != withLogin) throw notAvailable()
@@ -312,7 +315,8 @@ export async function checkTpFileRequest(
 
 	await checkPathOnDisk(file, dataset, declaration, login)
 
-	const data = sessionText ?? (await read(file, formats[kind as TpFileKind] == 'image' ? null : 'utf8'))
+	if (session) return { kind: 'massSession', format: 'json', json: session.json }
+	const data = await read(file, formats[kind as TpFileKind] == 'image' ? null : 'utf8')
 	return toContent(kind as TpFileKind, data)
 }
 
