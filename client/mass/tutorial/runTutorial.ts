@@ -288,8 +288,12 @@ export function findTarget(target: string, timeoutMs: number, signal?: AbortSign
 
 function findVisible(target: string): Element | undefined {
 	const selector = `[data-testid="${CSS.escape(target)}"]`
-	// an element that is hidden, such as in a closed tab, has no box to highlight
-	return [...document.querySelectorAll(selector)].find(e => e.getClientRects().length)
+	// an element that is hidden, such as in a closed tab, has no box to highlight. One with visibility hidden or
+	// collapse keeps its box, but the user cannot see or click it, so it is not a target either. The computed value
+	// is inherited, so an element in a hidden parent is hidden, unless it shows itself
+	return [...document.querySelectorAll(selector)].find(
+		e => e.getClientRects().length && getComputedStyle(e).visibility == 'visible'
+	)
 }
 
 /** the first truthy result of check(), which is called until then. Throws if there is none in time, or when the signal aborts */

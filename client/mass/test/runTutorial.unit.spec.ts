@@ -13,6 +13,7 @@ import { appInit } from '../../rx/test/testInit.ts'
 	closing the tour ends it at that step
 	a highlight target that appears after the step starts is found
 	a missing or hidden highlight target ends the tour with an error
+	a target with visibility hidden or collapse is not found, also before a visible element with the same testid
 	a step type without a handler ends the tour with an error
 	dispatch steps: run a copy of the action, the plot that plot_create makes gets later plot_ actions without an id
 	dispatch steps: the plot of a plot_create is the one with the id that the store wrote to the action, even if another plot is made at the same time, or it is a child plot
@@ -619,3 +620,44 @@ tape('a highlight step that waits for the user lets the mouse reach menus that o
 	if (test['_ok']) holder.remove()
 	test.end()
 })
+
+tape(
+	'a target with visibility hidden or collapse is not found, also before a visible element with the same testid',
+	async test => {
+		test.timeoutAfter(5000)
+		const holder = getHolder()
+		holder.html(
+			`<button data-testid="t1" style="visibility:hidden">hidden</button>
+		<button data-testid="t2" style="visibility:collapse">collapse</button>
+		<div style="visibility:hidden"><button data-testid="t3">in a hidden parent</button></div>
+		<div style="visibility:hidden"><button data-testid="t4" style="visibility:visible">shows itself</button></div>
+		<button data-testid="dup" style="visibility:hidden">hidden duplicate</button>
+		<button data-testid="dup">visible duplicate</button>`
+		)
+		for (const id of ['t1', 't2', 't3']) {
+			const result = await runTutorial({ title: 't', steps: [{ type: 'waitFor', target: id, timeoutMs: 100 }] })
+			test.equal(result.status, 'error', `Should not find '${id}', which is not visible`)
+		}
+		test.deepEqual(
+			await runTutorial({ title: 't', steps: [{ type: 'waitFor', target: 't4', timeoutMs: 100 }] }),
+			{ status: 'done' },
+			'Should find an element that shows itself in a hidden parent'
+		)
+
+		// the visible one of two with the same testid is highlighted, not the first
+		const result = runTutorial({
+			title: 't',
+			steps: [{ type: 'highlight', target: 'dup', title: 'Dup', text: 'x', advanceOn: 'click' }]
+		})
+		await until(() => popoverTitle() == 'Dup', 'the highlight step')
+		test.equal(
+			document.querySelector('.driver-active-element')?.textContent,
+			'visible duplicate',
+			'Should highlight the visible duplicate'
+		)
+		;(document.querySelector('.driver-active-element') as HTMLElement).click()
+		test.deepEqual(await result, { status: 'done' }, 'Should move on when it is clicked')
+		if (test['_ok']) holder.remove()
+		test.end()
+	}
+)
