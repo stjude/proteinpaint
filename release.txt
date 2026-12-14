@@ -1,2 +1,1 @@
-Fixes:
-- a vcf variant annotated as transcript_ablation is a snvindel
+

@@ -2,6 +2,12 @@
 
 All notable changes to this project will be documented in this file.
 
+## Unreleased
+
+Fixes:
+- a vcf variant annotated as transcript_ablation is a snvindel
+
+
 ## 2.234.0
 
 Features:
