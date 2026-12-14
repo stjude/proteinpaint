@@ -10,7 +10,8 @@ This module imports no other server module.
 
 	To be called when the server starts, before a genome or dataset is loaded and before a request is handled,
 	see launch() in app.ts. Sets a missing serverconfig.whiteListPaths[] to an empty array, throws for a value or
-	an entry that is not usable, and reports a negated entry that does not name a folder.
+	an entry that is not usable, and reports a negated entry that does not name a folder. In debugmode with the
+	test genome, it also adds the folder of the test track files to serverconfig.whiteListPaths[].
 */
 export function checkWhiteListPaths(serverconfig) {
 	if (!('whiteListPaths' in serverconfig)) serverconfig.whiteListPaths = []

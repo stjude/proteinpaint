@@ -125,7 +125,16 @@ tape('the check runs when the server starts', test => {
 	const launch = src.slice(src.indexOf('export async function launch()'))
 	const check = launch.indexOf('checkWhiteListPaths(serverconfig)')
 	test.true(check != -1, 'launch() should call checkWhiteListPaths() with serverconfig')
+	test.equal(
+		launch
+			.slice(launch.indexOf('try {') + 'try {'.length, check)
+			.replace(/\/\/.*$/gm, '')
+			.trim(),
+		'',
+		'launch() should call the check as its first statement'
+	)
 	for (const later of [
+		'new CacheManager(',
 		'extractValidatedCreds(',
 		'initGenomesDs(',
 		'lockServerconfig(',

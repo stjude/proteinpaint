@@ -30,6 +30,9 @@ if (serverconfig.python) setPythonBinPath(serverconfig.python)
 
 export async function launch() {
 	try {
+		// before any other step, such as the cache dir setup, a genome or dataset load, or a request
+		checkWhiteListPaths(serverconfig)
+
 		new CacheManager(
 			Object.assign({ cachedir }, serverconfig.features?.cacheMonitor || {}, {
 				mustExitPendingValidation: serverconfig.features?.mustExitPendingValidation,
@@ -40,9 +43,6 @@ export async function launch() {
 		// extract creds early so it is not unnecessarily exposed to other code that imports serverconfig.json,
 		// and so that the validated creds can be passed into getAuthApi() for maySetAuthRoutes() to use in
 		// setting up auth routes before any other routes are set up
-		// before a genome or dataset is loaded, and before a request is handled
-		checkWhiteListPaths(serverconfig)
-
 		const validatedCreds = await extractValidatedCreds(serverconfig)
 		const trackedDatasets = await initGenomesDs(serverconfig, { credDslabels: Object.keys(validatedCreds) })
 		// the cache path is not kept in serverconfig, so that code which runs later cannot read it from there, see
