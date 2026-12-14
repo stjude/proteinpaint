@@ -4,6 +4,7 @@ import { loadstudycohort } from './tp.init'
 import { string2pos } from '#shared/common.js'
 import * as mdsjson from './app.mdsjson'
 import { getSavedToken } from '#common/dofetch'
+import { getTpFileJson } from '#common/tpFile'
 import urlmap from '#common/urlmap'
 import { first_genetrack_tolist } from '#common/1stGenetk'
 import { parentCorsMessage, childCorsMessage } from '#common/embedder-helpers'
@@ -220,14 +221,9 @@ upon error, throw err message as a string
 
 	if (urlp.has('mass-session-file')) {
 		const file = urlp.get('mass-session-file')
-		const d = await client.dofetch3(`/textfile`, {
-			method: 'POST',
-			body: JSON.stringify({ file })
-		})
-		if (typeof d != 'object') throw 'data not object'
+		const d = await getTpFileJson(file)
 		if (d.error) throw d.error
-		if (!d.text) throw 'data.text missing'
-		const state = JSON.parse(d.text)
+		const state = d.json
 		const refusal = getSavedStateRefusal(state)
 		if (refusal) throw refusal
 
