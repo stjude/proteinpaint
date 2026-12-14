@@ -86,15 +86,6 @@ function internQueryEntry(ref: any, queryIdxByTerm: Map<string, any>, termId: st
 }
 
 export async function get_matrix(q: TermdbMatrixRequest, req: any, res: any, ds: any, _genome: any) {
-	if (q.getPlotDataByName) {
-		// send back the config for premade matrix plot
-		if (!ds.cohort?.matrixplots?.plots) throw 'ds.cohort.matrixplots.plots missing for the dataset'
-		const plot = ds.cohort.matrixplots.plots.find((p: any) => p.name === q.getPlotDataByName)
-		if (!plot) throw 'invalid name of premade matrix plot' // invalid name could be attack string, avoid returning it so it won't be printed in html
-		res.send(plot.matrixConfig)
-		return
-	}
-
 	q.disableAssayAvailability =
 		typeof ds.cohort.termdb.disableAssayAvailability === 'function'
 			? ds.cohort.termdb.disableAssayAvailability(req.path, q)

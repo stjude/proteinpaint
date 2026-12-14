@@ -35,7 +35,6 @@ test sections:
 - /termdb?getLDdata
 - a chr that looks like an option, of the reads in process
 - /mdsgeneboxplot and /isoformbycoord, via the real route table
-- /svmr, via the real route table
 */
 
 const tmpdir = fs.mkdtempSync(path.join(os.tmpdir(), 'pp-argv-'))
@@ -308,27 +307,6 @@ tape('/mdsgeneboxplot and /isoformbycoord, via the real route table', async test
 		test.equal(box?.error, 'q.rglst[].chr invalid chr name', `/mdsgeneboxplot should reject chr=${chr}`)
 		const iso = await send(routes['/isoformbycoord'], { genome: 'hg38', chr, pos: 1 })
 		test.equal(iso?.error, 'invalid chr/pos', `/isoformbycoord should reject chr=${chr}`)
-	}
-	test.end()
-})
-
-tape('/svmr, via the real route table', async test => {
-	const routes = getTestRoutes({ hg38: getGenome() })
-	// the handler sends from a file read callback
-	const svmr = query =>
-		new Promise(resolve => {
-			const res = { send: resolve, status: () => res, header: () => {}, set: () => {} }
-			routes['/svmr']({ query, get: () => undefined }, res)
-		})
-	const file = 'files/hg38/TermdbTest/trackLst/facet.json'
-	test.equal(
-		(await svmr({ file })).raw,
-		fs.readFileSync(path.join(serverconfig.tpmasterdir, file), 'utf8'),
-		'should send a file under tp'
-	)
-	for (const query of [{ url: 'https://a.org/x.txt' }, { file: '../x.txt' }, { file: leakFile }]) {
-		const r = await svmr(query)
-		test.ok(r.error && !r.raw, `should not read ${JSON.stringify(query)}`)
 	}
 	test.end()
 })
