@@ -2,8 +2,9 @@ import path from 'path'
 
 /*
 The generated list of the file and folder paths under serverconfig.tpmasterdir that the loaded genomes and
-datasets declare. utils.illegalpath() allows a path, when it checks the list, only if the path is in this
-generated list or matches an entry of serverconfig.whiteListPaths.
+datasets declare, and that go through a path check for a request: see isListedKey() and getListEntries() in
+dsFileKeys.ts for which keys of a genome or dataset give an entry. utils.illegalpath() allows a path, when it
+checks the list, only if the path is in this generated list or matches an entry of serverconfig.whiteListPaths.
 
 - an entry is relative to tpmasterdir. A file is the whole path, such as "a/b.gz". A folder ends with "/",
   such as "a/b/", and stands for every path under it.

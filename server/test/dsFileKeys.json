@@ -11,6 +11,7 @@
 		},
 		"cohort.cumburden.dir": {
 			"access": "route",
+			"pathCheck": "none",
 			"dir": true
 		},
 		"cohort.db.file": {
@@ -35,35 +36,45 @@
 			]
 		},
 		"cohort.mutationset[].cnv": {
-			"access": "route"
+			"access": "route",
+			"pathCheck": "none"
 		},
 		"cohort.mutationset[].deletion": {
-			"access": "route"
+			"access": "route",
+			"pathCheck": "none"
 		},
 		"cohort.mutationset[].fusion": {
-			"access": "route"
+			"access": "route",
+			"pathCheck": "none"
 		},
 		"cohort.mutationset[].itd": {
-			"access": "route"
+			"access": "route",
+			"pathCheck": "none"
 		},
 		"cohort.mutationset[].snvindel": {
-			"access": "route"
+			"access": "route",
+			"pathCheck": "none"
 		},
 		"cohort.mutationset[].sv": {
-			"access": "route"
+			"access": "route",
+			"pathCheck": "none"
 		},
 		"cohort.mutationset[].svjson": {
-			"access": "route"
+			"access": "route",
+			"pathCheck": "none"
 		},
 		"cohort.mutationset[].truncation": {
-			"access": "route"
+			"access": "route",
+			"pathCheck": "none"
 		},
 		"cohort.scatterplots.bySample.foldername": {
 			"access": "route",
+			"pathCheck": "none",
 			"dir": true
 		},
 		"cohort.scatterplots.plots[].file": {
-			"access": "route"
+			"access": "route",
+			"pathCheck": "none"
 		},
 		"cohort.termdb.numericDictTermCluster.plots[].file": {
 			"access": "download",
@@ -87,6 +98,7 @@
 		},
 		"queries.*.file": {
 			"access": "route",
+			"pathCheck": "none",
 			"dsTypes": [
 				"mds"
 			]
@@ -99,6 +111,7 @@
 		},
 		"queries.*.tracks[].file": {
 			"access": "route",
+			"pathCheck": "none",
 			"dsTypes": [
 				"mds"
 			]
@@ -107,10 +120,12 @@
 			"access": "init"
 		},
 		"queries.NIdata.references.*.referenceFile": {
-			"access": "route"
+			"access": "route",
+			"pathCheck": "none"
 		},
 		"queries.NIdata.references.*.samples": {
 			"access": "route",
+			"pathCheck": "none",
 			"dir": true
 		},
 		"queries.chemicalSensitivity.doseResponseFolder": {
@@ -125,20 +140,24 @@
 			"dir": true
 		},
 		"queries.cnv.file": {
-			"access": "route"
+			"access": "route",
+			"pathCheck": "none"
 		},
 		"queries.dnaMethylation.cpgByChr": {
 			"access": "route",
+			"pathCheck": "none",
 			"template": true
 		},
 		"queries.dnaMethylation.elements.*.file": {
-			"access": "route"
+			"access": "route",
+			"pathCheck": "none"
 		},
 		"queries.dnaMethylation.expressionLinks.file": {
 			"access": "init"
 		},
 		"queries.dnaMethylation.expressionLinks.scan.file": {
-			"access": "route"
+			"access": "route",
+			"pathCheck": "none"
 		},
 		"queries.dnaMethylation.expressionLinks.subsetFile": {
 			"access": "init"
@@ -147,60 +166,77 @@
 			"access": "init"
 		},
 		"queries.dnaMethylation.file": {
-			"access": "route"
+			"access": "route",
+			"pathCheck": "none"
 		},
 		"queries.dnaMethylation.promoter.file": {
-			"access": "route"
+			"access": "route",
+			"pathCheck": "none"
 		},
 		"queries.geneExpression.file": {
-			"access": "route"
+			"access": "route",
+			"pathCheck": "none"
 		},
 		"queries.geneRanking.rankings.*": {
-			"access": "route"
+			"access": "route",
+			"pathCheck": "none"
 		},
 		"queries.images.folder": {
 			"access": "route",
+			"pathCheck": "none",
 			"dir": true
 		},
 		"queries.isoformExpression.file": {
-			"access": "route"
+			"access": "route",
+			"pathCheck": "none"
 		},
 		"queries.isoformExpressionCount.file": {
-			"access": "route"
+			"access": "route",
+			"pathCheck": "none"
 		},
 		"queries.itd.file": {
-			"access": "route"
+			"access": "route",
+			"pathCheck": "none"
 		},
 		"queries.junction.cluster.file": {
-			"access": "route"
+			"access": "route",
+			"pathCheck": "none"
 		},
 		"queries.junction.file": {
-			"access": "route"
+			"access": "route",
+			"pathCheck": "none"
 		},
 		"queries.junction.sampleEvents.folder": {
 			"access": "route",
+			"pathCheck": "server",
 			"dir": true
 		},
 		"queries.ld.tracks[].file": {
-			"access": "route"
+			"access": "route",
+			"pathCheck": "client"
 		},
 		"queries.metaboliteIntensity.file": {
-			"access": "route"
+			"access": "route",
+			"pathCheck": "none"
 		},
 		"queries.proteome.dbfile": {
 			"access": "init"
 		},
 		"queries.proteome.organisms.*.assays.*.cohorts.*.DAPfile": {
-			"access": "route"
+			"access": "route",
+			"pathCheck": "none"
 		},
 		"queries.proteome.organisms.*.assays.*.cohorts.*.qcFigures[].file": {
-			"access": "route"
+			"access": "route",
+			"pathCheck": "client"
 		},
 		"queries.rnaseqGeneCount.file": {
-			"access": "route"
+			"access": "route",
+			"pathCheck": "none"
 		},
 		"queries.singleCell.LR.folder": {
 			"access": "route",
+			"pathCheck": "none",
 			"dir": true
 		},
 		"queries.singleCell.LR.groupFile": {
@@ -210,59 +246,75 @@
 			"access": "init"
 		},
 		"queries.singleCell.LR.matrix.*": {
-			"access": "route"
+			"access": "route",
+			"pathCheck": "none"
 		},
 		"queries.singleCell.data.plots[].folder": {
 			"access": "route",
+			"pathCheck": "none",
 			"dir": true
 		},
 		"queries.singleCell.geneExpression.folder": {
 			"access": "route",
+			"pathCheck": "none",
 			"dir": true
 		},
 		"queries.singleCell.images.folder": {
 			"access": "route",
+			"pathCheck": "client",
 			"dir": true
 		},
 		"queries.singleCell.pseudobulk.*.*.folder": {
 			"access": "route",
+			"pathCheck": "none",
 			"dir": true
 		},
 		"queries.singleSampleGbtk.*.folder": {
 			"access": "route",
+			"pathCheck": "client",
 			"dir": true
 		},
 		"queries.singleSampleGenomeQuantification.*.folder": {
 			"access": "route",
+			"pathCheck": "none",
 			"dir": true
 		},
 		"queries.singleSampleMutation.folder": {
 			"access": "route",
+			"pathCheck": "server",
 			"dir": true
 		},
 		"queries.snvindel.byrange.bcfMafFile.bcffile": {
-			"access": "route"
+			"access": "route",
+			"pathCheck": "none"
 		},
 		"queries.snvindel.byrange.bcfMafFile.maffile": {
-			"access": "route"
+			"access": "route",
+			"pathCheck": "none"
 		},
 		"queries.snvindel.byrange.bcffile": {
-			"access": "route"
+			"access": "route",
+			"pathCheck": "none"
 		},
 		"queries.snvindel.byrange.chr2bcffile.*": {
-			"access": "route"
+			"access": "route",
+			"pathCheck": "none"
 		},
 		"queries.ssGSEA.file": {
-			"access": "route"
+			"access": "route",
+			"pathCheck": "none"
 		},
 		"queries.svfusion.byname.file": {
-			"access": "route"
+			"access": "route",
+			"pathCheck": "none"
 		},
 		"queries.svfusion.byrange.file": {
-			"access": "route"
+			"access": "route",
+			"pathCheck": "none"
 		},
 		"queries.svfusion.eventImages.folder": {
 			"access": "route",
+			"pathCheck": "none",
 			"dir": true
 		},
 		"queries.swimmer.pointFile": {
@@ -276,24 +328,29 @@
 		},
 		"queries.w2.folder": {
 			"access": "route",
+			"pathCheck": "none",
 			"dir": true
 		},
 		"queries.w2.sequenceFolder": {
 			"access": "route",
+			"pathCheck": "none",
 			"dir": true
 		},
 		"queries.w2.wsiFolder": {
 			"access": "route",
+			"pathCheck": "none",
 			"dir": true
 		},
 		"queries[].dsblocktracklst[].file": {
 			"access": "route",
+			"pathCheck": "none",
 			"dsTypes": [
 				"legacy"
 			]
 		},
 		"queries[].vcffile": {
 			"access": "route",
+			"pathCheck": "none",
 			"dsTypes": [
 				"legacy"
 			]
@@ -333,19 +390,23 @@
 	},
 	"genomeFileKeys": {
 		"blacklists[].file": {
-			"access": "route"
+			"access": "route",
+			"pathCheck": "none"
 		},
 		"genedb.dbfile": {
 			"access": "init"
 		},
 		"genomefile": {
-			"access": "route"
+			"access": "route",
+			"pathCheck": "none"
 		},
 		"hicdomain.groups.*.sets.*.file": {
-			"access": "route"
+			"access": "route",
+			"pathCheck": "none"
 		},
 		"hicenzymefragment[].file": {
-			"access": "route"
+			"access": "route",
+			"pathCheck": "client"
 		},
 		"proteindomain.dbfile": {
 			"access": "init"
@@ -354,13 +415,15 @@
 			"access": "init"
 		},
 		"snp.bigbedfile": {
-			"access": "route"
+			"access": "route",
+			"pathCheck": "none"
 		},
 		"termdbs.*.cohort.db.file": {
 			"access": "init"
 		},
 		"tracks[].file": {
-			"access": "route"
+			"access": "route",
+			"pathCheck": "client"
 		}
 	},
 	"genomeExcludedKeys": {

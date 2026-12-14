@@ -8,7 +8,7 @@ import {
 	hasPatternChars,
 	foldSpelling
 } from './listEntries.js'
-import { trackGenomeFileKeys, getListEntries } from '../dsFileKeys.ts'
+import { trackGenomeFileKeys, getListEntries, isListedKey } from '../dsFileKeys.ts'
 import {
 	setGeneratedPaths,
 	clearGeneratedPaths,
@@ -59,7 +59,7 @@ function hasPathUnder(entry, paths) {
 
 /*
 	label: of a genome or dataset
-	declared[]: every path that it declares as list entries, also one that is read only at load
+	declared[]: every path that it declares as list entries, also one of a key that gives no entry in the list
 
 	marks the negated entries that apply to one of these paths, see hasPathUnder()
 	returns the number of such entries that do not name a folder, each of which is reported with the label
@@ -82,8 +82,9 @@ export function dsNotListed() {
 }
 
 /*
-	The generated path list, see pathList.ts: the paths that the genomes and datasets declare are the ones
-	that utils.illegalpath() allows when it checks the list, besides serverconfig.whiteListPaths.
+	The generated path list, see pathList.ts: the paths that the genomes and datasets declare under a key that
+	gives an entry, see getListEntries() in dsFileKeys.ts, are the ones that utils.illegalpath() allows when it
+	checks the list, besides serverconfig.whiteListPaths.
 	- the entries of all genomes are set here, by startPathList(), before a genome is validated or a dataset is loaded
 	- the entries of a dataset are set before its init, see setDsListEntries()
 	So a path of a genome or dataset is in the list before any code checks it, at init or for a request.
@@ -164,8 +165,8 @@ export function setDsListEntries(ds, g, result) {
 // path that is written that way is not allowed, see isListedPath() in listedPath.js
 function warnPathSegments(label, result) {
 	for (const e of result?.entries || []) {
-		// a path that is read only at load is not requested
-		if (e.access == 'init' || typeof e.value != 'string' || path.isAbsolute(e.value)) continue
+		// a path that is not an entry of the list is not requested
+		if (!isListedKey(e) || typeof e.value != 'string' || path.isAbsolute(e.value)) continue
 		const segments = e.value.replace(/\/$/, '').split('/')
 		if (segments.some(segment => segment === '' || segment === '.'))
 			console.warn(`!!! ${label}: ${e.dsPath}="${e.value}" has an empty or "." path segment`)

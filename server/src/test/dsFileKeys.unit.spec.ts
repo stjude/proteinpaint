@@ -13,6 +13,7 @@ import {
 	genomeExcludedKeys,
 	walkGenomeFileKeys,
 	getListEntries,
+	isListedKey,
 	addDsTrackFiles
 } from '../dsFileKeys.ts'
 import {
@@ -65,6 +66,17 @@ tape('dsFileKeys.json matches the tables', function (test) {
 	test.end()
 })
 
+// the reasons for which a key of dsFileKeys{} or genomeFileKeys{} is not valid as to its pathCheck
+function pathCheckErrors(keyPath: string, k: any): string[] {
+	const pathChecks = ['server', 'client', 'none']
+	if (k.access == 'route') {
+		// each route key states whether its path goes through a path check for a request, which decides whether
+		// the path is an entry of the generated path list
+		return pathChecks.includes(k.pathCheck) ? [] : [`${keyPath}: route without a pathCheck of ${pathChecks}`]
+	}
+	return 'pathCheck' in k ? [`${keyPath}: pathCheck without route`] : []
+}
+
 tape('the tables have valid entries', function (test) {
 	const accesses = ['download', 'route', 'init']
 	const dsTypes = ['mds3', 'mds', 'legacy']
@@ -77,6 +89,7 @@ tape('the tables have valid entries', function (test) {
 		if (k.dsTypes && (!k.dsTypes.length || k.dsTypes.some(t => !dsTypes.includes(t))))
 			invalid.push(`${keyPath}: dsTypes`)
 		if (keyPath in dsExcludedKeys) invalid.push(`${keyPath}: in both tables`)
+		invalid.push(...pathCheckErrors(keyPath, k))
 	}
 	for (const [keyPath, reason] of Object.entries(dsExcludedKeys)) {
 		if (!reason || typeof reason != 'string') invalid.push(`${keyPath}: excludedKeys reason`)
@@ -91,8 +104,38 @@ tape('the tables have valid entries', function (test) {
 		if (!accesses.includes(k.access)) invalid.push(`${keyPath}: access`)
 		if (k.dsTypes) invalid.push(`${keyPath}: dsTypes does not apply to a genome key`)
 		if (keyPath in genomeExcludedKeys) invalid.push(`${keyPath}: in both genome tables`)
+		invalid.push(...pathCheckErrors(keyPath, k))
 	}
 	test.deepEqual(invalid, [], 'should have no invalid entry')
+	test.end()
+})
+
+tape('a route key states its pathCheck, which decides its list entry', function (test) {
+	test.deepEqual(
+		pathCheckErrors('k', { access: 'route' }),
+		['k: route without a pathCheck of server,client,none'],
+		'should not accept a route key without a pathCheck'
+	)
+	test.equal(pathCheckErrors('k', { access: 'route', pathCheck: 'yes' }).length, 1, 'should not accept another value')
+	test.equal(
+		pathCheckErrors('k', { access: 'init', pathCheck: 'none' }).length,
+		1,
+		'should not accept it on an init key'
+	)
+	test.equal(
+		pathCheckErrors('k', { access: 'download', pathCheck: 'client' }).length,
+		1,
+		'should not accept it on a download key'
+	)
+	for (const pathCheck of ['server', 'client', 'none'])
+		test.deepEqual(pathCheckErrors('k', { access: 'route', pathCheck }), [], `should accept pathCheck=${pathCheck}`)
+
+	test.ok(isListedKey({ access: 'download' }), 'should list a download key')
+	test.ok(isListedKey({ access: 'route', pathCheck: 'server' }), 'should list a route key with pathCheck=server')
+	test.ok(isListedKey({ access: 'route', pathCheck: 'client' }), 'should list a route key with pathCheck=client')
+	test.notOk(isListedKey({ access: 'route', pathCheck: 'none' }), 'should not list a route key with pathCheck=none')
+	test.notOk(isListedKey({ access: 'route' }), 'should not list a route key without a pathCheck')
+	test.notOk(isListedKey({ access: 'init' }), 'should not list an init key')
 	test.end()
 })
 
@@ -439,17 +482,23 @@ tape('walkGenomeFileKeys() resolves the genome keys', function (test) {
 	)
 	test.deepEqual(
 		getListEntries(result, { tpmasterdir: '/tp' }).sort(),
+		['anno/gencode.gx.gz', 'anno/hicFragment/mboi.gz', 'anno/refGene.gx.gz'],
+		'should make an entry for each genome path that a request may name, relative to tpmasterdir'
+	)
+	test.deepEqual(
+		getListEntries(result, { tpmasterdir: '/tp', withInit: true })
+			.filter(e => !getListEntries(result, { tpmasterdir: '/tp' }).includes(e))
+			.sort(),
 		[
 			'anno/blacklist.bed',
+			'anno/db/proteindomain.db',
 			'anno/dbsnp.gx.bb',
-			'anno/gencode.gx.gz',
-			'anno/hicFragment/mboi.gz',
+			'anno/genes.gx.db',
 			'anno/hicTAD/s1.gz',
+			'anno/msigdb/db',
 			'genomes/gx.gz'
-		]
-			.concat(['anno/refGene.gx.gz'])
-			.sort(),
-		'should make an entry for each genome path that a request may name, relative to tpmasterdir'
+		],
+		'should make no entry for a genome path that only the server reads, by the value in the genome'
 	)
 	test.end()
 })
@@ -461,7 +510,10 @@ tape('getListEntries() makes file and folder entries', function (test) {
 		queries: {
 			snvindel: { byrange: { bcffile: '/tp/files/x/a.bcf.gz' } },
 			singleSampleMutation: { folder: 'files/x/ssm' },
-			singleCell: { data: { plots: [{ folder: 'files/x/sc/' }] } },
+			singleCell: { data: { plots: [{ folder: 'files/x/sc/' }] }, images: { folder: 'files/x/img/' } },
+			singleSampleGbtk: { k1: { folder: '/tp/files/x/gbtk' }, k2: { folder: '/elsewhere/gbtk' } },
+			junction: { sampleEvents: { folder: 'files/x/../../y' } },
+			ld: { tracks: [{ file: './files/x//ld.gz' }] },
 			cnv: { file: '/elsewhere/cnv.gz' },
 			itd: { file: 'files/x/../../y.gz' },
 			dnaMethylation: { cpgByChr: 'files/x/meth/{chr}.h5' },
@@ -472,8 +524,17 @@ tape('getListEntries() makes file and folder entries', function (test) {
 	test.deepEqual(result.unclassified, [], 'should classify the keys of the test dataset')
 	test.deepEqual(
 		getListEntries(result, { tpmasterdir: '/tp', chrs: ['chr1', 'chrX'] }).sort(),
+		['files/x/gbtk/', 'files/x/img/', 'files/x/ld.gz', 'files/x/p.json', 'files/x/ssm/'],
+		'should make a file entry for a file key and a folder entry for a dir key, of the keys that are listed'
+	)
+	test.deepEqual(
+		getListEntries(result, { tpmasterdir: '/tp', chrs: ['chr1', 'chrX'], withInit: true }).sort(),
 		[
 			'files/x/a.bcf.gz',
+			'files/x/db',
+			'files/x/gbtk/',
+			'files/x/img/',
+			'files/x/ld.gz',
 			'files/x/meth/chr1.h5',
 			'files/x/meth/chrX.h5',
 			'files/x/p.json',
@@ -481,22 +542,35 @@ tape('getListEntries() makes file and folder entries', function (test) {
 			'files/x/ssm/',
 			'files/x/sv.gz'
 		],
-		'should make a file entry for a file key, a folder entry for a dir key, and one per chr for a template'
+		'should make an entry for every key with withInit, and one per chr for a template'
 	)
-	test.notOk(
-		getListEntries(result, { tpmasterdir: '/tp' }).includes('files/x/db'),
-		'should make no entry for a key with access "init"'
-	)
+	const listed = getListEntries(result, { tpmasterdir: '/tp', chrs: ['chr1', 'chrX'] })
+	test.notOk(listed.includes('files/x/db'), 'should make no entry for a key with access "init"')
+	for (const p of ['files/x/a.bcf.gz', 'files/x/sv.gz', 'files/x/sc/', 'files/x/meth/chr1.h5'])
+		test.notOk(listed.includes(p), `should make no entry for ${p}, of a route key with pathCheck "none"`)
 	test.deepEqual(
 		getListEntries(result).sort(),
-		['files/x/p.json', 'files/x/sc/', 'files/x/ssm/', 'files/x/sv.gz'],
-		'should skip an absolute path without tpmasterdir, and a template without chrs'
+		['files/x/img/', 'files/x/ld.gz', 'files/x/p.json', 'files/x/ssm/'],
+		'should skip an absolute path without tpmasterdir'
+	)
+	test.deepEqual(
+		getListEntries(result, { withInit: true }).filter(e => e.includes('meth')),
+		[],
+		'should skip a template without chrs'
 	)
 	test.deepEqual(
 		getListEntries(
 			{
 				entries: [
-					{ keyPath: 'k', dsPath: 'k', access: 'route', value: 'files/x/{chr}/', isDir: true, isTemplate: true }
+					{
+						keyPath: 'k',
+						dsPath: 'k',
+						access: 'route',
+						pathCheck: 'server',
+						value: 'files/x/{chr}/',
+						isDir: true,
+						isTemplate: true
+					}
 				],
 				unclassified: []
 			},
@@ -611,10 +685,25 @@ tape('the files of TermdbTest are in its list entries', function (test) {
 	// only the entries of this dataset, to not depend on what else is in the list
 	const listed = (p: string) => entries.some(e => (e.endsWith('/') ? isSameOrUnderEntry(p, e) : p == e))
 	try {
-		test.ok(entries.length > 10, 'should have entries')
+		test.ok(entries.length >= 3, 'should have entries')
 		test.notOk(listed(ds.cohort.db.file), 'should not list the db file, which is read at init')
-		test.ok(listed(ds.queries.snvindel.byrange.bcffile), 'should list the bcf file as a file')
-		test.notOk(listed(ds.queries.snvindel.byrange.bcffile + '.csi'), 'should not list a sibling of a file entry')
+		// read by the dataset's own code, by the value in the dataset
+		for (const file of [
+			ds.queries.snvindel.byrange.bcffile,
+			ds.queries.svfusion.byrange.file,
+			ds.queries.cnv.file,
+			ds.queries.geneExpression.file,
+			ds.cohort.scatterplots.plots[0].file
+		])
+			test.notOk(listed(file), `should not list ${file}, which no request names by path`)
+		// a path under it is given to the client, which requests it from a track route
+		for (const k of Object.values(ds.queries.singleSampleGbtk) as any[]) {
+			if (typeof k?.folder != 'string') continue
+			test.ok(listed(k.folder.replace(/\/$/, '') + '/someSample.gz'), `should list a file under ${k.folder}`)
+		}
+		const matrixPlot = ds.cohort.matrixplots.plots[0].file
+		test.ok(listed(matrixPlot), 'should list a file that is sent by the name of its entry, as a file')
+		test.notOk(listed(matrixPlot + '.bak'), 'should not list a sibling of a file entry')
 		const folder = ds.queries.singleSampleMutation.folder.replace(/\/$/, '')
 		test.ok(listed(folder + '/someSample'), 'should list a file under a folder key')
 		test.notOk(listed(folder), 'should not list a folder key as a file')

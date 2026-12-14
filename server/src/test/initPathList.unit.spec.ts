@@ -17,8 +17,9 @@ import { mds3InitNonblocking } from '#src/mds3.init.nonblocking.js'
 Specs for how initGenomesDs() fills the generated path list, see tpFiles/pathList.ts.
 
 initGenomesDs() is called with a genome file and dataset files that this spec writes to a temporary folder,
-and an empty temporary tpmasterdir. The genome has no reference sequence and no db, and the datasets are in the
-legacy format with one track file each, so that they load without any data file or external tool.
+and an empty temporary tpmasterdir. The genome has no reference sequence and no db, and each dataset has only a
+folder of files by sample, so that they load without any data file or external tool. A file under that folder
+is in the list, since a route makes its path from the folder and checks it, see pathCheck in dsFileKeys.ts.
 
 Each dataset file calls globalThis.__initPathListSpec(ds) when its init runs, through a getter of a key that
 the init reads first. That function, set by the test, records what is in the list at that time, and makes the
@@ -31,8 +32,9 @@ test sections:
 */
 
 const genomeName = 'initPathListSpecGenome'
-// the track file of a dataset, relative to tpmasterdir
-const dsFile = (label: string) => `initPathListSpec/${label}/tk.gz`
+// the folder of the files by sample of a dataset, and one of these files, relative to tpmasterdir
+const dsFolder = (label: string) => `initPathListSpec/${label}/bySample/`
+const dsFile = (label: string) => dsFolder(label) + 's1'
 
 /*
 	label: dataset name
@@ -61,9 +63,10 @@ function genomeFileText() {
 function dsFileText(d: { label: string; extra?: string }) {
 	return `export default {
 	${d.extra || ''}
-	queries: [{ name: 'q', dsblocktracklst: [{ type: 'bedj', file: '${dsFile(d.label)}' }] }],
+	isMds3: true,
+	queries: { singleSampleMutation: { folder: '${dsFolder(d.label)}' } },
 	// read at the start of the init of a dataset of this format
-	get dbfile() {
+	get fetchOptionsByHostpath() {
 		globalThis.__initPathListSpec?.(this)
 		return undefined
 	}
@@ -107,6 +110,8 @@ tape('initGenomesDs() fills the generated path list', async test => {
 	;(globalThis as any).__initPathListSpec = (ds: any) => {
 		// the key is also read before the init, when the keys of the dataset are collected
 		if (!ds.init) return
+		// the init of a dataset with queries{} looks up a table of the gene db, which this genome does not have
+		if (ds.genomeObj && !ds.genomeObj.genedb) ds.genomeObj.genedb = {}
 		const label = ds.label
 		initCalls[label] = (initCalls[label] || 0) + 1
 		;(listedAtInit[label] ||= []).push(isGeneratedPath(dsFile(label)))

@@ -20,12 +20,15 @@ Key path syntax
 - dsRootAliases{} lists the root keys that init moves under another key; the key paths of the target apply to them
 - a key path is matched from the dataset root. An exact segment is preferred over "*".
 
-The paths of the keys of dsFileKeys{} with access "download" or "route", of every loaded dataset, are entries of
-the generated path list, see tpFiles/pathList.ts and getListEntries(). A key with dir=true is a folder, whose entry stands for every path under it;
-any other key is one file. genomeFileKeys{} is the same table for the genome files in server/genome/.
+The generated path list, see tpFiles/pathList.ts and getListEntries(), has the paths of every loaded dataset
+under the keys of dsFileKeys{} with access "download", and under those with access "route" whose path goes
+through a path check for a request, see DsFileKey.pathCheck. A key with access "init", or with access "route"
+and pathCheck "none", gives no entry. A key with dir=true is a folder, whose entry stands for every path under
+it; any other key is one file. genomeFileKeys{} is the same table for the genome files in server/genome/.
 
-To add a dataset key that holds a tp path: add its key path here with the access that matches how the server
-reads it, relaunch the server in debugmode to regenerate dsFileKeys.json, and commit both.
+To add a dataset key that holds a tp path: add its key path here with the access, and for "route" the pathCheck,
+that match how the server reads it, relaunch the server in debugmode to regenerate dsFileKeys.json, and commit
+both.
 */
 
 /**
@@ -36,12 +39,26 @@ reads it, relaunch the server in debugmode to regenerate dsFileKeys.json, and co
 */
 export type DsFileKeyAccess = 'download' | 'route' | 'init'
 
+/**
+For a key with access "route": whether the path of the key, or a path under it, goes through a path check of
+utils.js for a request, which is illegalpath() with the path list, fileurl(), checkTrackFile() or readTpFile().
+Only such a path needs an entry in the generated path list.
+- server: a route makes a path from the value, such as by joining a sample name to the folder, and checks it
+- client: the server gives the path to the client, such as in a dataset config or in the response of a route,
+  and the client requests the file by that path from a route that checks it, such as a track route
+- none: the file is read only by the code of its own dataset, by the value in the dataset, without a path check
+  for a request. The key gives no entry in the list, as a key with access "init".
+*/
+export type DsFilePathCheck = 'server' | 'client' | 'none'
+
 export type DsFileKey = {
 	access: DsFileKeyAccess
 	/** required for download: what kind of file this is */
 	kind?: string
 	/** required for download: the sibling key whose value names the entry, such as "name" in plots[] */
 	nameKey?: string
+	/** required for route, see DsFilePathCheck */
+	pathCheck?: DsFilePathCheck
 	/** true when the value is a folder; without it, the value is one file */
 	dir?: true
 	/** true when the value is a file path with the {chr} placeholder, for one file per chromosome */
@@ -59,6 +76,8 @@ export type DsFileEntry = {
 	/** where the value is in this dataset, such as "cohort.matrixplots.plots[0].file" */
 	dsPath: string
 	access: DsFileKeyAccess
+	/** of the key, for access "route" */
+	pathCheck?: DsFilePathCheck
 	kind?: string
 	/** the value of the nameKey sibling */
 	name?: string
@@ -95,83 +114,84 @@ export const dsFileKeys: { [keyPath: string]: DsFileKey } = {
 		nameKey: 'name'
 	},
 	// parsed on the first request of a plot: routes/termdb.sampleScatter.ts
-	'cohort.scatterplots.plots[].file': { access: 'route' },
-	'cohort.scatterplots.bySample.foldername': { access: 'route', dir: true },
+	'cohort.scatterplots.plots[].file': { access: 'route', pathCheck: 'none' },
+	'cohort.scatterplots.bySample.foldername': { access: 'route', pathCheck: 'none', dir: true },
 	// folder given to the R script of each request: routes/burden.ts
-	'cohort.cumburden.dir': { access: 'route', dir: true },
+	'cohort.cumburden.dir': { access: 'route', pathCheck: 'none', dir: true },
 	// sqlite db, connected to at init: mds3.init.js
 	'cohort.cumburden.db.file': { access: 'init' },
 	// parsed on the first request: bulk.mset.js
-	'cohort.mutationset[].snvindel': { access: 'route' },
-	'cohort.mutationset[].cnv': { access: 'route' },
-	'cohort.mutationset[].fusion': { access: 'route' },
-	'cohort.mutationset[].sv': { access: 'route' },
-	'cohort.mutationset[].svjson': { access: 'route' },
-	'cohort.mutationset[].itd': { access: 'route' },
-	'cohort.mutationset[].deletion': { access: 'route' },
-	'cohort.mutationset[].truncation': { access: 'route' },
+	'cohort.mutationset[].snvindel': { access: 'route', pathCheck: 'none' },
+	'cohort.mutationset[].cnv': { access: 'route', pathCheck: 'none' },
+	'cohort.mutationset[].fusion': { access: 'route', pathCheck: 'none' },
+	'cohort.mutationset[].sv': { access: 'route', pathCheck: 'none' },
+	'cohort.mutationset[].svjson': { access: 'route', pathCheck: 'none' },
+	'cohort.mutationset[].itd': { access: 'route', pathCheck: 'none' },
+	'cohort.mutationset[].deletion': { access: 'route', pathCheck: 'none' },
+	'cohort.mutationset[].truncation': { access: 'route', pathCheck: 'none' },
 	// rules read at init: driverRank/kb.ts
 	'driverKb.file': { access: 'init' },
 
 	/*** queries: genomic range queries, mds3.init.js ***/
-	'queries.snvindel.byrange.bcffile': { access: 'route' },
-	'queries.snvindel.byrange.chr2bcffile.*': { access: 'route' },
-	'queries.snvindel.byrange.bcfMafFile.bcffile': { access: 'route' },
-	'queries.snvindel.byrange.bcfMafFile.maffile': { access: 'route' },
-	'queries.svfusion.byrange.file': { access: 'route' },
-	'queries.svfusion.byname.file': { access: 'route' },
+	'queries.snvindel.byrange.bcffile': { access: 'route', pathCheck: 'none' },
+	'queries.snvindel.byrange.chr2bcffile.*': { access: 'route', pathCheck: 'none' },
+	'queries.snvindel.byrange.bcfMafFile.bcffile': { access: 'route', pathCheck: 'none' },
+	'queries.snvindel.byrange.bcfMafFile.maffile': { access: 'route', pathCheck: 'none' },
+	'queries.svfusion.byrange.file': { access: 'route', pathCheck: 'none' },
+	'queries.svfusion.byname.file': { access: 'route', pathCheck: 'none' },
 	// png files by event prefix: routes/termdb.mds3.eventImage.ts
-	'queries.svfusion.eventImages.folder': { access: 'route', dir: true },
-	'queries.cnv.file': { access: 'route' },
-	'queries.itd.file': { access: 'route' },
+	'queries.svfusion.eventImages.folder': { access: 'route', pathCheck: 'none', dir: true },
+	'queries.cnv.file': { access: 'route', pathCheck: 'none' },
+	'queries.itd.file': { access: 'route', pathCheck: 'none' },
 	// j2/validate.ts, routes/termdb.diffSplice.ts, j2/sampleEvents.ts
-	'queries.junction.file': { access: 'route' },
-	'queries.junction.cluster.file': { access: 'route' },
-	'queries.junction.sampleEvents.folder': { access: 'route', dir: true },
+	'queries.junction.file': { access: 'route', pathCheck: 'none' },
+	'queries.junction.cluster.file': { access: 'route', pathCheck: 'none' },
+	'queries.junction.sampleEvents.folder': { access: 'route', pathCheck: 'server', dir: true },
 	// routes/termdb.mds3.ld.ts
-	'queries.ld.tracks[].file': { access: 'route' },
+	'queries.ld.tracks[].file': { access: 'route', pathCheck: 'client' },
 	// json read into facets[] at init, and the key is then deleted
 	'queries.trackLst.jsonFile': { access: 'init' },
 
 	/*** queries: matrices queried by gene, sample or region ***/
 	// routes/termdb.cluster.ts, routes/termdb.topVariablyExpressedGenes.ts
-	'queries.geneExpression.file': { access: 'route' },
-	'queries.isoformExpression.file': { access: 'route' },
-	'queries.ssGSEA.file': { access: 'route' },
+	'queries.geneExpression.file': { access: 'route', pathCheck: 'none' },
+	'queries.isoformExpression.file': { access: 'route', pathCheck: 'none' },
+	'queries.ssGSEA.file': { access: 'route', pathCheck: 'none' },
 	// mds3.init.js, utils/methylationMatrix.ts, diffMeth/dmCache.ts
-	'queries.dnaMethylation.file': { access: 'route' },
+	'queries.dnaMethylation.file': { access: 'route', pathCheck: 'none' },
 	// a path template with {chr}
-	'queries.dnaMethylation.cpgByChr': { access: 'route', template: true },
-	'queries.dnaMethylation.promoter.file': { access: 'route' },
-	'queries.dnaMethylation.elements.*.file': { access: 'route' },
+	'queries.dnaMethylation.cpgByChr': { access: 'route', pathCheck: 'none', template: true },
+	'queries.dnaMethylation.promoter.file': { access: 'route', pathCheck: 'none' },
+	'queries.dnaMethylation.elements.*.file': { access: 'route', pathCheck: 'none' },
 	// read at init: routes/termdb.methylationLinks.ts
 	'queries.dnaMethylation.expressionLinks.file': { access: 'init' },
 	'queries.dnaMethylation.expressionLinks.valuesFile': { access: 'init' },
 	'queries.dnaMethylation.expressionLinks.subsetFile': { access: 'init' },
 	// given to the link scan of a request
-	'queries.dnaMethylation.expressionLinks.scan.file': { access: 'route' },
+	'queries.dnaMethylation.expressionLinks.scan.file': { access: 'route', pathCheck: 'none' },
 	// routes/termdb.DE.ts
-	'queries.rnaseqGeneCount.file': { access: 'route' },
-	'queries.isoformExpressionCount.file': { access: 'route' },
-	'queries.metaboliteIntensity.file': { access: 'route' },
+	'queries.rnaseqGeneCount.file': { access: 'route', pathCheck: 'none' },
+	'queries.isoformExpressionCount.file': { access: 'route', pathCheck: 'none' },
+	// mds3.init.js
+	'queries.metaboliteIntensity.file': { access: 'route', pathCheck: 'none' },
 	// sqlite db, connected to at init: routes/termdb.proteome.ts
 	'queries.proteome.dbfile': { access: 'init' },
 	// read and filtered per request: routes/termdb.proteome.ts, termdb.bubbleHeatmap.ts and others
-	'queries.proteome.organisms.*.assays.*.cohorts.*.DAPfile': { access: 'route' },
+	'queries.proteome.organisms.*.assays.*.cohorts.*.DAPfile': { access: 'route', pathCheck: 'none' },
 	// the path is in the termdb config of the client, which requests the image by its path: routes/img.ts
-	'queries.proteome.organisms.*.assays.*.cohorts.*.qcFigures[].file': { access: 'route' },
+	'queries.proteome.organisms.*.assays.*.cohorts.*.qcFigures[].file': { access: 'route', pathCheck: 'client' },
 	// a tsv by ranking key: routes/termdb.geneRanking.ts
-	'queries.geneRanking.rankings.*': { access: 'route' },
+	'queries.geneRanking.rankings.*': { access: 'route', pathCheck: 'none' },
 
 	/*** queries: by sample ***/
 	// routes/termdb.singleSampleMutation.ts
-	'queries.singleSampleMutation.folder': { access: 'route', dir: true },
+	'queries.singleSampleMutation.folder': { access: 'route', pathCheck: 'server', dir: true },
 	// mds3.load.js
-	'queries.singleSampleGenomeQuantification.*.folder': { access: 'route', dir: true },
-	'queries.singleSampleGbtk.*.folder': { access: 'route', dir: true },
+	'queries.singleSampleGenomeQuantification.*.folder': { access: 'route', pathCheck: 'none', dir: true },
+	'queries.singleSampleGbtk.*.folder': { access: 'route', pathCheck: 'client', dir: true },
 	// brainImaging/brainImaging.ts, brainImaging/brainImagingSamples.ts; samples is a folder
-	'queries.NIdata.references.*.referenceFile': { access: 'route' },
-	'queries.NIdata.references.*.samples': { access: 'route', dir: true },
+	'queries.NIdata.references.*.referenceFile': { access: 'route', pathCheck: 'none' },
+	'queries.NIdata.references.*.samples': { access: 'route', pathCheck: 'none', dir: true },
 	// read at init: mds3.init.js
 	'queries.NIdata.references.*.laterality.file': { access: 'init' },
 	// read at init: routes/termdb.swimmer.ts
@@ -182,24 +202,24 @@ export const dsFileKeys: { [keyPath: string]: DsFileKey } = {
 	'queries.chemicalSensitivity.doseResponseFolder': { access: 'init', dir: true },
 	'queries.chemicalSensitivity.moleculeImageFolder': { access: 'init', dir: true },
 	// routes/termdb.sampleImages.ts
-	'queries.images.folder': { access: 'route', dir: true },
+	'queries.images.folder': { access: 'route', pathCheck: 'none', dir: true },
 	// routes/termdb.wsiBySample.ts, routes/wsitiles.ts, routes/visium.ts
-	'queries.w2.folder': { access: 'route', dir: true },
-	'queries.w2.wsiFolder': { access: 'route', dir: true },
-	'queries.w2.sequenceFolder': { access: 'route', dir: true },
+	'queries.w2.folder': { access: 'route', pathCheck: 'none', dir: true },
+	'queries.w2.wsiFolder': { access: 'route', pathCheck: 'none', dir: true },
+	'queries.w2.sequenceFolder': { access: 'route', pathCheck: 'none', dir: true },
 
 	/*** queries.singleCell: singleCell/ ***/
-	'queries.singleCell.data.plots[].folder': { access: 'route', dir: true },
-	'queries.singleCell.geneExpression.folder': { access: 'route', dir: true },
+	'queries.singleCell.data.plots[].folder': { access: 'route', pathCheck: 'none', dir: true },
+	'queries.singleCell.geneExpression.folder': { access: 'route', pathCheck: 'none', dir: true },
 	// read at init: singleCell/validateLR.ts
 	'queries.singleCell.LR.interactionFile': { access: 'init' },
 	'queries.singleCell.LR.groupFile': { access: 'init' },
-	'queries.singleCell.LR.folder': { access: 'route', dir: true },
+	'queries.singleCell.LR.folder': { access: 'route', pathCheck: 'none', dir: true },
 	// a matrix file by feature type: singleCell/validateLR.ts, singleCell/diffLRRoute.ts
-	'queries.singleCell.LR.matrix.*': { access: 'route' },
+	'queries.singleCell.LR.matrix.*': { access: 'route', pathCheck: 'none' },
 	// the route of a sample checks that its image exists, and the client requests it by path: routes/img.ts
-	'queries.singleCell.images.folder': { access: 'route', dir: true },
-	'queries.singleCell.pseudobulk.*.*.folder': { access: 'route', dir: true },
+	'queries.singleCell.images.folder': { access: 'route', pathCheck: 'client', dir: true },
+	'queries.singleCell.pseudobulk.*.*.folder': { access: 'route', pathCheck: 'none', dir: true },
 
 	/*** the mds format: mds.init.js, mds.svcnv.js and the other mds.*.js ***/
 	'cohort.files[].file': { access: 'init', dsTypes: ['mds', 'legacy'] },
@@ -210,15 +230,15 @@ export const dsFileKeys: { [keyPath: string]: DsFileKey } = {
 	// a table of the file of each sample, read at init
 	'singlesamplemutationjson.file': { access: 'init', dsTypes: mds },
 	// tracks of the types mdssvcnv, mdsjunction, mdscnv, and gene numeric queries
-	'queries.*.file': { access: 'route', dsTypes: mds },
+	'queries.*.file': { access: 'route', pathCheck: 'none', dsTypes: mds },
 	// the type mdsvcf
-	'queries.*.tracks[].file': { access: 'route', dsTypes: mds },
+	'queries.*.tracks[].file': { access: 'route', pathCheck: 'none', dsTypes: mds },
 	'queries.*.singlesamples.tablefile': { access: 'init', dsTypes: mds },
 
 	/*** the legacy format: initLegacyDataset.js, routes/dsdata.ts ***/
 	dbfile: { access: 'init', dsTypes: legacy },
-	'queries[].vcffile': { access: 'route', dsTypes: legacy },
-	'queries[].dsblocktracklst[].file': { access: 'route', dsTypes: legacy }
+	'queries[].vcffile': { access: 'route', pathCheck: 'none', dsTypes: legacy },
+	'queries[].dsblocktracklst[].file': { access: 'route', pathCheck: 'none', dsTypes: legacy }
 }
 
 /** Key paths that are named like a path key and are left out of dsFileKeys{}, each with the reason: the value is
@@ -372,6 +392,7 @@ export function walkDsFileKeys(ds: any, tables?: Tables): DsFileKeysResult {
 				if (node.excluded || !value) return
 				const k = fileKeys[node.keyPath]
 				const entry: DsFileEntry = { keyPath: node.keyPath, dsPath, access: k.access, value }
+				if (k.pathCheck) entry.pathCheck = k.pathCheck
 				if (k.kind) entry.kind = k.kind
 				if (k.dir) entry.isDir = true
 				if (k.template) entry.isTemplate = true
@@ -471,25 +492,25 @@ export function trackDsFileKeys(ds: any): DsFileKeysResult | undefined {
 The genome keys that hold a file path under tpmasterdir, for the genome objects of server/genome/ after the
 overrides of serverconfig.genomes[] are applied. Same syntax and meaning as dsFileKeys{}; dsTypes does not apply.
 The track routes read the gene and annotation tracks of a genome by the path that the client sends back, so
-these paths are entries of the generated path list as well.
+the paths of the keys with pathCheck "client" are entries of the generated path list as well.
 */
 export const genomeFileKeys: { [keyPath: string]: DsFileKey } = {
 	// the reference sequence, read by region: utils.js get_fasta()
-	genomefile: { access: 'route' },
+	genomefile: { access: 'route', pathCheck: 'none' },
 	// sqlite dbs, connected to at init: initGenomesDs.js
 	'genedb.dbfile': { access: 'init' },
 	'proteindomain.dbfile': { access: 'init' },
 	'repeatmasker.dbfile': { access: 'init' },
 	'termdbs.*.cohort.db.file': { access: 'init' },
 	// bigBed, read by region or by name: routes/snp.ts
-	'snp.bigbedfile': { access: 'route' },
+	'snp.bigbedfile': { access: 'route', pathCheck: 'none' },
 	// the native tracks, which the client requests by path from the track routes: bedj.js
-	'tracks[].file': { access: 'route' },
-	'hicenzymefragment[].file': { access: 'route' },
-	// read by region: routes/hicdata.ts and others
-	'hicdomain.groups.*.sets.*.file': { access: 'route' },
+	'tracks[].file': { access: 'route', pathCheck: 'client' },
+	'hicenzymefragment[].file': { access: 'route', pathCheck: 'client' },
+	// made a full path and checked at init: initGenomesDs.js
+	'hicdomain.groups.*.sets.*.file': { access: 'route', pathCheck: 'none' },
 	// regions read by the analyses that use them
-	'blacklists[].file': { access: 'route' }
+	'blacklists[].file': { access: 'route', pathCheck: 'none' }
 }
 
 /** Genome keys that are named like a path key and are left out of genomeFileKeys{}, each with the reason */
@@ -537,13 +558,23 @@ opts{}
 	.tpmasterdir  optional, to accept a value that is an absolute path under it
 	.chrs[]       optional, the chromosome names by which a {chr} template is expanded; without it, a template
 	              gives no entry
-	.withInit     optional, true to also return the paths of the keys with access "init", which are not
-	              entries of the list: to know every path that a dataset declares
+	.withInit     optional, true to also return the paths of the keys that give no entry, see below: to know
+	              every path that a dataset declares
 
 A value that cannot be an entry, such as an absolute path that is not under tpmasterdir, is skipped.
-A key with access "init" gives no entry: its file is read when the genome or dataset is loaded, by code that
-does not check the list, and no request names it.
+These keys give no entry, since their file is read by code that does not check the list, and no request names
+its path:
+- a key with access "init", whose file is read when the genome or dataset is loaded
+- a key with access "route" and pathCheck "none", whose file is read for a request by the code of its own
+  dataset, by the value in the dataset
 */
+/** Returns true for a key, or the entry of a walk, whose path is an entry of the generated path list */
+export function isListedKey(k: { access: DsFileKeyAccess; pathCheck?: DsFilePathCheck }): boolean {
+	if (k.access == 'download') return true
+	// a key without a pathCheck is not valid, see the unit test of the tables; its path is not listed
+	return k.access == 'route' && (k.pathCheck == 'server' || k.pathCheck == 'client')
+}
+
 export function getListEntries(
 	result: DsFileKeysResult | undefined,
 	opts: { tpmasterdir?: string; chrs?: string[]; withInit?: boolean } = {}
@@ -552,7 +583,7 @@ export function getListEntries(
 	// a chromosome name is one path segment of a template
 	const chrs = (opts.chrs || []).filter(chr => typeof chr == 'string' && chr && !chr.includes('/'))
 	for (const e of result?.entries || []) {
-		if (e.access == 'init' && !opts.withInit) continue
+		if (!isListedKey(e) && !opts.withInit) continue
 		const values = e.isTemplate ? chrs.map(chr => e.value.replaceAll('{chr}', chr)) : [e.value]
 		for (const v of values) {
 			const entry = toListEntry(v, e.isDir, opts.tpmasterdir)

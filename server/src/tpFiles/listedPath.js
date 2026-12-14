@@ -57,7 +57,8 @@ export function logUnlistedPath(s) {
 	s: a path relative to tpmasterdir, that passed the other rules of illegalpath()
 
 	The path list is the entries of serverconfig.whiteListPaths[], which are written by hand per host, and then
-	the generated list of the paths that the loaded genomes and datasets declare, see pathList.ts.
+	the generated list of the paths that the loaded genomes and datasets declare for a path check, see
+	pathList.ts.
 	Returns true if the path is in the list. Without any entry, no path is.
 
 	serverconfig.whiteListPaths[] is read in the order as entered:
