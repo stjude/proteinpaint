@@ -131,7 +131,7 @@ tape('a route key states its pathCheck, which decides its list entry', function 
 		test.deepEqual(pathCheckErrors('k', { access: 'route', pathCheck }), [], `should accept pathCheck=${pathCheck}`)
 
 	test.ok(isListedKey({ access: 'download' }), 'should list a download key')
-	test.ok(isListedKey({ access: 'route', pathCheck: 'server' }), 'should list a route key with pathCheck=server')
+	test.notOk(isListedKey({ access: 'route', pathCheck: 'server' }), 'should not list a route key with pathCheck=server')
 	test.ok(isListedKey({ access: 'route', pathCheck: 'client' }), 'should list a route key with pathCheck=client')
 	test.notOk(isListedKey({ access: 'route', pathCheck: 'none' }), 'should not list a route key with pathCheck=none')
 	test.notOk(isListedKey({ access: 'route' }), 'should not list a route key without a pathCheck')
@@ -524,7 +524,7 @@ tape('getListEntries() makes file and folder entries', function (test) {
 	test.deepEqual(result.unclassified, [], 'should classify the keys of the test dataset')
 	test.deepEqual(
 		getListEntries(result, { tpmasterdir: '/tp', chrs: ['chr1', 'chrX'] }).sort(),
-		['files/x/gbtk/', 'files/x/img/', 'files/x/ld.gz', 'files/x/p.json', 'files/x/ssm/'],
+		['files/x/gbtk/', 'files/x/img/', 'files/x/ld.gz', 'files/x/p.json'],
 		'should make a file entry for a file key and a folder entry for a dir key, of the keys that are listed'
 	)
 	test.deepEqual(
@@ -548,9 +548,10 @@ tape('getListEntries() makes file and folder entries', function (test) {
 	test.notOk(listed.includes('files/x/db'), 'should make no entry for a key with access "init"')
 	for (const p of ['files/x/a.bcf.gz', 'files/x/sv.gz', 'files/x/sc/', 'files/x/meth/chr1.h5'])
 		test.notOk(listed.includes(p), `should make no entry for ${p}, of a route key with pathCheck "none"`)
+	test.notOk(listed.includes('files/x/ssm/'), 'should make no entry for a route key with pathCheck "server"')
 	test.deepEqual(
 		getListEntries(result).sort(),
-		['files/x/img/', 'files/x/ld.gz', 'files/x/p.json', 'files/x/ssm/'],
+		['files/x/img/', 'files/x/ld.gz', 'files/x/p.json'],
 		'should skip an absolute path without tpmasterdir'
 	)
 	test.deepEqual(
@@ -566,7 +567,7 @@ tape('getListEntries() makes file and folder entries', function (test) {
 						keyPath: 'k',
 						dsPath: 'k',
 						access: 'route',
-						pathCheck: 'server',
+						pathCheck: 'client',
 						value: 'files/x/{chr}/',
 						isDir: true,
 						isTemplate: true
@@ -713,7 +714,7 @@ tape('the files of TermdbTest are in its list entries', function (test) {
 	// only the entries of this dataset, to not depend on what else is in the list
 	const listed = (p: string) => entries.some(e => (e.endsWith('/') ? isSameOrUnderEntry(p, e) : p == e))
 	try {
-		test.ok(entries.length >= 3, 'should have entries')
+		test.ok(entries.length >= 2, 'should have entries')
 		test.notOk(listed(ds.cohort.db.file), 'should not list the db file, which is read at init')
 		// read by the dataset's own code, by the value in the dataset
 		for (const file of [
@@ -733,7 +734,10 @@ tape('the files of TermdbTest are in its list entries', function (test) {
 		test.ok(listed(matrixPlot), 'should list a file that is sent by the name of its entry, as a file')
 		test.notOk(listed(matrixPlot + '.bak'), 'should not list a sibling of a file entry')
 		const folder = ds.queries.singleSampleMutation.folder.replace(/\/$/, '')
-		test.ok(listed(folder + '/someSample'), 'should list a file under a folder key')
+		test.notOk(
+			listed(folder + '/someSample'),
+			'should not list a file under a folder that a route of the dataset reads by sample'
+		)
 		test.notOk(listed(folder), 'should not list a folder key as a file')
 		test.notOk(listed('files/hg38/TermdbTest/notDeclared.txt'), 'should not list a file that no key declares')
 		test.notOk(listed('files/hg38/TermdbTest'), 'should not list the dataset folder')

@@ -83,10 +83,11 @@ export function init(
 }
 
 /* the path of the file of a sample, in a folder under the tp dir. The sample name is one path segment, so that a name
-cannot reach a file outside of the folder; fileurl() checks the whole path */
+cannot reach a file outside of the folder; fileurl() checks the whole path, without the path list: the folder of the
+dataset is not an entry of the list */
 function getSampleFile(folder: string, sampleName: string): string {
 	if (illegalPathSegment(sampleName)) throw 'invalid sample name'
-	const [e, file] = fileurl({ query: { file: path.join(folder, sampleName) } }) as [string?, string?]
+	const [e, file] = fileurl({ query: { file: path.join(folder, sampleName) } }, false) as [string?, string?]
 	if (e) throw e
 	if (!file) throw 'no file returned'
 	return file

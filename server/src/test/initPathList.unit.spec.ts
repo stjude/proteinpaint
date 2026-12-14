@@ -18,8 +18,8 @@ Specs for how initGenomesDs() fills the generated path list, see tpFiles/pathLis
 
 initGenomesDs() is called with a genome file and dataset files that this spec writes to a temporary folder,
 and an empty temporary tpmasterdir. The genome has no reference sequence and no db, and each dataset has only a
-folder of files by sample, so that they load without any data file or external tool. A file under that folder
-is in the list, since a route makes its path from the folder and checks it, see pathCheck in dsFileKeys.ts.
+folder of track files by sample, so that they load without any data file or external tool. A file under that
+folder is in the list, since the client requests it by its path, see pathCheck in dsFileKeys.ts.
 
 Each dataset file calls globalThis.__initPathListSpec(ds) when its init runs, through a getter of a key that
 the init reads first. That function, set by the test, records what is in the list at that time, and makes the
@@ -64,7 +64,7 @@ function dsFileText(d: { label: string; extra?: string }) {
 	return `export default {
 	${d.extra || ''}
 	isMds3: true,
-	queries: { singleSampleMutation: { folder: '${dsFolder(d.label)}' } },
+	queries: { singleSampleGbtk: { spec: { folder: '${dsFolder(d.label)}', min: 0, max: 1 } } },
 	// read at the start of the init of a dataset of this format
 	get fetchOptionsByHostpath() {
 		globalThis.__initPathListSpec?.(this)

@@ -4,8 +4,9 @@
 
 	- a file that only the code of its dataset reads, by the value in the dataset, is not in the path list:
 	  a route that takes a file path does not read it, and the dataset still does
-	- a path that a route makes from a dataset folder and a request value, and a path that the server gives to
-	  the client to request from a track route, are in the path list
+	- a path that a route of the dataset makes from a dataset folder and a request value is read by that route,
+	  and is not in the path list either
+	- a path that the server gives to the client to request from a track route is in the path list
 
 	Run from the server dir:
 	npm run test:request
@@ -106,6 +107,12 @@ tape('a path that a route makes from a dataset folder is read', async test => {
 	const res = await get('/termdb/singleSampleMutation', { genome, dslabel, sample })
 	test.notOk(res.body.error, 'should not respond with an error for the mutations of a sample')
 	test.ok(res.body.mlst?.length > 0, 'should respond with the mutations of the file of the sample')
+	// the same file by its path, from a route that takes a file path
+	const file = q.singleSampleMutation.folder.replace(/\/$/, '') + '/' + sample
+	const tabixheader = await get('/tabixheader', { genome, file })
+	test.equal(tabixheader.body.error, illegal, 'should not read the file of the sample by its path')
+	const bedj = await post('/tkbedj', { ...bedjArg, file })
+	test.equal(bedj.body.error, illegal, 'should not read the file of the sample as a track by its path')
 	test.end()
 })
 

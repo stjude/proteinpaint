@@ -21,9 +21,9 @@ Key path syntax
 - a key path is matched from the dataset root. An exact segment is preferred over "*".
 
 The generated path list, see tpFiles/pathList.ts and getListEntries(), has the paths of every loaded dataset
-under the keys of dsFileKeys{} with access "download", and under those with access "route" whose path goes
-through a path check for a request, see DsFileKey.pathCheck. A key with access "init", or with access "route"
-and pathCheck "none", gives no entry. A key with dir=true is a folder, whose entry stands for every path under
+under the keys of dsFileKeys{} with access "download", and under those with access "route" whose path the
+client requests from a route that takes a file path, see DsFileKey.pathCheck. A key with access "init", or with
+access "route" and another pathCheck, gives no entry. A key with dir=true is a folder, whose entry stands for every path under
 it; any other key is one file. genomeFileKeys{} is the same table for the genome files in server/genome/.
 
 To add a dataset key that holds a tp path: add its key path here with the access, and for "route" the pathCheck,
@@ -40,12 +40,14 @@ both.
 export type DsFileKeyAccess = 'download' | 'route' | 'init'
 
 /**
-For a key with access "route": whether the path of the key, or a path under it, goes through a path check of
-utils.js for a request, which is illegalpath() with the path list, fileurl(), checkTrackFile() or readTpFile().
-Only such a path needs an entry in the generated path list.
-- server: a route makes a path from the value, such as by joining a sample name to the folder, and checks it
+For a key with access "route": how the path of the key, or a path under it, is checked for a request. Only a
+path that the client requests from a route that takes a file path needs an entry in the generated path list.
+- server: a route of the dataset makes a path from the value, such as by joining a sample name to the folder,
+  and checks it by the path rules without the path list. The key gives no entry in the list, so that only
+  that route reads under the folder.
 - client: the server gives the path to the client, such as in a dataset config or in the response of a route,
-  and the client requests the file by that path from a route that checks it, such as a track route
+  and the client requests the file by that path from a route that checks it with the path list, such as a
+  track route
 - none: the file is read only by the code of its own dataset, by the value in the dataset, without a path check
   for a request. The key gives no entry in the list, as a key with access "init".
 */
@@ -575,12 +577,14 @@ its path:
 - a key with access "init", whose file is read when the genome or dataset is loaded
 - a key with access "route" and pathCheck "none", whose file is read for a request by the code of its own
   dataset, by the value in the dataset
+- a key with access "route" and pathCheck "server", whose folder is read by a route of its own dataset, which
+  makes the path and checks it without the list
 */
 /** Returns true for a key, or the entry of a walk, whose path is an entry of the generated path list */
 export function isListedKey(k: { access: DsFileKeyAccess; pathCheck?: DsFilePathCheck }): boolean {
 	if (k.access == 'download') return true
 	// a key without a pathCheck is not valid, see the unit test of the tables; its path is not listed
-	return k.access == 'route' && (k.pathCheck == 'server' || k.pathCheck == 'client')
+	return k.access == 'route' && k.pathCheck == 'client'
 }
 
 export function getListEntries(
