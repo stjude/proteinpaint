@@ -9,7 +9,8 @@ export function getDefaultSCAppSettings(overrides = {}, app): Settings {
 				sample: 'Sample'
 			},
 			item: undefined,
-			groupBy: 'sample'
+			groupBy: 'sample',
+			itemTableOpen: true
 		},
 		hierCluster: {
 			unit: getGEunit(app.vocabApi),

@@ -21,4 +21,6 @@ export type SCSettings = {
 	groupBy: (typeof GroupByOptions)[number]
 	/** no sample table and no button to show it, for an app fixed to .item, e.g. in a sample view tile */
 	hideItemTable?: boolean
+	/** Whether the sample table is shown. False when it is folded, by the button above it or by selecting an item */
+	itemTableOpen: boolean
 }

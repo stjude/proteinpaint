@@ -48,7 +48,8 @@ export function getMockSCConfig(overrides: any = {}) {
 		settings: {
 			sc: {
 				columns: { sample: 'Sample' },
-				item: undefined
+				item: undefined,
+				itemTableOpen: true
 			},
 			hierCluster: {}
 		},

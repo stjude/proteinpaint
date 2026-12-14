@@ -15,6 +15,13 @@ Called during `main()` once a sample is selected (`config.settings.sc.item`). Th
 ### Cell-cell communication (`termdb/singleCell/LR`)
 For a dataset with `queries.singleCell.LR`, the server lists the plot `ligandReceptor` among the available plots of a sample that has a ligand-receptor result. `PlotButtons` then shows the "Cell-cell communication" button, which creates an `lrChord` subplot (`client/plots/lrChord/`) of the sample. The plot requests the result of the sample itself. The same plot is the expanded "Cell-cell communication" tile of sample view.
 
+## Sample table
+The table is shown or folded as in `settings.sc.itemTableOpen`, so that a recovered session has it as it was saved. `SCViewRenderer.update()` applies the setting on each `main()`. The two ways to change it both write it to the state:
+- Selecting a sample folds the table: `SCInteractions.updateItem()` dispatches the item and `itemTableOpen: false` together.
+- The "Select sample" button shows or folds the table at once, and `SCInteractions.saveItemTableOpen()` saves the change with `app.save()`, which does not notify the components, since nothing else needs to be rendered again.
+
+`settings.sc.hideItemTable` is different: it leaves out the table and the button, for an app that is fixed to one item.
+
 ## Subplots
 
 Subplot creation and rendering workflow:

@@ -5,6 +5,8 @@ import { scTestSample } from '#shared/testData'
 /*
 Tests:
     - Test initial SC app rendering
+    - Item table is shown or folded as in settings.sc.itemTableOpen, and a change is in the state
+    - Selecting an item folds the item table in the state
  */
 
 /*************************
@@ -94,5 +96,80 @@ tape('Test initial SC app rendering', test => {
 
 		if (test['_ok']) sc.Inner.app.destroy()
 		test.end()
+	}
+})
+
+tape('Item table is shown or folded as in settings.sc.itemTableOpen, and a change is in the state', test => {
+	test.timeoutAfter(5000)
+
+	runpp({
+		state: {
+			plots: [{ chartType: 'sc', settings: { sc: { itemTableOpen: false } } }]
+		},
+		sc: {
+			callbacks: {
+				'postRender.test': runTests
+			}
+		}
+	})
+
+	async function runTests(sc) {
+		sc.on('postRender.test', null)
+
+		const holder = sc.Inner.dom.div.node().parentNode
+		const tableDiv = holder.querySelector('#sjpp-sc-item-table')
+		const selectBtn = holder.querySelector('[data-testid="sjpp-sc-item-table-select-btn"]')
+		const getSetting = () => sc.Inner.app.getState().plots[0].settings.sc.itemTableOpen
+
+		test.ok(tableDiv.querySelector('table'), 'Table is rendered')
+		test.equal(tableDiv.style.display, 'none', 'Table is folded as in the state')
+		test.true(selectBtn.textContent.endsWith('▲'), 'Button has the arrow of a folded table')
+
+		selectBtn.click()
+		await helpers.sleep(10)
+		test.equal(tableDiv.style.display, 'block', 'Table is shown after a click on the button')
+		test.equal(getSetting(), true, 'State has the table as shown')
+
+		selectBtn.click()
+		await helpers.sleep(10)
+		test.equal(tableDiv.style.display, 'none', 'Table is folded after a second click')
+		test.equal(getSetting(), false, 'State has the table as folded')
+
+		if (test['_ok']) sc.Inner.app.destroy()
+		test.end()
+	}
+})
+
+tape('Selecting an item folds the item table in the state', test => {
+	test.timeoutAfter(5000)
+
+	runpp({
+		state: {
+			plots: [{ chartType: 'sc' }]
+		},
+		sc: {
+			callbacks: {
+				'postRender.test': runTests
+			}
+		}
+	})
+
+	async function runTests(sc) {
+		const holder = sc.Inner.dom.div.node().parentNode
+		const tableDiv = holder.querySelector('#sjpp-sc-item-table')
+		const getSettings = () => sc.Inner.app.getState().plots[0].settings.sc
+
+		test.equal(getSettings().itemTableOpen, true, 'State has the table as shown by default')
+		test.notEqual(tableDiv.style.display, 'none', 'Table is shown by default')
+
+		sc.on('postRender.test', () => {
+			sc.on('postRender.test', null)
+			test.equal(getSettings().item?.sID, scTestSample, 'State has the selected item')
+			test.equal(getSettings().itemTableOpen, false, 'State has the table as folded')
+			test.equal(tableDiv.style.display, 'none', 'Table is folded')
+			if (test['_ok']) sc.Inner.app.destroy()
+			test.end()
+		})
+		tableDiv.querySelector('tbody tr').click()
 	}
 })
