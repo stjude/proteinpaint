@@ -1,6 +1,7 @@
 import type { RouteApi, RoutePayload, TpFileResponse } from '#types'
 import { protectedRoutes } from '#src/auth/protectedRoutes.ts'
 import { getTpFileLogin } from '#src/auth/tpFile.ts'
+import serverconfig from '#src/serverconfig.js'
 import {
 	validTpFileRequest,
 	resolveTpFileRequest,
@@ -24,13 +25,18 @@ termdb/file: sends a whole file of the data directory of the server, as it is.
 See src/tpFiles/fileRequest.ts for the request, and for the checks, which are the same for every request.
 The protectedRoutes.tpFile middleware gives the request the login check of a dataset, which the checks use.
 
+The route is not set up when serverconfig.features.disableFeature_textfile is true.
+
 A response with content has status 200 and the kind of the file. Every other response has an HTTP error
 status and { kind: 'error', error }, or with status 401 { kind: 'loginRequired', error, dslabel }, with the
 dataset to log in to.
 */
 
 const payload: RoutePayload = {
-	init,
+	// not set up when disabled by serverconfig.features.disableFeature_textfile
+	get init() {
+		return serverconfig.features.disableFeature_textfile ? null : init
+	},
 	request: { typeId: 'TpFileRequest', checker: validTpFileRequest },
 	response: { typeId: 'TpFileResponse' },
 	// instead of the default request validator, to respond to an invalid request with an HTTP error status

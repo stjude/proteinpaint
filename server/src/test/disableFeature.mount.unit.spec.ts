@@ -13,6 +13,7 @@ import * as gdcbam from '#src/routes/gdcbam.ts'
 import * as ideogram from '#src/routes/ideogram.ts'
 import * as singlecell from '#src/routes/singlecell.ts'
 import * as tabixheader from '#src/routes/tabixheader.ts'
+import * as tpFile from '#src/routes/termdb.file.ts'
 import * as tkaicheck from '#src/routes/tkaicheck.ts'
 import * as tkbampile from '#src/routes/tkbampile.ts'
 import * as tkbigwig from '#src/routes/tkbigwig.ts'
@@ -46,6 +47,7 @@ const routeByFeature = {
 	disableFeature_ideogram: { routes: [ideogram], mounted: ['get /ideogram'] },
 	disableFeature_legacysinglecell: { routes: [singlecell], mounted: ['post /singlecell'] },
 	disableFeature_tabixheader: { routes: [tabixheader], mounted: ['get /tabixheader'] },
+	disableFeature_textfile: { routes: [tpFile], mounted: ['get /termdb/file', 'post /termdb/file'] },
 	disableFeature_tkaicheck: { routes: [tkaicheck], mounted: ['get /tkaicheck'] },
 	disableFeature_tkbampile: { routes: [tkbampile], mounted: ['get /tkbampile'] },
 	disableFeature_tkbigwig: { routes: [tkbigwig], mounted: ['post /tkbigwig'] },
