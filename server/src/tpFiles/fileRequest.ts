@@ -6,6 +6,7 @@ import { readTpFile, illegalpath } from '../utils.js'
 import { imageSize, type ImageSize } from '../utils/imageSize.ts'
 import { toListEntry } from './pathList.ts'
 import { getDsDeclaration, getDeclaringDatasets, type TpFileDataset } from './registry.ts'
+import { getUnloadedDatasetOfPath } from './unloadedDatasets.ts'
 
 /*
 A request of the termdb/file route, see routes/termdb.file.ts: from the request to the content of one file
@@ -259,7 +260,8 @@ function toContent(kind: TpFileKind, data: string | Buffer): TpFileContent {
  2. the registry, see registry.ts:
     - a request with a dataset: the dataset must declare the path for this route; by name, as the kind of
       the request
-    - a request without a dataset, for a path that no dataset declares: the file is sent without a login
+    - a request without a dataset, for a path that no dataset declares: the file is sent without a login,
+      unless it is in a data folder of a dataset that is not loaded, see unloadedDatasets.ts
     - a request without a dataset, for a path in a session folder of a dataset: the file is read, and the
       dataset that the session names is taken as the dataset of the request, which must declare the path
       as a session folder like any other dataset of a request
@@ -292,8 +294,11 @@ export async function checkTpFileRequest(
 	let session: { json: any; dataset: TpFileDataset } | undefined
 	if (!dataset) {
 		const declaring = getDeclaringDatasets(file)
-		if (!declaring.length) kind = kindByExtension(file)
-		else {
+		if (!declaring.length) {
+			// a dataset that is not loaded declares nothing: its data folders are not sent from
+			if (getUnloadedDatasetOfPath(file, serverconfig, genomes)) throw notAvailable()
+			kind = kindByExtension(file)
+		} else {
 			if (!declaring.some(d => getDsDeclaration(d.ds, file)?.kind == 'massSession')) throw notAvailable()
 			session = await readSession(file, genomes)
 			dataset = session.dataset

@@ -52,7 +52,8 @@ const png = Buffer.from(
 const saved = {
 	tpmasterdir: serverconfig.tpmasterdir,
 	whiteListPaths: serverconfig.whiteListPaths,
-	maxTpFileBytes: serverconfig.maxTpFileBytes
+	maxTpFileBytes: serverconfig.maxTpFileBytes,
+	genomes: serverconfig.genomes
 }
 
 const session = (dslabel: string, plots: any[] = []) => JSON.stringify({ vocab: { genome, dslabel }, plots })
@@ -101,7 +102,9 @@ type Ctx = {
 	creds{}: dsCredentials as the Auth class takes them; without it, the open-access middleware
 	whiteListPaths[]: the hand-written entries of the path list
 */
-function setup(opts: { datasets?: any; files?: any; links?: any; creds?: any; whiteListPaths?: string[] } = {}): Ctx {
+function setup(
+	opts: { datasets?: any; files?: any; links?: any; creds?: any; whiteListPaths?: string[]; dsEntries?: any[] } = {}
+): Ctx {
 	const tp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'termdbFileSpec-')))
 	const write = (file: string, content: string | Buffer) => {
 		fs.mkdirSync(path.dirname(path.join(tp, file)), { recursive: true })
@@ -117,6 +120,13 @@ function setup(opts: { datasets?: any; files?: any; links?: any; creds?: any; wh
 	serverconfig.tpmasterdir = tp
 	serverconfig.whiteListPaths = opts.whiteListPaths || []
 	delete serverconfig.maxTpFileBytes
+	// the dataset entries of serverconfig: by default, those of the datasets that are loaded
+	serverconfig.genomes = [
+		{
+			name: genome,
+			datasets: opts.dsEntries || Object.keys(opts.datasets || {}).map(name => ({ name, jsfile: `${name}.js` }))
+		}
+	]
 	const genomes: any = { [genome]: { datasets: {} } }
 	startPathList({}, serverconfig)
 	for (const [dslabel, ds] of Object.entries<any>(opts.datasets || {})) {
@@ -1352,6 +1362,74 @@ tape('a file that a dataset with a login and one without reach by different path
 			reportSharedTpFiles(ctx.auth).map(m => m.split(' is also')[0]),
 			['g/Open: "login/m.json"', 'g/Login: "login/m.json"'],
 			'should report the file by its path on disk'
+		)
+	} finally {
+		ctx.done()
+	}
+	test.end()
+})
+
+tape('a file in a data folder of a dataset that is not loaded is not sent without a dataset', async test => {
+	const ctx = setup({
+		datasets: { Open: makeDs('open') },
+		whiteListPaths: ['files/'],
+		dsEntries: [
+			{ name: 'Open', jsfile: 'open.js' },
+			{ name: 'Skipped', jsfile: 'skipped.js', skip: true },
+			{ name: 'Elsewhere', jsfile: 'elsewhere.js', dataDirs: ['files/hg38/other-name'] }
+		],
+		files: {
+			...dsFiles('open', 'Open'),
+			'files/hg38/skipped/x.json': '{}',
+			'files/hg38/skipped/sessions/s.json': session('Skipped'),
+			'files/hg38/other-name/x.json': '{}',
+			'files/hg38/elsewhere/x.json': '{}',
+			'files/hg38/free/x.json': '{}'
+		}
+	})
+	try {
+		for (const file of [
+			'files/hg38/skipped/x.json',
+			'files/hg38/SKIPPED/x.json',
+			'files/hg38/skipped/sessions/s.json',
+			'files/hg38/skipped/none.json',
+			'files/hg38/other-name/x.json'
+		]) {
+			test.equal(await answer(ctx, { file }), notAvailable, `should not send ${file}`)
+			test.equal(await answer(ctx, byDsPath('Open', file)), notAvailable, 'and not for a loaded dataset')
+		}
+		test.equal(
+			await answer(ctx, { genome, dslabel: 'Skipped', file: 'files/hg38/skipped/x.json' }),
+			notAvailable,
+			'should not send it for the dataset that is not loaded'
+		)
+		test.equal(
+			await answer(ctx, { file: 'files/hg38/elsewhere/x.json' }),
+			'200 json',
+			'should send a file of a folder with the name of a dataset whose entry has other dataDirs'
+		)
+		test.equal(
+			await answer(ctx, { file: 'files/hg38/free/x.json' }),
+			'200 json',
+			'should send a file of another folder'
+		)
+		test.equal(await answer(ctx, byName('Open')), '200 matrixPlot', 'should send a file of a loaded dataset')
+
+		// the dataset is loaded later, such as after a retry of its init
+		const later = makeDs('files/hg38/skipped')
+		later.label = 'Skipped'
+		later.genomename = genome
+		ctx.genomes[genome].datasets.Skipped = later
+		setDsListEntries(later, {}, trackDsFileKeys(later))
+		test.equal(
+			await answer(ctx, { file: 'files/hg38/skipped/sessions/s.json' }),
+			'200 massSession',
+			'should send a session of the dataset once it is loaded'
+		)
+		test.equal(
+			await answer(ctx, { file: 'files/hg38/skipped/x.json' }),
+			'200 json',
+			'should send a file that it does not declare, as for any loaded dataset'
 		)
 	} finally {
 		ctx.done()

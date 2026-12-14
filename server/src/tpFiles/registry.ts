@@ -222,6 +222,11 @@ export function getDsDeclaration(ds: object, file: string): { kind?: string; ski
 	return closest.every(d => d.skipLogin === true) ? { kind, skipLogin: true } : { kind }
 }
 
+/** The paths that a dataset declares as written, relative to tpmasterdir; none for one that is not registered */
+export function getDsDeclaredPaths(ds: object): string[] {
+	return [...new Set((registrations.get(ds)?.declared || []).map(d => d.path))]
+}
+
 /**
  Which registered datasets declare a path: the path itself, or a path above it, under any key.
 
