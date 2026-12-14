@@ -33,6 +33,7 @@ import { createHash } from 'crypto' // sha1 for cache file names
 import path from 'path' // all slide/cache path resolution
 import serverconfig from '#src/serverconfig.js' // tpmasterdir, cachedir, feature gates
 import { parseJsonParam } from './common.ts'
+import { illegalpath } from '#src/utils.js' // path rules and the path list
 
 // a module-local copy, since serverconfig.cachedir is deleted before the server starts listening
 const cachedir = serverconfig.cachedir
@@ -69,6 +70,13 @@ function tileCachePath(slide: string, mtime: number, plane: string, z: string, x
 	return path.join(cachedir, 'wsitiles', `${key}_${plane}_${z}_${x}_${y}.jpg`) // one file per tile
 }
 
+/** true if a companion file of a request may be read: `full`, the absolute path of the tpmasterdir-relative
+ `file`, must be under `companionBase`, and in direct-path mode `file` must also be in the path list */
+function isCompanionPath(q: any, file: string, full: string, companionBase: string): boolean {
+	if (!full.startsWith(companionBase + path.sep)) return false
+	return !q.slide || !illegalpath(file, true, false)
+}
+
 // Same path resolution the old wsimages.ts used, kept inside node.
 function slidePath(genomes: any, q: any): string {
 	// direct path (runpp ?SVS=...), relative to tpmasterdir, gated in serverconfig
@@ -76,6 +84,8 @@ function slidePath(genomes: any, q: any): string {
 		// dev/testing switch: arbitrary tpmasterdir-relative slide paths
 		if (!serverconfig.features?.wsi?.allowDirectSlidePath)
 			throw new Error('direct slide path disabled (set features.wsi.allowDirectSlidePath)')
+		// a path from a request must also be in the path list
+		if (illegalpath(q.slide, true, false)) throw new Error('illegal file path')
 		const base = path.resolve(serverconfig.tpmasterdir) // the only allowed root
 		const full = path.resolve(base, q.slide) // resolve, collapsing any ../
 		// traversal guard: the resolved path must stay inside tpmasterdir
@@ -189,7 +199,7 @@ function init({ genomes }) {
 					return
 				}
 				const full = path.resolve(serverconfig.tpmasterdir, file) // absolute path of the request
-				if (!full.startsWith(companionBase + path.sep)) {
+				if (!isCompanionPath(q, file, full, companionBase)) {
 					// outside the slide's image folder (or tpmasterdir in direct mode)
 					res.status(400).send({ status: 'error', error: `${req.params.action} path escapes the slide folder` })
 					return
@@ -342,7 +352,7 @@ function init({ genomes }) {
 					return
 				}
 				const full = path.resolve(serverconfig.tpmasterdir, file) // absolute path of the request
-				if (!full.startsWith(companionBase + path.sep)) {
+				if (!isCompanionPath(q, file, full, companionBase)) {
 					// same slide-folder scoping as the boundaries action
 					res.status(400).send({ status: 'error', error: 'gene expression path escapes the slide folder' })
 					return
@@ -370,7 +380,7 @@ function init({ genomes }) {
 					return
 				}
 				const full = path.resolve(serverconfig.tpmasterdir, file)
-				if (!full.startsWith(companionBase + path.sep)) {
+				if (!isCompanionPath(q, file, full, companionBase)) {
 					res.status(400).send({ status: 'error', error: 'nhood path escapes the slide folder' })
 					return
 				}
@@ -425,7 +435,7 @@ function init({ genomes }) {
 					return
 				}
 				const full = path.resolve(serverconfig.tpmasterdir, file)
-				if (!full.startsWith(companionBase + path.sep)) {
+				if (!isCompanionPath(q, file, full, companionBase)) {
 					res.status(400).send({ status: 'error', error: 'similar path escapes the slide folder' })
 					return
 				}
@@ -556,7 +566,7 @@ function init({ genomes }) {
 					return
 				}
 				const full = path.resolve(serverconfig.tpmasterdir, file)
-				if (!full.startsWith(companionBase + path.sep)) {
+				if (!isCompanionPath(q, file, full, companionBase)) {
 					res.status(400).send({ status: 'error', error: 'cellcount path escapes the slide folder' })
 					return
 				}
@@ -603,7 +613,7 @@ function init({ genomes }) {
 					return
 				}
 				const full = path.resolve(serverconfig.tpmasterdir, file)
-				if (!full.startsWith(companionBase + path.sep)) {
+				if (!isCompanionPath(q, file, full, companionBase)) {
 					res.status(400).send({ status: 'error', error: 'overlaytile path escapes the slide folder' })
 					return
 				}
@@ -709,7 +719,7 @@ function init({ genomes }) {
 						const src = String(q.cellAnnotations) // the consolidated h5ad
 						const full = path.resolve(serverconfig.tpmasterdir, src)
 						if (!src.toLowerCase().endsWith('.h5ad')) throw new Error('not a .h5ad')
-						if (!full.startsWith(companionBase + path.sep)) throw new Error('path escapes the slide folder')
+						if (!isCompanionPath(q, src, full, companionBase)) throw new Error('path escapes the slide folder')
 						// scan the file only when its mtime changed; else answer from cache
 						const mtime = (await stat(full)).mtimeMs
 						// the client puts this in boundaries/annotations URLs (they're

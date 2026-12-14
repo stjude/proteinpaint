@@ -24,6 +24,7 @@ import { readdir, stat } from 'fs/promises'
 import path from 'path'
 import serverconfig from '#src/serverconfig.js'
 import { genomes } from '#src/initGenomesDs.js'
+import { illegalpath } from '#src/utils.js'
 
 /** image formats a sequence-based sample's tissue image may have */
 export const IMAGE_EXT = /\.(png|jpe?g)$/i
@@ -49,8 +50,9 @@ export const api: RouteApi = {
 	methods: { get: payload, post: payload }
 }
 
-/** absolute path of tpmasterdir-relative `rel`, which must stay inside tpmasterdir */
+/** absolute path of tpmasterdir-relative `rel`, which must stay inside tpmasterdir and be in the path list */
 function underMaster(rel: string): string {
+	if (illegalpath(rel, true, false)) throw new Error('illegal file path')
 	const base = path.resolve(serverconfig.tpmasterdir)
 	const full = path.resolve(base, rel)
 	if (!full.startsWith(base + path.sep)) throw new Error('path escapes tpmasterdir')
