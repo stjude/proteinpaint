@@ -13,6 +13,8 @@ ds.init = {
 }
 */
 
+import { removeGeneratedPaths, getListSource } from './tpFiles/pathList.ts'
+
 export async function mds3InitNonblocking(ds) {
 	if (!ds.init) ds.init = {}
 	ds.init.status = 'nonblocking'
@@ -33,13 +35,18 @@ export async function mds3InitNonblocking(ds) {
 
 			if (ds.init.status == 'nonblocking') {
 				if (ds.init.recoverableError) ds.init.status = 'recoverableError'
-				if (ds.init.fatalError) ds.init.status = 'fatalError'
+				if (ds.init.fatalError) {
+					ds.init.status = 'fatalError'
+					// a dataset whose init ended in a failure has no entries in the generated path list
+					removeGeneratedPaths(getListSource(ds))
+				}
 			}
 		})
 		.catch(e => {
 			if (ds.init.recoverableError) return
 			ds.init.status = 'fatalError'
 			ds.init.fatalError = e
+			removeGeneratedPaths(getListSource(ds))
 			console.log(`${ds.genomename}/${ds.label} fatal error`, e)
 			// TODO: notify team of ds load failure
 		})

@@ -10,7 +10,8 @@
 			"access": "init"
 		},
 		"cohort.cumburden.dir": {
-			"access": "route"
+			"access": "route",
+			"dir": true
 		},
 		"cohort.db.file": {
 			"access": "init"
@@ -58,7 +59,8 @@
 			"access": "route"
 		},
 		"cohort.scatterplots.bySample.foldername": {
-			"access": "route"
+			"access": "route",
+			"dir": true
 		},
 		"cohort.scatterplots.plots[].file": {
 			"access": "route"
@@ -108,22 +110,26 @@
 			"access": "route"
 		},
 		"queries.NIdata.references.*.samples": {
-			"access": "route"
+			"access": "route",
+			"dir": true
 		},
 		"queries.chemicalSensitivity.doseResponseFolder": {
-			"access": "init"
+			"access": "init",
+			"dir": true
 		},
 		"queries.chemicalSensitivity.file": {
 			"access": "init"
 		},
 		"queries.chemicalSensitivity.moleculeImageFolder": {
-			"access": "init"
+			"access": "init",
+			"dir": true
 		},
 		"queries.cnv.file": {
 			"access": "route"
 		},
 		"queries.dnaMethylation.cpgByChr": {
-			"access": "route"
+			"access": "route",
+			"template": true
 		},
 		"queries.dnaMethylation.elements.*.file": {
 			"access": "route"
@@ -153,7 +159,8 @@
 			"access": "route"
 		},
 		"queries.images.folder": {
-			"access": "route"
+			"access": "route",
+			"dir": true
 		},
 		"queries.isoformExpression.file": {
 			"access": "route"
@@ -171,7 +178,8 @@
 			"access": "route"
 		},
 		"queries.junction.sampleEvents.folder": {
-			"access": "route"
+			"access": "route",
+			"dir": true
 		},
 		"queries.ld.tracks[].file": {
 			"access": "route"
@@ -192,7 +200,8 @@
 			"access": "route"
 		},
 		"queries.singleCell.LR.folder": {
-			"access": "route"
+			"access": "route",
+			"dir": true
 		},
 		"queries.singleCell.LR.groupFile": {
 			"access": "init"
@@ -204,25 +213,32 @@
 			"access": "route"
 		},
 		"queries.singleCell.data.plots[].folder": {
-			"access": "route"
+			"access": "route",
+			"dir": true
 		},
 		"queries.singleCell.geneExpression.folder": {
-			"access": "route"
+			"access": "route",
+			"dir": true
 		},
 		"queries.singleCell.images.folder": {
-			"access": "route"
+			"access": "route",
+			"dir": true
 		},
 		"queries.singleCell.pseudobulk.*.*.folder": {
-			"access": "route"
+			"access": "route",
+			"dir": true
 		},
 		"queries.singleSampleGbtk.*.folder": {
-			"access": "route"
+			"access": "route",
+			"dir": true
 		},
 		"queries.singleSampleGenomeQuantification.*.folder": {
-			"access": "route"
+			"access": "route",
+			"dir": true
 		},
 		"queries.singleSampleMutation.folder": {
-			"access": "route"
+			"access": "route",
+			"dir": true
 		},
 		"queries.snvindel.byrange.bcfMafFile.bcffile": {
 			"access": "route"
@@ -246,7 +262,8 @@
 			"access": "route"
 		},
 		"queries.svfusion.eventImages.folder": {
-			"access": "route"
+			"access": "route",
+			"dir": true
 		},
 		"queries.swimmer.pointFile": {
 			"access": "init"
@@ -258,13 +275,16 @@
 			"access": "init"
 		},
 		"queries.w2.folder": {
-			"access": "route"
+			"access": "route",
+			"dir": true
 		},
 		"queries.w2.sequenceFolder": {
-			"access": "route"
+			"access": "route",
+			"dir": true
 		},
 		"queries.w2.wsiFolder": {
-			"access": "route"
+			"access": "route",
+			"dir": true
 		},
 		"queries[].dsblocktracklst[].file": {
 			"access": "route",
@@ -310,5 +330,41 @@
 	"rootAliases": {
 		"termdb": "cohort.termdb",
 		"scatterplots": "cohort.scatterplots"
+	},
+	"genomeFileKeys": {
+		"blacklists[].file": {
+			"access": "route"
+		},
+		"genedb.dbfile": {
+			"access": "init"
+		},
+		"genomefile": {
+			"access": "route"
+		},
+		"hicdomain.groups.*.sets.*.file": {
+			"access": "route"
+		},
+		"hicenzymefragment[].file": {
+			"access": "route"
+		},
+		"proteindomain.dbfile": {
+			"access": "init"
+		},
+		"repeatmasker.dbfile": {
+			"access": "init"
+		},
+		"snp.bigbedfile": {
+			"access": "route"
+		},
+		"termdbs.*.cohort.db.file": {
+			"access": "init"
+		},
+		"tracks[].file": {
+			"access": "route"
+		}
+	},
+	"genomeExcludedKeys": {
+		"driverKb.file": "a path under the server package, not under tpmasterdir",
+		"rawdslst[].jsfile": "a dataset file of the server, not under tpmasterdir"
 	}
 }

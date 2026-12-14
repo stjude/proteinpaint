@@ -11,8 +11,8 @@ import * as bulksvjson from '#shared/bulk.svjson.js'
 import * as bulktrunc from '#shared/bulk.trunc.js'
 import * as d3dsv from 'd3-dsv'
 
-// the study JSON and each file that it names is a path relative to tpmasterdir
-const readStudyFile = file => utils.readTpFile(file, { checkWhiteList: false, checkBlackList: true })
+// the study JSON and each file that it names is a path relative to tpmasterdir, and must be in the path list
+const readStudyFile = file => utils.readTpFile(file, { checkWhiteList: true, checkBlackList: true })
 
 export default async function handle_study(req, res) {
 	try {

@@ -6,6 +6,7 @@ import serverconfig from '#src/serverconfig.js'
 import * as sampleEvents from '../sampleEvents.ts'
 import { parseSampleEvents, validRequest } from '../sampleEvents.ts'
 import { validateSampleEventsQuery } from '../validate.ts'
+import { listSpecPaths, unlistSpecPaths } from '#src/test/specPathList.js'
 
 /*
 Tests:
@@ -96,6 +97,9 @@ async function callRoute(
 	)
 	return { data, status, read }
 }
+
+// the files that this spec requests, which no loaded genome or dataset declares
+listSpecPaths('sampleEvents', ['files/hg38/t/events/'])
 
 tape('\n', function (test) {
 	test.comment('-***- j2/sampleEvents specs -***-')
@@ -339,3 +343,5 @@ tape('the route answers without events for a sample that has no file', async tes
 	test.equal(status, undefined, 'should not set an HTTP status')
 	test.end()
 })
+
+unlistSpecPaths('sampleEvents')

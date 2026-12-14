@@ -3,6 +3,7 @@ import fs from 'fs'
 import path from 'path'
 import serverconfig from '../serverconfig.js'
 import bedj_request_closure, { read_limits } from '../bedj.js'
+import { listSpecPaths, unlistSpecPaths } from './specPathList.js'
 
 /*
 Specs for the /tkbedj route, client-supplied item list branch and plain text file branch.
@@ -43,6 +44,9 @@ function send(query) {
 		Promise.resolve(handler(req, res)).catch(e => resolve({ error: String(e) }))
 	})
 }
+
+// the files that this spec requests, which no loaded genome or dataset declares
+listSpecPaths('bedj', ['anno/refGene.hg38.test.gz', 'anno/gencode.v41.hg38.test.gz', 'files/hg38/bigbed/test.bb'])
 
 tape('\n', test => {
 	test.comment('-***- bedj specs -***-')
@@ -299,3 +303,5 @@ tape('/tkbedj: translation range', async test => {
 
 	test.end()
 })
+
+unlistSpecPaths('bedj')

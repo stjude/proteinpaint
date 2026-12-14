@@ -18,6 +18,7 @@ import { setPythonBinPath } from '@sjcrh/proteinpaint-python'
 import { CacheManager } from './CacheManager.ts'
 import { freezeRoutes } from './freezeRoutes.ts'
 import { emitDsFileKeys } from './dsFileKeys.ts'
+import { checkWhiteListPaths } from './tpFiles/listEntries.js'
 
 // a module-local copy, since serverconfig.cachedir is deleted before the server starts listening
 const cachedir = serverconfig.cachedir
@@ -39,6 +40,9 @@ export async function launch() {
 		// extract creds early so it is not unnecessarily exposed to other code that imports serverconfig.json,
 		// and so that the validated creds can be passed into getAuthApi() for maySetAuthRoutes() to use in
 		// setting up auth routes before any other routes are set up
+		// before a genome or dataset is loaded, and before a request is handled
+		checkWhiteListPaths(serverconfig)
+
 		const validatedCreds = await extractValidatedCreds(serverconfig)
 		const trackedDatasets = await initGenomesDs(serverconfig, { credDslabels: Object.keys(validatedCreds) })
 		// the cache path is not kept in serverconfig, so that code which runs later cannot read it from there, see

@@ -8,8 +8,23 @@ import {
 	walkDsFileKeys,
 	trackDsFileKeys,
 	getDsFileKeysJson,
-	emitDsFileKeys
+	emitDsFileKeys,
+	genomeFileKeys,
+	genomeExcludedKeys,
+	walkGenomeFileKeys,
+	getListEntries,
+	addDsTrackFiles
 } from '../dsFileKeys.ts'
+import {
+	toListEntry,
+	isSameOrUnderEntry,
+	isGeneratedPath,
+	getGeneratedPaths,
+	setGeneratedPaths,
+	addGeneratedPaths,
+	removeGeneratedPaths,
+	getListSource
+} from '../tpFiles/pathList.ts'
 import termdbTest from '../../dataset/termdb.test.ts'
 
 /*
@@ -41,6 +56,12 @@ tape('dsFileKeys.json matches the tables', function (test) {
 	}
 	test.deepEqual(actual.excludedKeys, expected.excludedKeys, 'should have the same excludedKeys{}')
 	test.deepEqual(actual.rootAliases, expected.rootAliases, 'should have the same rootAliases{}')
+	test.deepEqual(actual.genomeFileKeys, expected.genomeFileKeys, 'should have the same genomeFileKeys{}' + hint)
+	test.deepEqual(
+		actual.genomeExcludedKeys,
+		expected.genomeExcludedKeys,
+		'should have the same genomeExcludedKeys{}' + hint
+	)
 	test.end()
 })
 
@@ -59,6 +80,17 @@ tape('the tables have valid entries', function (test) {
 	}
 	for (const [keyPath, reason] of Object.entries(dsExcludedKeys)) {
 		if (!reason || typeof reason != 'string') invalid.push(`${keyPath}: excludedKeys reason`)
+	}
+	for (const [keyPath, k] of Object.entries({ ...dsFileKeys, ...genomeFileKeys })) {
+		// a key that is named as a folder is one, so that its entry in the path list stands for its files
+		const last = keyPath.split('.').pop() as string
+		if (/folder|dir$/i.test(last) && !k.dir) invalid.push(`${keyPath}: named as a folder without dir=true`)
+		if (k.dir && k.template) invalid.push(`${keyPath}: both dir and template`)
+	}
+	for (const [keyPath, k] of Object.entries(genomeFileKeys)) {
+		if (!accesses.includes(k.access)) invalid.push(`${keyPath}: access`)
+		if (k.dsTypes) invalid.push(`${keyPath}: dsTypes does not apply to a genome key`)
+		if (keyPath in genomeExcludedKeys) invalid.push(`${keyPath}: in both genome tables`)
 	}
 	test.deepEqual(invalid, [], 'should have no invalid entry')
 	test.end()
@@ -360,6 +392,242 @@ tape('emitDsFileKeys() writes the tables only when the content changed', functio
 		test.notEqual(fs.readFileSync(file, { encoding: 'utf8' }), '{}\n', 'should rewrite a file with other content')
 	} finally {
 		fs.rmSync(dir, { recursive: true, force: true })
+	}
+	test.end()
+})
+
+tape('walkGenomeFileKeys() resolves the genome keys', function (test) {
+	const genome = {
+		label: 'gx',
+		genomefile: '/tp/genomes/gx.gz',
+		genedb: { dbfile: 'anno/genes.gx.db' },
+		proteindomain: { dbfile: 'anno/db/proteindomain.db', statement: 'select 1' },
+		snp: { bigbedfile: 'anno/dbsnp.gx.bb' },
+		termdbs: { msigdb: { cohort: { db: { file: 'anno/msigdb/db' } } } },
+		tracks: [{ file: 'anno/refGene.gx.gz' }, { file: 'anno/gencode.gx.gz' }],
+		hicenzymefragment: [{ enzyme: 'MboI', file: 'anno/hicFragment/mboi.gz' }],
+		hicdomain: { groups: { g1: { sets: { s1: { file: 'anno/hicTAD/s1.gz' } } } } },
+		blacklists: [{ name: 'b', file: 'anno/blacklist.bed' }],
+		driverKb: { file: 'genome/driverKb/index.json' },
+		rawdslst: [{ name: 'D', jsfile: './dataset/d.js' }],
+		// a dataset is walked on its own
+		datasets: { D: { isMds3: true, cohort: { db: { file: 'files/gx/D/db' } } } },
+		other: { somefile: 'x/y' }
+	}
+	const result = walkGenomeFileKeys(genome)
+	test.deepEqual(
+		result.entries.map(e => e.value).sort(),
+		[
+			'/tp/genomes/gx.gz',
+			'anno/blacklist.bed',
+			'anno/db/proteindomain.db',
+			'anno/dbsnp.gx.bb',
+			'anno/gencode.gx.gz',
+			'anno/genes.gx.db',
+			'anno/hicFragment/mboi.gz',
+			'anno/hicTAD/s1.gz',
+			'anno/msigdb/db',
+			'anno/refGene.gx.gz'
+		],
+		'should resolve the genome keys, and not the excluded keys or the datasets'
+	)
+	test.deepEqual(result.unclassified, ['other.somefile'], 'should report an unclassified genome key')
+	test.deepEqual(
+		walkGenomeFileKeys({ genomefile: 'NA', genedb: { dbfile: 'anno/genes.gx.db' } }).entries.map(e => e.value),
+		['anno/genes.gx.db'],
+		'should not take genomefile="NA" as a path'
+	)
+	test.deepEqual(
+		getListEntries(result, { tpmasterdir: '/tp' }).sort(),
+		[
+			'anno/blacklist.bed',
+			'anno/dbsnp.gx.bb',
+			'anno/gencode.gx.gz',
+			'anno/hicFragment/mboi.gz',
+			'anno/hicTAD/s1.gz',
+			'genomes/gx.gz'
+		]
+			.concat(['anno/refGene.gx.gz'])
+			.sort(),
+		'should make an entry for each genome path that a request may name, relative to tpmasterdir'
+	)
+	test.end()
+})
+
+tape('getListEntries() makes file and folder entries', function (test) {
+	const ds = {
+		isMds3: true,
+		cohort: { db: { file: 'files/x/db' }, matrixplots: { plots: [{ name: 'p', file: 'files/x/p.json' }] } },
+		queries: {
+			snvindel: { byrange: { bcffile: '/tp/files/x/a.bcf.gz' } },
+			singleSampleMutation: { folder: 'files/x/ssm' },
+			singleCell: { data: { plots: [{ folder: 'files/x/sc/' }] } },
+			cnv: { file: '/elsewhere/cnv.gz' },
+			itd: { file: 'files/x/../../y.gz' },
+			dnaMethylation: { cpgByChr: 'files/x/meth/{chr}.h5' },
+			svfusion: { byrange: { file: './files/x//sv.gz' } }
+		}
+	}
+	const result = walkDsFileKeys(ds)
+	test.deepEqual(result.unclassified, [], 'should classify the keys of the test dataset')
+	test.deepEqual(
+		getListEntries(result, { tpmasterdir: '/tp', chrs: ['chr1', 'chrX'] }).sort(),
+		[
+			'files/x/a.bcf.gz',
+			'files/x/meth/chr1.h5',
+			'files/x/meth/chrX.h5',
+			'files/x/p.json',
+			'files/x/sc/',
+			'files/x/ssm/',
+			'files/x/sv.gz'
+		],
+		'should make a file entry for a file key, a folder entry for a dir key, and one per chr for a template'
+	)
+	test.notOk(
+		getListEntries(result, { tpmasterdir: '/tp' }).includes('files/x/db'),
+		'should make no entry for a key with access "init"'
+	)
+	test.deepEqual(
+		getListEntries(result).sort(),
+		['files/x/p.json', 'files/x/sc/', 'files/x/ssm/', 'files/x/sv.gz'],
+		'should skip an absolute path without tpmasterdir, and a template without chrs'
+	)
+	test.deepEqual(
+		getListEntries(
+			{
+				entries: [
+					{ keyPath: 'k', dsPath: 'k', access: 'route', value: 'files/x/{chr}/', isDir: true, isTemplate: true }
+				],
+				unclassified: []
+			},
+			{ chrs: ['chr1', '', 'a/b'] }
+		),
+		['files/x/chr1/'],
+		'should skip a chromosome name that is empty or has a slash'
+	)
+	test.deepEqual(getListEntries(undefined), [], 'should return no entry for no result')
+	test.end()
+})
+
+tape('toListEntry() and isSameOrUnderEntry()', function (test) {
+	test.equal(toListEntry('a/b.gz'), 'a/b.gz', 'should keep a relative file path')
+	test.equal(toListEntry('a/b', true), 'a/b/', 'should end a folder entry with a slash')
+	test.equal(toListEntry('a/b/', true), 'a/b/', 'should not add a second slash')
+	test.equal(toListEntry('a/b/'), 'a/b', 'should remove the trailing slash of a file entry')
+	test.equal(toListEntry('./a//b'), 'a/b', 'should normalize a path')
+	test.equal(toListEntry('/tp/a/b', false, '/tp'), 'a/b', 'should make an absolute path under tpmasterdir relative')
+	test.equal(toListEntry('/tp/a/b', false, '/tp/'), 'a/b', 'should accept a tpmasterdir with a trailing slash')
+	for (const [value, isDir, tp] of [
+		['/tp2/a', false, '/tp'],
+		['/tp', true, '/tp'],
+		['/a/b', false, undefined],
+		['a/../../b', false, undefined],
+		['..', true, undefined],
+		['.', true, undefined],
+		['/', true, undefined],
+		['', false, undefined],
+		[undefined, false, undefined],
+		[['a/b'], false, undefined]
+	] as [any, boolean, string | undefined][]) {
+		test.equal(toListEntry(value, isDir, tp), undefined, `should make no entry for value=${JSON.stringify(value)}`)
+	}
+
+	test.ok(isSameOrUnderEntry('a/b', 'a/b'), 'should match the same path')
+	test.ok(isSameOrUnderEntry('a/b/c', 'a/b'), 'should match a path under an entry')
+	test.ok(isSameOrUnderEntry('a/b/c', 'a/b/'), 'should match a path under an entry with a trailing slash')
+	test.notOk(isSameOrUnderEntry('a/bc', 'a/b'), 'should not match a longer name')
+	test.notOk(isSameOrUnderEntry('a/bc', 'a/b/'), 'should not match a longer name than an entry with a trailing slash')
+	test.notOk(isSameOrUnderEntry('a', 'a/b'), 'should not match the parent of an entry')
+	test.end()
+})
+
+tape('the generated path list is kept by source', function (test) {
+	const a = getListSource({}, 'specA')
+	const b = getListSource({}, 'specA')
+	test.notEqual(a, b, 'should name the source per object, for two objects with the same label')
+	const owner = {}
+	test.equal(getListSource(owner, 'x'), getListSource(owner), 'should keep the source name of an object')
+	try {
+		setGeneratedPaths(a, ['s/a.gz', 's/dir/'])
+		setGeneratedPaths(b, ['s/b.gz', 's/a.gz'])
+		test.ok(
+			isGeneratedPath('s/a.gz') && isGeneratedPath('s/b.gz') && isGeneratedPath('s/dir/x'),
+			'should have the entries of both sources'
+		)
+		test.notOk(isGeneratedPath('s/c.gz'), 'should not have a path that no source has')
+		test.notOk(isGeneratedPath(''), 'should not have an empty path')
+		test.equal(getGeneratedPaths().filter(p => p == 's/a.gz').length, 1, 'should list an entry of two sources once')
+		addGeneratedPaths(a, ['s/c.gz'])
+		test.ok(isGeneratedPath('s/c.gz') && isGeneratedPath('s/dir/x'), 'should add to the entries of a source')
+		setGeneratedPaths(a, ['s/d.gz'])
+		test.notOk(isGeneratedPath('s/c.gz') || isGeneratedPath('s/dir/x'), 'should replace the entries of a source')
+		removeGeneratedPaths(a)
+		test.notOk(isGeneratedPath('s/d.gz'), 'should remove the entries of a source')
+		test.ok(isGeneratedPath('s/a.gz'), 'should keep an entry that another source still has')
+	} finally {
+		removeGeneratedPaths(a)
+		removeGeneratedPaths(b)
+	}
+	test.notOk(isGeneratedPath('s/a.gz'), 'should have no entry of the removed sources')
+	test.end()
+})
+
+tape('addDsTrackFiles() adds the track files that a dataset declares in a file', function (test) {
+	const ds = { label: 'specTracks' }
+	const facets = [
+		{
+			isfacet: true,
+			tracks: [
+				{ type: 'bigwig', name: 'bw 1', file: 't/x/bw1.bw' },
+				{ type: 'bedj', name: 'bed 1', file: '/tp/t/x/bed1.gz' },
+				{ type: 'bigwig', name: 'by url', url: 'https://a.org/x.bw' },
+				{ type: 'junction', tracks: [{ file: 't/x/j.gz' }] },
+				{ type: 'bigwig', name: 'bad', file: '../outside.bw' }
+			]
+		}
+	]
+	try {
+		test.deepEqual(
+			addDsTrackFiles(ds, facets, '/tp').sort(),
+			['t/x/bed1.gz', 't/x/bw1.bw', 't/x/j.gz'],
+			'should take the file of each track, and skip a url and a path outside of tpmasterdir'
+		)
+		test.ok(isGeneratedPath('t/x/bw1.bw') && isGeneratedPath('t/x/j.gz'), 'should add the files to the list')
+		test.notOk(isGeneratedPath('t/x/other.bw'), 'should not add the folder of a track file')
+		test.deepEqual(addDsTrackFiles(ds, undefined), [], 'should add nothing for no track')
+		const failedDs = { label: 'failed', init: { status: 'fatalError' } }
+		addDsTrackFiles(failedDs, [{ file: 't/failed/a.gz' }], '/tp')
+		test.notOk(isGeneratedPath('t/failed/a.gz'), 'should add nothing for a dataset whose init ended in a failure')
+	} finally {
+		removeGeneratedPaths(getListSource(ds))
+	}
+	test.end()
+})
+
+tape('the files of TermdbTest are in its list entries', function (test) {
+	const ds: any = termdbTest()
+	const entries = getListEntries(walkDsFileKeys(ds))
+	const source = getListSource({}, 'specTermdbTest')
+	// only the entries of this dataset, to not depend on what else is in the list
+	const listed = (p: string) => entries.some(e => (e.endsWith('/') ? isSameOrUnderEntry(p, e) : p == e))
+	try {
+		test.ok(entries.length > 10, 'should have entries')
+		test.notOk(listed(ds.cohort.db.file), 'should not list the db file, which is read at init')
+		test.ok(listed(ds.queries.snvindel.byrange.bcffile), 'should list the bcf file as a file')
+		test.notOk(listed(ds.queries.snvindel.byrange.bcffile + '.csi'), 'should not list a sibling of a file entry')
+		const folder = ds.queries.singleSampleMutation.folder.replace(/\/$/, '')
+		test.ok(listed(folder + '/someSample'), 'should list a file under a folder key')
+		test.notOk(listed(folder), 'should not list a folder key as a file')
+		test.notOk(listed('files/hg38/TermdbTest/notDeclared.txt'), 'should not list a file that no key declares')
+		test.notOk(listed('files/hg38/TermdbTest'), 'should not list the dataset folder')
+		test.notOk(listed('files/hg38/otherDataset/db'), 'should not list a path of another dataset')
+		test.deepEqual(
+			entries.filter(e => e.startsWith('/') || e.split('/').includes('..')),
+			[],
+			'should have only entries that are relative to tpmasterdir'
+		)
+	} finally {
+		removeGeneratedPaths(source)
 	}
 	test.end()
 })

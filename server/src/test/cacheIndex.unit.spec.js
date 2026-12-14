@@ -6,6 +6,7 @@ import http from 'http'
 import serverconfig from '../serverconfig.js'
 import * as utils from '../utils.js'
 import { getTestRoutes } from './testRoutes.js'
+import { listSpecPaths, unlistSpecPaths } from './specPathList.js'
 
 /*
 Regression specs for path traversal in cache_index() (ANT-2026-UGQ1CB65).
@@ -96,6 +97,9 @@ async function send(handler, query) {
 	await handler(req, res)
 	return sent[0]
 }
+
+// the files that this spec requests, which no loaded genome or dataset declares
+listSpecPaths('cacheIndex', ['files/hg38/TermdbTest/TermdbTest_ITD.gz'])
 
 tape('\n', async function (test) {
 	test.comment('-***- cache_index specs -***-')
@@ -368,3 +372,5 @@ tape('cleanup', test => {
 	fs.rmSync(tmpdir, { recursive: true, force: true })
 	test.end()
 })
+
+unlistSpecPaths('cacheIndex')

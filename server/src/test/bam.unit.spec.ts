@@ -14,6 +14,10 @@ import bamRoute, {
 	getGdcSliceUrl
 } from '../bam.js'
 import { gdcCheckPermission } from '../bam.gdc.js'
+import { listSpecPaths, unlistSpecPaths } from './specPathList.js'
+
+// the files that this spec requests, which no loaded genome or dataset declares
+listSpecPaths('bam', ['files/hg38/bam/edge.bam'])
 
 tape('bam.js - parse_align_output', async t => {
 	const multiSeqClustal =
@@ -358,3 +362,5 @@ tape('bam.js - the gdc file values of a request', async t => {
 	t.equal(hostRequests, 0, 'should not make a host request for an invalid value')
 	t.end()
 })
+
+unlistSpecPaths('bam')

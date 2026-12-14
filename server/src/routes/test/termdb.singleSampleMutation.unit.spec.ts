@@ -11,6 +11,7 @@ import {
 	canGetSampleMutations,
 	validate_query_singleSampleMutation
 } from '../termdb.singleSampleMutation.ts'
+import { listSpecPaths, unlistSpecPaths } from '#src/test/specPathList.js'
 
 /*
 Tests:
@@ -67,6 +68,9 @@ function mkRes() {
 	}
 	return res
 }
+
+// the files that this spec requests, which no loaded genome or dataset declares
+listSpecPaths('singleSampleMutation', ['mutations/'])
 
 tape('\n', function (test) {
 	test.comment('-***- routes/termdb.singleSampleMutation -***-')
@@ -311,3 +315,5 @@ tape('the folder getter: a sample without a readable file', async test => {
 	}
 	test.end()
 })
+
+unlistSpecPaths('singleSampleMutation')

@@ -11,6 +11,7 @@ import { validate_cumburden } from '#src/mds3.init.js'
 import { getAvailableMemoryMB } from '#src/utils/memory.ts'
 import { checkDependenciesAndVersions } from '#src/checkDependenciesAndVersions.js'
 import { StandIns } from './standIns.ts'
+import { listSpecPaths, unlistSpecPaths } from '#src/test/specPathList.js'
 
 /*
 Specs of the code that starts a tool with runTool() or runToolOutput(). Each tool is replaced by a stand-in
@@ -64,6 +65,9 @@ async function withConfig(key: string, value: unknown, fn: () => Promise<void>) 
 const genome = {
 	blat: { host: 'blat.a.org', port: '1234', seqDir: '/home/root/pp/tp/genomes/' }
 }
+
+// the files that this spec requests, which no loaded genome or dataset declares
+listSpecPaths('callSites', ['files/hg38/x.hic'])
 
 tape('\n', test => {
 	test.comment('-***- tools call-site specs -***-')
@@ -354,3 +358,5 @@ tape('cleanup', test => {
 	standIns.remove()
 	test.end()
 })
+
+unlistSpecPaths('callSites')

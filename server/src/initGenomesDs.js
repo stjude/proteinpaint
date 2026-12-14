@@ -10,6 +10,8 @@ import { sql } from './sql.ts'
 import { mds_init } from './mds.init.js'
 import * as mds3_init from './mds3.init.js'
 import { trackDsFileKeys } from './dsFileKeys.ts'
+import { removeGeneratedPaths, getListSource } from './tpFiles/pathList.ts'
+import { startPathList, setDsListEntries, dsNotListed, checkUnmatchedNegatedEntries } from './tpFiles/initPathList.js'
 import { clinsig } from '../dataset/clinvar.ts'
 import { isUsableTerm, joinUrl, ezFetch } from '@sjcrh/proteinpaint-shared'
 import { mayLog } from './helpers.ts'
@@ -217,6 +219,9 @@ export async function initGenomesDs(serverconfig, opts = {}) {
 
 	// reset the tracked status, in case this is called more than once in the same process
 	trackedDatasets.length = 0
+
+	// the generated path list, and the negated entries of serverconfig.whiteListPaths[], see tpFiles/initPathList.js
+	startPathList(genomes, serverconfig)
 
 	for (const genomename in genomes) {
 		/*
@@ -453,7 +458,10 @@ export async function initGenomesDs(serverconfig, opts = {}) {
 				/*
 				for each raw dataset
 				*/
-				if (d.skip) continue
+				if (d.skip) {
+					dsNotListed()
+					continue
+				}
 				if (!d.name) throw 'a nameless dataset from ' + genomename
 				if (dslabelFilter && !dslabelFilter?.includes(d.name)) continue
 				if (g.datasets[d.name]) throw genomename + ' has duplicate dataset name: ' + d.name
@@ -487,7 +495,9 @@ export async function initGenomesDs(serverconfig, opts = {}) {
 				ds.genomeObj = g // this makes genome obj readily accessible to functions that already accepts ds obj as argument, avoid retrofit to add in additional genome obj argument
 				g.datasets[ds.label] = ds
 				// before init, to see the paths as the dataset file declares them; only logs, does not throw
-				trackDsFileKeys(ds)
+				const fileKeys = trackDsFileKeys(ds)
+				if (!fileKeys) dsNotListed()
+				const pathListWarnings = setDsListEntries(ds, g, fileKeys)
 
 				// populate possibly missing ds.init option values
 				// retryMax or retryDelay override may be specified without the other
@@ -496,6 +506,9 @@ export async function initGenomesDs(serverconfig, opts = {}) {
 					...(ds.init || {}), // overrides from dataset js file
 					...(d.init || {}) // overrides from raw dataset entry in serverconfig, highest priority
 				}
+				// the health check reports ds.init{}: only the number, the server log has the entries
+				if (pathListWarnings) ds.init.pathListWarnings = pathListWarnings
+				else delete ds.init.pathListWarnings
 
 				trackedDatasets.push(ds)
 				// do this check after trackedDatasets.push so that datasets with auth requirement
@@ -505,6 +518,7 @@ export async function initGenomesDs(serverconfig, opts = {}) {
 					ds.init.status = 'fatalError'
 					ds.init.fatalError = `${ds.label} ds.requiresAuthCred is true but no credential provided`
 					delete g.datasets[ds.label] // do not keep reference to this dataset since it will not be loaded
+					removeGeneratedPaths(getListSource(ds))
 					continue
 				}
 
@@ -525,6 +539,7 @@ export async function initGenomesDs(serverconfig, opts = {}) {
 					  and the /healthcheck response, instead of the dataset silently disappearing
 				*/
 				if (!trackedDatasets.includes(ds)) {
+					dsNotListed()
 					// the error happened before the ds object was ready to be init'ed, so retrying init() against
 					// it would not be meaningful; use a stub that fails without retries, and reuse the same label
 					// so that mayRetryInit() also deletes any reference under g.datasets{}
@@ -540,12 +555,19 @@ export async function initGenomesDs(serverconfig, opts = {}) {
 					trackedDatasets.push(ds)
 				}
 				mayRetryInit(g, ds, d, e, totalRawDsLst)
+				// a dataset that is not kept, or whose init ended in a failure, has no entries in the generated path
+				// list; one that is retried keeps them
+				if (g.datasets[ds.label] !== ds || endedInFailure.has(ds.init.status)) removeGeneratedPaths(getListSource(ds))
 			}
 		}
 		delete g.rawdslst
 	}
+	if (!dslabelFilter) checkUnmatchedNegatedEntries()
 	return trackedDatasets
 }
+
+// the init status of a dataset that failed and is not retried, as set by mayRetryInit()
+const endedInFailure = new Set(['fatalError', 'zeroRetries'])
 
 /*
 	serialize an init error for the startup log, optional slack notification, and /healthcheck response.
@@ -640,7 +662,11 @@ function mayRetryInit(g, ds, d, e, totalRawDsLst) {
 
 	// This loop is NOT awaited on, so that it doesn't block subsequent datasets from loading
 	let currentRetry = 0
+	// true while an attempt runs, which may take longer than the delay: two attempts must not run at the same time
+	let retrying = false
 	const interval = setInterval(async () => {
+		if (retrying) return
+		retrying = true
 		currentRetry++
 		ds.init.currentRetry = currentRetry
 		try {
@@ -659,6 +685,7 @@ function mayRetryInit(g, ds, d, e, totalRawDsLst) {
 				console.log(msg)
 				clearInterval(interval) // cancel since retrying will not change the outcome
 				ds.init.status = 'fatalError'
+				removeGeneratedPaths(getListSource(ds))
 				if (!ds.init.error) ds.init.error = msg // to be reported by health.ts getStat()
 				if (serverconfig.slackWebhookUrl) {
 					// must catch, an unhandled rejection from a failed slack post would crash the server
@@ -696,6 +723,7 @@ function mayRetryInit(g, ds, d, e, totalRawDsLst) {
 					// retries are exhausted and cancelled, so this must not be reported as an active
 					// retry by app.ts processTrackedDs() and the /healthcheck response
 					ds.init.status = `fatalError`
+					removeGeneratedPaths(getListSource(ds))
 					if (!ds.init.error) ds.init.error = `${msg} ${stringifyInitError(e)}`
 					return
 				}
@@ -703,6 +731,8 @@ function mayRetryInit(g, ds, d, e, totalRawDsLst) {
 				ds.init.status = `recoverableError`
 				delete ds.init.recoverableError // should not be present at the beginning of retries
 			}
+		} finally {
+			retrying = false
 		}
 	}, ds.init.retryDelay)
 }
