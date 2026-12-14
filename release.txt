@@ -1,2 +1,0 @@
-Fixes:
-- genome browser search does not turn on the methylation track
