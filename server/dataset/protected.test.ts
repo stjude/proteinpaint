@@ -11,8 +11,10 @@ const allowedDatasets = ['ABC', 'XYZ']
 // export a function to allow reuse of this dataset without causing conflicts
 // for the different use cases in runtime/tests
 export default function (): Mds3 {
-	// NOTE: may need to supply arguments to termdbTestInit if it requires it
-	const ds = termdbTestInit()
+	// This dataset has its own data folder, server/test/tp/files/hg38/ProtectedTest, so that no path is
+	// declared by both datasets. The folder has a link to each file and folder of TermdbTest, to read the
+	// same data, except for the folder of files that are requested by path, which are its own files.
+	const ds = termdbTestInit('ProtectedTest')
 	if (!ds.cohort) ds.cohort = { termdb: {} }
 	ds.cohort.termdb.checkAccessToSampleData = {
 		need: 'count',

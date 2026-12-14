@@ -32,7 +32,9 @@ both.
 */
 
 /**
-- download: the file may be sent as is, when requested by the name of its entry
+- download: the file may be sent as is by the termdb/file route, see tpFiles/registry.ts: with a nameKey, when
+  requested by the name of its entry or by its path; without one, when requested by its path, or by a path
+  under it as a folder
 - route: read by the route of its data type, such as by sample name or by genomic range; the content is parsed
   or filtered before it is sent
 - init: read at dataset init only, into memory or a db connection
@@ -55,10 +57,14 @@ export type DsFilePathCheck = 'server' | 'client' | 'none'
 
 export type DsFileKey = {
 	access: DsFileKeyAccess
-	/** required for download: what kind of file this is */
+	/** required for download: what kind of file this is, a TpFileKind */
 	kind?: string
-	/** required for download: the sibling key whose value names the entry, such as "name" in plots[] */
+	/** for download: the sibling key whose value names the entry, such as "name" in plots[]; the file may
+	then be requested by that name */
 	nameKey?: string
+	/** for download: the sibling key that, with the value true, lets the file be sent without the login of
+	the dataset, see tpFiles/fileRequest.ts. Any other value of the sibling, or none, keeps the login. */
+	skipLoginKey?: string
 	/** required for route, see DsFilePathCheck */
 	pathCheck?: DsFilePathCheck
 	/** true when the value is a folder; without it, the value is one file */
@@ -83,6 +89,8 @@ export type DsFileEntry = {
 	kind?: string
 	/** the value of the nameKey sibling */
 	name?: string
+	/** true when the skipLoginKey sibling is true */
+	skipLogin?: true
 	/** the value in the dataset */
 	value: string
 	/** true when the value is a folder */
@@ -115,6 +123,8 @@ export const dsFileKeys: { [keyPath: string]: DsFileKey } = {
 		kind: 'numericDictTermClusterPlot',
 		nameKey: 'name'
 	},
+	// folders of saved mass app sessions, which a link names by path: routes/termdb.file.ts
+	'cohort.massSessionDirs[].dir': { access: 'download', kind: 'massSession', dir: true, skipLoginKey: 'skipLogin' },
 	// parsed on the first request of a plot: routes/termdb.sampleScatter.ts
 	'cohort.scatterplots.plots[].file': { access: 'route', pathCheck: 'none' },
 	'cohort.scatterplots.bySample.foldername': { access: 'route', pathCheck: 'none', dir: true },
@@ -180,8 +190,9 @@ export const dsFileKeys: { [keyPath: string]: DsFileKey } = {
 	'queries.proteome.dbfile': { access: 'init' },
 	// read and filtered per request: routes/termdb.proteome.ts, termdb.bubbleHeatmap.ts and others
 	'queries.proteome.organisms.*.assays.*.cohorts.*.DAPfile': { access: 'route', pathCheck: 'none' },
-	// the path is in the termdb config of the client, which requests the image by its path: routes/img.ts
-	'queries.proteome.organisms.*.assays.*.cohorts.*.qcFigures[].file': { access: 'route', pathCheck: 'client' },
+	// the path is in the termdb config of the client, which requests the image by its path: routes/img.ts,
+	// routes/termdb.file.ts
+	'queries.proteome.organisms.*.assays.*.cohorts.*.qcFigures[].file': { access: 'download', kind: 'image' },
 	// a tsv by ranking key: routes/termdb.geneRanking.ts
 	'queries.geneRanking.rankings.*': { access: 'route', pathCheck: 'none' },
 
@@ -221,8 +232,9 @@ export const dsFileKeys: { [keyPath: string]: DsFileKey } = {
 	'queries.singleCell.LR.folder': { access: 'route', pathCheck: 'none', dir: true },
 	// a matrix file by feature type: singleCell/validateLR.ts, singleCell/diffLRRoute.ts
 	'queries.singleCell.LR.matrix.*': { access: 'route', pathCheck: 'none' },
-	// the route of a sample checks that its image exists, and the client requests it by path: routes/img.ts
-	'queries.singleCell.images.folder': { access: 'route', pathCheck: 'client', dir: true },
+	// the route of a sample checks that its image exists, and the client requests it by path: routes/img.ts,
+	// routes/termdb.file.ts
+	'queries.singleCell.images.folder': { access: 'download', kind: 'image', dir: true },
 	'queries.singleCell.pseudobulk.*.*.folder': { access: 'route', pathCheck: 'none', dir: true },
 
 	/*** the mds format: mds.init.js, mds.svcnv.js and the other mds.*.js ***/
@@ -401,6 +413,7 @@ export function walkDsFileKeys(ds: any, tables?: Tables): DsFileKeysResult {
 				if (k.dir) entry.isDir = true
 				if (k.template) entry.isTemplate = true
 				if (k.nameKey && typeof parent?.[k.nameKey] == 'string') entry.name = parent[k.nameKey]
+				if (k.skipLoginKey && parent?.[k.skipLoginKey] === true) entry.skipLogin = true
 				entries.push(entry)
 			} else if (underPathKey && value) {
 				unclassified.add(normPath)

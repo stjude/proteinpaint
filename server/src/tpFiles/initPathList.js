@@ -9,6 +9,7 @@ import {
 	foldSpelling
 } from './listEntries.js'
 import { trackGenomeFileKeys, getListEntries, isListedKey } from '../dsFileKeys.ts'
+import { setDsTpFiles, clearTpFileRegistry } from './registry.ts'
 import {
 	setGeneratedPaths,
 	clearGeneratedPaths,
@@ -97,6 +98,8 @@ export function dsNotListed() {
 */
 export function startPathList(genomes, serverconfig) {
 	clearGeneratedPaths()
+	// what each dataset declares for the termdb/file route, see registry.ts and setDsListEntries()
+	clearTpFileRegistry()
 	negatedEntries.clear()
 	allDsListed = true
 	for (const p of Array.isArray(serverconfig.whiteListPaths) ? serverconfig.whiteListPaths : []) {
@@ -147,6 +150,8 @@ export function checkUnmatchedNegatedEntries() {
 export function setDsListEntries(ds, g, result) {
 	const chrs = [...Object.keys(g.majorchr || {}), ...Object.keys(g.minorchr || {})]
 	const entries = getListEntries(result, { tpmasterdir: serverconfig.tpmasterdir, chrs })
+	// first, since it throws for a dataset that cannot be registered, which then has no entry in the list
+	setDsTpFiles(ds, result, { tpmasterdir: serverconfig.tpmasterdir, chrs })
 	setGeneratedPaths(getListSource(ds, `${ds.genomename}/${ds.label}`), entries)
 	const warnings = negatedEntries.size
 		? matchNegatedEntries(

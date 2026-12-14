@@ -12,6 +12,8 @@ Upon loading this dataset script in the dev environment, if the tp dir is writab
 */
 
 await copyDataFilesFromRepo2Tp('files/hg38/TermdbTest')
+// the folder of the ProtectedTest dataset, which has links to the files of TermdbTest, see dataset/protected.test.ts
+await copyDataFilesFromRepo2Tp('files/hg38/ProtectedTest')
 
 const genome: Genome = {
 	species: 'human',

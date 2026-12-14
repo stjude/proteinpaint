@@ -84,8 +84,10 @@ tape('the tables have valid entries', function (test) {
 	for (const [keyPath, k] of Object.entries(dsFileKeys)) {
 		if (!/^[^.[\]]+(\[\])?(\.[^.[\]]+(\[\])?)*$/.test(keyPath)) invalid.push(`${keyPath}: key path syntax`)
 		if (!accesses.includes(k.access)) invalid.push(`${keyPath}: access`)
-		if (k.access == 'download' && (!k.kind || !k.nameKey)) invalid.push(`${keyPath}: download without kind or nameKey`)
-		if (k.access != 'download' && (k.kind || k.nameKey)) invalid.push(`${keyPath}: kind or nameKey without download`)
+		// a download key without a nameKey is a file or folder that is requested by its path
+		if (k.access == 'download' && !k.kind) invalid.push(`${keyPath}: download without kind`)
+		if (k.access != 'download' && (k.kind || k.nameKey || k.skipLoginKey))
+			invalid.push(`${keyPath}: kind, nameKey or skipLoginKey without download`)
 		if (k.dsTypes && (!k.dsTypes.length || k.dsTypes.some(t => !dsTypes.includes(t))))
 			invalid.push(`${keyPath}: dsTypes`)
 		if (keyPath in dsExcludedKeys) invalid.push(`${keyPath}: in both tables`)
