@@ -4,7 +4,7 @@ import os from 'os'
 import path from 'path'
 import serverconfig from '#src/serverconfig.js'
 import { trackDsFileKeys, walkDsFileKeys, addDsTrackFiles } from '#src/dsFileKeys.ts'
-import { startPathList, setDsListEntries } from '#src/tpFiles/initPathList.js'
+import { startPathList, setDsListEntries, checkListEntriesOfDataDirs } from '#src/tpFiles/initPathList.js'
 import { clearGeneratedPaths } from '#src/tpFiles/pathList.ts'
 import { clearTpFileRegistry } from '#src/tpFiles/registry.ts'
 import { validTpFileRequest, resolveTpFileRequest, checkTpFileRequest } from '#src/tpFiles/fileRequest.ts'
@@ -27,6 +27,7 @@ Tests:
 	a file that no dataset declares is sent without a dataset, in the format of its extension
 	a path that a dataset declares is not sent without a dataset
 	a file in a data folder of a dataset is not sent without a dataset
+	the server does not start with a path list entry that is in, or above, a data folder of a dataset
 	a session file by its path alone is sent for the dataset that it names
 	a dataset with a credential requires a session, however the file is requested
 	every credential of a dataset that applies to the route requires a session
@@ -726,6 +727,53 @@ tape('a file in a data folder of a dataset is not sent without a dataset', async
 	} finally {
 		ctx3.done()
 	}
+	test.end()
+})
+
+tape('the server does not start with a path list entry that is in, or above, a data folder of a dataset', test => {
+	const start = (whiteListPaths: string[], dataDirs: string[] | null = ['files/hg38/own']) => {
+		const own = makeDs('files/hg38/own')
+		if (dataDirs) own.dataDirs = dataDirs
+		const ctx = setup({ datasets: { Own: own, Plain: makeDs('files/hg38/plain') }, whiteListPaths })
+		try {
+			checkListEntriesOfDataDirs(serverconfig)
+		} finally {
+			ctx.done()
+		}
+	}
+	const message =
+		/serverconfig\.whiteListPaths: .* an entry must not be a data folder of a dataset, or be under or above one/
+	for (const entry of [
+		'files/hg38/own/',
+		'files/hg38/own',
+		'files/hg38/own/sessions/',
+		'files/hg38/own/readme.txt',
+		'files/hg38/OWN/tracks/',
+		'files/hg38/',
+		'files/'
+	]) {
+		test.throws(() => start(['free/', entry]), message, `should throw for ${entry}`)
+	}
+	test.throws(
+		() => start(['files/hg38/own/a/', 'more/b/'], ['files/hg38/own', 'more']),
+		/"files\/hg38\/own\/a\/" and the data folder "files\/hg38\/own\/" of g\/Own, "more\/b\/" and the data folder "more\/" of g\/Own/,
+		'should name each entry with the data folder and the dataset'
+	)
+	for (const entries of [
+		[],
+		['free/', 'files/hg38/other/', 'files/hg38/own2/', 'files/hg38/plain/', 'files/hg38/plain/sessions/'],
+		['!files/hg38/own/'],
+		['!files/hg38/own/sessions'],
+		// the entry that stands for every path is not a path
+		['ALLOW_ALL_TP_PATHS']
+	]) {
+		test.doesNotThrow(() => start(entries), `should not throw for ${JSON.stringify(entries)}`)
+	}
+	test.doesNotThrow(
+		() => start(['files/hg38/own/', 'files/'], null),
+		'should not throw for an entry over the folder of a dataset without dataDirs'
+	)
+	test.doesNotThrow(() => start(['files/hg38/own/'], []), 'should not throw for a dataset with an empty dataDirs')
 	test.end()
 })
 

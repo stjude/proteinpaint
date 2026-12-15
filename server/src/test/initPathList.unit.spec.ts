@@ -29,6 +29,7 @@ test sections:
 - initGenomesDs() fills the generated path list
 - a failed non-blocking init step removes the entries of its dataset
 - initGenomesDs() throws for a negated entry that no dataset matches
+- initGenomesDs() throws for an entry in, or above, a data folder of a dataset
 */
 
 const genomeName = 'initPathListSpecGenome'
@@ -387,5 +388,122 @@ tape('initGenomesDs() throws for a negated entry that no dataset matches', async
 		test.equal(results[k].error, undefined, `${k} dataset: should not throw for an entry without a match`)
 		test.deepEqual(results[k].warned, ['!!! ' + unmatched], `${k} dataset: should report the entry`)
 	}
+	test.end()
+})
+
+tape('initGenomesDs() throws for an entry in, or above, a data folder of a dataset', async test => {
+	const root = await fs.promises.mkdtemp(path.join(os.tmpdir(), 'initPathListSpec-'))
+	const tp = path.join(root, 'tp')
+	await fs.promises.mkdir(tp)
+	const genomeFile = path.join(root, 'genome3.mjs')
+	await fs.promises.writeFile(genomeFile, genomeFileText())
+	const write = async (name: string, text: string) => {
+		await fs.promises.writeFile(path.join(root, name), text)
+		return path.relative(process.cwd(), path.join(root, name))
+	}
+	const ownFile = await write('own.mjs', dsFileText({ label: 'own', extra: `dataDirs: ['own/data'],` }))
+	const plainFile = await write('plain.mjs', dsFileText({ label: 'plain' }))
+	// the keys of this dataset cannot be read
+	const noKeysFile = await write(
+		'noKeys3.mjs',
+		`export default { dataDirs: ['nokeys/data'], get queries() { throw 'spec: cannot read the keys' } }\n`
+	)
+	const invalidFile = await write('invalid.mjs', dsFileText({ label: 'invalid', extra: `dataDirs: 'invalid/data',` }))
+	const savedTracked = [...trackedDatasets]
+	const name = genomeName + '3'
+	const config = (whiteListPaths: string[], datasets: any[], dslabelFilter?: string[]) => ({
+		...serverconfig,
+		tpmasterdir: tp,
+		whiteListPaths,
+		features: { ...serverconfig.features, skip_checkDependenciesAndVersions: true, dslabelFilter },
+		genomes: [{ name, file: path.relative(process.cwd(), genomeFile), datasets }]
+	})
+	const log = console.log
+	const warn = console.warn
+	console.log = () => {}
+	console.warn = () => {}
+	async function run(...args: Parameters<typeof config>) {
+		let error
+		await initGenomesDs(config(...args)).catch(e => (error = e))
+		return error
+	}
+	const own = { name: 'own', jsfile: ownFile }
+	const plain = { name: 'plain', jsfile: plainFile }
+	const message = (...pairs: string[]) =>
+		`serverconfig.whiteListPaths: ${pairs.join(
+			', '
+		)}: an entry must not be a data folder of a dataset, or be under or above one`
+	const pair = (entry: string, dir: string, dslabel: string) =>
+		`"${entry}" and the data folder "${dir}/" of ${name}/${dslabel}`
+	let results
+	const tpmasterdir = serverconfig.tpmasterdir
+	serverconfig.tpmasterdir = tp
+	try {
+		results = {
+			under: await run(['free/', 'own/data/tracks/'], [own, plain]),
+			above: await run(['own/'], [own, plain]),
+			free: await run(['free/', 'other/data/', '!own/data/'], [own, plain]),
+			// a dataset without dataDirs
+			plain: await run([dsFolder('plain')], [own, plain]),
+			// dataDirs of the serverconfig entry are added to those of the dataset file
+			added: await run(['more/own/x/'], [{ ...own, dataDirs: ['more/own'] }]),
+			kept: await run(['own/data/x/'], [{ ...own, dataDirs: ['more/own'] }]),
+			onlyConfig: await run(['more/plain/'], [{ ...plain, dataDirs: ['more/plain'] }]),
+			// a dataset that is not loaded has no data folder
+			filtered: await run(['own/data/'], [own, plain], ['plain']),
+			skipped: await run(['own/data/'], [{ ...own, skip: true }]),
+			// the data folders of a dataset are known when its keys are not
+			noKeys: await run(['nokeys/data/x/'], [{ name: 'noKeys', jsfile: noKeysFile }]),
+			// a dataset with a dataDirs that is not an array does not load
+			invalid: await run(['invalid/data/'], [{ name: 'invalid', jsfile: invalidFile }, plain]),
+			invalidStatus: trackedDatasets
+				.filter(ds => !savedTracked.includes(ds) && ds.label == 'invalid')
+				.map(ds => `${ds.init?.status} ${ds.init?.fatalError}`)
+		}
+	} finally {
+		console.log = log
+		console.warn = warn
+		serverconfig.tpmasterdir = tpmasterdir
+		delete genomes[name]
+		trackedDatasets.splice(0, trackedDatasets.length, ...savedTracked)
+		clearGeneratedPaths()
+		await fs.promises.rm(root, { recursive: true, force: true })
+	}
+	test.equal(
+		results.under,
+		message(pair('own/data/tracks/', 'own/data', 'own')),
+		'should throw for an entry under a data folder'
+	)
+	test.equal(results.above, message(pair('own/', 'own/data', 'own')), 'should throw for an entry above a data folder')
+	test.equal(results.free, undefined, 'should not throw for other entries, or for a negated entry')
+	test.equal(results.plain, undefined, 'should not throw for an entry in the folder of a dataset without dataDirs')
+	test.equal(
+		results.added,
+		message(pair('more/own/x/', 'more/own', 'own')),
+		'should throw for an entry under a data folder of the serverconfig entry'
+	)
+	test.equal(
+		results.kept,
+		message(pair('own/data/x/', 'own/data', 'own')),
+		'should keep the data folders of the dataset file when the serverconfig entry has some'
+	)
+	test.equal(
+		results.onlyConfig,
+		message(pair('more/plain/', 'more/plain', 'plain')),
+		'should take the data folders of the serverconfig entry for a dataset file without them'
+	)
+	test.equal(results.filtered, undefined, 'should not throw for a dataset that is filtered out')
+	test.equal(results.skipped, undefined, 'should not throw for a dataset that is skipped')
+	test.equal(
+		results.noKeys,
+		message(pair('nokeys/data/x/', 'nokeys/data', 'noKeys')),
+		'should throw for a data folder of a dataset whose keys cannot be read'
+	)
+	test.equal(results.invalid, undefined, 'should not throw for a dataDirs that is not an array')
+	test.match(
+		String(results.invalidStatus),
+		/^fatalError did not load .*invalid: dataDirs must be an array of folders under tpmasterdir/,
+		'should not load a dataset with such a dataDirs'
+	)
 	test.end()
 })

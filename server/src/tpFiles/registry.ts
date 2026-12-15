@@ -314,3 +314,34 @@ export function getSharedTpFiles(): { path: string; dataset: TpFileDataset; othe
 	}
 	return shared
 }
+
+/**
+ The entries of a list of paths that are a data folder of a registered dataset, or are under or above one.
+
+ entries[]: paths of files or folders, relative to tpmasterdir or absolute under it
+ tpmasterdir: optional, to also compare an entry by its path on disk
+
+ Compared on whole path segments and without regard to letter case, which only finds more.
+ Returns one item per entry and dataset, with the first such data folder of the dataset.
+*/
+export function getDataDirOverlaps(
+	entries: string[],
+	tpmasterdir?: string
+): { entry: string; dir: string; dataset: TpFileDataset }[] {
+	const overlaps: { entry: string; dir: string; dataset: TpFileDataset }[] = []
+	const within = (a: string, b: string) => a == b || a.startsWith(b + '/')
+	for (const entry of entries) {
+		if (typeof entry != 'string' || !entry) continue
+		const written = (toListEntry(entry, false, tpmasterdir) || entry).replace(/\/+$/, '')
+		const onDisk = getPathOnDisk(tpmasterdir, written)
+		const paths = (onDisk ? [written, onDisk] : [written]).map(p => p.toLowerCase())
+		for (const r of registrations.values()) {
+			const dir = allDeclared(r)
+				.filter(d => d.dataDir)
+				.map(d => d.path)
+				.find(dir => paths.some(p => within(p, dir.toLowerCase()) || within(dir.toLowerCase(), p)))
+			if (dir) overlaps.push({ entry, dir, dataset: { genome: r.genome, dslabel: r.dslabel, ds: r.ds } })
+		}
+	}
+	return overlaps
+}

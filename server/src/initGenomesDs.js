@@ -11,7 +11,13 @@ import { mds_init } from './mds.init.js'
 import * as mds3_init from './mds3.init.js'
 import { trackDsFileKeys } from './dsFileKeys.ts'
 import { removeGeneratedPaths, getListSource } from './tpFiles/pathList.ts'
-import { startPathList, setDsListEntries, dsNotListed, checkUnmatchedNegatedEntries } from './tpFiles/initPathList.js'
+import {
+	startPathList,
+	setDsListEntries,
+	dsNotListed,
+	checkUnmatchedNegatedEntries,
+	checkListEntriesOfDataDirs
+} from './tpFiles/initPathList.js'
 import { clinsig } from '../dataset/clinvar.ts'
 import { isUsableTerm, joinUrl, ezFetch } from '@sjcrh/proteinpaint-shared'
 import { mayLog } from './helpers.ts'
@@ -567,6 +573,7 @@ export async function initGenomesDs(serverconfig, opts = {}) {
 		delete g.rawdslst
 	}
 	if (!dslabelFilter) checkUnmatchedNegatedEntries()
+	checkListEntriesOfDataDirs(serverconfig)
 	return trackedDatasets
 }
 

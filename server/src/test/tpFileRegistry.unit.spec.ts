@@ -10,6 +10,7 @@ import {
 	getDsDeclaration,
 	getDeclaringDatasets,
 	getDsDataDirs,
+	getDataDirOverlaps,
 	getSharedTpFiles
 } from '#src/tpFiles/registry.ts'
 
@@ -25,6 +26,7 @@ Tests:
 	a data folder of a dataset is declared without a kind
 	dataDirs must be an array of strings
 	a data folder is also declared by its path on disk
+	getDataDirOverlaps() finds the paths that are a data folder, or are under or above one
 	getSharedTpFiles() lists the paths that a dataset sends and another dataset declares
 */
 
@@ -512,6 +514,85 @@ tape('a data folder is also declared by its path on disk', test => {
 		}
 		test.deepEqual(labels('real/x.txt'), [], 'should give no dataset for a path beside the folder on disk')
 		test.deepEqual(getDsDataDirs(a).dirs, ['a'], 'should give the data folder as it is written')
+	} finally {
+		reset()
+		fs.rmSync(tp, { recursive: true, force: true })
+	}
+	test.end()
+})
+
+tape('getDataDirOverlaps() finds the paths that are a data folder, or are under or above one', test => {
+	reset()
+	register('A', { dataDirs: ['files/hg38/a', 'more/a'], cohort: { db: { file: 'elsewhere/a/db' } } })
+	register('B', { dataDirs: ['files/hg38/b'] })
+	register('None', { cohort: { massSessionDirs: [{ dir: 'files/hg38/none/sessions' }] } })
+	const found = (entries: any[], tp?: string) =>
+		getDataDirOverlaps(entries, tp).map(o => `${o.entry} ${o.dataset.genome}/${o.dataset.dslabel} ${o.dir}`)
+	for (const [entry, expected] of [
+		['files/hg38/a', ['A files/hg38/a']],
+		['files/hg38/a/', ['A files/hg38/a']],
+		['files/hg38/a/sessions/', ['A files/hg38/a']],
+		['files/hg38/a/readme.txt', ['A files/hg38/a']],
+		['files/hg38/A/x/', ['A files/hg38/a']],
+		['FILES/HG38/', ['A files/hg38/a', 'B files/hg38/b']],
+		['files/hg38/', ['A files/hg38/a', 'B files/hg38/b']],
+		['files', ['A files/hg38/a', 'B files/hg38/b']],
+		['more/', ['A more/a']],
+		['/tp/more/a/x', ['A more/a']]
+	] as [string, string[]][]) {
+		test.deepEqual(
+			found([entry], '/tp'),
+			expected.map(e => `${entry} ${genome}/${e}`),
+			`should find ${entry}`
+		)
+	}
+	for (const entry of [
+		'files/hg38/ab/',
+		'files/hg38/a.txt',
+		'files/hg3',
+		'elsewhere/a/',
+		'elsewhere/',
+		'files/hg38/none/',
+		'files/hg38/none/sessions/',
+		'ALLOW_ALL_TP_PATHS',
+		'',
+		7,
+		null
+	] as any[]) {
+		test.deepEqual(found([entry], '/tp'), [], `should not find ${JSON.stringify(entry)}`)
+	}
+	test.deepEqual(
+		found(['free/', 'files/hg38/b/x', 'more/a/']),
+		[`files/hg38/b/x ${genome}/B files/hg38/b`, `more/a/ ${genome}/A more/a`],
+		'should give one item per entry that is found'
+	)
+	test.deepEqual(found([]), [], 'should find nothing without an entry')
+	reset()
+	test.deepEqual(found(['files/hg38/a/']), [], 'should find nothing without a registered dataset')
+
+	// by the path on disk of the entry, and of the data folder
+	const tp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'tpFileRegistrySpec-')))
+	try {
+		fs.mkdirSync(path.join(tp, 'real/data/sub'), { recursive: true })
+		fs.mkdirSync(path.join(tp, 'free'))
+		fs.symlinkSync('real/data', path.join(tp, 'ds'))
+		fs.symlinkSync('real/data/sub', path.join(tp, 'shortcut'))
+		fs.symlinkSync('free', path.join(tp, 'other'))
+		register('Real', { dataDirs: ['real/data'] }, { tpmasterdir: tp })
+		test.deepEqual(
+			found(['shortcut/'], tp),
+			[`shortcut/ ${genome}/Real real/data`],
+			'should find an entry that is a link into a data folder'
+		)
+		test.deepEqual(found(['other/', 'free/'], tp), [], 'should not find a link to another folder')
+		reset()
+		register('Linked', { dataDirs: ['ds'] }, { tpmasterdir: tp })
+		test.deepEqual(
+			found(['real/data/sub/'], tp),
+			[`real/data/sub/ ${genome}/Linked real/data`],
+			'should find an entry under the place on disk of a data folder that is a link'
+		)
+		test.deepEqual(found(['real/'], tp).length, 1, 'should find an entry above that place')
 	} finally {
 		reset()
 		fs.rmSync(tp, { recursive: true, force: true })
