@@ -1335,6 +1335,50 @@ tape('a path of a dataset with a login and of one without is not sent', async te
 		ctx.done()
 	}
 
+	// two datasets with the same paths, and a credential for another embedder each
+	const forEmbedder = (embedder: string) => ({ termdb: { [embedder]: cred('termdb'), '*': { type: 'forbidden' } } })
+	ctx = setup({
+		datasets: { Login: makeDs('login'), Other: makeDs('login') },
+		files: dsFiles('login', 'Login'),
+		creds: { Login: forEmbedder('a.org'), Other: forEmbedder('b.org') }
+	})
+	try {
+		test.equal(
+			await answer(ctx, { ...byName('Login'), embedder: 'a.org' }, { cookies: login(ctx, 'Login', 'termdb') }),
+			'200 matrixPlot',
+			'should send a path that both send with a login, with the login of the dataset of the request'
+		)
+		test.equal(
+			await answer(ctx, { ...byDsPath('Login', 'login/openSessions/s.json'), embedder: 'a.org' }),
+			notAvailable,
+			'should not send a path that both send without a login for an embedder that the other does not allow'
+		)
+	} finally {
+		ctx.done()
+	}
+
+	// two datasets with the same paths and the same credential: the answer of one dataset alone
+	ctx = setup({
+		datasets: { Login: makeDs('login'), Other: makeDs('login') },
+		files: dsFiles('login', 'Login'),
+		creds: { Login: forEmbedder('portal.org'), Other: forEmbedder('portal.org') }
+	})
+	try {
+		for (const query of [byName('Login'), byDsPath('Login', 'login/openSessions/s.json')])
+			test.equal(
+				await answer(ctx, query),
+				'403 no credentials set up for this embedder',
+				`should respond with status 403 for an embedder that neither allows: ${JSON.stringify(query)}`
+			)
+		test.equal(
+			await answer(ctx, { ...byDsPath('Login', 'login/openSessions/s.json'), embedder: 'portal.org' }),
+			'200 massSession',
+			'should send it for the embedder that both allow'
+		)
+	} finally {
+		ctx.done()
+	}
+
 	// a folder that a dataset with a credential sends without the login, in a session folder of a dataset without one
 	const outer = makeDs('open')
 	outer.cohort.massSessionDirs.push({ dir: 'both' })
@@ -1950,6 +1994,19 @@ tape('the two test datasets declare no path in common', test => {
 			{ encoding: 'utf8' }
 		)
 		test.equal(imported.stdout.trim(), 'imported', 'should be imported when node was not started with a file')
+		const alone = spawnSync(
+			process.execPath,
+			['--input-type=module', '-e', `await import(${JSON.stringify(script)}); console.log('imported')`],
+			{ encoding: 'utf8' }
+		)
+		test.equal(alone.stdout.trim(), 'imported', 'should be imported when node was started without an argument')
+		// started without the extension, and without a tpmasterdir
+		const started = spawnSync(process.execPath, [script.slice(0, -'.js'.length)], { encoding: 'utf8' })
+		test.deepEqual(
+			[started.status, started.stderr.trim()],
+			[1, 'usage: node copyTestDatasetFiles.js <tpmasterdir>'],
+			'should run when it is started without its extension'
+		)
 	} finally {
 		fs.rmSync(tmp, { recursive: true, force: true })
 	}

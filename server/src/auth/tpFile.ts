@@ -166,6 +166,8 @@ function dsHasLogin(auth, dslabel: string, reqPath: string): boolean {
 	declares for the route and that another dataset declares as well, when one of the two sends it only with
 	its login and the other without one: the route does not send such a path, see checkTpFileRequest(), since
 	the login would depend on which dataset a request names. The two datasets need separate files or folders.
+	Not reported: a path that both send without a login, which the route does not send for an embedder that
+	one of the two does not allow.
 
 	auth: the Auth instance
 	returns the messages

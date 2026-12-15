@@ -271,6 +271,14 @@ tape('a folder of dataDirs may be written with tpmasterdir as it is on disk', te
 			],
 			'should report nothing for the loaded dataset of such a folder'
 		)
+
+		// another tpmasterdir, which is not there at first
+		const later = { ...serverconfig, tpmasterdir: path.join(root, 'later') }
+		const ofLater = (file: string) => getUnloadedDatasetOfPath(file, later, { g: { datasets: {} } })?.dslabel
+		test.equal(ofLater('files/data1/x.json'), undefined, 'should not find the path without the tpmasterdir')
+		fs.symlinkSync('real', later.tpmasterdir)
+		test.equal(ofLater('files/data1/x.json'), 'ABC', 'should find it once the tpmasterdir is there')
+		test.equal(of('files/data1/x.json', { g: { datasets: {} } }), 'ABC', 'should find it for the first one again')
 	} finally {
 		console.warn = warn
 		fs.rmSync(root, { recursive: true, force: true })

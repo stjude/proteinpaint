@@ -26,7 +26,7 @@ type UnloadedDataset = {
 	dirs?: string[]
 }
 
-// tpmasterdir as it is on disk, kept for the last value
+// tpmasterdir as it is on disk when it was first asked for, kept for the last value that could be resolved
 const onDisk: { tpmasterdir?: string; path?: string } = {}
 
 // a folder of a dataDirs[] as a path relative to tpmasterdir, as setDsTpFiles() in registry.ts reads it: an
@@ -35,11 +35,13 @@ function toDataDir(dir: unknown, tpmasterdir?: string): string | undefined {
 	const usable = toListEntry(dir, true, tpmasterdir)
 	if (usable || !tpmasterdir || typeof dir != 'string' || !dir.startsWith('/')) return usable
 	if (onDisk.tpmasterdir !== tpmasterdir) {
-		onDisk.tpmasterdir = tpmasterdir
 		try {
 			onDisk.path = fs.realpathSync.native(tpmasterdir)
+			onDisk.tpmasterdir = tpmasterdir
 		} catch (_) {
-			onDisk.path = undefined
+			// asked again the next time
+			onDisk.tpmasterdir = undefined
+			return
 		}
 	}
 	return onDisk.path ? toListEntry(dir, true, onDisk.path) : undefined

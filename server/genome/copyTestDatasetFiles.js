@@ -71,14 +71,20 @@ function copyDir(from, to, skip = []) {
 	return copied
 }
 
-// true when this file is the one that node was started with, also by a path that has a link
+// true when this file is the one that node was started with, also by a path that has a link, or that is
+// written without the extension
 function isMain() {
-	try {
-		return fs.realpathSync(path.resolve(process.argv[1])) == fs.realpathSync(import.meta.filename)
-	} catch (_) {
-		// not started with a file
-		return false
+	if (!process.argv[1]) return false
+	const file = fs.realpathSync(import.meta.filename)
+	const started = path.resolve(process.argv[1])
+	for (const candidate of [started, started + '.js']) {
+		try {
+			if (fs.realpathSync(candidate) == file) return true
+		} catch (_) {
+			// not a file: node was started with something else, and this file is imported
+		}
 	}
+	return false
 }
 
 if (isMain()) {
