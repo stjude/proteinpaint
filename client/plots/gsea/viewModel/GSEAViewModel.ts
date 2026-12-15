@@ -34,6 +34,18 @@ type RankedDE = {
 	fold_change: number[]
 }
 
+/* the row items whose gene set name has every word of str, in any order and case. The words are
+split at spaces, so that "tnfa signaling" finds HALLMARK_TNFA_SIGNALING_VIA_NFKB. Only the name is
+searched, not the genes of the last column */
+export function filterByGenesetName<T extends { genesetName: string }>(rowItems: T[], str: string): T[] {
+	const words = str.toLowerCase().split(/\s+/).filter(Boolean)
+	if (!words.length) return rowItems
+	return rowItems.filter(item => {
+		const name = item.genesetName.toLowerCase()
+		return words.every(word => name.includes(word))
+	})
+}
+
 export class GSEAViewModel {
 	gsea: GSEA
 	//Initial pathway opts from ds. Do not mutate this directly
