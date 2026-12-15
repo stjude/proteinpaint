@@ -1116,7 +1116,7 @@ function renderFitBars(holder: any, fit: SampleGroupFit, label: (v?: string) => 
 /** the groups compared with the sample, and those of them in the table: the closest, and the assigned group and
  * those of the most similar samples when not among them */
 function getFitGroupsShown(fit: SampleGroupFit, showNearest: boolean) {
-	const compared = fit.groups.filter(g => g.rho !== undefined)
+	const compared = fit.groups.filter(g => typeof g.rho == 'number')
 	const nearest = new Set(showNearest ? fit.neighbors.counts.map(c => c.value) : [])
 	const shown = compared.filter((g, i) => i < FIT_BARS || g.value == fit.assigned || nearest.has(g.value))
 	return { compared, shown }
@@ -1164,8 +1164,9 @@ function renderFitNotes(
 		)
 	else
 		note(
-			`This sample is assigned to ${label(fit.assigned)}, which is not in the table: it has too few samples to be ` +
-				`compared.`,
+			`This sample is assigned to ${label(fit.assigned)}, which is not in the table: ${
+				fit.groups.find(g => g.value == fit.assigned)?.unavailable || 'it is not compared'
+			}.`,
 			'sjpp-sampleview-outliers-groupfit-note'
 		).style('color', '#b45309')
 	if (!showNearest)
@@ -1177,13 +1178,10 @@ function renderFitNotes(
 		)
 	const more = compared.length - shown.length
 	if (more > 0) note(`Not listed: ${more} more groups, which are less similar to this sample.`)
-	const small = fit.groups.filter(g => g.unavailable)
-	if (small.length)
-		note(
-			`Groups left out of the comparison, because they have too few samples: ${small
-				.map(g => label(g.value))
-				.join(', ')}.`
-		)
+	// each with its own reason, e.g. too few samples
+	const leftOut = fit.groups.filter(g => g.unavailable)
+	if (leftOut.length)
+		note(`Groups left out of the comparison: ${leftOut.map(g => `${label(g.value)} (${g.unavailable})`).join(', ')}.`)
 	if (fit.notUsed?.length)
 		note(
 			`Custom ${what} left out of the comparison, because they are not in the data or have no values in one of the ` +

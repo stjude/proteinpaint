@@ -605,6 +605,9 @@ async function getGroupFit(
 
 	// the correlation with each group's centroid, centered as the sample's profile; the sample left out of its own
 	const groups: SampleGroupFitGroup[] = []
+	// the groups without a correlation, listed after those with one
+	const unavailable: SampleGroupFitGroup[] = []
+	const what = q.kind == 'ssGSEA' ? 'gene set' : 'gene'
 	for (const g of c.groups) {
 		const own = g.members.has(sampleId)
 		const centroid = g.markerRows.map((i, j) => {
@@ -616,16 +619,19 @@ async function getGroupFit(
 			return ((leftOut ? (N * m - x) / (N - 1) : m) - c.center.mean[j]) / c.center.scale[j]
 		})
 		const rho = pearson(profile.ranks, getRanks(centroid))
-		const group: SampleGroupFitGroup = {
-			value: g.value,
-			label: label(g.value),
-			n: g.members.size - (own ? 1 : 0),
-			rho: Math.round(rho * 1000) / 1000
-		}
+		const group: SampleGroupFitGroup = { value: g.value, label: label(g.value), n: g.members.size - (own ? 1 : 0) }
 		if (termjson?.values?.[g.value]?.color) group.color = termjson.values[g.value].color
-		groups.push(group)
+		// not a number when the group's centroid is the same at every marker
+		if (Number.isFinite(rho)) {
+			group.rho = Math.round(rho * 1000) / 1000
+			groups.push(group)
+		} else {
+			group.unavailable = `its average is the same for every ${what}`
+			unavailable.push(group)
+		}
 	}
 	groups.sort((a, b) => b.rho! - a.rho!)
+	groups.push(...unavailable)
 	for (const s of c.small)
 		groups.push({ value: s.value, label: label(s.value), n: s.n, unavailable: `only ${s.n} samples` })
 
