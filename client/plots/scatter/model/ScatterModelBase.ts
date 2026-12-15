@@ -393,7 +393,10 @@ export abstract class ScatterModelBase {
 			const regressionType = this.scatter.settings.regression
 
 			if (!regressionType || regressionType == 'None') continue
-			chart.regressionCurve = getRegressionCurve(regressionType, this.getRegressionPoints(chart))
+			// a chart without samples has no axes, see initAxes(), and no curve
+			chart.regressionCurve = chart.xAxisScale
+				? getRegressionCurve(regressionType, this.getRegressionPoints(chart), chart.xAxisScale.range())
+				: undefined
 		}
 	}
 
