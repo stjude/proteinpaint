@@ -9,6 +9,7 @@ Features:
 
 Fixes:
 - a vcf variant annotated as transcript_ablation is a snvindel
+- a recovered session has the sc sample table shown or folded as saved
 
 
 ## 2.234.0
