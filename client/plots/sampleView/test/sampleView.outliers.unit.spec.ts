@@ -1,11 +1,13 @@
 import tape from 'tape'
 import { select } from 'd3-selection'
-import { renderQueriedRows } from '../sampleView.outliers.ts'
+import { getOwnAxisTicks, renderQueriedRows } from '../sampleView.outliers.ts'
 
 /*
 Tests:
 	renderQueriedRows(): a ranked gene, a gene of low value, and a gene that is not in the data
 	renderQueriedRows(): the button of a row removes the gene by the name searched for
+	renderQueriedRows(): the axis of values over the box of a gene
+	getOwnAxisTicks(): round values with room on the log scale, else linear ticks
 */
 
 const box = { min: 0, w1: 1, p25: 4, p50: 8, p75: 16, w2: 40, max: 90 }
@@ -89,5 +91,70 @@ tape('renderQueriedRows(): the button of a row removes the gene by the name sear
 	buttons[2].click()
 	test.deepEqual(removed, ['tp53', 'NOSUCHGENE'], 'Should call back with the name searched for of the row clicked.')
 	if (test['_ok']) holder.remove()
+	test.end()
+})
+
+tape('renderQueriedRows(): the axis of values over the box of a gene', test => {
+	const holder = getHolder()
+	renderQueriedRows(holder, response, () => {})
+	const axes = holder.selectAll('[data-testid="sjpp-sampleview-outliers-ownaxis"]').nodes() as SVGElement[]
+	test.equal(axes.length, 1, 'Should give an axis to the gene with a box, and none to a gene without one.')
+	const boxCell = axes[0].parentNode as HTMLElement
+	test.equal(
+		axes[0].nextElementSibling,
+		boxCell.querySelector('[data-testid="sjpp-sampleview-outliers-sample"]')?.closest('svg'),
+		'Should show the axis over the box.'
+	)
+	const ticks = [...axes[0].querySelectorAll('.tick')] as SVGGElement[]
+	test.deepEqual(
+		ticks.map(t => t.textContent),
+		['0', '1', '10', '50'],
+		'Should label the axis with values of the unit of the file, from the least to the greatest of the box.'
+	)
+	// the sample's value of 60.5 is between the ticks of 50 and the end of the axis at 90, the greatest of the group
+	const left = (e: Element) => e.getBoundingClientRect().left
+	const sample = boxCell.querySelector('[data-testid="sjpp-sampleview-outliers-sample"]') as SVGLineElement
+	test.ok(
+		left(sample) > left(ticks[3].querySelector('line')!) && left(sample) < axes[0].getBoundingClientRect().right,
+		"Should place the ticks on the scale of the box, the sample's value after the last tick below it."
+	)
+	if (test['_ok']) holder.remove()
+	test.end()
+})
+
+tape('getOwnAxisTicks(): round values with room on the log scale, else linear ticks', test => {
+	// positions on a log2(value+1) axis of 176 px, as the box of a gene has
+	const getX = (lo: number, hi: number) => (v: number) =>
+		((Math.log2(v + 1) - Math.log2(lo + 1)) / (Math.log2(hi + 1) - Math.log2(lo + 1))) * 176
+	test.deepEqual(
+		getOwnAxisTicks(0, 45, getX(0, 45), 26),
+		[0, 1, 5, 10, 20],
+		'Should give 0 and the round values that are apart enough, in ascending order.'
+	)
+	test.deepEqual(
+		getOwnAxisTicks(0, 45, getX(0, 45), 50),
+		[0, 2, 10],
+		'Should give fewer values when they need more room.'
+	)
+	test.deepEqual(
+		getOwnAxisTicks(0, 0.66, getX(0, 0.66), 26),
+		[0, 0.1, 0.2, 0.5],
+		'Should give values below 1 to a gene of low values.'
+	)
+	test.deepEqual(
+		getOwnAxisTicks(0, 52000, getX(0, 52000), 26),
+		[0, 10, 100, 1000, 10000, 50000],
+		'Should give the powers of 10 to a gene of a wide range.'
+	)
+	test.deepEqual(
+		getOwnAxisTicks(11, 14, getX(11, 14), 26),
+		[11, 12, 13, 14],
+		'Should give linear ticks to a range without two round values.'
+	)
+	test.deepEqual(
+		getOwnAxisTicks(3, 3, () => 88, 26),
+		[3],
+		'Should give its value to a gene of one value.'
+	)
 	test.end()
 })

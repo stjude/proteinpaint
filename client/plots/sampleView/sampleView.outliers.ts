@@ -2,8 +2,10 @@ import type { SampleOutlierRow, SampleOutliersKind, TermdbSampleOutliersResponse
 import type { Sample, SampleTool, ToolContext } from './sampleView.tiles.ts'
 import { filterInit } from '#filter'
 import { addGeneSearchbox, axisstyle, Menu } from '#dom'
-import { axisBottom } from 'd3-axis'
-import { scaleLinear } from 'd3-scale'
+import { ticks as linearTicks } from 'd3-array'
+import { axisBottom, axisTop } from 'd3-axis'
+import { format } from 'd3-format'
+import { scaleLinear, scaleSymlog } from 'd3-scale'
 
 /*********************************************************************
  * sampleView outlier tiles
@@ -19,7 +21,8 @@ import { scaleLinear } from 'd3-scale'
  * axis, as they are in a narrow range, and genes each on its own log axis,
  * as their values range widely. The expanded gene expression tile also has
  * a search for a gene by name, to show its row and its rank among all the
- * genes, as only the highest and lowest are listed.
+ * genes, as only the highest and lowest are listed; the box of such a gene
+ * has its axis of values over it.
  *********************************************************************/
 
 type Outliers = Exclude<TermdbSampleOutliersResponse, { error: any }>
@@ -47,6 +50,8 @@ const ZERO_COLOR = '#e5e7eb'
 const AXIS_COLOR = '#6b7280'
 /** room for the sample's tick at either end of a box's axis */
 const BOX_PAD = 2
+/** least distance between the ticks of the axis of a gene's own box, for their labels not to overlap */
+const OWN_AXIS_TICK_GAP = 26
 
 export function getOutlierTool(kind: SampleOutliersKind, title: string): SampleTool<OutlierData> {
 	return {
@@ -365,7 +370,8 @@ export function renderQueriedRows(holder: any, r: Outliers, onRemove: (gene: str
 		head.append('th').style('text-align', 'left').style('padding', '2px 8px 2px 0').text(h)
 	for (const q of r.queried || []) {
 		const tr = table.append('tr')
-		const cell = () => tr.append('td').style('padding', '1px 8px 1px 0')
+		// at the bottom of the row, with the box: the axis over it makes the row higher
+		const cell = () => tr.append('td').style('padding', '1px 8px 1px 0').style('vertical-align', 'bottom')
 		cell().text(q.row?.name || q.query)
 		const unranked = `Not ranked: ${q.unranked}`
 		if (q.row) {
@@ -373,13 +379,16 @@ export function renderQueriedRows(holder: any, r: Outliers, onRemove: (gene: str
 			cell().style('text-align', 'right').text(q.row.z.toFixed(2))
 			if (q.rank) cell().text(`${q.rank.toLocaleString()} of ${r.total.toLocaleString()}`)
 			else cell().style('color', AXIS_COLOR).text(unranked)
-			const box = cell()
-			if (q.row.box) renderBox(box, q.row, r, 'geneExpression', 180, 14)
-			else box.style('color', AXIS_COLOR).text('Distribution unavailable')
+			const box = cell().style('padding-top', '5px')
+			if (q.row.box) {
+				renderOwnAxis(box, q.row, 180, 10)
+				renderBox(box, q.row, r, 'geneExpression', 180, 14)
+			} else box.style('color', AXIS_COLOR).text('Distribution unavailable')
 		} else {
 			cell().attr('colspan', 4).style('color', AXIS_COLOR).text(unranked)
 		}
-		tr.append('td')
+		cell()
+			.style('padding-right', '0')
 			.append('button')
 			.attr('aria-label', `Remove ${q.query}`)
 			.attr('title', 'Remove')
@@ -510,17 +519,11 @@ function renderBox(
 	domain?: [number, number]
 ) {
 	const b = row.box!
-	const scale = kind == 'geneExpression' ? (v: number) => Math.log2(v + 1) : (v: number) => v
-	let [lo, hi] = domain || [scale(Math.min(b.min, row.value)), scale(Math.max(b.max, row.value))]
-	if (hi == lo) {
-		lo -= 0.5
-		hi += 0.5
-	}
-	const x = (v: number) => BOX_PAD + ((scale(v) - lo) / (hi - lo)) * (width - 2 * BOX_PAD)
+	const x = getBoxScale(row, kind, width, domain)
 	const mid = height / 2
 	const svg = holder.append('svg').attr('width', width).attr('height', height).style('display', 'block')
-	// on a shared axis, zero lines up down the rows
-	if (domain && lo < 0 && hi > 0)
+	// on a shared axis, zero lines up down the rows, when it is within the axis
+	if (domain && x(0) > BOX_PAD && x(0) < width - BOX_PAD)
 		svg.append('line').attr('x1', x(0)).attr('x2', x(0)).attr('y1', 0).attr('y2', height).attr('stroke', ZERO_COLOR)
 	const f = (v: number) => v.toFixed(2)
 	const unit = r.unit ? ' ' + r.unit : ''
@@ -580,6 +583,72 @@ function renderBox(
 		.attr('y2', height)
 		.attr('stroke', row.z >= 0 ? HIGH_COLOR : LOW_COLOR)
 		.attr('stroke-width', 2.5)
+}
+
+/** the x position of a value on the box of a row, of a width: see renderBox() for the axis */
+function getBoxScale(row: SampleOutlierRow, kind: SampleOutliersKind, width: number, domain?: [number, number]) {
+	const b = row.box!
+	const scale = kind == 'geneExpression' ? (v: number) => Math.log2(v + 1) : (v: number) => v
+	let [lo, hi] = domain || [scale(Math.min(b.min, row.value)), scale(Math.max(b.max, row.value))]
+	if (hi == lo) {
+		lo -= 0.5
+		hi += 0.5
+	}
+	return (v: number) => BOX_PAD + ((scale(v) - lo) / (hi - lo)) * (width - 2 * BOX_PAD)
+}
+
+/** over the box of a gene on its own axis, as renderBox() draws it under this: that axis, in the file's unit, so
+ * that the values of the box and of the sample can be read */
+function renderOwnAxis(holder: any, row: SampleOutlierRow, width: number, fontSize: number) {
+	const b = row.box!
+	const lo = Math.min(b.min, row.value)
+	const hi = Math.max(b.max, row.value)
+	const x = getBoxScale(row, 'geneExpression', width)
+	const svg = holder
+		.append('svg')
+		.attr('data-testid', 'sjpp-sampleview-outliers-ownaxis')
+		.attr('width', width)
+		.attr('height', fontSize + 6)
+		.style('display', 'block')
+		// the end labels may reach past the axis
+		.style('overflow', 'visible')
+	// log(value+1), as the scale of the box: both ends are at the middle for a gene of one value
+	const scale = scaleSymlog()
+		.domain([lo, hi])
+		.range([x(lo), x(hi)])
+	const axis = svg
+		.append('g')
+		.attr('transform', `translate(0,${fontSize + 5})`)
+		.call(
+			axisTop(scale)
+				.tickValues(getOwnAxisTicks(lo, hi, x, OWN_AXIS_TICK_GAP))
+				// e.g. 20k: a long number would run into the next
+				.tickFormat(v => (Number(v) >= 10000 ? format('~s')(v) : String(v)))
+				.tickSize(3)
+		)
+	axisstyle({ axis, color: AXIS_COLOR, fontsize: fontSize, showline: true })
+}
+
+/** the tick values of the axis of a gene's own box, from lo to hi at the positions of x(): 0 and the round values
+ * that are at least minGap apart on the log scale, 1 and 10 etc before 5 and 50, then 2 and 20, so that the low
+ * values, which the log scale spreads out, have ticks as the high ones do */
+export function getOwnAxisTicks(lo: number, hi: number, x: (v: number) => number, minGap: number): number[] {
+	// a gene of one value in the group and the sample
+	if (hi <= lo) return [lo]
+	const ticks: number[] = []
+	const add = (v: number) => {
+		if (v >= lo && v <= hi && ticks.every(t => Math.abs(x(t) - x(v)) >= minGap)) ticks.push(v)
+	}
+	add(0)
+	const maxPower = Math.floor(Math.log10(hi))
+	for (const multiple of [1, 5, 2]) {
+		// down to 0.01, or to two powers under a greatest value below 1
+		for (let power = maxPower; power >= Math.min(maxPower, 0) - 2; power--)
+			add(Number((multiple * 10 ** power).toPrecision(12)))
+	}
+	// a range without two round values, e.g. 11 to 14
+	if (ticks.length < 2) for (const v of linearTicks(lo, hi, 3)) add(v)
+	return ticks.sort((a, b) => a - b)
 }
 
 /** what the box and the tick of a row are, and for genes, that their positions are not comparable between rows */
