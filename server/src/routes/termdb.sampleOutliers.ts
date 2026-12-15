@@ -711,10 +711,17 @@ async function getCohort(
 	const markers = markerRows.map(i => out.items[i])
 	const center = getCenter(stats, markerRows)
 
-	const h = JSON.parse(
-		(await run_python('readHDF5.py', JSON.stringify({ hdf5_file: dq.file, query: markers }))) as string
-	)
-	if (h.status == 'error') throw h.message
+	const h: { query_output: Record<string, any> } = { query_output: {} }
+	for (let start = 0; start < markers.length; start += 1000) {
+		const part = JSON.parse(
+			(await run_python(
+				'readHDF5.py',
+				JSON.stringify({ hdf5_file: dq.file, query: markers.slice(start, start + 1000) })
+			)) as string
+		)
+		if (part.status == 'error') throw part.message
+		Object.assign(h.query_output, part.query_output)
+	}
 	const profiles: Exclude<Cohort, string>['profiles'] = new Map()
 	for (const id of samples) {
 		const name = tdbq.id2sampleName(id)
