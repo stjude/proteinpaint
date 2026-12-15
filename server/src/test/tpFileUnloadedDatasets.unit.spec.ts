@@ -167,10 +167,10 @@ tape('a loaded dataset whose keys were not all read is taken as not loaded, unle
 	const warn = console.warn
 	console.warn = () => {}
 	try {
-		const make = (label: string, result: any, dataDirs?: string[]) => {
+		const make = (label: string, result: any, dataDirs?: string[], entryDataDirs?: string[]) => {
 			const ds: any = { isMds3: true, label, genomename: 'g' }
 			if (dataDirs) ds.dataDirs = dataDirs
-			setDsTpFiles(ds, result)
+			setDsTpFiles(ds, result, { dataDirs: entryDataDirs })
 			return ds
 		}
 		const cut = { entries: [], unclassified: [], truncated: true }
@@ -181,7 +181,9 @@ tape('a loaded dataset whose keys were not all read is taken as not loaded, unle
 					Cut: make('Cut', cut),
 					Known: make('Known', undefined, ['files/known-data']),
 					Unregistered: { isMds3: true, label: 'Unregistered' },
-					Whole: make('Whole', { entries: [], unclassified: [] })
+					Whole: make('Whole', { entries: [], unclassified: [] }),
+					// as the server registers it: with the data folders of its serverconfig entry
+					CutWithDirs: make('CutWithDirs', cut, undefined, ['files/cwd-data'])
 				}
 			}
 		}
@@ -190,7 +192,8 @@ tape('a loaded dataset whose keys were not all read is taken as not loaded, unle
 			{ name: 'Cut', jsfile: 'b.js', dataDirs: ['files/cut-data'] },
 			{ name: 'Known', jsfile: 'c.js' },
 			{ name: 'Unregistered', jsfile: 'd.js' },
-			{ name: 'Whole', jsfile: 'e.js' }
+			{ name: 'Whole', jsfile: 'e.js' },
+			{ name: 'CutWithDirs', jsfile: 'f.js', dataDirs: ['files/cwd-data'] }
 		])
 		test.deepEqual(
 			getUnloadedDatasets(serverconfig, genomes),
@@ -207,12 +210,17 @@ tape('a loaded dataset whose keys were not all read is taken as not loaded, unle
 		test.equal(of('files/cut/x.json'), undefined, 'should not find a folder with its name then')
 		test.equal(of('files/known/x.json'), undefined, 'should not find a folder with the name of one that has dataDirs')
 		test.equal(of('files/whole/x.json'), undefined, 'should not find a folder of a dataset whose keys were read')
+		test.equal(
+			of('files/cutwithdirs/x.json'),
+			undefined,
+			'should not find a folder with the name of one that has data folders from its serverconfig entry'
+		)
 		test.deepEqual(
 			reportDsDataDirs(serverconfig, genomes),
 			[
-				'g/Failed has keys that were not read: the termdb/file route sends no file without a dataset from a folder named "Failed", since its serverconfig entry has no dataDirs',
-				'g/Cut has keys that were not read: the termdb/file route sends no file without a dataset from "files/cut-data/"',
-				'g/Unregistered has keys that were not read: the termdb/file route sends no file without a dataset from a folder named "Unregistered", since its serverconfig entry has no dataDirs'
+				'g/Failed has paths that are not known: the termdb/file route sends no file without a dataset from a folder named "Failed", since its serverconfig entry has no dataDirs',
+				'g/Cut has paths that are not known: the termdb/file route sends no file without a dataset from "files/cut-data/"',
+				'g/Unregistered has paths that are not known: the termdb/file route sends no file without a dataset from a folder named "Unregistered", since its serverconfig entry has no dataDirs'
 			],
 			'should report them'
 		)

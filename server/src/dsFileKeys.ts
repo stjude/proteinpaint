@@ -540,7 +540,8 @@ export const genomeFileKeys: { [keyPath: string]: DsFileKey } = {
 /** Genome keys that are named like a path key and are left out of genomeFileKeys{}, each with the reason */
 export const genomeExcludedKeys: { [keyPath: string]: string } = {
 	'driverKb.file': 'a path under the server package, not under tpmasterdir',
-	'rawdslst[].jsfile': 'a dataset file of the server, not under tpmasterdir'
+	'rawdslst[].jsfile': 'a dataset file of the server, not under tpmasterdir',
+	'rawdslst[].dataDirs[]': 'a data folder of a dataset, read by tpFiles/registry.ts'
 }
 
 const genomeTables: Tables = {

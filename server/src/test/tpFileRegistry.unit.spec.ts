@@ -406,20 +406,33 @@ tape('a data folder of a dataset is declared without a kind', test => {
 	test.deepEqual(labels('files/abs/x'), ['Abs'], 'should take a data folder that is an absolute path under tpmasterdir')
 	test.deepEqual(getDsDataDirs(abs).dirs, ['files/abs'], 'should give it relative to tpmasterdir')
 
-	// data folders that are given besides those of the dataset
+	// the dataDirs of the serverconfig entry, besides those of the dataset
 	reset()
-	const more = register('More', { dataDirs: ['files/m'] }, { dataDirs: ['more/m', 'files/m', '../x', 7] })
-	test.deepEqual(getDsDataDirs(more).dirs, ['files/m', 'more/m'], 'should add the usable folders that are given')
+	const more = register('More', { dataDirs: ['files/m'] }, { dataDirs: ['more/m', 'files/m'] })
+	test.deepEqual(getDsDataDirs(more).dirs, ['files/m', 'more/m'], 'should add the folders of the entry')
 	test.deepEqual(labels('more/m/x'), ['More'], 'should declare them')
 	const only = register('Only', {}, { dataDirs: ['only/o'] })
 	test.deepEqual(getDsDataDirs(only).dirs, ['only/o'], 'should take them for a dataset without dataDirs')
+	test.doesNotThrow(() => register('NoDirs', {}, { dataDirs: [] }), 'should take an empty dataDirs of the entry')
 	const bad: any = { dataDirs: 'files/bad' }
 	test.throws(
 		() => register('Bad', bad, { dataDirs: ['more/bad'] }),
-		/dataDirs must be an array/,
-		'should throw for a dataDirs that is not an array, also with folders that are given'
+		/Bad: dataDirs must be an array/,
+		'should throw for a dataDirs that is not an array, also with folders of the entry'
 	)
 	test.deepEqual(bad.dataDirs, 'files/bad', 'should not change the dataDirs of the dataset')
+	for (const entryDirs of ['more/e', ['more/e', '../x'], ['more/e', 7], [null, 'more/e']] as any[]) {
+		reset()
+		const ds: any = { dataDirs: ['files/e'] }
+		test.throws(
+			() => register('E', ds, { dataDirs: entryDirs }),
+			/E: dataDirs of its entry in serverconfig must be an array of folders under tpmasterdir/,
+			`should throw for ${JSON.stringify(entryDirs)} as the dataDirs of the entry`
+		)
+		test.deepEqual(labels('more/e/x'), ['E'], 'should declare the folder that can be read from it')
+		test.deepEqual(labels('files/e/x'), ['E'], 'should declare the folders of the dataset')
+		test.deepEqual(ds.dataDirs, ['files/e'], 'should not change the dataDirs of the dataset')
+	}
 
 	// a data folder that is also the path of a key
 	reset()

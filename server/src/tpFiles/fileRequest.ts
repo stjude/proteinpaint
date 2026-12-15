@@ -139,7 +139,6 @@ const readErrorStatus: { [error: string]: number } = {
 	'illegal file path': 400,
 	'file is too large': 413,
 	'file access denied': 403,
-	'file is not under tpmasterdir': 400,
 	// a missing file, or one that is not a regular file
 	'cannot read file': 404
 }
@@ -149,7 +148,8 @@ async function read(file: string, encoding: 'utf8' | null): Promise<string | Buf
 	try {
 		return await readTpFile(file, { encoding, checkWhiteList: true, checkBlackList: true })
 	} catch (e: any) {
-		const error = typeof e == 'string' ? e : 'cannot read file'
+		// a link to a place outside of tpmasterdir is answered as a file that cannot be read
+		const error = typeof e == 'string' && e != 'file is not under tpmasterdir' ? e : 'cannot read file'
 		throw fail(readErrorStatus[error] || 500, error)
 	}
 }
@@ -199,7 +199,7 @@ function needsLogin(dataset: TpFileDataset, file: string, login: TpFileLogin): b
 	so the registry is asked again for the path on disk:
 	- when the dataset of the request declares it, it must declare it in the same way as the requested path
 	- when another dataset declares it, the file is not sent for a request without a dataset, or when that
-	  dataset sends it only with its login
+	  dataset sends it only with its login, or does not allow the embedder of the request
 	A path on disk that no dataset declares is sent. The response is the one for a file that does not exist.
 */
 async function checkPathOnDisk(
@@ -219,7 +219,7 @@ async function checkPathOnDisk(
 			if (!other?.kind || other.kind !== declaration?.kind || other.skipLogin !== declaration?.skipLogin) {
 				throw cannotRead()
 			}
-		} else if (!dataset || needsLogin(d, onDisk, login)) throw cannotRead()
+		} else if (!dataset || needsLogin(d, onDisk, login) || login.forbids(d)) throw cannotRead()
 	}
 }
 
@@ -318,7 +318,8 @@ export async function checkTpFileRequest(
 			if (other.ds !== dataset.ds && needsLogin(other, file, login) != withLogin) throw notAvailable()
 		}
 		if (declaration?.skipLogin === true) {
-			// without the login of the dataset, but not for an embedder that the dataset does not allow
+			// without the login of the dataset, but not for an embedder that the dataset does not allow; as
+			// the 401 below, this answer says that the file is a file of the dataset
 			if (login.forbids(dataset)) throw fail(403, 'no credentials set up for this embedder')
 		} else {
 			const result = login.require(dataset)

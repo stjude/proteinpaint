@@ -7,8 +7,8 @@ checkTpFileRequest() in fileRequest.ts.
 
 A dataset that is not loaded declares no path, see registry.ts: it was skipped or filtered out, or its file
 did not load. The same holds for the paths of a loaded dataset whose keys were not all read, and that has no
-data folder, of its dataset file or of its serverconfig entry. The route then does not know which files are its files, and does not send a file
-without a dataset from its data folders:
+data folder, of its dataset file or of its serverconfig entry. The route then does not know which files are
+its files, and does not send a file without a dataset from its data folders:
 
 - the folders of the dataDirs[] of its entry in serverconfig, relative to tpmasterdir, such as
   { name: 'ABC', jsfile: './dataset/abc.js', dataDirs: ['files/hg38/abc'] }; for a dataset that is loaded,
@@ -25,9 +25,8 @@ type UnloadedDataset = {
 	dirs?: string[]
 }
 
-/** the usable folders of the dataDirs[] of a dataset entry of serverconfig, relative to tpmasterdir and without
-a trailing slash; undefined for an entry without one that is usable */
-export function getDataDirs(entry: any, tpmasterdir?: string): string[] | undefined {
+// the usable folders of the dataDirs[] of a dataset entry; undefined for an entry without one that is usable
+function getDataDirs(entry: any, tpmasterdir?: string): string[] | undefined {
 	if (!Array.isArray(entry?.dataDirs)) return
 	const dirs: string[] = []
 	for (const dir of entry.dataDirs) {
@@ -40,7 +39,7 @@ export function getDataDirs(entry: any, tpmasterdir?: string): string[] | undefi
 // true for a dataset entry whose dataDirs is set and is not an array of folders under tpmasterdir
 function hasInvalidDataDirs(entry: any, tpmasterdir?: string): boolean {
 	if (entry?.dataDirs === undefined) return false
-	if (!Array.isArray(entry.dataDirs) || !entry.dataDirs.length) return true
+	if (!Array.isArray(entry.dataDirs)) return true
 	return entry.dataDirs.some(dir => !toListEntry(dir, true, tpmasterdir))
 }
 
@@ -124,7 +123,7 @@ export function reportDsDataDirs(serverconfig: any, genomes: any): string[] {
 		if (!isLoaded(genomes, genome, entry.name)) {
 			const dirs = getDataDirs(entry, serverconfig.tpmasterdir)
 			messages.push(
-				`${id} ${getLoaded(genomes, genome, entry.name) ? 'has keys that were not read' : 'is not loaded'}: ` +
+				`${id} ${getLoaded(genomes, genome, entry.name) ? 'has paths that are not known' : 'is not loaded'}: ` +
 					`the termdb/file route sends no file without a dataset from ` +
 					(dirs
 						? dirs.map(dir => `"${dir}/"`).join(', ')

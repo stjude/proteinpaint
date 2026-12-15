@@ -901,6 +901,27 @@ tape('a session file by its path alone is sent for the dataset that it names', a
 	} finally {
 		ctx.done()
 	}
+
+	// a session that names a dataset which declares the file as another kind
+	const two = twoOpen()
+	try {
+		const b = two.genomes[genome].datasets.B
+		b.cohort.matrixplots.plots.push({ name: 'inA', file: 'a/sessions/forB.json' })
+		setDsListEntries(b, {}, trackDsFileKeys(b))
+		two.write('a/sessions/forB.json', session('B'))
+		test.equal(
+			await answer(two, { file: 'a/sessions/forB.json' }),
+			notAvailable,
+			'should not send a session for a dataset that declares the file as another kind'
+		)
+		test.equal(
+			await answer(two, byName('B', 'inA')),
+			'200 matrixPlot',
+			'should send that file by its name for that dataset'
+		)
+	} finally {
+		two.done()
+	}
 	test.end()
 })
 
@@ -1014,6 +1035,31 @@ tape('a dataset with a credential requires a session, however the file is reques
 			401,
 			'should respond with status 401 for an embedder that is not a string'
 		)
+
+		// a file of the folder with skipLogin that is reached by a link in a folder of another dataset
+		forbidden.link('open/sessions/toLoginOpen.json', '../../login/openSessions/s.json')
+		const linked = byDsPath('Open', 'open/sessions/toLoginOpen.json')
+		test.equal(await answer(forbidden, linked), cannotRead, 'should not send it by a link for another dataset')
+		test.equal(
+			await answer(forbidden, { ...linked, embedder: 'portal.org' }),
+			'200 massSession',
+			'should send it by the link for an embedder that the dataset allows'
+		)
+
+		// the credentials of the dataset cannot be read
+		const getMatched = forbidden.auth.getMatchedDsEntries
+		forbidden.auth.getMatchedDsEntries = () => {
+			throw 'spec: no credentials'
+		}
+		try {
+			test.equal(
+				(await call(forbidden, { file: 'login/openSessions/s.json', embedder: 'portal.org' })).statusCode,
+				403,
+				'should respond with status 403 in a folder with skipLogin when the embedder cannot be checked'
+			)
+		} finally {
+			forbidden.auth.getMatchedDsEntries = getMatched
+		}
 	} finally {
 		forbidden.done()
 	}
@@ -1553,14 +1599,12 @@ tape('a file in a data folder of a dataset that is not loaded is not sent withou
 			'files/hg38/free/x.json': '{}'
 		},
 		// a link in another folder to a data folder of a dataset that is not loaded
-		links: { 'files/hg38/free/in': '../skipped' }
+		links: { 'files/hg38/free/in': '../skipped', 'files/hg38/free/in2': '../other-name' }
 	})
 	try {
-		test.equal(
-			await answer(ctx, { file: 'files/hg38/free/in/x.json' }),
-			cannotRead,
-			'should not send a file that is in such a folder on disk'
-		)
+		for (const file of ['files/hg38/free/in/x.json', 'files/hg38/free/in2/x.json']) {
+			test.equal(await answer(ctx, { file }), cannotRead, `should not send ${file}, which is in such a folder on disk`)
+		}
 		for (const file of [
 			'files/hg38/skipped/x.json',
 			'files/hg38/SKIPPED/x.json',
@@ -1644,11 +1688,14 @@ tape('a file over the size limit, or outside of the data directory, is not sent'
 			notAvailable,
 			'should respond as for any session that is not sent, for a link out of the data directory'
 		)
-		for (const query of [{ file: 'free/out.json' }, byDsPath('A', 'a/sessions/out.json')])
+		ctx.link('free/none.json', path.join(outside, 'none.json'))
+		for (const query of [{ file: 'free/out.json' }, byDsPath('A', 'a/sessions/out.json'), { file: 'free/none.json' }])
 			test.equal(
-				(await call(ctx, query)).statusCode,
-				400,
-				`should respond with status 400 for a link out of the data directory: ${JSON.stringify(query)}`
+				await answer(ctx, query),
+				cannotRead,
+				`should respond as for a file that cannot be read, for a link out of the data directory: ${JSON.stringify(
+					query
+				)}`
 			)
 	} finally {
 		ctx.done()
@@ -1767,7 +1814,7 @@ tape('the files of the test datasets are sent', async test => {
 		)
 
 		const cookies = login(ctx, 'ProtectedTest', 'termdb')
-		// the plot file of ProtectedTest is a link to the one of TermdbTest
+		// the plot file of ProtectedTest is a copy of the one of TermdbTest
 		for (const query of [
 			name('ProtectedTest'),
 			{ file: file('ProtectedTest', 'sessions/barchart.json') },
@@ -1822,6 +1869,60 @@ tape('the two test datasets declare no path in common', test => {
 	// of files that are requested by path, which are files of its own
 	copyTestDatasetFiles(tp)
 	test.equal(copyTestDatasetFiles(tp), 0, 'should copy no file again')
+
+	// in a data directory of this test: links from an earlier setup are replaced, the source is not changed
+	const tmp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'termdbFileSpecCopy-')))
+	try {
+		const from = path.join(tmp, 'files/hg38/TermdbTest')
+		const to = path.join(tmp, 'files/hg38/ProtectedTest')
+		const repoTp = path.join(tmp, 'repo')
+		fs.mkdirSync(path.join(from, 'sub'), { recursive: true })
+		fs.mkdirSync(path.join(from, 'sessions'))
+		fs.writeFileSync(path.join(from, 'db'), 'db')
+		fs.writeFileSync(path.join(from, 'sub/x.txt'), 'x')
+		fs.writeFileSync(path.join(from, 'sessions/s.json'), '{}')
+		fs.mkdirSync(path.join(repoTp, 'files/hg38/ProtectedTest/sessions'), { recursive: true })
+		fs.writeFileSync(path.join(repoTp, 'files/hg38/ProtectedTest/sessions/own.json'), '{"own":1}')
+		const listing = () =>
+			(fs.readdirSync(tmp, { recursive: true, withFileTypes: true }) as any[])
+				.filter(e => e.parentPath.startsWith(to))
+				.map(e => `${path.relative(to, path.join(e.parentPath, e.name))}${e.isSymbolicLink() ? '@' : ''}`)
+				.sort()
+		const copies = ['db', 'sessions', 'sessions/own.json', 'sub', 'sub/x.txt']
+
+		// the folder is a link to the source
+		fs.symlinkSync('TermdbTest', to)
+		test.equal(copyTestDatasetFiles(tmp, repoTp), 3, 'should copy the files when the folder was a link')
+		test.deepEqual(listing(), copies, 'should have copies, and its own session folder')
+		test.ok(!fs.lstatSync(to).isSymbolicLink(), 'should replace the link of the folder')
+		test.deepEqual(fs.readdirSync(path.join(from, 'sessions')), ['s.json'], 'should not change the source')
+
+		// entries are links, and a folder where a file is expected
+		fs.rmSync(path.join(to, 'db'))
+		fs.symlinkSync('../TermdbTest/db', path.join(to, 'db'))
+		fs.rmSync(path.join(to, 'sub'), { recursive: true })
+		fs.symlinkSync('../TermdbTest/sub', path.join(to, 'sub'))
+		test.equal(copyTestDatasetFiles(tmp, repoTp), 2, 'should copy the files whose entries were links')
+		test.deepEqual(listing(), copies, 'should have copies again')
+		fs.rmSync(path.join(to, 'db'))
+		fs.mkdirSync(path.join(to, 'db'))
+		test.equal(copyTestDatasetFiles(tmp, repoTp), 1, 'should replace a folder where a file is expected')
+		test.equal(fs.readFileSync(path.join(to, 'db'), 'utf8'), 'db', 'should have the file')
+		test.equal(fs.readFileSync(path.join(from, 'db'), 'utf8'), 'db', 'should keep the file of the source')
+
+		// without the source, nothing is removed
+		fs.rmSync(to, { recursive: true })
+		fs.renameSync(from, path.join(tmp, 'files/hg38/moved'))
+		fs.symlinkSync('moved', to)
+		test.throws(
+			() => copyTestDatasetFiles(tmp, repoTp),
+			/TermdbTest is not a folder/,
+			'should throw without the source'
+		)
+		test.ok(fs.lstatSync(to).isSymbolicLink(), 'should keep the link of the folder then')
+	} finally {
+		fs.rmSync(tmp, { recursive: true, force: true })
+	}
 	const dir = (name: string) => path.join(tp, 'files/hg38', name)
 	const ownFolders = ['openSessions', 'sessions']
 	test.deepEqual(

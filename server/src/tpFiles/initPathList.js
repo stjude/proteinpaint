@@ -145,7 +145,7 @@ export function checkUnmatchedNegatedEntries() {
 	sets the entries of a dataset in the generated path list, from the result of trackDsFileKeys();
 	a path template is expanded by the chromosome names of the genome
 
-	dataDirs[]: optional, the data folders of the dataset entry of serverconfig, see registry.ts
+	dataDirs: optional, the dataDirs of the dataset entry of serverconfig, see setDsTpFiles() in registry.ts
 
 	returns the number of negated entries that do not name a folder and apply to the dataset
 */

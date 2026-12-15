@@ -456,6 +456,7 @@
 	},
 	"genomeExcludedKeys": {
 		"driverKb.file": "a path under the server package, not under tpmasterdir",
+		"rawdslst[].dataDirs[]": "a data folder of a dataset, read by tpFiles/registry.ts",
 		"rawdslst[].jsfile": "a dataset file of the server, not under tpmasterdir"
 	}
 }

@@ -16,8 +16,10 @@ it adds to the generated path list during its init, see addDsTrackFiles() in dsF
 sends the files of the keys with access "download", whose kind is the kind of the file.
 
 A dataset also declares its data folders, as ds.dataDirs[], such as ["files/hg38/abc"]: the folders under
-tpmasterdir that hold its files. The dataDirs[] of its entry in serverconfig are added to them. Every file under a data folder is a file of the dataset, also one that no key
-declares, and is sent only when a key declares it. A data folder is not an entry of the path list.
+tpmasterdir that hold its files. The dataDirs[] of its entry in serverconfig are added to them. Every file
+under a data folder is a file of the dataset, also one that no key declares, and is sent only when a key
+declares it. A data folder is not an entry of the path list. What a link inside a data folder points to, at
+another place under tpmasterdir, is not part of the data folder.
 
 - setDsTpFiles() registers a dataset before its init, from the result of trackDsFileKeys(), see
   setDsListEntries() in initPathList.js
@@ -25,7 +27,9 @@ declares, and is sent only when a key declares it. A data folder is not an entry
   are then still declared, and not sent, since a request cannot name a dataset that is not loaded
 - a path is compared as it is written, on whole path segments. A declared path that is at another place on
   disk, such as under a folder that is a link, is also declared by its path on disk, in the same way: see
-  getPathOnDisk(). That is as the disk is when the dataset is registered, or when it adds a path.
+  getPathOnDisk(). That is as the disk is when the path is first asked for, which is when the server
+  starts or with the first request for a file, and it is kept until the registry is cleared: after a folder
+  of a dataset is moved or becomes a link, the server has to be started again.
 
 This module does not read a file and does not know a login: see checkTpFileRequest() in fileRequest.ts for
 the checks of a request.
@@ -129,19 +133,19 @@ function withPathsOnDisk(tpmasterdir: string | undefined, declared: Declared[]):
  opts{}
 	.tpmasterdir  optional, to accept a value that is an absolute path under it
 	.chrs[]       optional, the chromosome names by which a {chr} template is expanded
-	.dataDirs[]   optional, data folders that are added to those of ds.dataDirs[]: the usable ones of the
-	              dataset entry of serverconfig
+	.dataDirs     optional, the dataDirs of the dataset entry of serverconfig: its folders are added to
+	              those of ds.dataDirs[], and it is checked in the same way
 
  Throws for a cohort.massSessionDirs that is not an array of { dir } objects, or that has a folder which the
  key table did not give as a session folder, such as for a type of dataset that the key is not read for. It
  throws after the registration, so that the dataset is not loaded with a session folder that is not known as
- one. In the same way, it throws for a dataDirs that is not an array of folders under tpmasterdir, after
- the folders that can be read from it are declared.
+ one. In the same way, it throws for a dataDirs, of the dataset or of its entry in serverconfig, that is not
+ an array of folders under tpmasterdir, after the folders that can be read from it are declared.
 */
 export function setDsTpFiles(
 	ds: any,
 	result: DsFileKeysResult | undefined,
-	opts: { tpmasterdir?: string; chrs?: string[]; dataDirs?: string[] } = {}
+	opts: { tpmasterdir?: string; chrs?: string[]; dataDirs?: unknown } = {}
 ) {
 	const declared: Declared[] = []
 	let tpOnDisk: string | undefined
@@ -168,7 +172,8 @@ export function setDsTpFiles(
 	// read from the dataset and not from the result, so that the data folders are known when the keys are not;
 	// what can be read from a value that is not usable is declared as well
 	const dataDirs: string[] = []
-	let validDataDirs = ds.dataDirs === undefined || Array.isArray(ds.dataDirs)
+	// the name of a value that is not an array of folders under tpmasterdir
+	let invalidDataDirs = ''
 	const addDataDir = (dir: unknown) => {
 		const d = add(dir, true)
 		if (!d) return false
@@ -176,10 +181,17 @@ export function setDsTpFiles(
 		if (!dataDirs.includes(d.path)) dataDirs.push(d.path)
 		return true
 	}
-	for (const dir of ds.dataDirs === undefined ? [] : Array.isArray(ds.dataDirs) ? ds.dataDirs : [ds.dataDirs]) {
-		if (!addDataDir(dir)) validDataDirs = false
+	for (const [name, value] of [
+		['dataDirs', ds.dataDirs],
+		['dataDirs of its entry in serverconfig', opts.dataDirs]
+	] as [string, unknown][]) {
+		if (value === undefined) continue
+		let valid = Array.isArray(value)
+		for (const dir of Array.isArray(value) ? value : [value]) {
+			if (!addDataDir(dir)) valid = false
+		}
+		if (!valid && !invalidDataDirs) invalidDataDirs = name
 	}
-	for (const dir of Array.isArray(opts.dataDirs) ? opts.dataDirs : []) addDataDir(dir)
 	const r: Registration = { genome: String(ds.genomename), dslabel: String(ds.label), ds, declared, dataDirs }
 	r.tpmasterdir = opts.tpmasterdir
 	if (!result || result.truncated) r.incomplete = true
@@ -187,8 +199,8 @@ export function setDsTpFiles(
 
 	// the session folders, before anything is thrown: every one is then declared
 	const sessionDirsError = declareSessionDirs(ds, declared, add, opts.tpmasterdir)
-	if (!validDataDirs) {
-		throw `${ds.label}: dataDirs must be an array of folders under tpmasterdir, such as ["files/hg38/abc"]`
+	if (invalidDataDirs) {
+		throw `${ds.label}: ${invalidDataDirs} must be an array of folders under tpmasterdir, such as ["files/hg38/abc"]`
 	}
 	if (sessionDirsError) throw sessionDirsError
 }

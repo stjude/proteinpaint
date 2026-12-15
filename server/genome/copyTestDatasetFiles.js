@@ -26,10 +26,13 @@ const ownDirs = ['sessions', 'openSessions']
 	Returns the number of copied files. Throws when a file cannot be read or written.
 */
 export function copyTestDatasetFiles(tpmasterdir, repoTp = path.join(import.meta.dirname, '../test/tp')) {
+	const from = path.join(tpmasterdir, termdbTest)
+	// before anything is removed
+	if (!fs.statSync(from, { throwIfNoEntry: false })?.isDirectory()) throw `${from} is not a folder`
 	const to = path.join(tpmasterdir, protectedTest)
 	// from an earlier setup, where the folder or its entries were links
 	if (fs.lstatSync(to, { throwIfNoEntry: false })?.isSymbolicLink()) fs.unlinkSync(to)
-	let copied = copyDir(path.join(tpmasterdir, termdbTest), to, ownDirs)
+	let copied = copyDir(from, to, ownDirs)
 	const own = path.join(repoTp, protectedTest)
 	if (path.resolve(own) != path.resolve(to)) {
 		for (const dir of ownDirs) {
@@ -68,7 +71,8 @@ function copyDir(from, to, skip = []) {
 	return copied
 }
 
-if (process.argv[1] && path.resolve(process.argv[1]) == import.meta.filename) {
+// also when this file is run by a path that has a link
+if (process.argv[1] && fs.realpathSync(path.resolve(process.argv[1])) == fs.realpathSync(import.meta.filename)) {
 	const tpmasterdir = process.argv[2]
 	if (!tpmasterdir) {
 		console.error('usage: node copyTestDatasetFiles.js <tpmasterdir>')

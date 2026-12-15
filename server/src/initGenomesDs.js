@@ -18,7 +18,6 @@ import {
 	checkUnmatchedNegatedEntries,
 	checkListEntriesOfDataDirs
 } from './tpFiles/initPathList.js'
-import { getDataDirs } from './tpFiles/unloadedDatasets.ts'
 import { clinsig } from '../dataset/clinvar.ts'
 import { isUsableTerm, joinUrl, ezFetch } from '@sjcrh/proteinpaint-shared'
 import { mayLog } from './helpers.ts'
@@ -504,8 +503,8 @@ export async function initGenomesDs(serverconfig, opts = {}) {
 				// before init, to see the paths as the dataset file declares them; only logs, does not throw
 				const fileKeys = trackDsFileKeys(ds)
 				if (!fileKeys) dsNotListed()
-				// with the usable data folders of the serverconfig entry, which are added to those of the dataset file
-				const pathListWarnings = setDsListEntries(ds, g, fileKeys, getDataDirs(d, serverconfig.tpmasterdir))
+				// with the dataDirs of the serverconfig entry, which are added to those of the dataset file
+				const pathListWarnings = setDsListEntries(ds, g, fileKeys, d.dataDirs)
 
 				// populate possibly missing ds.init option values
 				// retryMax or retryDelay override may be specified without the other

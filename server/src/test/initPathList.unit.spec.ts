@@ -427,6 +427,11 @@ tape('initGenomesDs() throws for an entry in, or above, a data folder of a datas
 		await initGenomesDs(config(...args)).catch(e => (error = e))
 		return error
 	}
+	// the init status of the dataset that was loaded last under a label, with its error
+	const status = (label: string) => {
+		const ds = trackedDatasets.filter(ds => !savedTracked.includes(ds) && ds.label == label).pop()
+		return `${ds?.init?.status} ${ds?.init?.fatalError}`
+	}
 	const own = { name: 'own', jsfile: ownFile }
 	const plain = { name: 'plain', jsfile: plainFile }
 	const message = (...pairs: string[]) =>
@@ -453,13 +458,17 @@ tape('initGenomesDs() throws for an entry in, or above, a data folder of a datas
 			filtered: await run(['own/data/'], [own, plain], ['plain']),
 			// the datasets that are loaded are checked when others are filtered out
 			filteredOther: await run(['own/data/'], [own, plain], ['own']),
-			// an entry of serverconfig with a dataDirs that is not usable: reported, and not added
+			// an entry of serverconfig with a dataDirs that is not usable: the dataset does not load, and the
+			// folders that can be read count
 			entryInvalid: await run(['other/'], [{ ...own, dataDirs: ['../x', 7, 'other'] }]),
+			entryInvalidStatus: status('own'),
 			entryNotArray: await run(['other/'], [{ ...own, dataDirs: 'other' }]),
+			entryNotArrayFree: await run(['free/'], [{ ...own, dataDirs: 'other' }]),
+			entryNotArrayStatus: status('own'),
+			// loading a dataset again does not add to its dataDirs
+			twice: await run(['more/own/x/'], [own]),
 			// a dataset that failed in its init keeps its data folders
-			failedStatus: trackedDatasets
-				.filter(ds => !savedTracked.includes(ds) && ds.label == 'own')
-				.map(ds => ds.init?.status),
+			failedStatus: status('own'),
 			skipped: await run(['own/data/'], [{ ...own, skip: true }]),
 			// the data folders of a dataset are known when its keys are not
 			noKeys: await run(['nokeys/data/x/'], [{ name: 'noKeys', jsfile: noKeysFile }]),
@@ -523,9 +532,23 @@ tape('initGenomesDs() throws for an entry in, or above, a data folder of a datas
 	test.equal(
 		results.entryInvalid,
 		message(pair('other/', 'other', 'own')),
-		'should add the usable folders of a serverconfig entry'
+		'should throw for a folder that can be read from a dataDirs of a serverconfig entry that is not usable'
 	)
-	test.equal(results.entryNotArray, undefined, 'should not add a dataDirs of a serverconfig entry that is not an array')
+	test.equal(
+		results.entryNotArray,
+		message(pair('other/', 'other', 'own')),
+		'should throw for the folder of a dataDirs of a serverconfig entry that is not an array'
+	)
+	test.equal(results.entryNotArrayFree, undefined, 'should not throw for other entries then')
+	for (const key of ['entryInvalidStatus', 'entryNotArrayStatus']) {
+		test.match(
+			results[key],
+			/^fatalError did not load .*own: dataDirs of its entry in serverconfig must be an array of folders under tpmasterdir/,
+			`should not load the dataset: ${key}`
+		)
+	}
+	test.equal(results.twice, undefined, 'should not keep the dataDirs of a serverconfig entry of an earlier load')
+	test.match(results.failedStatus, /^fatalError /, 'should count the data folders of a dataset that failed in its init')
 	test.match(
 		String(results.invalidStatus),
 		/^fatalError did not load .*invalid: dataDirs must be an array of folders under tpmasterdir/,
