@@ -1,1 +1,2 @@
-
+Features:
+- Disco plot: a clicked SV or fusion offers, under its graph, the mutations of the sample around each of its two breakends, in a genome browser under the plot
