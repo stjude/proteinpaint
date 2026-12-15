@@ -1,5 +1,5 @@
 import serverconfig from '../serverconfig.js'
-import { negatedBlockedFolder, foldSpelling, ignorableChars } from './listEntries.js'
+import { negatedBlockedFolder, foldSpelling, ignorableChars, listsAllPaths } from './listEntries.js'
 import { isGeneratedPath, isSameOrUnderEntry } from './pathList.ts'
 
 /*
@@ -74,6 +74,8 @@ export function logUnlistedPath(s) {
 	  of a negated entry does not regard letter case.
 	- an entry that is not a string, or is empty, is skipped
 	A path that no entry allows or rejects is allowed if it is in the generated list.
+	When the only entry is allPathsEntry of listEntries.js, as checked when the server starts, every path is in
+	the list, as it is written.
 
 	A path with an empty or "." segment is not in the list, such as a//b, a/./b, ./a or a/: the path is compared
 	to the entries as it is written, and it must be written in the one way that names the file. A path with a
@@ -81,6 +83,8 @@ export function logUnlistedPath(s) {
 */
 export function isListedPath(s) {
 	if (typeof s != 'string' || !s) return false
+	// the list is not checked, see allPathsEntry in listEntries.js
+	if (listsAllPaths) return true
 	if (s.split('/').some(segment => segment === '' || segment === '.' || segment.length > maxSegmentLength)) return false
 	// a code point that is not visible, and that a file system may ignore in a name
 	if (s.search(ignorableChars) != -1) return false

@@ -15,10 +15,22 @@ This module imports no other server module.
 
 	An entry that is not negated is a literal path, of a file or of a folder: one with a pattern character is
 	not usable, since it would be compared as it is written and not as the pattern that was meant.
+
+	A list with allPathsEntry as its only entry is reported and is left as it is, and sets listsAllPaths.
 */
 export function checkWhiteListPaths(serverconfig) {
 	if (!('whiteListPaths' in serverconfig)) serverconfig.whiteListPaths = []
 	else if (!Array.isArray(serverconfig.whiteListPaths)) throw 'serverconfig.whiteListPaths must be an array'
+	listsAllPaths = false
+	if (serverconfig.whiteListPaths.includes(allPathsEntry)) {
+		if (serverconfig.whiteListPaths.length != 1)
+			throw `serverconfig.whiteListPaths: "${allPathsEntry}" must be the only entry`
+		console.warn(
+			`!!! serverconfig.whiteListPaths is ["${allPathsEntry}"]: a file path under tpmasterdir is not checked with the path list`
+		)
+		listsAllPaths = true
+		return
+	}
 	for (const p of serverconfig.whiteListPaths) {
 		if (typeof p != 'string' || !p) throw 'serverconfig.whiteListPaths: every entry must be a non-empty string'
 		if (p[0] != '!') {
@@ -50,6 +62,13 @@ export function checkWhiteListPaths(serverconfig) {
 		}
 	}
 }
+
+// as the only entry of serverconfig.whiteListPaths[], every path is in the path list, see isListedPath() in
+// listedPath.js; it is not a path, and the server does not start when the list has it with another entry
+export const allPathsEntry = 'ALLOW_ALL_TP_PATHS'
+// true when the list that checkWhiteListPaths() checked last has allPathsEntry as its only entry; set there,
+// when the server starts, and not from the list at the time of a request
+export let listsAllPaths = false
 
 // the characters that an entry that is not negated may not have
 const patternChars = /[*?[\]{}]/
