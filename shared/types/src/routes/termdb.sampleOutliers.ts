@@ -23,13 +23,20 @@ export type TermdbSampleOutliersRequest = {
 	/** with kind 'geneExpression': names of genes to return in .queried with their rank, whether or not they are
 	among the rows of .high and .low */
 	genes?: string[]
+	/** with a reference group term, also the sample's closeness to every group of the term, see .groupFit of the
+	response */
+	groupFit?: boolean
+	/** genes, or gene sets of any collection of the file, the user selected, 3 to 500 names: their rows are in
+	.selected of the response, and with .groupFit the sample is compared with the groups by them; default for that:
+	the genes that best characterize each group, or every gene set of the collection */
+	selectedItems?: string[]
 }
 
 /** a reference group the sample can be compared with */
 export type SampleOutliersReference = {
 	/** 'all', a termId, or 'custom' */
 	id: string
-	/** e.g. 'Same diagnosis' */
+	/** e.g. 'Diagnosis' */
 	label: string
 	/** the sample's value of the term, e.g. 'BCP-ALL'; absent for 'all' */
 	value?: string
@@ -81,6 +88,41 @@ export type SampleOutlierBox = {
 	max: number
 }
 
+/** a group of the reference group term, and the sample's correlation with its centroid */
+export type SampleGroupFitGroup = {
+	/** the value of the term */
+	value: string
+	/** its label */
+	label: string
+	/** number of its samples, the sample left out */
+	n: number
+	/** Spearman correlation of the sample with the group's centroid, over the marker genes, each centered by the
+	average of the groups' means and divided by its spread within the groups; the sample is left out of its own
+	group's centroid. Absent for an unavailable group */
+	rho?: number
+	/** e.g. too few samples */
+	unavailable?: string
+	color?: string
+}
+
+/** how close the sample is to each group of a reference group term */
+export type SampleGroupFit = {
+	termId: string
+	termName: string
+	/** the groups, the closest first; groups without a correlation last */
+	groups: SampleGroupFitGroup[]
+	/** the sample's value of the term */
+	assigned: string
+	/** the groups of the sample's most similar samples, by the same correlation */
+	neighbors: { k: number; counts: { value: string; n: number }[] }
+	/** expression: the number of genes chosen for each group, their union being the .markers genes */
+	markersPerGroup?: number
+	/** with request .selectedItems: those left out, not in the file or without values in every group */
+	notUsed?: string[]
+	/** the number of genes or gene sets the correlations are over */
+	markers: number
+}
+
 type ValidResponse = {
 	/** the reference group the z-scores are against */
 	reference: SampleOutliersReference
@@ -96,6 +138,14 @@ type ValidResponse = {
 	queried?: SampleOutlierQueriedRow[]
 	/** unit of the values, e.g. FPKM */
 	unit?: string
+	/** ssGSEA: the name of the gene set collection the rows are of, e.g. 'H: hallmark gene sets' */
+	collection?: string
+	/** with request .selectedItems: the rows of those genes or gene sets, in their order, whatever their z-score or
+	value; one without a z-score is left out */
+	selected?: SampleOutlierRow[]
+	/** with request .groupFit and a reference group term: the sample's closeness to every group of the term, or
+	why it cannot be had */
+	groupFit?: SampleGroupFit | { unavailable: string }
 }
 
 export type TermdbSampleOutliersResponse = ValidResponse | ErrorResponse

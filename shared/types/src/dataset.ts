@@ -2817,12 +2817,19 @@ type SampleViewConfig = {
 	is unusually high or low against a reference group of samples, by z-score; when set, even as {}, a tile
 	is shown for each of the two queries with an HDF5 file, unless its setting here is false */
 	outliers?: SampleViewOutliers
+	/** the Dictionary tile */
+	dictionary?: {
+		/** ids of the key terms shown on the tile's cover, in this order: a sample shows the first 8 of them that
+		it has a value of, so that a list may cover every sample type. Default, or when the sample has a value of
+		none of them: the first 8 terms with a value */
+		coverTermIds?: string[]
+	}
 }
 
 /** see SampleViewConfig.outliers; every setting is optional */
 export type SampleViewOutliers = {
 	/** reference groups offered besides all samples: the other samples sharing the sample's value of a
-	categorical term, e.g. [{termId: 'Diagnosis', label: 'Same diagnosis'}]; the first one available for a
+	categorical term, e.g. [{termId: 'Diagnosis', label: 'Diagnosis'}]; the first one available for a
 	sample is the default. Default: none, all samples only */
 	referenceGroups?: { termId: string; label: string }[]
 	/** least number of other samples in a reference group; a smaller group is not offered. Default 20 */
@@ -2835,6 +2842,22 @@ export type SampleViewOutliers = {
 	that rarely expressed genes do not rank high by small values. Default 5. The file's values must not already
 	be logged (e.g. FPKM or TPM, not log2 or VST): the route takes log2(value+1) of them for the z-scores. */
 	geneExpression?: false | { minValue?: number }
+	/** how close the sample is to each group of a reference group term (e.g. each molecular subgroup), shown in the
+	expanded tiles when such a term is chosen, or false for none: the correlation of the sample with each group's
+	centroid over the genes that tell the groups apart, as nearest-centroid classifiers such as PAM50 do, and the
+	groups of the sample's most similar samples */
+	groupFit?: false | SampleViewGroupFit
+}
+
+/** see SampleViewOutliers.groupFit; every setting is optional */
+export type SampleViewGroupFit = {
+	/** number of the genes that best characterize each group by its shrunken centroid score,
+	 * whose union the correlations are over; default 50. For ssGSEA, every gene set of the collection is used */
+	markersPerGroup?: number
+	/** most genes in that union, each group keeping its best ones; default 300 */
+	maxMarkers?: number
+	/** number of the most similar samples whose groups are counted; default 10 */
+	neighbors?: number
 }
 
 /** predefined configuration objects per subcohort per plot type */

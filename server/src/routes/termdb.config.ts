@@ -163,6 +163,10 @@ async function make(q, req, res, ds: Mds3WithCohort, genome) {
 			}
 		}
 	}
+	if (tdb.sampleView?.dictionary) {
+		if (!c.sampleView) c.sampleView = {}
+		c.sampleView.dictionary = tdb.sampleView.dictionary
+	}
 	if (tdb.uiLabels) c.uiLabels = tdb.uiLabels
 	// termCollections (with type: 'numeric' | 'categorical') replace legacy numericTermCollections
 	if (tdb.termCollections) c.termCollections = tdb.termCollections

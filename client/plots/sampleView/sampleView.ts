@@ -16,7 +16,7 @@ import { showSamplePicker } from './samplePicker.ts'
  * , RNA splicing, prebuilt scatter plots). The shown samples are a patient's related
  * samples (or the samples passed in config.samples); a switcher picks
  * the sample whose tiles are shown, while patient-level tiles (swimmer)
- * and the expanded dictionary cover all shown samples.
+ * cover all shown samples.
  *
  * The sample is chosen before the plot is opened, e.g. in the menu of the
  * Sample View chart button, and is named in the sandbox header. A plot
@@ -24,8 +24,6 @@ import { showSamplePicker } from './samplePicker.ts'
  *********************************************************************/
 
 const root_ID = 'root'
-/** most samples compared side by side in the expanded dictionary */
-const samplesLimit = 15
 /** most samples shown as switcher buttons; more are shown in a dropdown */
 const switcherButtonsLimit = 8
 /** dictionary values shown on the dictionary tile face */
@@ -69,8 +67,6 @@ class SampleView extends PlotBase implements RxComponent {
 	related?: RelatedSamples
 	/** the sample whose tiles are shown */
 	activeSample!: Sample
-	/** the samples compared in the expanded dictionary */
-	dictSamples!: Sample[]
 	/** by tool key + sample name(s); cleared when the shown samples change */
 	drawings = new Map<string, Drawing>()
 	/** all values of a sample, for the dictionary tile face and the download; cleared with the drawings */
@@ -174,7 +170,6 @@ class SampleView extends PlotBase implements RxComponent {
 			}
 			const name = this.config.activeSample || this.config.sample?.sampleName
 			this.activeSample = samples.find(s => s.sampleName == name) || samples[0]
-			this.dictSamples = samples.length <= samplesLimit ? samples : this.activeSample ? [this.activeSample] : []
 
 			this.termsById = this.getTermsById(this.state)
 			this.sampleDataByTermId = {}
@@ -510,7 +505,7 @@ class SampleView extends PlotBase implements RxComponent {
 		this.sampleValues.clear()
 	}
 
-	/** face: the first values of the shown sample; expanded: the term tree, all shown samples side by side */
+	/** face: the first values of the shown sample; expanded: the term tree with its values */
 	renderDictionaryTile(grid) {
 		// in a slot like the tool tiles, which carries the test id of the tile
 		const slot = grid.append('div').style('display', 'contents').attr('data-testid', 'sjpp-sampleview-tile-dictionary')
@@ -522,17 +517,29 @@ class SampleView extends PlotBase implements RxComponent {
 			expand: { render: holder => this.renderSampleDictionary(holder), ...tileExpandState(this, 'dictionary') }
 		})
 		face.style('font-size', '.8em')
-		const values = this.getSampleValues(this.activeSample)
+		const sample = this.activeSample
+		const patient = this.getPatient(sample)
+		const values = Promise.all([this.getSampleValues(sample), patient && this.getSampleValues(patient)])
 		const wait = face.append('div').style('color', '#6b7280').text('Loading…')
 		values
-			.then(data => {
+			.then(([data, pdata]) => {
 				wait.remove()
 				if ('error' in data) throw data.error
-				const rows: [string, string][] = []
-				for (const id in data) {
-					const value = getTermValue(data[id].term, data)
-					if (value != null) rows.push([data[id].term.name, value])
+				const getRows = (data: any, ids: string[]) => {
+					const rows: [string, string, string | undefined][] = []
+					for (const id of ids) {
+						const value = data[id] && getTermValue(data[id].term, data)
+						if (value != null) rows.push([data[id].term.name, value, data[id].fromSample])
+					}
+					return rows
 				}
+				/* the dataset's key terms in its order, else (or with a value of none of them) all terms. A key term
+				of the patient level, e.g. sex, is filled in from the patient as in the expanded dictionary */
+				const merged = withPatientValues(data, pdata, patient)
+				const keyRows = getRows(merged, this.state.termdbConfig.sampleView?.dictionary?.coverTermIds || [])
+				const all = keyRows.length ? getRows(merged, Object.keys(merged)) : getRows(data, Object.keys(data))
+				const rows = keyRows.length ? keyRows : all
+				const shown = Math.min(rows.length, faceValuesLimit)
 				// one line per row, so the face keeps the card's fixed height; long text is cut with
 				// an ellipsis and shown in full on hover
 				const table = face
@@ -540,27 +547,29 @@ class SampleView extends PlotBase implements RxComponent {
 					.style('border-collapse', 'collapse')
 					.style('width', '100%')
 					.style('table-layout', 'fixed')
-				for (const [name, value] of rows.slice(0, faceValuesLimit)) {
+					// about a row below the title
+					.style('margin-top', '1.5em')
+				for (const [name, value, fromSample] of rows.slice(0, faceValuesLimit)) {
 					const tr = table.append('tr').style('border-bottom', 'solid 1px rgb(245,245,245)')
 					for (const [i, text] of [name, value].entries()) {
 						tr.append('td')
-							.attr('title', text)
+							.attr('title', i && fromSample ? `${text} (of ${fromSample})` : text)
 							.style('padding', '2px 4px')
 							.style('width', i ? '40%' : '60%')
 							.style('white-space', 'nowrap')
 							.style('overflow', 'hidden')
 							.style('text-overflow', 'ellipsis')
 							.style('text-align', i ? 'end' : null)
-							.style('color', i ? null : '#6b7280')
+							.style('color', i ? (fromSample ? '#9ca3af' : null) : '#6b7280')
 							.text(text)
 					}
 				}
-				if (rows.length > faceValuesLimit)
+				if (all.length > shown)
 					face
 						.append('div')
 						.style('color', '#6b7280')
 						.style('margin-top', '4px')
-						.text(`${rows.length - faceValuesLimit} more variables`)
+						.text(`${all.length - shown} more variables`)
 			})
 			.catch(e => {
 				wait.remove()
@@ -701,18 +710,16 @@ class SampleView extends PlotBase implements RxComponent {
 		for (const term of terms) term_ids.push(term.id)
 		const get = (s: Sample) =>
 			this.vocabApi.getSingleSampleData({ sampleId: s.sampleId, term_ids, filter: this.state.termfilter.filter })
-		/* the shown samples are of one patient: its values (e.g. sex) fill in the terms a sample has none of, marked by
-		.fromSample. A patient is known from the sample search list; samples passed in by another plot have none */
-		const patient = this.dictSamples.length ? this.getPatient(this.dictSamples[0]) : undefined
-		const pdata = patient && (await get(patient))
-		for (const sample of this.dictSamples) {
-			const data = await get(sample)
-			if ('error' in data) throw data.error
-			if (pdata && !('error' in pdata) && this.getPatient(sample)?.sampleName == patient!.sampleName)
-				for (const id in pdata) if (!(id in data)) data[id] = { ...pdata[id], fromSample: patient!.sampleName }
-			if (!this.sampleDataByTermId[sample.sampleId]) this.sampleDataByTermId[sample.sampleId] = {}
-			for (const id in data) this.sampleDataByTermId[sample.sampleId][id] = data[id]
-		}
+		/* the values of the sample's patient (e.g. sex) fill in the terms the sample has none of, marked by .fromSample.
+		A patient is known from the sample search list; samples passed in by another plot have none */
+		const sample = this.activeSample
+		if (!sample) return
+		const patient = this.getPatient(sample)
+		const [data, pdata] = await Promise.all([get(sample), patient && get(patient)])
+		if ('error' in data) throw data.error
+		const merged = withPatientValues(data, pdata, patient)
+		if (!this.sampleDataByTermId[sample.sampleId]) this.sampleDataByTermId[sample.sampleId] = {}
+		for (const id in merged) this.sampleDataByTermId[sample.sampleId][id] = merged[id]
 	}
 
 	/** the root sample above a sample, e.g. its patient, when the sample is related to the first shown sample */
@@ -723,38 +730,24 @@ class SampleView extends PlotBase implements RxComponent {
 		return root
 	}
 
-	/** downloads the values of all shown samples, a column per sample, as a TSV file. The button is disabled
-	 * until the file is made; a failure is told in `row` */
+	/** downloads the values of the sample chosen in the switcher as a TSV file, named by the sample. The button is
+	 * disabled until the file is made; a failure is told in `row` */
 	async downloadData(btn: any, row: any) {
-		if (!this.samples?.length) return
+		const sample = this.activeSample
+		if (!sample) return
 		btn.property('disabled', true).text('Downloading…')
 		row.select('[data-testid="sjpp-sampleview-dictionary-download-error"]').remove()
 		try {
-			const sampleData = {}
-			let lines = 'Sample'
-			for (const sample of this.samples) {
-				const data = await this.getSampleValues(sample)
-				if ('error' in data) throw data.error
-				sampleData[sample.sampleId] = data
-				lines += `\t${sample.sampleName}`
-			}
-			lines += '\n'
-
-			const sampleId = this.samples[0].sampleId
-			for (const termId in sampleData[sampleId]) {
-				const term = sampleData[sampleId][termId].term
-				lines += `${term.name}`
-				for (const sampleId in sampleData) {
-					const data = sampleData[sampleId]
-					let value = getTermValue(term, data)
-					if (value == null) value = 'Missing'
-					lines += `\t${value}`
-				}
-				lines += '\n'
+			const data = await this.getSampleValues(sample)
+			if ('error' in data) throw data.error
+			let lines = `Sample\t${sample.sampleName}\n`
+			for (const termId in data) {
+				const term = data[termId].term
+				lines += `${term.name}\t${getTermValue(term, data) ?? 'Missing'}\n`
 			}
 			const link = document.createElement('a')
 			link.setAttribute('href', 'data:text/tsv;charset=utf-8,' + encodeURIComponent(lines))
-			link.setAttribute('download', 'samples.tsv')
+			link.setAttribute('download', `${sample.sampleName}.tsv`)
 			document.body.appendChild(link)
 			link.click()
 			link.remove()
@@ -793,22 +786,15 @@ class SampleView extends PlotBase implements RxComponent {
 		}
 	}
 
-	/** the term tree with the values of the compared samples side by side */
+	/** the term tree with the values of the sample chosen in the switcher */
 	renderSampleDictionary(holder) {
 		const row = holder.append('div').style('display', 'flex').style('align-items', 'baseline').style('gap', '10px')
-		const n = this.samples.length
 		const btn = row
 			.append('button')
 			.attr('data-testid', 'sjpp-sampleview-dictionary-download')
-			.attr('title', `Download the values of ${n == 1 ? this.samples[0].sampleName : `the ${n} samples`} as a TSV file`)
+			.attr('title', `Download the values of ${this.activeSample.sampleName} as a TSV file`)
 			.text('Download')
 			.on('click', () => this.downloadData(btn, row))
-		if (this.dictSamples.length < n)
-			row
-				.append('span')
-				.style('font-size', '.85em')
-				.style('color', '#6b7280')
-				.text(`Showing ${this.activeSample.sampleName} only: up to ${samplesLimit} samples are compared side by side.`)
 		const table = holder
 			.append('div')
 			.attr('data-testid', 'sjpp-sampleview-dictionary')
@@ -817,13 +803,12 @@ class SampleView extends PlotBase implements RxComponent {
 			.style('border-collapse', 'collapse')
 		const theadrow = table.append('thead').append('tr')
 		const tbody = table.append('tbody')
-		const visibleSamples = this.dictSamples.map(sample => this.sampleDataByTermId[sample.sampleId] || {})
-		// for the column names, just need the first column name + sample data
-		this.renderTHead(['', ...this.dictSamples.map(s => s.sampleName)], theadrow)
+		// the sample chosen in the switcher
+		const sample = this.sampleDataByTermId[this.activeSample.sampleId] || {}
+		this.renderTHead(['', this.activeSample.sampleName], theadrow)
 		const tBodyData = this.orderedVisibleTerms.map(term => [
 			{ term }, // first column, no sample data
-			// create data to bind for each sample column
-			...visibleSamples.map(sample => ({ term, sample }))
+			{ term, sample }
 		])
 		this.renderTBody(tBodyData, tbody)
 	}
@@ -951,6 +936,15 @@ class SampleView extends PlotBase implements RxComponent {
 			for (const id of childIds) if (ids.has(id)) app.dispatch({ type: 'plot_delete', id })
 		})
 	}
+}
+
+/** a sample's values by term id, with its patient's values (pdata) of the terms that it has none of, marked by
+ * .fromSample; a new object, as the values may be cached */
+function withPatientValues(data: any, pdata: any, patient?: Sample) {
+	if (!patient || !pdata || 'error' in pdata) return data
+	const merged = { ...data }
+	for (const id in pdata) if (!(id in merged)) merged[id] = { ...pdata[id], fromSample: patient.sampleName }
+	return merged
 }
 
 export function getTermValue(term, data) {
