@@ -337,3 +337,86 @@ tape('highlightSamples keeps the size of the given samples, shrinks the others a
 	)
 	test.end()
 })
+
+/** the regression curve of a chart in the x and y values, from the pixels that it is stored in */
+function getCurveValues(chart: any): [number, number][] {
+	return chart.regressionCurve.map((p: [number, number]) => [
+		chart.xAxisScale.invert(p[0]),
+		chart.yAxisScale.invert(p[1])
+	])
+}
+
+// samples on the line y = 2x + 1
+const lineSamples = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map(x => ({ sampleId: 's' + x, x, y: 2 * x + 1 }))
+const ranges = { xMin: 0, xMax: 10, yMin: 0, yMax: 100, zMin: 0, zMax: 1, scaleMin: 0, scaleMax: 1, geMin: 0, geMax: 1 }
+
+tape('processData fits the regression curve on the samples that are drawn', async function (test) {
+	test.timeoutAfter(100)
+	for (const regression of ['Linear', 'Polynomial', 'Lowess']) {
+		const model = getModel({ settings: { regression } })
+		const cohortSamples = [
+			...lineSamples,
+			// far from the line, and hidden from a legend
+			{ sampleId: 'h1', x: 5, y: 90, hidden: { category: true } },
+			{ sampleId: 'h2', x: 9, y: 80, hidden: { shape: true } }
+		]
+		const chart: any = getMockChart({ data: { samples: cohortSamples }, cohortSamples, ranges })
+		model.charts = [chart]
+		await model.processData()
+		const maxDiff = Math.max(...getCurveValues(chart).map(p => Math.abs(p[1] - (2 * p[0] + 1))))
+		test.ok(
+			maxDiff < 1e-6,
+			`Should fit the ${regression} curve without the samples hidden from a legend (max difference ${maxDiff}).`
+		)
+	}
+	test.end()
+})
+
+tape('processData fits the regression curve on the values beyond a min or max of an axis', async function (test) {
+	test.timeoutAfter(100)
+	for (const regression of ['Linear', 'Polynomial', 'Lowess']) {
+		// y is from 3 to 21 and x from 1 to 10, and the user sets the axes to end before
+		const model = getModel({ settings: { regression, minXScale: 3, maxXScale: 8, minYScale: 5, maxYScale: 12 } })
+		const chart: any = getMockChart({
+			data: { samples: lineSamples },
+			cohortSamples: lineSamples,
+			ranges: { ...ranges, xMin: 3, xMax: 8, yMin: 5, yMax: 12 }
+		})
+		model.charts = [chart]
+		await model.processData()
+		const curve = getCurveValues(chart)
+		const maxDiff = Math.max(...curve.map(p => Math.abs(p[1] - (2 * p[0] + 1))))
+		test.ok(
+			maxDiff < 1e-6,
+			`Should fit the ${regression} curve on the values, not on where the dots are moved to (max difference ${maxDiff}).`
+		)
+		test.ok(
+			Math.abs(curve[curve.length - 1][0] - 10) < 1e-6,
+			`Should end the ${regression} curve at the largest x, beyond the max of the axis.`
+		)
+	}
+	test.end()
+})
+
+tape('processData gives no regression curve for None', async function (test) {
+	test.timeoutAfter(100)
+	const model = getModel({ settings: { regression: 'None' } })
+	const chart: any = getMockChart({ data: { samples: lineSamples }, cohortSamples: lineSamples, ranges })
+	model.charts = [chart]
+	await model.processData()
+	test.equal(chart.regressionCurve, undefined, 'Should not set a curve.')
+	test.end()
+})
+
+tape('processData gives no regression curve for a chart without samples', async function (test) {
+	test.timeoutAfter(100)
+	for (const regression of ['Linear', 'Polynomial', 'Lowess']) {
+		const model = getModel({ settings: { regression } })
+		// such a chart gets no axes
+		const chart: any = getMockChart({ data: { samples: [] }, cohortSamples: [], ranges })
+		model.charts = [chart]
+		await model.processData()
+		test.equal(chart.regressionCurve, undefined, `Should not set a ${regression} curve.`)
+	}
+	test.end()
+})

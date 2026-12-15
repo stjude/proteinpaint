@@ -1070,6 +1070,7 @@ export class TermdbVocab extends Vocab {
 		if (opts.shapeTW) body.shapeTW = this.getTwMinCopy(opts.shapeTW)
 		if (opts.divideByTW) body.divideByTW = this.getTwMinCopy(opts.divideByTW)
 		if (opts.scaleDotTW) body.scaleDotTW = this.getTwMinCopy(opts.scaleDotTW)
+		if (opts.correlationMethod) body.correlationMethod = opts.correlationMethod
 		return await this.dofetch3('termdb/sampleScatter', { headers, body, signal })
 	}
 

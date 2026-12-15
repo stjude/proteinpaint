@@ -21,6 +21,8 @@ The available scatter plot types include:
 	- **Axes and Layout:** Options to show/hide axes, set chart width/height, and save zoom/pan state for flexible display.
 	- **Contour Map:** Overlay a density contour map, optionally weighted by a continuous variable, to highlight data distributions.
 	- **Scale Order:** Choose ascending or descending order for scaling point sizes, supporting different analytical perspectives.
+	- **Show regression:** Draw the regression curve of Y on X on each chart: Linear (the least-squares straight line, which is the line that the Pearson R² is of), Lowess (a local smoother, as `lowess()` of R) or Polynomial (of order 3). The curve is fitted in the browser, on the same samples as the correlation test, and on their values also when a min or max is set for an axis.
+	- **Show correlation:** For a plot of two numeric terms, test the correlation of X and Y and show the statistics below each chart: R² and the p-value for Pearson, or ρ and the p-value for Spearman. The test is run on the server with the data request, on the samples that are not hidden from the legend, and gives the same results as `cor.test()` of R.
 	- **Other Controls:** Additional options for minimum/maximum shape size and more, enabling fine-tuned customization.
 
 
@@ -47,6 +49,8 @@ The scatter plot components are organized using the Model-View-ViewModel (MVVM) 
 - [`viewmodel/scatterZoom.ts`](./viewmodel/scatterZoom.ts): Provides zoom and pan functionality for chart navigation.
 - [`viewmodel/scatterInteractivity.ts`](./viewmodel/scatterInteractivity.ts): Manages user interactions and event handling.
 - [`viewmodel/scatterLegendInteractivity.ts`](./viewmodel/scatterLegendInteractivity.ts): Adds interactivity to legend elements.
+- [`model/regression.ts`](./model/regression.ts): The regression curve of a chart.
+- [`viewmodel/scatterCorrelation.ts`](./viewmodel/scatterCorrelation.ts): Text and drawing of the correlation statistics of a chart.
 - [`scatterTypes.ts`](./scatterTypes.ts): Type definitions for chart, legend, and sample objects.
 
 

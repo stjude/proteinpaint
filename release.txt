@@ -1,1 +1,7 @@
+Features:
+- scatter plot of two numeric terms: option to show the Pearson (R²) or Spearman correlation and its p-value below each chart
+- scatter plot: linear regression option, for the straight line that the Pearson R² is of
 
+Fixes:
+- scatter plot regression curve is fitted on the samples that are shown, without those hidden from the legend, and on their values when a min or max is set for an axis
+- genome browser search does not turn on the methylation track

@@ -1,14 +1,13 @@
 import { shapesArray } from '#dom'
 import { scaleLinear as d3Linear, scaleTime } from 'd3-scale'
 import { axisLeft, axisBottom } from 'd3-axis'
-import { regressionPoly } from 'd3-regression'
-import { lowess } from './lowess'
+import { getRegressionCurve } from './regression'
 import type { Scatter } from '../scatter'
 import { defaultGradientStartColor, defaultGradientStopColor } from '../settings/defaults'
 import { getDateFromNumber } from '#shared/terms.js'
 import type { ColorLegendItem, ScatterChart, ScatterDataResult, ScatterRanges, ShapeLegendItem } from '../scatterTypes'
 import { type SingleCellPlotDataResult, SINGLECELL_GENE_EXPRESSION, SINGLECELL_NUMERIC_VALUE } from '#types'
-import { xAxisOffSet, yAxisOffSet, getCoordinate, calculatePadding } from '#shared'
+import { xAxisOffSet, yAxisOffSet, getCoordinate, calculatePadding, isAnalyzedSample } from '#shared'
 
 //icons have size 16x16
 export const shapes = shapesArray
@@ -394,39 +393,23 @@ export abstract class ScatterModelBase {
 			const regressionType = this.scatter.settings.regression
 
 			if (!regressionType || regressionType == 'None') continue
-			let regression
-			const data: any = []
-			await chart.cohortSamples.forEach(c => {
-				data.push(this.getCoordinates(chart, c))
-			})
-			let regressionCurve
-			// if (regressionType == 'Loess') {
-			// 	regression = regressionLoess()
-			// 		.x(c => c.x)
-			// 		.y(c => c.y)
-			// 		.bandwidth(0.25)
-			// 	regressionCurve = regression(data)
-			// } else
-			if (regressionType == 'Polynomial') {
-				regression = regressionPoly()
-					.x(c => c.x)
-					.y(c => c.y)
-					.order(3)
-				regressionCurve = regression(data)
-			} else if (regressionType == 'Lowess') {
-				const X: number[] = [],
-					Y: number[] = []
-				for (const sample of data) {
-					// lowess() throws on a value that is not finite, such as a sample with no coordinate
-					if (!Number.isFinite(sample.x) || !Number.isFinite(sample.y)) continue
-					X.push(sample.x)
-					Y.push(sample.y)
-				}
-				regressionCurve = lowess(X, Y)
-			} else {
-				throw `unsupported regression type='${regressionType}'`
-			}
-			chart.regressionCurve = regressionCurve
+			// a chart without samples has no axes, see initAxes(), and no curve
+			chart.regressionCurve = chart.xAxisScale
+				? getRegressionCurve(regressionType, this.getRegressionPoints(chart), chart.xAxisScale.range())
+				: undefined
 		}
+	}
+
+	/** The points that the regression curve of a chart is fitted on: its samples that are drawn, see
+	 * isAnalyzedSample, as the correlation test is run on. They are in pixels, as the curve is drawn, which gives
+	 * the curve of the x and y values, since the axes are linear.
+	 *
+	 * A value beyond a min or max that the user set for an axis is not moved to it, as its dot is by
+	 * getCoordinates(): the curve is that of the values, as the correlation statistics are, and the part of it that
+	 * is outside of the axes is clipped. */
+	getRegressionPoints(chart): { x: number; y: number }[] {
+		return chart.cohortSamples
+			.filter(isAnalyzedSample)
+			.map(c => ({ x: chart.xAxisScale(c.x), y: chart.yAxisScale(c.y) }))
 	}
 }

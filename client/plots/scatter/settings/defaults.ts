@@ -24,6 +24,7 @@ export function getDefaultScatterSettings(opts: any = {}): Settings {
 		opacity: 0.6,
 		defaultColor: plotColor,
 		regression: 'None',
+		correlation: 'none',
 		fov: 50,
 		threeSize: 0.005,
 		threeFOV: 70,

@@ -23,6 +23,8 @@ Tests:
     - Invalid plot name
     - Render TermdbTest scatter plot and open survival and summary
     - dynamic scatter of agedx & hrtavg
+    - correlation statistics of agedx & hrtavg
+    - linear regression of agedx & hrtavg has the Pearson R² and leaves out a hidden category
     - 2D large (webgl) scatter renders a canvas with x/y axes
     - dynamic scatter of 2-gene expression
     - dynamic scatter of 2-ssgsea
@@ -300,6 +302,155 @@ tape('dynamic scatter of agedx & hrtavg', function (test) {
 			contourG != null,
 			'Scatter should have contour showing the density of points after selecting show contour'
 		)
+		if (test['_ok']) holder.remove()
+		test.end()
+	}
+})
+
+tape('correlation statistics of agedx & hrtavg', function (test) {
+	test.timeoutAfter(8000)
+	const holder = getHolder()
+	runpp({
+		holder,
+		state: {
+			plots: [{ ...stateDynamicScatter.plots[0], settings: { sampleScatter: { correlation: 'pearson' } } }]
+		},
+		sampleScatter: {
+			callbacks: {
+				'postRender.test': runTests
+			}
+		}
+	})
+
+	async function runTests(scatter) {
+		scatter.on('postRender.test', null)
+		const chart = scatter.Inner.model.charts[0]
+		// of the chart at the time of the call, since a new one is made with each data request
+		const getText = () => scatter.Inner.model.charts[0].svg.select('text[data-testid="sjpp-scatter-correlation"]')
+		// the text of the element itself, without that of its title
+		const getOwnText = () => getText().node().firstChild.nodeValue
+
+		// R² of the samples that are drawn, from the sums of squares
+		const samples = chart.cohortSamples.filter(s => !s.hidden?.category && !s.hidden?.shape)
+		const n = samples.length
+		const xMean = samples.reduce((sum, s) => sum + s.x, 0) / n
+		const yMean = samples.reduce((sum, s) => sum + s.y, 0) / n
+		let sxy = 0,
+			sxx = 0,
+			syy = 0
+		for (const s of samples) {
+			sxy += (s.x - xMean) * (s.y - yMean)
+			sxx += (s.x - xMean) ** 2
+			syy += (s.y - yMean) ** 2
+		}
+		const r2 = (sxy * sxy) / (sxx * syy)
+
+		test.equal(getText().size(), 1, 'Should show the correlation statistics below the chart')
+		const match = getOwnText().match(/^Pearson R² = (\S+), P [=<] (\S+)$/)
+		test.ok(match, `Should show R² and the p-value: ${getOwnText()}`)
+		test.equal(chart.data.correlation.sampleSize, n, 'Should test the samples that are drawn')
+		test.ok(
+			Math.abs(Number(match?.[1]) - r2) <= 0.0005 + r2 * 0.05,
+			`Should show the R² of the samples that are drawn: ${match?.[1]} for ${r2}`
+		)
+		const pvalue = Number(match?.[2])
+		test.ok(pvalue >= 0 && pvalue <= 1, 'Should show a p-value between 0 and 1')
+		test.equal(chart.data.correlation.method, 'pearson', 'Should get the result of the Pearson test')
+
+		await scatter.Inner.app.dispatch({
+			type: 'plot_edit',
+			id: scatter.Inner.id,
+			config: { settings: { sampleScatter: { correlation: 'spearman' } } }
+		})
+		test.ok(/^Spearman ρ = /.test(getOwnText()), `Should show the Spearman statistics: ${getOwnText()}`)
+
+		await scatter.Inner.app.dispatch({
+			type: 'plot_edit',
+			id: scatter.Inner.id,
+			config: { settings: { sampleScatter: { correlation: 'none' } } }
+		})
+		test.equal(getText().size(), 0, 'Should remove the statistics when no test is selected')
+		if (test['_ok']) holder.remove()
+		test.end()
+	}
+})
+
+tape('linear regression of agedx & hrtavg has the Pearson R² and leaves out a hidden category', function (test) {
+	test.timeoutAfter(8000)
+	const holder = getHolder()
+	runpp({
+		holder,
+		state: {
+			plots: [
+				{
+					...stateDynamicScatter.plots[0],
+					settings: { sampleScatter: { correlation: 'pearson', regression: 'Linear' } }
+				}
+			]
+		},
+		sampleScatter: {
+			callbacks: {
+				'postRender.test': runTests
+			}
+		}
+	})
+
+	// of the chart at the time of the call, since a new one is made with each data request
+	const getChart = scatter => scatter.Inner.model.charts[0]
+	const getShownR2 = scatter =>
+		Number(
+			getChart(scatter)
+				.svg.select('text[data-testid="sjpp-scatter-correlation"]')
+				.node()
+				.firstChild.nodeValue.match(/^Pearson R² = (\S+), /)?.[1]
+		)
+
+	/** R² of the line that is drawn, over the samples that are drawn: 1 - the residual / the total sum of squares */
+	function getLineR2(scatter) {
+		const chart = getChart(scatter)
+		const samples = chart.cohortSamples.filter(s => !s.hidden?.category && !s.hidden?.shape)
+		// the two ends of the line, from pixels to the values of the axes
+		const [[x1, y1], [x2, y2]] = chart.regressionCurve.map(p => [
+			chart.xAxisScale.invert(p[0]),
+			chart.yAxisScale.invert(p[1])
+		])
+		const slope = (y2 - y1) / (x2 - x1)
+		const yMean = samples.reduce((sum, s) => sum + s.y, 0) / samples.length
+		let residual = 0,
+			total = 0
+		for (const s of samples) {
+			residual += (s.y - (y1 + slope * (s.x - x1))) ** 2
+			total += (s.y - yMean) ** 2
+		}
+		return { r2: 1 - residual / total, n: samples.length }
+	}
+
+	function testLine(scatter, label) {
+		const chart = getChart(scatter)
+		test.equal(chart.regressionG.selectAll('path').size(), 1, `Should draw the regression line ${label}`)
+		test.equal(chart.regressionCurve.length, 2, `Should draw a straight line ${label}`)
+		const { r2, n } = getLineR2(scatter)
+		const shown = getShownR2(scatter)
+		test.ok(Math.abs(shown - r2) <= 0.0005 + r2 * 0.005, `Should show the R² of the line ${label}: ${shown} for ${r2}`)
+		test.equal(chart.data.correlation.sampleSize, n, `Should test the samples that the line is fitted on ${label}`)
+		return n
+	}
+
+	async function runTests(scatter) {
+		scatter.on('postRender.test', null)
+		const n = testLine(scatter, 'of all samples')
+
+		// hide the color category with the most samples
+		const chart = getChart(scatter)
+		const [label, category]: any = [...chart.colorLegend.entries()]
+			.filter(([key]) => key != 'Ref')
+			.sort((a: any, b: any) => b[1].sampleCount - a[1].sampleCount)[0]
+		const colorTW = structuredClone(scatter.Inner.config.colorTW)
+		colorTW.q.hiddenValues = { ...colorTW.q.hiddenValues, [category.key]: 1 }
+		await scatter.Inner.app.dispatch({ type: 'plot_edit', id: scatter.Inner.id, config: { colorTW } })
+		const n2 = testLine(scatter, `without ${label}`)
+		test.equal(n2, n - category.sampleCount, `Should leave out the ${category.sampleCount} samples of ${label}`)
+
 		if (test['_ok']) holder.remove()
 		test.end()
 	}

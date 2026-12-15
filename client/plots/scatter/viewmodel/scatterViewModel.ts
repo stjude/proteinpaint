@@ -1,7 +1,7 @@
 import { icons as icon_functions } from '#dom'
 import { d3lasso } from '#common/lasso'
 import { scaleLinear as d3Linear } from 'd3-scale'
-import { line, extent, contourDensity, geoPath, scaleSequential, max, interpolateGreys } from 'd3'
+import { extent, contourDensity, geoPath, scaleSequential, max, interpolateGreys } from 'd3'
 import { ScatterLasso } from './scatterLasso'
 import type { Scatter } from '../scatter'
 import { ScatterViewModelBase } from './scatterViewModelBase'
@@ -58,23 +58,6 @@ export class ScatterViewModel extends ScatterViewModelBase {
 			this.scatter.settings.contourBandwidth,
 			this.scatter.settings.contourThresholds
 		)
-	}
-
-	async mayRenderRegression() {
-		for (const chart of this.model.charts) {
-			chart.regressionG?.selectAll('*').remove()
-			if (chart.regressionCurve) {
-				const l = line()
-					.x(d => d[0])
-					.y(d => d[1])
-				const regressionPath = chart.regressionG!.append('path')
-				regressionPath
-					.attr('d', l(chart.regressionCurve))
-					.attr('stroke', 'blue')
-					.attr('fill', 'none')
-					.style('stroke-width', '2')
-			}
-		}
 	}
 
 	async toggleLasso() {
