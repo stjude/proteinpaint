@@ -1,4 +1,7 @@
 import tape from 'tape'
+import fs from 'fs'
+import os from 'os'
+import path from 'path'
 import { walkDsFileKeys } from '#src/dsFileKeys.ts'
 import { clearGeneratedPaths } from '#src/tpFiles/pathList.ts'
 import { setDsTpFiles, clearTpFileRegistry } from '#src/tpFiles/registry.ts'
@@ -10,6 +13,7 @@ Tests:
 	getUnloadedDatasetOfPath() finds a path in a data folder of a dataset that is not loaded
 	reportDsDataDirs() reports the datasets that are not loaded, and dataDirs that do not fit
 	a loaded dataset whose keys were not all read is taken as not loaded, unless it has dataDirs
+	a folder of dataDirs may be written with tpmasterdir as it is on disk
 */
 
 const loaded = (label: string, dir: string, dataDirs?: string[]) => {
@@ -132,7 +136,8 @@ tape('reportDsDataDirs() reports the datasets that are not loaded, and dataDirs 
 				{ name: 'F', jsfile: 'f.js' },
 				{ name: 'O', jsfile: 'o.js' },
 				{ name: 'P', jsfile: 'p.js', dataDirs: 'files/p' },
-				{ name: 'E', jsfile: 'e.js' },
+				// an empty dataDirs is usable
+				{ name: 'E', jsfile: 'e.js', dataDirs: [] },
 				{ name: 'N', jsfile: 'n.js' },
 				{ name: 'B', jsfile: 'b.js' },
 				{ name: 'C', jsfile: 'c.js', dataDirs: ['files/c', 'more/c/'] },
@@ -211,9 +216,9 @@ tape('a loaded dataset whose keys were not all read is taken as not loaded, unle
 		test.equal(of('files/known/x.json'), undefined, 'should not find a folder with the name of one that has dataDirs')
 		test.equal(of('files/whole/x.json'), undefined, 'should not find a folder of a dataset whose keys were read')
 		test.equal(
-			of('files/cutwithdirs/x.json'),
+			of('files/cwd-data/x.json'),
 			undefined,
-			'should not find a folder with the name of one that has data folders from its serverconfig entry'
+			'should not find a data folder of one that is registered with the data folders of its serverconfig entry'
 		)
 		test.deepEqual(
 			reportDsDataDirs(serverconfig, genomes),
@@ -226,6 +231,49 @@ tape('a loaded dataset whose keys were not all read is taken as not loaded, unle
 		)
 	} finally {
 		console.warn = warn
+		reset()
+	}
+	test.end()
+})
+
+tape('a folder of dataDirs may be written with tpmasterdir as it is on disk', test => {
+	reset()
+	const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'unloadedDatasetsSpec-')))
+	const warn = console.warn
+	console.warn = () => {}
+	try {
+		fs.mkdirSync(path.join(root, 'real/files/data1'), { recursive: true })
+		fs.symlinkSync('real', path.join(root, 'link'))
+		const tpmasterdir = path.join(root, 'link')
+		const serverconfig = {
+			tpmasterdir,
+			genomes: [
+				{
+					name: 'g',
+					datasets: [
+						{ name: 'ABC', jsfile: 'a.js', dataDirs: [path.join(root, 'real/files/data1')] },
+						{ name: 'Out', jsfile: 'o.js', dataDirs: [path.join(root, 'other/place')] }
+					]
+				}
+			]
+		}
+		const abc: any = { isMds3: true, label: 'ABC', genomename: 'g' }
+		const of = (file: string, genomes: any) => getUnloadedDatasetOfPath(file, serverconfig, genomes)?.dslabel
+		test.equal(of('files/data1/x.json', { g: { datasets: {} } }), 'ABC', 'should find a path in such a folder')
+		test.equal(of('other/place/x.json', { g: { datasets: {} } }), undefined, 'should not take a folder outside of it')
+		// as the server registers it
+		setDsTpFiles(abc, walkDsFileKeys(abc), { tpmasterdir, dataDirs: serverconfig.genomes[0].datasets[0].dataDirs })
+		test.deepEqual(
+			reportDsDataDirs(serverconfig, { g: { datasets: { ABC: abc } } }),
+			[
+				'g/Out: dataDirs in serverconfig must be an array of folders under tpmasterdir',
+				'g/Out is not loaded: the termdb/file route sends no file without a dataset from a folder named "Out", since its serverconfig entry has no dataDirs'
+			],
+			'should report nothing for the loaded dataset of such a folder'
+		)
+	} finally {
+		console.warn = warn
+		fs.rmSync(root, { recursive: true, force: true })
 		reset()
 	}
 	test.end()

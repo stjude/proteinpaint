@@ -2,6 +2,7 @@ import tape from 'tape'
 import fs from 'fs'
 import os from 'os'
 import path from 'path'
+import { spawnSync } from 'child_process'
 import serverconfig from '#src/serverconfig.js'
 import { trackDsFileKeys, walkDsFileKeys, addDsTrackFiles } from '#src/dsFileKeys.ts'
 import { startPathList, setDsListEntries, checkListEntriesOfDataDirs } from '#src/tpFiles/initPathList.js'
@@ -1314,6 +1315,26 @@ tape('a path of a dataset with a login and of one without is not sent', async te
 		ctx.done()
 	}
 
+	// the same folder, when the dataset with the credential does not allow the embedder
+	const alsoOpen = makeDs('open')
+	alsoOpen.cohort.massSessionDirs.push({ dir: 'login/openSessions' })
+	ctx = setup({
+		datasets: { Open: alsoOpen, Login: makeDs('login') },
+		files: dsFiles('login', 'Login'),
+		creds: { Login: { termdb: { 'portal.org': cred('termdb'), '*': { type: 'forbidden' } } } }
+	})
+	try {
+		const query = byDsPath('Open', 'login/openSessions/s.json')
+		test.equal(await answer(ctx, query), notAvailable, 'should not send it for the dataset without a credential')
+		test.equal(
+			await answer(ctx, { ...query, embedder: 'portal.org' }),
+			'200 massSession',
+			'should send it for an embedder that the other dataset allows'
+		)
+	} finally {
+		ctx.done()
+	}
+
 	// a folder that a dataset with a credential sends without the login, in a session folder of a dataset without one
 	const outer = makeDs('open')
 	outer.cohort.massSessionDirs.push({ dir: 'both' })
@@ -1920,6 +1941,15 @@ tape('the two test datasets declare no path in common', test => {
 			'should throw without the source'
 		)
 		test.ok(fs.lstatSync(to).isSymbolicLink(), 'should keep the link of the folder then')
+
+		// imported by a process that was not started with a file
+		const script = path.join(serverconfig.binpath, 'genome/copyTestDatasetFiles.js')
+		const imported = spawnSync(
+			process.execPath,
+			['--input-type=module', '-e', `await import(${JSON.stringify(script)}); console.log('imported')`, 'notAFile'],
+			{ encoding: 'utf8' }
+		)
+		test.equal(imported.stdout.trim(), 'imported', 'should be imported when node was not started with a file')
 	} finally {
 		fs.rmSync(tmp, { recursive: true, force: true })
 	}

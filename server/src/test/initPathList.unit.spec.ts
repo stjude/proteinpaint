@@ -467,7 +467,7 @@ tape('initGenomesDs() throws for an entry in, or above, a data folder of a datas
 			entryNotArrayStatus: status('own'),
 			// loading a dataset again does not add to its dataDirs
 			twice: await run(['more/own/x/'], [own]),
-			// a dataset that failed in its init keeps its data folders
+			// the dataset of the cases above failed in its init, and its data folders counted
 			failedStatus: status('own'),
 			skipped: await run(['own/data/'], [{ ...own, skip: true }]),
 			// the data folders of a dataset are known when its keys are not
@@ -548,7 +548,7 @@ tape('initGenomesDs() throws for an entry in, or above, a data folder of a datas
 		)
 	}
 	test.equal(results.twice, undefined, 'should not keep the dataDirs of a serverconfig entry of an earlier load')
-	test.match(results.failedStatus, /^fatalError /, 'should count the data folders of a dataset that failed in its init')
+	test.match(results.failedStatus, /^fatalError /, 'should have a dataset that failed in its init in these cases')
 	test.match(
 		String(results.invalidStatus),
 		/^fatalError did not load .*invalid: dataDirs must be an array of folders under tpmasterdir/,

@@ -421,6 +421,11 @@ tape('a data folder of a dataset is declared without a kind', test => {
 		'should throw for a dataDirs that is not an array, also with folders of the entry'
 	)
 	test.deepEqual(bad.dataDirs, 'files/bad', 'should not change the dataDirs of the dataset')
+	test.throws(
+		() => register('Both', { dataDirs: 'files/both' }, { dataDirs: 'more/both' }),
+		/Both: dataDirs must be an array/,
+		'should name the dataDirs of the dataset when neither is an array'
+	)
 	for (const entryDirs of ['more/e', ['more/e', '../x'], ['more/e', 7], [null, 'more/e']] as any[]) {
 		reset()
 		const ds: any = { dataDirs: ['files/e'] }

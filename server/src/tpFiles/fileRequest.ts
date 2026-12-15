@@ -315,7 +315,9 @@ export async function checkTpFileRequest(
 		if (session && kind != 'massSession') throw notAvailable()
 		const withLogin = needsLogin(dataset, file, login)
 		for (const other of getDeclaringDatasets(file)) {
-			if (other.ds !== dataset.ds && needsLogin(other, file, login) != withLogin) throw notAvailable()
+			if (other.ds === dataset.ds) continue
+			// as in checkPathOnDisk(): not for an embedder that another dataset of the file does not allow
+			if (needsLogin(other, file, login) != withLogin || login.forbids(other)) throw notAvailable()
 		}
 		if (declaration?.skipLogin === true) {
 			// without the login of the dataset, but not for an embedder that the dataset does not allow; as

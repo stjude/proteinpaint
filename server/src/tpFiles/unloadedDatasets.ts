@@ -1,3 +1,4 @@
+import fs from 'fs'
 import { toListEntry } from './pathList.ts'
 import { getDsDataDirs, getDsDeclaredPaths } from './registry.ts'
 
@@ -25,12 +26,31 @@ type UnloadedDataset = {
 	dirs?: string[]
 }
 
+// tpmasterdir as it is on disk, kept for the last value
+const onDisk: { tpmasterdir?: string; path?: string } = {}
+
+// a folder of a dataDirs[] as a path relative to tpmasterdir, as setDsTpFiles() in registry.ts reads it: an
+// absolute path may be written with tpmasterdir as it is on disk; undefined for a value that is not usable
+function toDataDir(dir: unknown, tpmasterdir?: string): string | undefined {
+	const usable = toListEntry(dir, true, tpmasterdir)
+	if (usable || !tpmasterdir || typeof dir != 'string' || !dir.startsWith('/')) return usable
+	if (onDisk.tpmasterdir !== tpmasterdir) {
+		onDisk.tpmasterdir = tpmasterdir
+		try {
+			onDisk.path = fs.realpathSync.native(tpmasterdir)
+		} catch (_) {
+			onDisk.path = undefined
+		}
+	}
+	return onDisk.path ? toListEntry(dir, true, onDisk.path) : undefined
+}
+
 // the usable folders of the dataDirs[] of a dataset entry; undefined for an entry without one that is usable
 function getDataDirs(entry: any, tpmasterdir?: string): string[] | undefined {
 	if (!Array.isArray(entry?.dataDirs)) return
 	const dirs: string[] = []
 	for (const dir of entry.dataDirs) {
-		const usable = toListEntry(dir, true, tpmasterdir)
+		const usable = toDataDir(dir, tpmasterdir)
 		if (usable) dirs.push(usable.replace(/\/$/, ''))
 	}
 	return dirs.length ? dirs : undefined
@@ -40,7 +60,7 @@ function getDataDirs(entry: any, tpmasterdir?: string): string[] | undefined {
 function hasInvalidDataDirs(entry: any, tpmasterdir?: string): boolean {
 	if (entry?.dataDirs === undefined) return false
 	if (!Array.isArray(entry.dataDirs)) return true
-	return entry.dataDirs.some(dir => !toListEntry(dir, true, tpmasterdir))
+	return entry.dataDirs.some(dir => !toDataDir(dir, tpmasterdir))
 }
 
 // the loaded dataset object of a dataset entry, or undefined

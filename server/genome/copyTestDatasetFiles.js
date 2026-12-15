@@ -71,8 +71,17 @@ function copyDir(from, to, skip = []) {
 	return copied
 }
 
-// also when this file is run by a path that has a link
-if (process.argv[1] && fs.realpathSync(path.resolve(process.argv[1])) == fs.realpathSync(import.meta.filename)) {
+// true when this file is the one that node was started with, also by a path that has a link
+function isMain() {
+	try {
+		return fs.realpathSync(path.resolve(process.argv[1])) == fs.realpathSync(import.meta.filename)
+	} catch (_) {
+		// not started with a file
+		return false
+	}
+}
+
+if (isMain()) {
 	const tpmasterdir = process.argv[2]
 	if (!tpmasterdir) {
 		console.error('usage: node copyTestDatasetFiles.js <tpmasterdir>')
