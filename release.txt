@@ -1,1 +1,2 @@
-
+Features:
+- a gene searched for in the gene expression tile of sample view has an axis of its values over its box
