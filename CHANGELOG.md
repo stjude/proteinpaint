@@ -6,6 +6,7 @@ All notable changes to this project will be documented in this file.
 
 Features:
 - Tutorial feature added to the About tab in the mass UI. The tutorial cards launches a guide tour of the component or plot within the mass UI. The tutorials are configurable in the dataset file. See the README in `client/mass/tutorial`.
+- Disco plot: a clicked SV or fusion offers, under its graph, the mutations of the sample around each of its two breakends, in a genome browser under the plot
 
 Fixes:
 - a vcf variant annotated as transcript_ablation is a snvindel
