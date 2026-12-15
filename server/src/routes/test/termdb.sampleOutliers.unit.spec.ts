@@ -1,5 +1,5 @@
 import tape from 'tape'
-import { getRows, getValue, validRequest } from '../termdb.sampleOutliers.ts'
+import { getQueriedRows, getRows, getValue, validRequest } from '../termdb.sampleOutliers.ts'
 
 /**
  * Tests
@@ -7,6 +7,7 @@ import { getRows, getValue, validRequest } from '../termdb.sampleOutliers.ts'
  *  - getRows(): ssGSEA boxplot values of the group
  *  - getRows(): gene expression on the log2(value+1) scale, minValue and the least sd
  *  - getRows(): gene expression boxplot values, back in the file's unit
+ *  - getQueriedRows(): the rank of a gene asked for by name, or why it has none
  *  - validRequest()
  */
 
@@ -146,6 +147,59 @@ tape('getRows(): gene expression box', function (test) {
 	)
 	test.end()
 })
+
+tape('getQueriedRows()', function (test) {
+	const log = (v: number) => Math.log2(v + 1)
+	// FPKM of the sample: 63 of G1, 15 of G2 and G3, 2 of G4, none of G5; the other three samples have 7 of G1 to G3
+	// and none of G4, and one of them has a value of G5
+	const data = { items: ['G1', 'G2', 'G3', 'G4', 'G5'], value: [log(63), log(15), log(15), log(2), null] }
+	const stats = getStats([
+		[log(7), log(7), log(7), log(63)],
+		[log(7), log(7), log(7), log(15)],
+		[log(7), log(7), log(7), log(15)],
+		[0, 0, 0, log(2)],
+		[0]
+	])
+	const ranked = getRows(data, stats, 'geneExpression', {}, true).sort((a, b) => b.z - a.z)
+	const queried = getQueriedRows(
+		['G3', 'g1', 'G4', 'G5', 'G6'],
+		data,
+		stats,
+		'geneExpression',
+		{},
+		true,
+		ranked,
+		'FPKM'
+	)
+	test.deepEqual(
+		queried.map(g => [g.query, g.row?.name, g.rank]),
+		[
+			['G3', 'G3', 2],
+			['g1', 'G1', 1],
+			['G4', 'G4', undefined],
+			['G5', undefined, undefined],
+			['G6', undefined, undefined]
+		],
+		'Should give each gene in the order asked, matched without regard to case, the rank of the genes of one z-score to both, and no rank to a gene that is not ranked.'
+	)
+	test.deepEqual(
+		queried[0].row,
+		ranked.find(r => r.name == 'G3'),
+		'Should give a ranked gene the row it has among the ranked rows.'
+	)
+	test.deepEqual(
+		[queried[2].row?.value, queried[2].unranked],
+		[2, 'below 5 FPKM in the sample and the group'],
+		'Should give the row of a gene of low value, and why it is not ranked.'
+	)
+	test.deepEqual(
+		queried.slice(3).map(g => g.unranked),
+		['no value in the sample', 'not in the data'],
+		'Should tell a gene without a value in the sample from one that is not in the data.'
+	)
+	test.end()
+})
+
 tape('getValue(): falls back to the nearest ancestor with a value', function (test) {
 	const tdbq = {
 		id2sampleRefs: () => ({
@@ -204,5 +258,20 @@ tape('validRequest()', function (test) {
 		'Should parse the filter of a GET request.'
 	)
 	test.throws(() => validRequest({ ...base, limit: 0 }), /limit/, 'Should reject a limit below 1.')
+	const expression = { ...base, kind: 'geneExpression' }
+	test.equal(validRequest(expression).genes, undefined, 'Should accept a request without genes.')
+	test.deepEqual(
+		validRequest({ ...expression, genes: JSON.stringify([' TP53 ', 'MYC', 'TP53']) }).genes,
+		['TP53', 'MYC'],
+		'Should parse the genes of a GET request, trimmed and without repeats.'
+	)
+	test.throws(() => validRequest({ ...base, genes: ['TP53'] }), /geneExpression/, 'Should reject genes of gene sets.')
+	for (const genes of ['TP53', [], [''], [1]])
+		test.throws(() => validRequest({ ...expression, genes }), /genes/, `Should reject genes=${JSON.stringify(genes)}.`)
+	test.throws(
+		() => validRequest({ ...expression, genes: Array.from({ length: 51 }, (_, i) => 'G' + i) }),
+		/at most 50/,
+		'Should reject more genes than the most allowed.'
+	)
 	test.end()
 })
