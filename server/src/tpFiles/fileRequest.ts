@@ -206,10 +206,13 @@ async function checkPathOnDisk(
 	file: string,
 	dataset: TpFileDataset | undefined,
 	declaration: { kind?: string; skipLogin?: true } | undefined,
-	login: TpFileLogin
+	login: TpFileLogin,
+	genomes: any
 ) {
 	const onDisk = await getPathOnDisk(file)
 	if (onDisk == file) return
+	// as for the path of the request: not from a data folder of a dataset that is not loaded
+	if (!dataset && getUnloadedDatasetOfPath(onDisk, serverconfig, genomes)) throw cannotRead()
 	for (const d of getDeclaringDatasets(onDisk)) {
 		if (dataset && d.ds === dataset.ds) {
 			const other = getDsDeclaration(d.ds, onDisk)
@@ -326,7 +329,7 @@ export async function checkTpFileRequest(
 	}
 	if (!kind || !Object.hasOwn(formats, kind)) throw notAvailable()
 
-	await checkPathOnDisk(file, dataset, declaration, login)
+	await checkPathOnDisk(file, dataset, declaration, login, genomes)
 
 	if (session) return { kind: 'massSession', format: 'json', json: session.json }
 	const data = await read(file, formats[kind as TpFileKind] == 'image' ? null : 'utf8')

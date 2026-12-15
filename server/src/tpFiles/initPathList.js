@@ -145,13 +145,15 @@ export function checkUnmatchedNegatedEntries() {
 	sets the entries of a dataset in the generated path list, from the result of trackDsFileKeys();
 	a path template is expanded by the chromosome names of the genome
 
+	dataDirs[]: optional, the data folders of the dataset entry of serverconfig, see registry.ts
+
 	returns the number of negated entries that do not name a folder and apply to the dataset
 */
-export function setDsListEntries(ds, g, result) {
+export function setDsListEntries(ds, g, result, dataDirs) {
 	const chrs = [...Object.keys(g.majorchr || {}), ...Object.keys(g.minorchr || {})]
 	const entries = getListEntries(result, { tpmasterdir: serverconfig.tpmasterdir, chrs })
 	// first, since it throws for a dataset that cannot be registered, which then has no entry in the list
-	setDsTpFiles(ds, result, { tpmasterdir: serverconfig.tpmasterdir, chrs })
+	setDsTpFiles(ds, result, { tpmasterdir: serverconfig.tpmasterdir, chrs, dataDirs })
 	setGeneratedPaths(getListSource(ds, `${ds.genomename}/${ds.label}`), entries)
 	const warnings = negatedEntries.size
 		? matchNegatedEntries(

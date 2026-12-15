@@ -1,5 +1,5 @@
 import { toListEntry } from './pathList.ts'
-import { getDsDataDirs } from './registry.ts'
+import { getDsDataDirs, getDsDeclaredPaths } from './registry.ts'
 
 /*
 The data folders of the datasets of serverconfig.genomes[].datasets[], for the termdb/file route, see
@@ -7,12 +7,12 @@ checkTpFileRequest() in fileRequest.ts.
 
 A dataset that is not loaded declares no path, see registry.ts: it was skipped or filtered out, or its file
 did not load. The same holds for the paths of a loaded dataset whose keys were not all read, and that has no
-dataDirs[] of its own. The route then does not know which files are its files, and does not send a file
+data folder, of its dataset file or of its serverconfig entry. The route then does not know which files are its files, and does not send a file
 without a dataset from its data folders:
 
 - the folders of the dataDirs[] of its entry in serverconfig, relative to tpmasterdir, such as
   { name: 'ABC', jsfile: './dataset/abc.js', dataDirs: ['files/hg38/abc'] }; for a dataset that is loaded,
-  these are added to the dataDirs[] of the dataset file, see initGenomesDs.js
+  these are added to the dataDirs[] of the dataset file, see setDsTpFiles() in registry.ts
 - for an entry without dataDirs[]: every folder that has the name of the dataset
 
 Folder names are compared without regard to letter case, which only refuses more.
@@ -25,8 +25,9 @@ type UnloadedDataset = {
 	dirs?: string[]
 }
 
-// the usable folders of the dataDirs[] of a dataset entry; undefined for an entry without one that is usable
-function getDataDirs(entry: any, tpmasterdir?: string): string[] | undefined {
+/** the usable folders of the dataDirs[] of a dataset entry of serverconfig, relative to tpmasterdir and without
+a trailing slash; undefined for an entry without one that is usable */
+export function getDataDirs(entry: any, tpmasterdir?: string): string[] | undefined {
 	if (!Array.isArray(entry?.dataDirs)) return
 	const dirs: string[] = []
 	for (const dir of entry.dataDirs) {
@@ -51,7 +52,7 @@ function getLoaded(genomes: any, genome: string, dslabel: string): any {
 }
 
 // true when the files of the dataset are known: it is loaded, and either its keys were all read or it has
-// data folders of its own
+// data folders, which are then taken to hold its files
 function isLoaded(genomes: any, genome: string, dslabel: string): boolean {
 	const ds = getLoaded(genomes, genome, dslabel)
 	if (!ds) return false
@@ -132,7 +133,9 @@ export function reportDsDataDirs(serverconfig: any, genomes: any): string[] {
 			continue
 		}
 		// of the dataset file and of the serverconfig entry
-		const { dirs, paths } = getDsDataDirs(getLoaded(genomes, genome, entry.name))
+		const ds = getLoaded(genomes, genome, entry.name)
+		const { dirs } = getDsDataDirs(ds)
+		const paths = getDsDeclaredPaths(ds)
 		if (!dirs) {
 			if (paths.length) messages.push(`${id} has no dataDirs: only the paths of its keys are known as its files`)
 			continue

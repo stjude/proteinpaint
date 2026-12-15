@@ -451,11 +451,21 @@ tape('initGenomesDs() throws for an entry in, or above, a data folder of a datas
 			onlyConfig: await run(['more/plain/'], [{ ...plain, dataDirs: ['more/plain'] }]),
 			// a dataset that is not loaded has no data folder
 			filtered: await run(['own/data/'], [own, plain], ['plain']),
+			// the datasets that are loaded are checked when others are filtered out
+			filteredOther: await run(['own/data/'], [own, plain], ['own']),
+			// an entry of serverconfig with a dataDirs that is not usable: reported, and not added
+			entryInvalid: await run(['other/'], [{ ...own, dataDirs: ['../x', 7, 'other'] }]),
+			entryNotArray: await run(['other/'], [{ ...own, dataDirs: 'other' }]),
+			// a dataset that failed in its init keeps its data folders
+			failedStatus: trackedDatasets
+				.filter(ds => !savedTracked.includes(ds) && ds.label == 'own')
+				.map(ds => ds.init?.status),
 			skipped: await run(['own/data/'], [{ ...own, skip: true }]),
 			// the data folders of a dataset are known when its keys are not
 			noKeys: await run(['nokeys/data/x/'], [{ name: 'noKeys', jsfile: noKeysFile }]),
-			// a dataset with a dataDirs that is not an array does not load
+			// a dataset with a dataDirs that is not an array does not load; the folder that can be read counts
 			invalid: await run(['invalid/data/'], [{ name: 'invalid', jsfile: invalidFile }, plain]),
+			invalidFree: await run(['free/'], [{ name: 'invalid', jsfile: invalidFile, dataDirs: ['more/invalid'] }, plain]),
 			invalidStatus: trackedDatasets
 				.filter(ds => !savedTracked.includes(ds) && ds.label == 'invalid')
 				.map(ds => `${ds.init?.status} ${ds.init?.fatalError}`)
@@ -499,7 +509,23 @@ tape('initGenomesDs() throws for an entry in, or above, a data folder of a datas
 		message(pair('nokeys/data/x/', 'nokeys/data', 'noKeys')),
 		'should throw for a data folder of a dataset whose keys cannot be read'
 	)
-	test.equal(results.invalid, undefined, 'should not throw for a dataDirs that is not an array')
+	test.equal(
+		results.invalid,
+		message(pair('invalid/data/', 'invalid/data', 'invalid')),
+		'should throw for the folder that can be read from a dataDirs that is not an array'
+	)
+	test.equal(results.invalidFree, undefined, 'should not throw for other entries then')
+	test.equal(
+		results.filteredOther,
+		message(pair('own/data/', 'own/data', 'own')),
+		'should throw for a loaded dataset when other datasets are filtered out'
+	)
+	test.equal(
+		results.entryInvalid,
+		message(pair('other/', 'other', 'own')),
+		'should add the usable folders of a serverconfig entry'
+	)
+	test.equal(results.entryNotArray, undefined, 'should not add a dataDirs of a serverconfig entry that is not an array')
 	test.match(
 		String(results.invalidStatus),
 		/^fatalError did not load .*invalid: dataDirs must be an array of folders under tpmasterdir/,

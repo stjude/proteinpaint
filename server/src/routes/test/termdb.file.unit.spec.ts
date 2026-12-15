@@ -1551,9 +1551,16 @@ tape('a file in a data folder of a dataset that is not loaded is not sent withou
 			'files/hg38/other-name/x.json': '{}',
 			'files/hg38/elsewhere/x.json': '{}',
 			'files/hg38/free/x.json': '{}'
-		}
+		},
+		// a link in another folder to a data folder of a dataset that is not loaded
+		links: { 'files/hg38/free/in': '../skipped' }
 	})
 	try {
+		test.equal(
+			await answer(ctx, { file: 'files/hg38/free/in/x.json' }),
+			cannotRead,
+			'should not send a file that is in such a folder on disk'
+		)
 		for (const file of [
 			'files/hg38/skipped/x.json',
 			'files/hg38/SKIPPED/x.json',
