@@ -113,7 +113,7 @@ async function runHighlightStep(step: Extract<TutorialStep, { type: 'highlight' 
 	const elements = await Promise.all(testIds.map(id => findTarget(id, ctx.targetTimeoutMs, ctx.signal)))
 	if (ctx.signal.aborted) throw new Error('the tutorial was aborted')
 	const advanceOnClick = step.advanceOn == 'click'
-	const advanceOnPlot = typeof step.advanceOn == 'object' ? step.advanceOn.chartType : undefined
+	const advanceOnPlot = typeof step.advanceOn == 'object' ? [step.advanceOn.chartType].flat() : undefined
 	// a plot that is already there does not count, only the one that the user makes during this step
 	const app = advanceOnPlot ? getApp(ctx, 'advanceOn chartType') : undefined
 	const plotsBefore = new Set(app ? getPlots(app).map(p => p.id) : [])
@@ -123,8 +123,8 @@ async function runHighlightStep(step: Extract<TutorialStep, { type: 'highlight' 
 		// several elements are highlighted through a box over all of them, which is removed with the step
 		const region = elements.length > 1 ? addRegion(elements, listener.signal) : undefined
 		if (region) allowInteraction(elements, listener.signal)
-		// the user is to act on the element, and what that opens, such as the menu of a chart button, is outside of it
-		if (advanceOnClick || advanceOnPlot) allowMenus(listener.signal)
+		// the user may act on the element, and what that opens, such as the menu of a chart button, is outside of it
+		allowMenus(listener.signal)
 		const finish = (outcome: StepOutcome) => {
 			listener.abort()
 			region?.remove()
@@ -206,10 +206,10 @@ async function runWaitForStep(step: Extract<TutorialStep, { type: 'waitFor' }>, 
 	return 'next'
 }
 
-/** the first plot of this chartType that is not one of the ids before, or undefined if the signal aborts first */
-async function watchForNewPlot(app: AppApi, chartType: string, before: Set<string>, signal: AbortSignal) {
+/** the first plot of one of these chartTypes that is not one of the ids before, or undefined if the signal aborts first */
+async function watchForNewPlot(app: AppApi, chartTypes: string[], before: Set<string>, signal: AbortSignal) {
 	while (!signal.aborted) {
-		const plot = getPlots(app).find(p => p.chartType == chartType && !before.has(p.id))
+		const plot = getPlots(app).find(p => p.chartType && chartTypes.includes(p.chartType) && !before.has(p.id))
 		if (plot) return plot
 		await new Promise(r => setTimeout(r, 100))
 	}

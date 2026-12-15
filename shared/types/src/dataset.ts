@@ -3273,9 +3273,9 @@ export type TutorialStep =
 			text: string
 			/** how the tour moves on: 'next' (default) when the user clicks the popover's next button,
 			 * 'click' when the user clicks the highlighted element, or {chartType} when the user makes
-			 * a plot of that chartType during this step, such as by picking a variable. The popover has no
+			 * a plot of that chartType, or of any of a list of them, during this step, such as by picking a variable. The popover has no
 			 * next button for the last two. The plot becomes the tour's plot */
-			advanceOn?: 'next' | 'click' | { chartType: string }
+			advanceOn?: 'next' | 'click' | { chartType: string | string[] }
 	  }
 	| {
 			/** runs an app action (e.g. tab_set, plot_create) on behalf of the user. The plot that the tour made

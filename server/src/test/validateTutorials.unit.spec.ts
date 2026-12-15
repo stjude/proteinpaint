@@ -12,6 +12,7 @@ tape('getTutorialErrors()', test => {
 			wrap(
 				info,
 				{ type: 'highlight', target: 'a', title: 't', text: 'x', advanceOn: { chartType: 'summary' } },
+				{ type: 'highlight', target: 'a', title: 't', text: 'x', advanceOn: { chartType: ['summary', 'survival'] } },
 				{ type: 'dispatch', action: { type: 'plot_create' } },
 				{ type: 'waitFor', chartType: 'summary', timeoutMs: 100 }
 			)

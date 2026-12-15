@@ -313,7 +313,13 @@ tape('a highlight step with advanceOn a chartType moves on when the user makes a
 		{
 			title: 't',
 			steps: [
-				{ type: 'highlight', target: 'tree', title: 'Pick one', text: 'x', advanceOn: { chartType: 'summary' } },
+				{
+					type: 'highlight',
+					target: 'tree',
+					title: 'Pick one',
+					text: 'x',
+					advanceOn: { chartType: ['survival', 'summary'] }
+				},
 				{ type: 'dispatch', action: { type: 'plot_edit', config: { settings: { size: 4 } } } }
 			]
 		},

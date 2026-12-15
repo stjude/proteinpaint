@@ -72,7 +72,10 @@ function validateHighlightStep(step: any) {
 		errors.push('target is not a testid, or a list of testids')
 	}
 	const a = step.advanceOn
-	const isPlot = isObject(a) && isNonEmptyString(a.chartType)
+	const isPlot =
+		isObject(a) &&
+		(isNonEmptyString(a.chartType) ||
+			(Array.isArray(a.chartType) && a.chartType.length && a.chartType.every(isNonEmptyString)))
 	if (a !== undefined && a != 'next' && a != 'click' && !isPlot) {
 		errors.push(`advanceOn is ${JSON.stringify(a)}, not 'next', 'click' or {chartType}`)
 	}
