@@ -1,6 +1,6 @@
 import tape from 'tape'
 import { roundValueAuto } from '#shared/roundValue.js'
-import { GSEAViewModel } from '../viewModel/GSEAViewModel'
+import { GSEAViewModel, filterByGenesetName } from '../viewModel/GSEAViewModel'
 import {
 	getMockBlitzOutputMap,
 	getMockCernoOutputMap,
@@ -23,6 +23,7 @@ Tests:
 	- an infinite FDR should sort last and fail the FDR cutoff
 	- getTableData should filter by FDR for cerno mode
 	- getSelectedRows should resolve the selected gene set index
+	- filterByGenesetName should match the words of the search string against the gene set name only
 	- getCernoPlotData should return descending ranked genes and parsed leading edge genes
 	- getRankedDE should return inline ranked data and cache it
 	- getRankedDE should fetch once for cacheId mode and reuse cache on repeat calls
@@ -310,6 +311,36 @@ tape('getSelectedRows should resolve the selected gene set index', function (tes
 		[1],
 		'Should resolve the index of the selected gene set based on stateGenesetName'
 	)
+	test.end()
+})
+
+tape('filterByGenesetName should match the words of the search string against the gene set name only', function (test) {
+	const rowItems = [
+		{ genesetName: 'HALLMARK_APOPTOSIS', genes: ['KRAS', 'TP53'] },
+		{ genesetName: 'HALLMARK_KRAS_SIGNALING_UP', genes: ['G1'] },
+		{ genesetName: 'HALLMARK_TNFA_SIGNALING_VIA_NFKB', genes: ['G2'] }
+	]
+	const names = (str: string) => filterByGenesetName(rowItems, str).map(item => item.genesetName)
+
+	test.equal(filterByGenesetName(rowItems, ''), rowItems, 'An empty string should return the row items as is')
+	test.deepEqual(names('   '), names(''), 'A string of spaces should return every row item')
+	test.deepEqual(
+		names('signaling'),
+		['HALLMARK_KRAS_SIGNALING_UP', 'HALLMARK_TNFA_SIGNALING_VIA_NFKB'],
+		'Should match a part of the name in any case, and keep the order of the row items'
+	)
+	test.deepEqual(
+		names('kras'),
+		['HALLMARK_KRAS_SIGNALING_UP'],
+		'Should not match a gene of a row, only the gene set name'
+	)
+	test.deepEqual(
+		names(' signaling  TNFA '),
+		['HALLMARK_TNFA_SIGNALING_VIA_NFKB'],
+		'Should require every word, in any order'
+	)
+	test.deepEqual(names('TNFA_SIGNALING'), ['HALLMARK_TNFA_SIGNALING_VIA_NFKB'], 'Should match across an underscore')
+	test.deepEqual(names('tp53'), [], 'Should return no row item when no name matches')
 	test.end()
 })
 

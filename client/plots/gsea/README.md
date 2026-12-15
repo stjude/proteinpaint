@@ -46,6 +46,8 @@ The model resolves missing values automatically when possible.
 ## UI and interactions
 
 - Pathway dropdown in the action bar drives `settings.gsea.pathway` updates.
+- Search box over the results table filters its rows by gene set name, and not by the genes of a row.
+  The search string is kept in the view and is not part of the plot state.
 - Result-row click updates selected geneset (`gsea_params.geneset_name`).
 - In differential-analysis context, row click can also set `highlightGenes`.
 - Optional "Highlight genes" button dispatches selected genes to volcano child view.
@@ -68,4 +70,4 @@ At minimum:
 
 ### Version history
 
-- Last updated: 9 Jul 26
+- Last updated: 15 Dec 26
