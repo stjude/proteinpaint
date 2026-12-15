@@ -4,7 +4,13 @@ import os from 'os'
 import path from 'path'
 import serverconfig, { lockServerconfig } from '../serverconfig.js'
 import * as utils from '../utils.js'
-import { negatedFolder, negatedBlockedFolder, hasPatternChars } from '../tpFiles/listEntries.js'
+import {
+	negatedFolder,
+	negatedBlockedFolder,
+	hasPatternChars,
+	allPathsEntry,
+	checkWhiteListPaths
+} from '../tpFiles/listEntries.js'
 import { isListedPath, resetUnlistedPathLog } from '../tpFiles/listedPath.js'
 import { setGeneratedPaths, removeGeneratedPaths, getGeneratedPaths } from '../tpFiles/pathList.ts'
 
@@ -15,6 +21,7 @@ cachedFetch
 validateRglst
 illegalpath()
 illegalpath() whitelist entry matches whole path segments
+illegalpath() with the entry for all paths
 illegalpath() with the generated path list
 illegalpath() logs a path that is not in the list
 illegalpath() callers check the path list
@@ -358,6 +365,49 @@ tape('illegalpath() whitelist entry matches whole path segments', test => {
 	test.ok(utils.illegalpath('a/b', true), 'should not allow a path by an empty entry')
 
 	restoreWhiteListPaths()
+	test.end()
+})
+
+tape('illegalpath() with the entry for all paths', test => {
+	const paths = ['allPathsSpec/x', 'allPathsSpec/a/b.txt', 'allPathsSpec//x', 'allPathsSpec/./x', 'allPathsSpec/x/']
+	serverconfig.whiteListPaths = []
+	for (const p of paths) test.ok(utils.illegalpath(p, true, false), `should not allow ${p} without the entry`)
+	// the entry applies as of the check of the list, which runs when the server starts
+	serverconfig.whiteListPaths = [allPathsEntry]
+	test.ok(utils.illegalpath('allPathsSpec/x', true, false), 'should not allow a path by a list that is not checked')
+	const warn = console.warn
+	console.warn = () => {}
+	try {
+		checkWhiteListPaths(serverconfig)
+	} finally {
+		console.warn = warn
+	}
+	try {
+		for (const p of paths) test.notOk(utils.illegalpath(p, true, false), `should allow ${p} with the entry alone`)
+		test.ok(utils.illegalpath('allPathsSpec/../x', true, false), 'should still apply the other path rules')
+		test.ok(utils.illegalpath('/allPathsSpec/x', true, false), 'should still not allow an absolute path')
+		test.ok(utils.illegalpath('', true, false), 'should still not allow an empty path')
+		for (const entries of [
+			[allPathsEntry, 'allPathsSpec/other'],
+			[allPathsEntry, '!allPathsSpec/other']
+		]) {
+			test.throws(
+				() => checkWhiteListPaths({ whiteListPaths: entries }),
+				/must be the only entry/,
+				`should throw for ${JSON.stringify(entries)}`
+			)
+			test.ok(utils.illegalpath('allPathsSpec/x', true, false), 'should not allow a path after such a list')
+		}
+		for (const entries of [[allPathsEntry.toLowerCase()], ['!' + allPathsEntry]]) {
+			serverconfig.whiteListPaths = entries
+			checkWhiteListPaths({ whiteListPaths: entries })
+			test.ok(utils.illegalpath('allPathsSpec/x', true, false), `should not allow a path by ${JSON.stringify(entries)}`)
+		}
+	} finally {
+		// so that the specs that follow in this process check the list
+		checkWhiteListPaths({ whiteListPaths: [] })
+		restoreWhiteListPaths()
+	}
 	test.end()
 })
 

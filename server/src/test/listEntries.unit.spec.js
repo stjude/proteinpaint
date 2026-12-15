@@ -1,7 +1,7 @@
 import tape from 'tape'
 import fs from 'fs'
 import path from 'path'
-import { checkWhiteListPaths } from '../tpFiles/listEntries.js'
+import { checkWhiteListPaths, allPathsEntry } from '../tpFiles/listEntries.js'
 
 /*
 Specs for the check of serverconfig.whiteListPaths[] when the server starts, see checkWhiteListPaths().
@@ -133,6 +133,48 @@ tape('serverconfig.whiteListPaths: must be an array', async test => {
 		const { default: config } = await import(`../serverconfig.js?white_list_paths=default`)
 		checkWhiteListPaths(config)
 		test.true(Array.isArray(config.whiteListPaths), 'should be an array when not set by an override')
+	}
+	test.end()
+})
+
+tape('serverconfig.whiteListPaths: the entry for all paths', async test => {
+	const message = `serverconfig.whiteListPaths: "${allPathsEntry}" must be the only entry`
+	for (const [i, whiteListPaths] of [
+		[allPathsEntry, 'a/b'],
+		['a/b', allPathsEntry],
+		[allPathsEntry, '!a/b'],
+		[allPathsEntry, allPathsEntry]
+	].entries()) {
+		process.env.PP_SERVERCONFIG_OVERRIDES = JSON.stringify({ whiteListPaths })
+		try {
+			checkWhiteListPaths((await import(`../serverconfig.js?white_list_paths=all-paths-invalid-${i}`)).default)
+			test.fail(`should throw for ${JSON.stringify(whiteListPaths)}`)
+		} catch (e) {
+			test.equal(String(e.message || e), message, `should throw for ${JSON.stringify(whiteListPaths)}`)
+		} finally {
+			delete process.env.PP_SERVERCONFIG_OVERRIDES
+		}
+	}
+	process.env.PP_SERVERCONFIG_OVERRIDES = JSON.stringify({ whiteListPaths: [allPathsEntry] })
+	const warn = console.warn
+	const warned = []
+	console.warn = line => warned.push(String(line))
+	try {
+		const { default: config } = await import(`../serverconfig.js?white_list_paths=all-paths`)
+		checkWhiteListPaths(config)
+		console.warn = warn
+		// also in debugmode with the test genome, where the folder of the test track files is otherwise added
+		test.deepEqual(config.whiteListPaths, [allPathsEntry], 'should leave the list with its only entry')
+		test.equal(
+			warned.filter(line => line.includes(allPathsEntry)).length,
+			1,
+			'should report that the path list is not checked'
+		)
+	} finally {
+		console.warn = warn
+		delete process.env.PP_SERVERCONFIG_OVERRIDES
+		// so that the specs that follow in this process check the list
+		checkWhiteListPaths({ whiteListPaths: [] })
 	}
 	test.end()
 })
