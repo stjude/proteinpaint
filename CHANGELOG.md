@@ -8,10 +8,14 @@ Features:
 - Tutorial feature added to the About tab in the mass UI. The tutorial cards launches a guide tour of the component or plot within the mass UI. The tutorials are configurable in the dataset file. See the README in `client/mass/tutorial`.
 - Disco plot: a clicked SV or fusion offers, under its graph, the mutations of the sample around each of its two breakends, in a genome browser under the plot
 - search for a gene in the gene expression tile of sample view, to show its rank among all genes
+- scatter plot of two numeric terms: option to show the Pearson (R²) or Spearman correlation and its p-value below each chart
+- scatter plot: linear regression option, for the straight line that the Pearson R² is of
 
 Fixes:
 - a vcf variant annotated as transcript_ablation is a snvindel
 - a recovered session has the sc sample table shown or folded as saved
+- scatter plot regression curve is fitted on the samples that are shown, without those hidden from the legend, and on their values when a min or max is set for an axis
+- genome browser search does not turn on the methylation track
 
 
 ## 2.234.0
