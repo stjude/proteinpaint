@@ -907,3 +907,23 @@ tape('addNonDictionaryQueries() - copies the snvindel settings of the mds3 track
 	test.notOk('m2csq' in q, 'Should not add m2csq when the ds has none')
 	test.end()
 })
+
+tape('addNonDictionaryQueries() - singleSampleMutation sampleTrack', function (test) {
+	const queries = { singleSampleMutation: { sample_id_key: 'sample_id' } }
+	const get = (ds: any) => {
+		const c: any = {}
+		addNonDictionaryQueries(c, ds, { defaultcoord: {} })
+		return c.queries.singleSampleMutation
+	}
+	test.equal(
+		get({ queries, cohort: { termdb: { q: { sampleName2id: () => 1 } } } }).sampleTrack,
+		true,
+		'Should be set on a ds that finds a sample by its name'
+	)
+	test.notOk(
+		'sampleTrack' in get({ queries, cohort: { termdb: { q: {} } } }),
+		'Should not be set on a ds that does not'
+	)
+	test.notOk('sampleTrack' in get({ queries }), 'Should not be set on a ds without a termdb')
+	test.end()
+})

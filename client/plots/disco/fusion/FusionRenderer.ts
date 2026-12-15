@@ -11,6 +11,8 @@ import type { ClientGenome } from '../../../types/clientGenome.ts'
 export type FusionContext = {
 	dslabel?: string
 	eventImages?: { label: string }
+	/** shows the mutations of the sample at a breakend; if missing, a clicked event does not offer it */
+	breakendClickListener?: (chr: string, position: number) => void
 }
 
 export default class FusionRenderer {
@@ -58,7 +60,7 @@ export default class FusionRenderer {
 				path.on('click', function (event: MouseEvent) {
 					menu.clear().hide()
 					tip.clear().show(event.x, event.y)
-					showEvents(tip.d.append('div'), getOverlappingFusions(fusions, d))
+					showEvents(tip.d.append('div'), getOverlappingFusions(fusions, d), () => tip.hide())
 				})
 			})
 			.on('mouseover', function (mouseEvent: MouseEvent, fusion: Fusion) {
@@ -85,8 +87,9 @@ export default class FusionRenderer {
 		}
 	}
 
-	showEvents(holder: any, events: Fusion[]) {
-		if (events.length == 1) return this.showEvent(holder, events[0])
+	/** close: hides the menu that holder is in */
+	showEvents(holder: any, events: Fusion[], close: () => void) {
+		if (events.length == 1) return this.showEvent(holder, events[0], close)
 		holder.selectAll('*').remove()
 		holder
 			.append('div')
@@ -100,11 +103,11 @@ export default class FusionRenderer {
 				.attr('class', 'sja_menuoption')
 				.attr('data-testid', 'sjpp-disco-fusion-option')
 				.text(fusionText(fusion))
-				.on('click', () => this.showEvent(holder, fusion, () => this.showEvents(holder, events)))
+				.on('click', () => this.showEvent(holder, fusion, close, () => this.showEvents(holder, events, close)))
 		}
 	}
 
-	async showEvent(holder: any, fusion: Fusion, back?: () => void) {
+	async showEvent(holder: any, fusion: Fusion, close: () => void, back?: () => void) {
 		holder.selectAll('*').remove()
 		if (back) {
 			holder
@@ -116,6 +119,7 @@ export default class FusionRenderer {
 		}
 		holder.append('div').style('padding', '5px').text(fusionText(fusion))
 		const graph = holder.append('div')
+		this.showBreakendOptions(holder.append('div'), fusion, close)
 		if (this.context.eventImages && this.context.dslabel && fusion.eventImage) {
 			const section = holder.append('div').attr('data-testid', 'sjpp-disco-event-images').style('margin', '10px 5px')
 			section.append('div').style('font-weight', 'bold').text(this.context.eventImages!.label)
@@ -126,6 +130,32 @@ export default class FusionRenderer {
 			await makeSvgraph(fusion, graph, this.genome)
 		} catch (e: any) {
 			graph.text('Error: ' + (e.message || e))
+		}
+	}
+
+	/** one option per breakend of the event, to show the mutations of the sample around it
+	TODO one option for both, of a block with a subpanel per breakend, when the mds3 track works in a subpanel */
+	showBreakendOptions(holder: any, fusion: Fusion, close: () => void) {
+		const listener = this.context.breakendClickListener
+		if (!listener) return
+		holder
+			.append('div')
+			.style('padding', '5px')
+			.style('font-size', '0.85em')
+			.style('opacity', 0.7)
+			.text('View mutations of this sample at a breakend:')
+		for (const side of [fusion.source, fusion.target]) {
+			if (!side) continue
+			const p = side.positionInChromosome
+			holder
+				.append('div')
+				.attr('class', 'sja_menuoption')
+				.attr('data-testid', 'sjpp-disco-breakend-option')
+				.text(`${side.gene ? side.gene + ' ' : ''}${p.chromosome}:${p.position}`)
+				.on('click', () => {
+					close()
+					listener(p.chromosome, p.position)
+				})
 		}
 	}
 
