@@ -12,7 +12,9 @@ import { make_radios } from '#dom'
  * rendering of the plot buttons and sections based on the selected sample and plots.
  * .update() from sc.main() updates the plot buttons and sections. */
 export class SCViewRenderer {
+	/** As shown now. Follows settings.sc.itemTableOpen, see setTableVisible() */
 	private tableVisible = true
+	private arrowSpan?: any
 
 	sc: SCViewer
 	dom: SCDom
@@ -53,19 +55,24 @@ export class SCViewRenderer {
 			//Will need to use ds specific keys/logic here
 			.text('Select sample') as SCDom['selectBtn']
 
-		const arrowSpan = btn!.append('span').style('font-size', '0.8em').style('padding-left', '3px').text('▼')
+		this.arrowSpan = btn!.append('span').style('font-size', '0.8em').style('padding-left', '3px').text('▼')
 
-		btn!.toggle = () => {
-			this.tableVisible = !this.tableVisible
-			arrowSpan.text(this.tableVisible ? '▼' : '▲')
-			this.dom.tableDiv.style('display', this.tableVisible ? 'block' : 'none')
-		}
+		btn!.toggle = () => this.setTableVisible(!this.tableVisible)
 
-		btn!.on('click', () => {
+		btn!.on('click', async () => {
 			btn!.toggle()
+			await this.interactions.saveItemTableOpen(this.tableVisible)
 		})
 
 		this.dom.selectBtn = btn
+	}
+
+	/** Shows or folds the item table. This only changes what is shown: the caller keeps
+	 * settings.sc.itemTableOpen in step, see SCInteractions. */
+	setTableVisible(visible: boolean) {
+		this.tableVisible = visible
+		this.arrowSpan?.text(visible ? '▼' : '▲')
+		this.dom.tableDiv.style('display', visible ? 'block' : 'none')
 	}
 
 	renderGroupByOptions(settings: SCSettings) {
@@ -105,6 +112,8 @@ export class SCViewRenderer {
 		} else {
 			this.sampleTableRenderer.updateTable(tableData)
 		}
+		// as in the state, e.g. of a recovered session. With hideItemTable there is no table to show
+		if (!settings.sc.hideItemTable) this.setTableVisible(settings.sc.itemTableOpen)
 		this.plotBtns.update(settings, data)
 		//Also handles when settings.sc.groupBy == 'none' to show all plots in one section
 		await this.sectionRenderer.update(

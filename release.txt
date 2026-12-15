@@ -1,1 +1,2 @@
-
+Fixes:
+- a recovered session has the sc sample table shown or folded as saved

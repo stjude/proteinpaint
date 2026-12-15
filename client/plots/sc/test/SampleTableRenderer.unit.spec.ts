@@ -16,6 +16,7 @@ import { SCViewRenderer } from '../view/SCViewRenderer.ts'
  *   - renderSamplesTable() onRowClick should call interactions.updateItem
  *   - renderSamplesTable() onRowClick should show plotsBtnsDiv
  *   - renderSamplesTable() onRowClick should toggle the select btn on sample selection
+ *   - select btn should show or fold the table and save each change
  *   - reapplyAllPlotButtons() should apply buttons for each active sample
  *   - updateTable() should remove buttons when sample no longer in activeSandboxes
  *   - updateTable() should not append buttons when no sandboxes exist for sample
@@ -287,6 +288,28 @@ tape('renderSamplesTable() should hide the table on selection in each viewer', t
 	}
 	if (test['_ok']) holders.forEach(holder => holder.remove())
 	test.end()
+})
+
+tape('select btn should show or fold the table and save each change', test => {
+	const holder = getHolder()
+	const dom = getMockDom(holder)
+	dom.controlsDiv = holder.append('div')
+	dom.tableDiv = holder.append('div')
+	const saved: boolean[] = []
+	const interactions = getMockInteractions({ saveItemTableOpen: (open: boolean) => saved.push(open) })
+	new SCViewRenderer({ dom, interactions } as any).renderSelectBtn()
+	new SampleTableRenderer(dom, interactions, getTestTableData())
+
+	const btn = dom.selectBtn.node() as HTMLElement
+	btn.click()
+	test.equal(dom.tableDiv.style('display'), 'none', 'Should fold the table on the first click')
+	test.true(btn.textContent?.endsWith('▲'), 'Should show the arrow of a folded table')
+	btn.click()
+	test.equal(dom.tableDiv.style('display'), 'block', 'Should show the table on the second click')
+	test.true(btn.textContent?.endsWith('▼'), 'Should show the arrow of a shown table')
+	test.deepEqual(saved, [false, true], 'Should save each change')
+
+	endTest(test, holder)
 })
 
 /* ---- updateTable() ---- */
