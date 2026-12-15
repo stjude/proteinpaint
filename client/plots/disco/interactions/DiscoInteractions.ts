@@ -1,10 +1,15 @@
 import { getNormalRoot } from '#filter'
+import { first_genetrack_tolist } from '#common/1stGenetk'
+
+/** bases shown on each side of a breakend, in the block launched at it */
+const breakendFlank = 10000
 
 export class DiscoInteractions {
 	discoApp: any
 
 	downloadClickListener: (d: any) => void
 	geneClickListener: (gene: string, mnames: Array<string>) => void
+	breakendClickListener: (chr: string, position: number) => void
 	colorScaleNumericInputsCallback: (obj: {
 		cutoffMode: string
 		min?: number
@@ -58,6 +63,33 @@ export class DiscoInteractions {
 			}
 			const _ = await import('#src/block.init')
 			await _.default(arg)
+		}
+
+		/** shows the mutations of the sample of the plot around a breakend of a sv/fusion: a block with the mutation
+		 * track of the dataset, of that sample only (tk.sampleName of client/mds3), under the plot as that of a gene.
+		 * The cohort filter is not applied, as the plot is of the sample with or without it */
+		this.breakendClickListener = async (chr: string, position: number) => {
+			const { genome, sampleName } = this.discoApp.app.opts.state.args
+			// an unknown chromosome is reported by the block
+			const chrLen = genome.chrlookup[chr.toUpperCase()]?.len ?? Infinity
+			const tklst: any[] = []
+			first_genetrack_tolist(genome, tklst)
+			tklst.push({
+				type: 'mds3',
+				dslabel: this.discoApp.app.opts.state.vocab.dslabel,
+				// a name of digits is a number when the plot is launched from a url parameter
+				sampleName: String(sampleName)
+			})
+			const { Block } = await import('#src/block')
+			new Block({
+				holder: this.discoApp.app.opts.holder,
+				genome,
+				nobox: true,
+				chr,
+				start: Math.max(0, position - breakendFlank),
+				stop: Math.min(chrLen, position + breakendFlank),
+				tklst
+			})
 		}
 
 		/** Corresponds to the numericInputs callback in dom/ColorScale.ts

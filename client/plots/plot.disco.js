@@ -7,7 +7,7 @@ this function is not made as a vocab api method as it has a lot of dom and inter
 
 termdbConfig = {}
 	.queries{}
-		.singleSampleMutation{ sample_id_key, discoPlot }
+		.singleSampleMutation{ sample_id_key, discoPlot, sampleTrack }
 
 dslabel=str
 	as on vocab.dslabel
@@ -92,6 +92,9 @@ export async function renderDisco(termdbConfig, dslabel, sample, _data, holder, 
 	if (data.alternativeDataByDt) {
 		disco_arg.alternativeDataByDt = data.alternativeDataByDt
 	}
+
+	// the mutation track of the dataset can be of this sample, e.g. at a breakend of a clicked sv/fusion
+	if (termdbConfig.queries.singleSampleMutation.sampleTrack) disco_arg.sampleTrack = true
 
 	if (termdbConfig.queries.singleSampleMutation.discoPlot?.skipChrM) {
 		// quick fix: exclude chrM from list of chromosomes

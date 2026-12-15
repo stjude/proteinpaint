@@ -1,7 +1,8 @@
 import test from 'tape'
+import { select } from 'd3-selection'
 import Reference from '#plots/disco/chromosome/Reference.ts'
 import FusionMapper from '#plots/disco/fusion/FusionMapper.ts'
-import { getOverlappingFusions } from '#plots/disco/fusion/FusionRenderer.ts'
+import FusionRenderer, { getOverlappingFusions } from '#plots/disco/fusion/FusionRenderer.ts'
 import DataMapper from '#plots/disco/data/DataMapper.ts'
 import discoDefaults from '#plots/disco/defaults.ts'
 import { dtfusionrna, dtsv } from '#shared/common.js'
@@ -92,5 +93,48 @@ test('getOverlappingFusions() should group ribbons drawn on top of each other', 
 		'Should include ribbons overlapping in either orientation and exclude distant ones'
 	)
 	t.deepEqual(getOverlappingFusions(fusions, fusions[3]), [fusions[3]], 'A distant ribbon should only match itself')
+	t.end()
+})
+
+test('FusionRenderer.showBreakendOptions() should offer each breakend of an event', t => {
+	const rawData = [
+		{ dt: dtfusionrna, chrA: 'chr1', posA: 10, geneA: 'gene1', chrB: 'chr2', posB: 50, geneB: 'gene2' },
+		{ dt: dtsv, chrA: 'chr1', posA: 90, chrB: 'chr2', posB: 20 }
+	]
+	const dataHolder = new DataMapper(settings, reference, sampleName, []).map(rawData)
+	const fusions = fusionMapper.map(dataHolder.fusionData)
+	const genome: any = { name: 'test' }
+	const holder = select(document.body).append('div')
+	const getOptions = (div: any) => div.selectAll('[data-testid="sjpp-disco-breakend-option"]').nodes()
+
+	const clicked: any[] = []
+	let closed = 0
+	const renderer = new FusionRenderer(genome, {
+		breakendClickListener: (chr, position) => clicked.push([chr, position])
+	})
+	const div1 = holder.append('div')
+	renderer.showBreakendOptions(div1, fusions[0], () => closed++)
+	t.deepEqual(
+		getOptions(div1).map((o: any) => o.textContent),
+		['gene1 chr1:10', 'gene2 chr2:50'],
+		'Should show one option per breakend, with its gene and position'
+	)
+	getOptions(div1)[1].click()
+	t.deepEqual(clicked, [['chr2', 50]], 'Should call the listener with the clicked breakend')
+	t.equal(closed, 1, 'Should close the menu on click')
+
+	const div2 = holder.append('div')
+	renderer.showBreakendOptions(div2, fusions[1], () => closed++)
+	t.deepEqual(
+		getOptions(div2).map((o: any) => o.textContent),
+		['chr1:90', 'chr2:20'],
+		'Should show only the position of a breakend without a gene'
+	)
+
+	const div3 = holder.append('div')
+	new FusionRenderer(genome).showBreakendOptions(div3, fusions[0], () => closed++)
+	t.equal(div3.selectAll('*').size(), 0, 'Should show nothing without a listener')
+
+	if ((t as any)._ok) holder.remove()
 	t.end()
 })

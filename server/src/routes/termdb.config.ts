@@ -373,6 +373,9 @@ export function addNonDictionaryQueries(c, ds: Mds3, genome): void {
 		}
 		// the route ranks the driver events of a sample, see driverRank/; e.g. sample view then shows a driver table
 		if (getDriverKb(ds, genome)) q2.singleSampleMutation.driverRank = true
+		/* the mutation track of the dataset can be of one sample, named by the value of sample_id_key (tk.sampleName of
+		client/mds3, see getSampleNameFilter() of mds3.load.js); e.g. the disco plot then offers it at a breakend of a sv/fusion */
+		if (typeof ds.cohort?.termdb?.q?.sampleName2id == 'function') q2.singleSampleMutation.sampleTrack = true
 		// supported cnv file types (e.g. GDC masked vs allele-specific). GRIN2 renders these as radios.
 		if (Array.isArray(q.singleSampleMutation.cnvTypes) && q.singleSampleMutation.cnvTypes.length) {
 			q2.singleSampleMutation.cnvTypes = q.singleSampleMutation.cnvTypes.map(t => ({

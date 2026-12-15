@@ -255,7 +255,12 @@ export default class Disco extends PlotBase implements RxComponent {
 				this.app.opts.state.args.genome,
 				{
 					dslabel: this.app.opts.state.vocab.dslabel,
-					eventImages: this.app.opts.state.args.eventImages
+					eventImages: this.app.opts.state.args.eventImages,
+					// only where the mutation track of the dataset can be of the sample of the plot
+					breakendClickListener:
+						this.app.opts.state.args.sampleTrack && this.app.opts.state.args.sampleName
+							? this.discoInteractions.breakendClickListener
+							: undefined
 				}
 			)
 
