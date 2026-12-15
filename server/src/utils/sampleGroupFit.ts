@@ -36,7 +36,7 @@ export function getMarkersPerGroup(groups: GroupStats[], rows: number[], perGrou
 		rows
 			.map((i, r) => {
 				const m = Math.sqrt(Math.max(1 / g.n[i] - 1 / N[r], 1e-12))
-				return { i, d: Math.abs((g.mean[i]! - M[r]) / (m * (s[r] + s0))) }
+				return { i, d: Math.abs((g.mean[i]! - M[r]) / (m * Math.max(s[r] + s0, 1e-12))) }
 			})
 			.filter(x => Number.isFinite(x.d))
 			.sort((a, b) => b.d - a.d)
