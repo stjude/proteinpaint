@@ -1,1 +1,2 @@
-
+Features:
+- search for a gene in the gene expression tile of sample view, to show its rank among all genes

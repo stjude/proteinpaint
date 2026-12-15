@@ -20,6 +20,9 @@ export type TermdbSampleOutliersRequest = {
 	referenceFilter?: any
 	/** most rows returned in each direction (highest and lowest z-scores); default: all */
 	limit?: number
+	/** with kind 'geneExpression': names of genes to return in .queried with their rank, whether or not they are
+	among the rows of .high and .low */
+	genes?: string[]
 }
 
 /** a reference group the sample can be compared with */
@@ -52,6 +55,20 @@ export type SampleOutlierRow = {
 	box?: SampleOutlierBox
 }
 
+/** a gene the request asked for by name: its row, and its rank among the rows with a z-score */
+export type SampleOutlierQueriedRow = {
+	/** the name as in the request */
+	query: string
+	/** the gene's row, its .name as in the data; absent for a gene that is not in the data, or that has no value in
+	the sample or the reference group */
+	row?: SampleOutlierRow
+	/** 1 + the number of the .total rows of a higher z-score: 1 for the highest, and rows of the same z-score share
+	a rank; absent for a gene that is not ranked */
+	rank?: number
+	/** why the gene is not ranked, e.g. its value is low in the sample and the group; absent when it has a rank */
+	unranked?: string
+}
+
 /** boxplot values of a row over the reference group, as boxplot_getvalue() of shared/utils computes them: the
 quartiles, the whiskers at the farthest values within 1.5 IQR of the box, and the least and greatest values */
 export type SampleOutlierBox = {
@@ -75,6 +92,8 @@ type ValidResponse = {
 	low: SampleOutlierRow[]
 	/** number of rows with a z-score */
 	total: number
+	/** the genes of the request's .genes, in its order; absent without it */
+	queried?: SampleOutlierQueriedRow[]
 	/** unit of the values, e.g. FPKM */
 	unit?: string
 }

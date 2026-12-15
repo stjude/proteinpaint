@@ -1,7 +1,7 @@
 import type { SampleOutlierRow, SampleOutliersKind, TermdbSampleOutliersResponse } from '#types'
 import type { Sample, SampleTool, ToolContext } from './sampleView.tiles.ts'
 import { filterInit } from '#filter'
-import { axisstyle } from '#dom'
+import { addGeneSearchbox, axisstyle, Menu } from '#dom'
 import { axisBottom } from 'd3-axis'
 import { scaleLinear } from 'd3-scale'
 
@@ -17,7 +17,9 @@ import { scaleLinear } from 'd3-scale'
  * of reference group. Each row shows the sample's value on the group's
  * box, or a bar of the z-score without a box: gene set scores all on one
  * axis, as they are in a narrow range, and genes each on its own log axis,
- * as their values range widely.
+ * as their values range widely. The expanded gene expression tile also has
+ * a search for a gene by name, to show its row and its rank among all the
+ * genes, as only the highest and lowest are listed.
  *********************************************************************/
 
 type Outliers = Exclude<TermdbSampleOutliersResponse, { error: any }>
@@ -32,6 +34,8 @@ const EXPRESSION_LIMIT = 100
 /** most custom group responses kept per tile, the least recently used dropped, as on the server: unlike the
  * configured groups, users can make any number of them */
 const MAX_CUSTOM_GROUPS = 20
+/** most genes searched for that are kept, the earliest dropped; the server takes up to 50 in a request */
+const MAX_QUERIED_GENES = 20
 /** rows per direction on the face */
 const FACE_ROWS = 5
 const HIGH_COLOR = '#c2410c'
@@ -63,23 +67,32 @@ export function getOutlierTool(kind: SampleOutliersKind, title: string): SampleT
 /** the filter of the custom reference group, by app: one group for both tiles and all samples, used by a tile
  * only when its "Custom group" is chosen */
 const customFilters = new WeakMap<object, any>()
-/** destroys the filter UI of a drawing's expanded tile, with its body-mounted menus */
+/** destroys the filter UI and the gene search of a drawing's expanded tile, with their body-mounted menus */
 const filterDestroyers = new WeakMap<object, () => void>()
+/** the genes searched for in the gene expression tile, by app, the latest first: kept for all samples, so that
+ * a gene looked up in one sample is shown in the next */
+const queriedGenes = new WeakMap<object, string[]>()
+/** a reference group of a request: its id, and the filter of a custom group */
+type ReferenceChoice = { id: string; filter?: any }
 
-/** null when the sample has no data */
+/** null when the sample has no data; with genes, they are in .queried of the response, the only part then used */
 async function fetchOutliers(
 	ctx: ToolContext,
 	sample: Sample,
 	kind: SampleOutliersKind,
 	reference?: string,
-	referenceFilter?: any
+	referenceFilter?: any,
+	genes?: string[]
 ) {
 	const vocabApi = ctx.app.vocabApi
 	const headers = await vocabApi.mayGetAuthHeaders('termdb')
 	const body: any = { genome: ctx.vocab.genome, dslabel: ctx.vocab.dslabel, sample: sample.sampleName, kind }
 	if (reference) body.reference = reference
 	if (referenceFilter) body.referenceFilter = referenceFilter
-	if (kind == 'geneExpression') body.limit = EXPRESSION_LIMIT
+	if (genes) {
+		body.genes = genes
+		body.limit = 1
+	} else if (kind == 'geneExpression') body.limit = EXPRESSION_LIMIT
 	const r = await vocabApi.dofetch3('termdb/sampleOutliers', { headers, body }, vocabApi.opts.fetchOpts)
 	if (r?.status == 404) return null
 	if (r?.error) throw r.error
@@ -161,6 +174,8 @@ function renderExpanded(holder: any, data: OutlierData, sample: Sample, ctx: Too
 		.attr('data-testid', 'sjpp-sampleview-outliers-references')
 		.style('margin', '6px 0 10px')
 		.style('font-size', '.9em')
+	// genes only: every gene set of a collection is among the rows
+	const geneQuery = kind == 'geneExpression' ? renderGeneQuery(holder, sample, ctx) : undefined
 	const body = holder.append('div')
 	let current = data.first.reference.id
 	// the latest show() call: an earlier one still loading does not draw
@@ -218,14 +233,15 @@ function renderExpanded(holder: any, data: OutlierData, sample: Sample, ctx: Too
 		}
 	})
 	filter.main(customFilters.get(ctx.app) || { type: 'tvslst', in: true, join: '', lst: [] })
-	// one filter UI per drawing: reopening the tile replaces the one of the previous opening, and discarding the
-	// drawing (e.g. closing sample view) destroys it
+	// one filter UI and gene search per drawing: reopening the tile replaces those of the previous opening, and
+	// discarding the drawing (e.g. closing sample view) destroys them
 	filterDestroyers.get(data)?.()
 	let destroyed = false
 	const destroy = () => {
 		if (destroyed) return
 		destroyed = true
 		filter.destroy()
+		geneQuery?.destroy()
 	}
 	filterDestroyers.set(data, destroy)
 	ctx.onDestroy(destroy)
@@ -233,6 +249,9 @@ function renderExpanded(holder: any, data: OutlierData, sample: Sample, ctx: Too
 	const show = async (id: string) => {
 		const call = ++shown
 		body.selectAll('*').remove()
+		// the genes searched for are shown after the rows: by then the server has kept the group's statistics, so
+		// their request does not compute them a second time
+		geneQuery?.setReference()
 		const filter = id == 'custom' ? customFilters.get(ctx.app) : undefined
 		if (id == 'custom' && !filter) {
 			body.append('div').style('color', '#6b7280').text('Add a filter to define the group of samples to compare with.')
@@ -263,8 +282,115 @@ function renderExpanded(holder: any, data: OutlierData, sample: Sample, ctx: Too
 		if (call != shown || !r) return
 		wait.remove()
 		renderRows(body, r, kind)
+		geneQuery?.setReference({ id, filter })
 	}
 	return show(current)
+}
+
+/** the search for a gene by name and, under it, the genes searched for, each with its rank against the reference
+ * group of the tile, which the tile sets with setReference(): without one, e.g. while the rows of a group load,
+ * no gene is shown */
+function renderGeneQuery(holder: any, sample: Sample, ctx: ToolContext) {
+	const wrap = holder
+		.append('div')
+		.attr('data-testid', 'sjpp-sampleview-outliers-query')
+		.style('margin', '0 0 12px')
+		.style('font-size', '.9em')
+	const row = wrap.append('div')
+	row.append('span').style('margin-right', '8px').text('Rank of a gene:')
+	const tip = new Menu({ padding: '0px' })
+	const search = addGeneSearchbox({
+		row,
+		tip,
+		genome: ctx.genome,
+		searchOnly: 'gene',
+		// the tile opens without taking the focus
+		focusOff: true,
+		callback: () => {
+			const gene = search.geneSymbol
+			if (!gene) return
+			const others = (queriedGenes.get(ctx.app) || []).filter(g => g != gene)
+			queriedGenes.set(ctx.app, [gene, ...others].slice(0, MAX_QUERIED_GENES))
+			load()
+		}
+	})
+	const rows = wrap.append('div')
+	let reference: ReferenceChoice | undefined
+	// the latest load() call: an earlier one still loading does not draw
+	let loaded = 0
+
+	const load = async () => {
+		const call = ++loaded
+		rows.selectAll('*').remove()
+		const genes = queriedGenes.get(ctx.app)
+		if (!reference || !genes?.length) return
+		const wait = rows.append('div').style('margin-top', '6px').style('color', '#6b7280').text('Loading…')
+		try {
+			const r = await fetchOutliers(ctx, sample, 'geneExpression', reference.id, reference.filter, genes)
+			if (call != loaded) return
+			wait.remove()
+			if (r) renderQueriedRows(rows, r, remove)
+		} catch (e: any) {
+			if (call == loaded) wait.text('Error: ' + (e.message || e))
+		}
+	}
+	const remove = (gene: string) => {
+		queriedGenes.set(
+			ctx.app,
+			(queriedGenes.get(ctx.app) || []).filter(g => g != gene)
+		)
+		load()
+	}
+	return {
+		setReference: (r?: ReferenceChoice) => {
+			reference = r
+			return load()
+		},
+		destroy: () => tip.destroy()
+	}
+}
+
+/** the genes searched for, as r.queried has them: each on its row of value, z-score and box, with its rank among
+ * the genes with a z-score or why it has none, and a button that calls onRemove() with the name searched for */
+export function renderQueriedRows(holder: any, r: Outliers, onRemove: (gene: string) => void) {
+	const unit = r.unit || 'Value'
+	const table = holder
+		.append('table')
+		.attr('data-testid', 'sjpp-sampleview-outliers-queried')
+		.style('border-collapse', 'collapse')
+		.style('margin-top', '6px')
+		.style('font-size', '.95em')
+	const head = table.append('tr').style('color', '#6b7280')
+	for (const h of ['Gene', unit, 'z-score', 'Rank by z-score, highest first', `${unit} vs group`, ''])
+		head.append('th').style('text-align', 'left').style('padding', '2px 8px 2px 0').text(h)
+	for (const q of r.queried || []) {
+		const tr = table.append('tr')
+		const cell = () => tr.append('td').style('padding', '1px 8px 1px 0')
+		cell().text(q.row?.name || q.query)
+		const unranked = `Not ranked: ${q.unranked}`
+		if (q.row) {
+			cell().style('text-align', 'right').text(q.row.value.toFixed(2))
+			cell().style('text-align', 'right').text(q.row.z.toFixed(2))
+			if (q.rank) cell().text(`${q.rank.toLocaleString()} of ${r.total.toLocaleString()}`)
+			else cell().style('color', AXIS_COLOR).text(unranked)
+			const box = cell()
+			if (q.row.box) renderBox(box, q.row, r, 'geneExpression', 180, 14)
+			else box.style('color', AXIS_COLOR).text('Distribution unavailable')
+		} else {
+			cell().attr('colspan', 4).style('color', AXIS_COLOR).text(unranked)
+		}
+		tr.append('td')
+			.append('button')
+			.attr('aria-label', `Remove ${q.query}`)
+			.attr('title', 'Remove')
+			.style('border', 'none')
+			.style('background', 'none')
+			.style('padding', '0 4px')
+			.style('cursor', 'pointer')
+			.style('color', AXIS_COLOR)
+			.text('×')
+			.on('click', () => onRemove(q.query))
+	}
 }
 
 /** the rows ranked by z-score: a gene set collection as one list, genes as their highest and lowest; each row on

@@ -11,6 +11,7 @@ import type {
 	RouteApi,
 	RoutePayload,
 	SampleOutlierBox,
+	SampleOutlierQueriedRow,
 	SampleOutlierRow,
 	SampleOutliersKind,
 	SampleOutliersReference,
@@ -37,6 +38,9 @@ import type {
  The count, mean, sd and box of each row over a group cost one pass over the file (python/src/sampleOutliers.py);
  they are kept in memory per dataset, data kind and group, so a later sample of the same group only reads its
  own column.
+
+ A request may name genes (.genes) to get in .queried, each with its row and its rank among the rows with a z-score,
+ for a gene that is not among the highest and lowest returned.
 */
 
 export const payload: RoutePayload = {
@@ -77,6 +81,8 @@ const MIN_EXPRESSION_SD = 0.25
 /** most custom groups kept per ds and kind, the least recently used dropped: unlike the configured groups,
  * users can make any number of them */
 const MAX_CUSTOM_GROUPS = 20
+/** most genes of .genes of a request */
+const MAX_QUERIED_GENES = 50
 
 export function validRequest(input): TermdbSampleOutliersRequest {
 	const vt = typeof input.sample
@@ -107,8 +113,29 @@ export function validRequest(input): TermdbSampleOutliersRequest {
 		kind: input.kind,
 		reference: input.reference,
 		referenceFilter: input.reference == 'custom' ? f : undefined,
-		limit
+		limit,
+		genes: validGenes(input)
 	}
+}
+
+/** the gene names of a request, trimmed and without repeats; undefined without .genes */
+function validGenes(input): string[] | undefined {
+	if (input.genes == null) return
+	if (input.kind != 'geneExpression') throw 'genes requires kind=geneExpression'
+	// a GET request carries the names as a JSON string
+	let genes = input.genes
+	if (typeof genes == 'string') {
+		try {
+			genes = JSON.parse(genes)
+		} catch {
+			throw 'genes is not valid JSON'
+		}
+	}
+	if (!Array.isArray(genes) || !genes.length || genes.some(g => typeof g != 'string' || !g.trim()))
+		throw 'genes must be an array of gene names'
+	const names = [...new Set(genes.map(g => g.trim()))]
+	if (names.length > MAX_QUERIED_GENES) throw `genes must have at most ${MAX_QUERIED_GENES} names`
+	return names
 }
 
 function init({ genomes }) {
@@ -259,7 +286,8 @@ async function getSampleOutliers(q: any, ds: any, genome: any): Promise<TermdbSa
 			.reverse()
 			.slice(0, limit),
 		total: rows.length,
-		unit: q.kind == 'geneExpression' ? dq.unit : undefined
+		unit: q.kind == 'geneExpression' ? dq.unit : undefined,
+		queried: q.genes ? getQueriedRows(q.genes, data, s, q.kind, so, isMember, rows, dq.unit) : undefined
 	}
 }
 
@@ -328,36 +356,82 @@ export function getRows(
 	so: any,
 	isMember: boolean
 ): SampleOutlierRow[] {
-	const minExp = so.geneExpression?.minValue ?? MIN_EXPRESSION
 	const rows: SampleOutlierRow[] = []
-	for (const [i, name] of data.items.entries()) {
-		const x = data.value[i]
-		const mean = s.mean[i]
-		const sd = s.sd[i]
-		if (x == null || mean == null || sd == null) continue
-		// with the sample in the group, leave it out: the count, mean and variance of the other samples
-		const n = isMember ? s.n[i] - 1 : s.n[i]
-		if (n < 2) continue
-		const m = isMember ? (s.n[i] * mean - x) / n : mean
-		const v = isMember ? (s.n[i] * (sd * sd + mean * mean) - x * x) / n - m * m : sd * sd
-		let sd1 = Math.sqrt(Math.max(v, 0))
-		let value = x
-		if (kind == 'geneExpression') {
-			// back from log2(value+1); a gene of low value in the sample and the group is not ranked
-			value = 2 ** x - 1
-			if (Math.max(value, 2 ** m - 1) < minExp) continue
-			sd1 = Math.max(sd1, MIN_EXPRESSION_SD)
-		} else if (sd1 < MIN_SD) continue
-		const row: SampleOutlierRow = {
-			name,
-			value: Math.round(value * 1000) / 1000,
-			z: Math.round(((x - m) / sd1) * 100) / 100
-		}
-		const box = s.box && getBox(s.box, i, kind)
-		if (box) row.box = box
-		rows.push(row)
+	for (const i of data.items.keys()) {
+		const { row, unranked } = getRow(i, data, s, kind, so, isMember)
+		if (row && !unranked) rows.push(row)
 	}
 	return rows
+}
+
+/** row i of the data: its row when it has a value in the sample and the group, and why it is not ranked when it
+ * is not */
+function getRow(
+	i: number,
+	data: FileData,
+	s: Stats,
+	kind: SampleOutliersKind,
+	so: any,
+	isMember: boolean,
+	unit?: string
+): { row?: SampleOutlierRow; unranked?: string } {
+	const x = data.value[i]
+	if (x == null) return { unranked: 'no value in the sample' }
+	const mean = s.mean[i]
+	const sd = s.sd[i]
+	// with the sample in the group, leave it out: the count, mean and variance of the other samples
+	const n = isMember ? s.n[i] - 1 : s.n[i]
+	if (mean == null || sd == null || n < 2) return { unranked: 'too few samples of the group have a value' }
+	const m = isMember ? (s.n[i] * mean - x) / n : mean
+	const v = isMember ? (s.n[i] * (sd * sd + mean * mean) - x * x) / n - m * m : sd * sd
+	let sd1 = Math.sqrt(Math.max(v, 0))
+	let value = x
+	let unranked: string | undefined
+	if (kind == 'geneExpression') {
+		// back from log2(value+1); a gene of low value in the sample and the group is not ranked
+		value = 2 ** x - 1
+		const minExp = so.geneExpression?.minValue ?? MIN_EXPRESSION
+		if (Math.max(value, 2 ** m - 1) < minExp)
+			unranked = `below ${minExp}${unit ? ' ' + unit : ''} in the sample and the group`
+		sd1 = Math.max(sd1, MIN_EXPRESSION_SD)
+	} else if (sd1 < MIN_SD) return { unranked: 'no variation in the group' }
+	const row: SampleOutlierRow = {
+		name: data.items[i],
+		value: Math.round(value * 1000) / 1000,
+		z: Math.round(((x - m) / sd1) * 100) / 100
+	}
+	const box = s.box && getBox(s.box, i, kind)
+	if (box) row.box = box
+	return { row, unranked }
+}
+
+/** the genes asked for by name, each with its row and its rank among the ranked rows; a name matches a gene of
+ * the data by its exact case, else without regard to case */
+export function getQueriedRows(
+	genes: string[],
+	data: FileData,
+	s: Stats,
+	kind: SampleOutliersKind,
+	so: any,
+	isMember: boolean,
+	/** the ranked rows, as getRows() gives them */
+	ranked: SampleOutlierRow[],
+	unit?: string
+): SampleOutlierQueriedRow[] {
+	const byName = new Map<string, number>()
+	const byLowerName = new Map<string, number>()
+	for (const [i, name] of data.items.entries()) {
+		if (!byName.has(name)) byName.set(name, i)
+		const lower = name.toLowerCase()
+		if (!byLowerName.has(lower)) byLowerName.set(lower, i)
+	}
+	return genes.map(query => {
+		const i = byName.get(query) ?? byLowerName.get(query.toLowerCase())
+		if (i == undefined) return { query, unranked: 'not in the data' }
+		const { row, unranked } = getRow(i, data, s, kind, so, isMember, unit)
+		if (!row || unranked) return { query, row, unranked }
+		return { query, row, rank: 1 + ranked.filter(r => r.z > row.z).length }
+	})
 }
 
 /** the boxplot values of row i, when it has them, on the scale of the row's value: expression back from
