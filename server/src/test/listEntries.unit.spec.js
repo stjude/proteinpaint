@@ -137,6 +137,31 @@ tape('serverconfig.whiteListPaths: must be an array', async test => {
 	test.end()
 })
 
+tape('serverconfig.whiteListPaths: a list that is not set is reported', test => {
+	const warn = console.warn
+	function warned(config) {
+		const lines = []
+		console.warn = line => lines.push(String(line))
+		try {
+			checkWhiteListPaths(config)
+		} finally {
+			console.warn = warn
+		}
+		return lines.filter(line => line.includes('whiteListPaths is not set'))
+	}
+	const config = {}
+	const lines = warned(config)
+	test.equal(lines.length, 1, 'should report a list that is not set')
+	test.match(lines[0] || '', /relative to tpmasterdir/, 'should say how to allow a file path')
+	test.match(lines[0] || '', /session file/, 'should give an example of a request that is not allowed')
+	test.match(lines[0] || '', /\n\s*\(A\) an array [^\n]*\n\s*\(B\) \[[^\n]*\n\s*\(C\) \[\]/, 'should list the options')
+	test.true(lines[0]?.includes(`(B) ["${allPathsEntry}"]`), 'should name the entry for all paths')
+	test.deepEqual(config.whiteListPaths, [], 'should set an empty list')
+	test.deepEqual(warned({ whiteListPaths: [] }), [], 'should not report an empty list')
+	test.deepEqual(warned({ whiteListPaths: ['a/b'] }), [], 'should not report a list with an entry')
+	test.end()
+})
+
 tape('serverconfig.whiteListPaths: the entry for all paths', async test => {
 	const message = `serverconfig.whiteListPaths: "${allPathsEntry}" must be the only entry`
 	for (const [i, whiteListPaths] of [

@@ -9,7 +9,7 @@ This module imports no other server module.
 	serverconfig: as loaded by serverconfig.js
 
 	To be called when the server starts, before a genome or dataset is loaded and before a request is handled,
-	see launch() in app.ts. Sets a missing serverconfig.whiteListPaths[] to an empty array, throws for a value or
+	see launch() in app.ts. Sets a missing serverconfig.whiteListPaths[] to an empty array and reports it, throws for a value or
 	an entry that is not usable, and reports a negated entry that does not name a folder. In debugmode with the
 	test genome, it also adds the folder of the test track files to serverconfig.whiteListPaths[].
 
@@ -19,8 +19,22 @@ This module imports no other server module.
 	A list with allPathsEntry as its only entry is reported and is left as it is, and sets listsAllPaths.
 */
 export function checkWhiteListPaths(serverconfig) {
-	if (!('whiteListPaths' in serverconfig)) serverconfig.whiteListPaths = []
-	else if (!Array.isArray(serverconfig.whiteListPaths)) throw 'serverconfig.whiteListPaths must be an array'
+	if (!('whiteListPaths' in serverconfig)) {
+		serverconfig.whiteListPaths = []
+		console.warn(
+			[
+				`!!! serverconfig.whiteListPaths is not set: a request can name a file path under tpmasterdir only when a genome or dataset declares that path.`,
+				`Other requests get "illegal file path", such as for:`,
+				`- a prebuilt session file, or an mdsjson or track JSON file, that is loaded by its path`,
+				`- a custom track of a file, such as a bigwig, bam or bedj file`,
+				`- the files of a legacy study view`,
+				`To allow such files, set serverconfig.whiteListPaths to one of:`,
+				`(A) an array of file or folder paths that are relative to tpmasterdir, such as ["myLab/sessions/", "myLab/tracks/a.bw"]`,
+				`(B) ["${allPathsEntry}"], to not check a file path with the path list`,
+				`(C) [], to keep this as it is, without this message`
+			].join('\n    ')
+		)
+	} else if (!Array.isArray(serverconfig.whiteListPaths)) throw 'serverconfig.whiteListPaths must be an array'
 	listsAllPaths = false
 	if (serverconfig.whiteListPaths.includes(allPathsEntry)) {
 		if (serverconfig.whiteListPaths.length != 1)
