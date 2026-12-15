@@ -1,1 +1,2 @@
-
+Fixes:
+- methylation starburst: the log2 fold change axis is labeled on both panels, so a picture of the gene body panel alone keeps its label

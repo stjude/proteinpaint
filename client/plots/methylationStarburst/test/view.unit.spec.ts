@@ -7,7 +7,7 @@ import { drawStarburst, spearman, quadrants, type StarburstData } from '../view'
 Tests:
 	- spearman: monotone, reversed, ties
 	- quadrants: counts past both cutoffs, the same-direction odds ratio, the empty-cell correction
-	- draws a promoter and a body panel with stats, corner counts and the dots image
+	- draws a promoter and a body panel with stats, corner counts, the dots image and the fold-change axis label
 	- highlighted genes are named where they have a value
 	- a click passes the nearest gene
 	- the axes cover every point, however extreme
@@ -67,6 +67,16 @@ tape('draws two panels', test => {
 			`should draw the ${region} dots as an image`
 		)
 		test.equal(g.selectAll('.sjpp-methylationStarburst-count').size(), 4, `should label the 4 ${region} quadrants`)
+		const ylabels = g
+			.selectAll('text')
+			.nodes()
+			.map((n: any) => n.textContent)
+			.filter((t: string) => t.startsWith('log2'))
+		test.deepEqual(
+			ylabels,
+			['log2(fold-change, case / ref)'],
+			`should label the fold-change axis of the ${region} panel`
+		)
 	}
 	const stats = holder
 		.selectAll('[data-testid=sjpp-methylationStarburst-stats]')

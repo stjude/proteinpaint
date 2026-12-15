@@ -269,16 +269,14 @@ export function drawStarburst(
 			.attr('y', H + AXIS_OFFSET + 50)
 			.attr('text-anchor', 'middle')
 			.text(`Δβ (${groups[1]} − ${groups[0]})`)
-		if (k == 0) {
-			// log₂ with a subscript, as the volcano's fold-change label
-			const yl = g
-				.append('text')
-				.attr('transform', `translate(${-AXIS_OFFSET - 47},${H / 2}) rotate(-90)`)
-				.attr('text-anchor', 'middle')
-			yl.append('tspan').text('log')
-			yl.append('tspan').attr('baseline-shift', 'sub').attr('font-size', '0.7em').text('2')
-			yl.append('tspan').text(`(fold-change, ${groups[1]} / ${groups[0]})`)
-		}
+		// log₂ with a subscript, as the volcano's fold-change label
+		const yl = g
+			.append('text')
+			.attr('transform', `translate(${-AXIS_OFFSET - 47},${H / 2}) rotate(-90)`)
+			.attr('text-anchor', 'middle')
+		yl.append('tspan').text('log')
+		yl.append('tspan').attr('baseline-shift', 'sub').attr('font-size', '0.7em').text('2')
+		yl.append('tspan').text(`(fold-change, ${groups[1]} / ${groups[0]})`)
 
 		const hoverLayer = g.append('g').style('pointer-events', 'none')
 		const cover = g
