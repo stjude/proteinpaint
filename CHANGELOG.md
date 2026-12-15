@@ -10,6 +10,7 @@ Features:
 - search for a gene in the gene expression tile of sample view, to show its rank among all genes
 - scatter plot of two numeric terms: option to show the Pearson (R²) or Spearman correlation and its p-value below each chart
 - scatter plot: linear regression option, for the straight line that the Pearson R² is of
+- a gene searched for in the gene expression tile of sample view has an axis of its values over its box
 
 Fixes:
 - a vcf variant annotated as transcript_ablation is a snvindel
