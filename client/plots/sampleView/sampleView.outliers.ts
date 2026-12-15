@@ -5,7 +5,7 @@ import { addGeneSearchbox, axisstyle, Menu } from '#dom'
 import { ticks as linearTicks } from 'd3-array'
 import { axisBottom, axisTop } from 'd3-axis'
 import { format } from 'd3-format'
-import { scaleLinear, scaleSymlog } from 'd3-scale'
+import { scaleLinear } from 'd3-scale'
 
 /*********************************************************************
  * sampleView outlier tiles
@@ -612,21 +612,28 @@ function renderOwnAxis(holder: any, row: SampleOutlierRow, width: number, fontSi
 		.style('display', 'block')
 		// the end labels may reach past the axis
 		.style('overflow', 'visible')
-	// log(value+1), as the scale of the box: both ends are at the middle for a gene of one value
-	const scale = scaleSymlog()
-		.domain([lo, hi])
+	const ticks = getOwnAxisTicks(lo, hi, x, OWN_AXIS_TICK_GAP)
+	// the axis is in the positions of the box, so that a tick is where the box has its value, also for a value
+	// below 0; both ends are at the middle for a gene of one value
+	const scale = scaleLinear()
+		.domain([x(lo), x(hi)])
 		.range([x(lo), x(hi)])
 	const axis = svg
 		.append('g')
 		.attr('transform', `translate(0,${fontSize + 5})`)
 		.call(
 			axisTop(scale)
-				.tickValues(getOwnAxisTicks(lo, hi, x, OWN_AXIS_TICK_GAP))
-				// e.g. 20k: a long number would run into the next
-				.tickFormat(v => (Number(v) >= 10000 ? format('~s')(v) : String(v)))
+				.tickValues(ticks.map(x))
+				.tickFormat((_, i) => getOwnAxisLabel(ticks[i]))
 				.tickSize(3)
 		)
 	axisstyle({ axis, color: AXIS_COLOR, fontsize: fontSize, showline: true })
+}
+
+/** the label of a tick of the axis of a gene's own box: a round value of 10000 or more is shortened, e.g. 20k, as
+ * a long number would run into the next; any other value is in full, as shortened it could read as another's */
+export function getOwnAxisLabel(v: number): string {
+	return v >= 10000 && v % 1000 == 0 ? format('~s')(v) : String(v)
 }
 
 /** the tick values of the axis of a gene's own box, from lo to hi at the positions of x(): 0 and the round values
@@ -640,13 +647,16 @@ export function getOwnAxisTicks(lo: number, hi: number, x: (v: number) => number
 		if (v >= lo && v <= hi && ticks.every(t => Math.abs(x(t) - x(v)) >= minGap)) ticks.push(v)
 	}
 	add(0)
-	const maxPower = Math.floor(Math.log10(hi))
-	for (const multiple of [1, 5, 2]) {
-		// down to 0.01, or to two powers under a greatest value below 1
-		for (let power = maxPower; power >= Math.min(maxPower, 0) - 2; power--)
-			add(Number((multiple * 10 ** power).toPrecision(12)))
+	// a range up to 0 or below, of a file with values below 0, has no round value above 0, nor a power of 10
+	if (hi > 0) {
+		const maxPower = Math.floor(Math.log10(hi))
+		for (const multiple of [1, 5, 2]) {
+			// down to 0.01, or to two powers under a greatest value below 1
+			for (let power = maxPower; power >= Math.min(maxPower, 0) - 2; power--)
+				add(Number((multiple * 10 ** power).toPrecision(12)))
+		}
 	}
-	// a range without two round values, e.g. 11 to 14
+	// a range without two round values, e.g. 11 to 14, or -0.5 to 0
 	if (ticks.length < 2) for (const v of linearTicks(lo, hi, 3)) add(v)
 	return ticks.sort((a, b) => a - b)
 }
