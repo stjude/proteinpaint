@@ -9,6 +9,7 @@ Features:
 
 Fixes:
 - GSEA: a click on a row of the gene set table selects that gene set after the table is sorted by a column
+- methylation starburst: the log2 fold change axis is labeled on both panels, so a picture of the gene body panel alone keeps its label
 
 
 ## 2.235.0
