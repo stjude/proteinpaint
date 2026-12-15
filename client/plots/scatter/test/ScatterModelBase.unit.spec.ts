@@ -407,3 +407,16 @@ tape('processData gives no regression curve for None', async function (test) {
 	test.equal(chart.regressionCurve, undefined, 'Should not set a curve.')
 	test.end()
 })
+
+tape('processData gives no regression curve for a chart without samples', async function (test) {
+	test.timeoutAfter(100)
+	for (const regression of ['Linear', 'Polynomial', 'Lowess']) {
+		const model = getModel({ settings: { regression } })
+		// such a chart gets no axes
+		const chart: any = getMockChart({ data: { samples: [] }, cohortSamples: [], ranges })
+		model.charts = [chart]
+		await model.processData()
+		test.equal(chart.regressionCurve, undefined, `Should not set a ${regression} curve.`)
+	}
+	test.end()
+})
