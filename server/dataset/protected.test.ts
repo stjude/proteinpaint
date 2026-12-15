@@ -16,6 +16,7 @@ export default function (): Mds3 {
 	// same data, see genome/copyTestDatasetFiles.js, except for the folders of files that are requested by
 	// path, which are its own files.
 	const ds = termdbTestInit('ProtectedTest')
+	ds.dataDirs = ['files/hg38/ProtectedTest']
 	if (!ds.cohort) ds.cohort = { termdb: {} }
 	ds.cohort.termdb.checkAccessToSampleData = {
 		need: 'count',

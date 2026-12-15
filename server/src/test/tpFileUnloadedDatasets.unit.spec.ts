@@ -9,10 +9,12 @@ Tests:
 	getUnloadedDatasets() lists the datasets of serverconfig that are not loaded
 	getUnloadedDatasetOfPath() finds a path in a data folder of a dataset that is not loaded
 	reportDsDataDirs() reports the datasets that are not loaded, and dataDirs that do not fit
+	a loaded dataset whose keys were not all read is taken as not loaded, unless it has dataDirs
 */
 
-const loaded = (label: string, dir: string) => {
+const loaded = (label: string, dir: string, dataDirs?: string[]) => {
 	const ds: any = { isMds3: true, label, genomename: 'g', cohort: { db: { file: `${dir}/db` } } }
+	if (dataDirs) ds.dataDirs = dataDirs
 	setDsTpFiles(ds, walkDsFileKeys(ds))
 	return ds
 }
@@ -112,13 +114,26 @@ tape('reportDsDataDirs() reports the datasets that are not loaded, and dataDirs 
 	console.warn = () => {}
 	try {
 		const genomes = {
-			g: { datasets: { A: loaded('A', 'files/a'), F: loaded('F', 'files/f'), O: loaded('O', 'files/elsewhere') } }
+			g: {
+				datasets: {
+					A: loaded('A', 'files/a'),
+					F: loaded('F', 'files/f', ['files/F']),
+					O: loaded('O', 'files/elsewhere', ['files/o']),
+					P: loaded('P', 'files/p', ['files/p', 'files/p2']),
+					E: loaded('E', 'files/e', []),
+					N: { isMds3: true, label: 'N', genomename: 'g' }
+				}
+			}
 		}
+		setDsTpFiles(genomes.g.datasets.N, walkDsFileKeys(genomes.g.datasets.N))
 		const messages = reportDsDataDirs(
 			config([
 				{ name: 'A', jsfile: 'a.js' },
-				{ name: 'F', jsfile: 'f.js', dataDirs: ['files/F'] },
-				{ name: 'O', jsfile: 'o.js', dataDirs: ['files/o'] },
+				{ name: 'F', jsfile: 'f.js' },
+				{ name: 'O', jsfile: 'o.js' },
+				{ name: 'P', jsfile: 'p.js', dataDirs: 'files/p' },
+				{ name: 'E', jsfile: 'e.js' },
+				{ name: 'N', jsfile: 'n.js' },
 				{ name: 'B', jsfile: 'b.js' },
 				{ name: 'C', jsfile: 'c.js', dataDirs: ['files/c', 'more/c/'] },
 				{ name: 'D', jsfile: 'd.js', dataDirs: 'files/d' }
@@ -128,15 +143,79 @@ tape('reportDsDataDirs() reports the datasets that are not loaded, and dataDirs 
 		test.deepEqual(
 			messages,
 			[
-				'g/O: dataDirs in serverconfig does not have 1 of its paths, such as "files/elsewhere/db"',
+				'g/A has no dataDirs: only the paths of its keys are known as its files',
+				'g/O: dataDirs does not have 1 of its paths, such as "files/elsewhere/db"',
+				'g/P: dataDirs in serverconfig must be an array of folders under tpmasterdir',
+				'g/E has no dataDirs: only the paths of its keys are known as its files',
 				'g/B is not loaded: the termdb/file route sends no file without a dataset from a folder named "B", since its serverconfig entry has no dataDirs',
 				'g/C is not loaded: the termdb/file route sends no file without a dataset from "files/c/", "more/c/"',
 				'g/D: dataDirs in serverconfig must be an array of folders under tpmasterdir',
 				'g/D is not loaded: the termdb/file route sends no file without a dataset from a folder named "D", since its serverconfig entry has no dataDirs'
 			],
-			'should report them, and nothing for a loaded dataset without dataDirs or with all paths in them'
+			'should report them, and nothing for a loaded dataset with all paths in its dataDirs, or without a path'
 		)
 		test.deepEqual(reportDsDataDirs({}, genomes), [], 'should report nothing without dataset entries')
+	} finally {
+		console.warn = warn
+		reset()
+	}
+	test.end()
+})
+
+tape('a loaded dataset whose keys were not all read is taken as not loaded, unless it has dataDirs', test => {
+	reset()
+	const warn = console.warn
+	console.warn = () => {}
+	try {
+		const make = (label: string, result: any, dataDirs?: string[]) => {
+			const ds: any = { isMds3: true, label, genomename: 'g' }
+			if (dataDirs) ds.dataDirs = dataDirs
+			setDsTpFiles(ds, result)
+			return ds
+		}
+		const cut = { entries: [], unclassified: [], truncated: true }
+		const genomes = {
+			g: {
+				datasets: {
+					Failed: make('Failed', undefined),
+					Cut: make('Cut', cut),
+					Known: make('Known', undefined, ['files/known-data']),
+					Unregistered: { isMds3: true, label: 'Unregistered' },
+					Whole: make('Whole', { entries: [], unclassified: [] })
+				}
+			}
+		}
+		const serverconfig = config([
+			{ name: 'Failed', jsfile: 'a.js' },
+			{ name: 'Cut', jsfile: 'b.js', dataDirs: ['files/cut-data'] },
+			{ name: 'Known', jsfile: 'c.js' },
+			{ name: 'Unregistered', jsfile: 'd.js' },
+			{ name: 'Whole', jsfile: 'e.js' }
+		])
+		test.deepEqual(
+			getUnloadedDatasets(serverconfig, genomes),
+			[
+				{ genome: 'g', dslabel: 'Failed', dirs: undefined },
+				{ genome: 'g', dslabel: 'Cut', dirs: ['files/cut-data'] },
+				{ genome: 'g', dslabel: 'Unregistered', dirs: undefined }
+			],
+			'should list the ones whose keys were not all read and that have no dataDirs of their own'
+		)
+		const of = (file: string) => getUnloadedDatasetOfPath(file, serverconfig, genomes)?.dslabel
+		test.equal(of('files/failed/x.json'), 'Failed', 'should find a path in a folder with the name of such a dataset')
+		test.equal(of('files/cut-data/x.json'), 'Cut', 'should find a path in the dataDirs of its serverconfig entry')
+		test.equal(of('files/cut/x.json'), undefined, 'should not find a folder with its name then')
+		test.equal(of('files/known/x.json'), undefined, 'should not find a folder with the name of one that has dataDirs')
+		test.equal(of('files/whole/x.json'), undefined, 'should not find a folder of a dataset whose keys were read')
+		test.deepEqual(
+			reportDsDataDirs(serverconfig, genomes),
+			[
+				'g/Failed has keys that were not read: the termdb/file route sends no file without a dataset from a folder named "Failed", since its serverconfig entry has no dataDirs',
+				'g/Cut has keys that were not read: the termdb/file route sends no file without a dataset from "files/cut-data/"',
+				'g/Unregistered has keys that were not read: the termdb/file route sends no file without a dataset from a folder named "Unregistered", since its serverconfig entry has no dataDirs'
+			],
+			'should report them'
+		)
 	} finally {
 		console.warn = warn
 		reset()

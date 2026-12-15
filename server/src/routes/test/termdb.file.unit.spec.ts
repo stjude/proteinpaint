@@ -26,6 +26,7 @@ Tests:
 	a path that the path list does not have is not sent, by name or by path
 	a file that no dataset declares is sent without a dataset, in the format of its extension
 	a path that a dataset declares is not sent without a dataset
+	a file in a data folder of a dataset is not sent without a dataset
 	a session file by its path alone is sent for the dataset that it names
 	a dataset with a credential requires a session, however the file is requested
 	every credential of a dataset that applies to the route requires a session
@@ -607,6 +608,123 @@ tape('a path that a dataset declares is not sent without a dataset', async test 
 		test.equal(await answer(ctx, { file: 'open/sessions/s.json' }), notAvailable, 'should not send its session file')
 	} finally {
 		ctx.done()
+	}
+	test.end()
+})
+
+tape('a file in a data folder of a dataset is not sent without a dataset', async test => {
+	const open = makeDs('open')
+	open.dataDirs = ['open', 'more/open']
+	const withLogin = makeDs('login')
+	withLogin.dataDirs = ['login']
+	const ctx = setup({
+		datasets: { Open: open, Login: withLogin, Plain: makeDs('plain') },
+		creds: { Login: { termdb: { '*': cred('termdb') } } },
+		// hand-written entries above the folders of the datasets
+		whiteListPaths: ['open/', 'login/', 'more/', 'plain/', 'free/'],
+		files: {
+			...dsFiles('open', 'Open'),
+			...dsFiles('login', 'Login'),
+			...dsFiles('plain', 'Plain'),
+			'open/db-wal': 'wal',
+			'open/notes/readme.json': '{}',
+			'more/open/x.txt': 'x',
+			'more/other/x.txt': 'x',
+			'login/db-wal': 'wal',
+			'plain/db-wal': 'wal',
+			'free/x.json': '{}'
+		}
+	})
+	try {
+		for (const file of ['open/db-wal', 'open/notes/readme.json', 'open/none.txt', 'more/open/x.txt', 'login/db-wal']) {
+			test.equal(await answer(ctx, { file }), notAvailable, `should not send ${file} without a dataset`)
+			for (const dslabel of ['Open', 'Login', 'Plain']) {
+				test.equal(
+					await answer(ctx, byDsPath(dslabel, file), { cookies: login(ctx, 'Login', 'termdb') }),
+					notAvailable,
+					`and not for ${dslabel}, which has no key for it`
+				)
+			}
+		}
+		test.equal(
+			await answer(ctx, { file: 'plain/db-wal' }),
+			'200 text',
+			'should send such a file of a dataset without dataDirs'
+		)
+		test.equal(await answer(ctx, { file: 'more/other/x.txt' }), '200 text', 'should send a file beside a data folder')
+		test.equal(await answer(ctx, { file: 'free/x.json' }), '200 json', 'should send a file of another folder')
+
+		// what a key declares is sent as before
+		test.equal(await answer(ctx, byName('Open')), '200 matrixPlot', 'should send a file of a key by name')
+		test.equal(await answer(ctx, byDsPath('Open', 'open/m.json')), '200 matrixPlot', 'should send it by path')
+		test.equal(
+			await answer(ctx, { file: 'open/sessions/s.json' }),
+			'200 massSession',
+			'should send a session by its path'
+		)
+		test.equal(await answer(ctx, byDsPath('Open', 'open/img/s1/a.png')), '200 image', 'should send an image')
+		test.equal(await answer(ctx, byName('Login')), noSession, 'should require the session of a dataset with a login')
+		test.equal(
+			await answer(ctx, byName('Login'), { cookies: login(ctx, 'Login', 'termdb') }),
+			'200 matrixPlot',
+			'should send it with one'
+		)
+	} finally {
+		ctx.done()
+	}
+
+	// a data folder is not an entry of the path list
+	const own = makeDs('own')
+	own.dataDirs = ['own']
+	const ctx2 = setup({ datasets: { Own: own }, files: { ...dsFiles('own', 'Own'), 'own/db-wal': 'wal' } })
+	try {
+		test.equal(await answer(ctx2, { file: 'own/db-wal' }), illegal, 'should not take a data folder as listed')
+		test.equal(await answer(ctx2, byDsPath('Own', 'own/db-wal')), illegal, 'and not for its dataset')
+		test.equal(await answer(ctx2, byName('Own')), '200 matrixPlot', 'should send a file of a key')
+	} finally {
+		ctx2.done()
+	}
+
+	// the keys of a dataset were not read
+	const ctx3 = setup({
+		datasets: {},
+		whiteListPaths: ['files/'],
+		dsEntries: [
+			{ name: 'Failed', jsfile: 'failed.js' },
+			{ name: 'Known', jsfile: 'known.js' }
+		],
+		files: {
+			'files/failed/x.json': '{}',
+			'files/known/x.json': '{}',
+			'files/known-data/x.json': '{}',
+			'files/free/x.json': '{}'
+		}
+	})
+	try {
+		const failed: any = { isMds3: true, label: 'Failed', genomename: genome }
+		const known: any = { isMds3: true, label: 'Known', genomename: genome, dataDirs: ['files/known-data'] }
+		for (const ds of [failed, known]) {
+			ctx3.genomes[genome].datasets[ds.label] = ds
+			setDsListEntries(ds, {}, undefined)
+		}
+		test.equal(
+			await answer(ctx3, { file: 'files/failed/x.json' }),
+			notAvailable,
+			'should not send a file of a folder with the name of a dataset whose keys were not read'
+		)
+		test.equal(
+			await answer(ctx3, { file: 'files/known-data/x.json' }),
+			notAvailable,
+			'should not send a file of a data folder of such a dataset'
+		)
+		test.equal(
+			await answer(ctx3, { file: 'files/known/x.json' }),
+			'200 json',
+			'should send a file of a folder with the name of such a dataset that has dataDirs'
+		)
+		test.equal(await answer(ctx3, { file: 'files/free/x.json' }), '200 json', 'should send a file of another folder')
+	} finally {
+		ctx3.done()
 	}
 	test.end()
 })

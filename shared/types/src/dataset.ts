@@ -3304,6 +3304,9 @@ type ViewMode = {
 /*** types supporting Mds Dataset types ***/
 type BaseMds = {
 	genome?: string //Not declared in TermdbTest
+	/** the folders, relative to tpmasterdir, that hold the files of the dataset, such as ['files/hg38/abc'];
+	the entry of the dataset in serverconfig.genomes[].datasets[] may add folders as dataDirs[] */
+	dataDirs?: string[]
 	assayAvailability?: Mds3AssayAvailability | Mds3AssayAvailabilityGet | LegacyAssayAvailability
 }
 

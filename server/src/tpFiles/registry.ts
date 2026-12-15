@@ -14,6 +14,10 @@ A dataset declares the paths of all of its keys in dsFileKeys.ts, whatever their
 it adds to the generated path list during its init, see addDsTrackFiles() in dsFileKeys.ts. Of these, the route
 sends the files of the keys with access "download", whose kind is the kind of the file.
 
+A dataset also declares its data folders, as ds.dataDirs[], such as ["files/hg38/abc"]: the folders under
+tpmasterdir that hold its files. Every file under a data folder is a file of the dataset, also one that no key
+declares, and is sent only when a key declares it. A data folder is not an entry of the path list.
+
 - setDsTpFiles() registers a dataset before its init, from the result of trackDsFileKeys(), see
   setDsListEntries() in initPathList.js
 - a registration is kept by dataset object, and is not removed when the init of the dataset fails: its paths
@@ -42,11 +46,15 @@ type Declared = {
 	kind?: string
 	/** of a key with access "download": true when the dataset declares the path as sent without its login */
 	skipLogin?: true
+	/** true for a data folder of the dataset, see ds.dataDirs[] */
+	dataDir?: true
 }
 
 type Registration = TpFileDataset & {
 	tpmasterdir?: string
 	declared: Declared[]
+	/** true when the keys of the dataset were not all read, so that it may have paths that are not declared */
+	incomplete?: true
 	/** declared[] with the paths that the dataset added to the generated path list, for that version of the list */
 	all?: { version: number; declared: Declared[] }
 }
@@ -122,7 +130,7 @@ function withPathsOnDisk(tpmasterdir: string | undefined, declared: Declared[]):
  Throws for a cohort.massSessionDirs that is not an array of { dir } objects, or that has a folder which the
  key table did not give as a session folder, such as for a type of dataset that the key is not read for. It
  throws after the registration, so that the dataset is not loaded with a session folder that is not known as
- one.
+ one. In the same way, it throws for a dataDirs that is not an array of strings.
 */
 export function setDsTpFiles(
 	ds: any,
@@ -136,13 +144,14 @@ export function setDsTpFiles(
 	} catch (_) {
 		// as written only
 	}
-	const add = (value: unknown, isDir: boolean, kind?: string, skipLogin?: boolean) => {
+	const add = (value: unknown, isDir: boolean, kind?: string, skipLogin?: boolean): Declared | undefined => {
 		// an absolute path may be written with tpmasterdir as it is on disk
 		const entry = toListEntry(value, isDir, opts.tpmasterdir) || toListEntry(value, isDir, tpOnDisk)
 		if (!entry) return
 		const d: Declared = { path: entry.replace(/\/$/, ''), isDir, kind }
 		if (kind && skipLogin === true) d.skipLogin = true
 		declared.push(d)
+		return d
 	}
 	const chrs = (opts.chrs || []).filter(chr => typeof chr == 'string' && chr && !chr.includes('/'))
 	for (const e of result?.entries || []) {
@@ -150,9 +159,22 @@ export function setDsTpFiles(
 		const kind = e.access == 'download' && typeof e.kind == 'string' && e.kind ? e.kind : undefined
 		for (const v of values) add(v, !!e.isDir, kind, e.skipLogin)
 	}
+	// read from the dataset and not from the result, so that the data folders are known when the keys are not
+	const dataDirs = ds.dataDirs
+	const validDataDirs = Array.isArray(dataDirs) && dataDirs.every(dir => typeof dir == 'string' && dir)
+	if (validDataDirs) {
+		for (const dir of dataDirs) {
+			const d = add(dir, true)
+			if (d) d.dataDir = true
+		}
+	}
 	const r: Registration = { genome: String(ds.genomename), dslabel: String(ds.label), ds, declared }
 	r.tpmasterdir = opts.tpmasterdir
+	if (!result || result.truncated) r.incomplete = true
 	registrations.set(ds, r)
+	if (dataDirs !== undefined && !validDataDirs) {
+		throw `${ds.label}: dataDirs must be an array of folders under tpmasterdir, such as ["files/hg38/abc"]`
+	}
 
 	const dirs = ds.cohort?.massSessionDirs
 	if (dirs === undefined) return
@@ -202,7 +224,7 @@ function withAddedPaths(r: Registration): Declared[] {
 
  Returns undefined when the dataset is not registered or declares neither the path nor a path above it.
  Otherwise { kind, skipLogin }: the closest declared path decides, which is the longest one that is the path,
- or is above it. kind is set when that is a file of a "download" key that is the path, or a folder of a
+ or is above it. A data folder of the dataset is a declared path without a kind. kind is set when that is a file of a "download" key that is the path, or a folder of a
  "download" key that is the path or is above it; it is undefined when the closest declared path is of another key, or when two
  keys declare that path and are not the same kind of "download". A path that is declared without a kind is
  not sent. skipLogin is true when the path has a kind and the dataset declares it as sent without its login;
@@ -214,7 +236,9 @@ export function getDsDeclaration(ds: object, file: string): { kind?: string; ski
 	const covering = allDeclared(r).filter(d => covers(d, file))
 	if (!covering.length) return
 	const length = Math.max(...covering.map(d => d.path.length))
-	const closest = covering.filter(d => d.path.length == length)
+	let closest = covering.filter(d => d.path.length == length)
+	// a data folder that is also the path of a key: the key decides
+	if (closest.some(d => !d.dataDir)) closest = closest.filter(d => !d.dataDir)
 	// a path under a path that is declared as a file has no kind
 	const kinds = new Set(closest.map(d => (d.kind && (d.isDir || file == d.path) ? d.kind : '')))
 	const [kind] = kinds
@@ -228,7 +252,20 @@ export function getDsDeclaredPaths(ds: object): string[] {
 }
 
 /**
- Which registered datasets declare a path: the path itself, or a path above it, under any key.
+ The data folders of a dataset, as written and relative to tpmasterdir: undefined for a dataset that is not
+ registered or has no usable dataDirs[]. paths[] are the other paths that the dataset declares.
+ incomplete is true when the keys of the dataset were not all read.
+*/
+export function getDsDataDirs(ds: object): { dirs?: string[]; paths: string[]; incomplete: boolean } {
+	const r = registrations.get(ds)
+	const dirs = [...new Set((r?.declared || []).filter(d => d.dataDir).map(d => d.path))]
+	const paths = [...new Set((r?.declared || []).filter(d => !d.dataDir).map(d => d.path))]
+	return { dirs: dirs.length ? dirs : undefined, paths, incomplete: !r || !!r.incomplete }
+}
+
+/**
+ Which registered datasets declare a path: the path itself, or a path above it, under any key or as a data
+ folder.
 
  file: a path relative to tpmasterdir
 */
@@ -243,7 +280,8 @@ export function getDeclaringDatasets(file: string): TpFileDataset[] {
 
 /**
  The paths that a dataset declares with a kind, so that the route sends them for that dataset, and that
- another dataset declares as well, under any key: the same path, a path under it, or a path above it.
+ another dataset declares as well, under any key or as a data folder: the same path, a path under it, or a
+ path above it.
  With the paths on disk: a file of a dataset that is a link to a file of another one is a path of both.
 
  The path of an item is the lower one of the two declared paths, where both declarations apply.

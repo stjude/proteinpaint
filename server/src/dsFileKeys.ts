@@ -260,6 +260,7 @@ export const dsFileKeys: { [keyPath: string]: DsFileKey } = {
 /** Key paths that are named like a path key and are left out of dsFileKeys{}, each with the reason: the value is
 not a path under tpmasterdir, or no server code reads it. They apply to all dataset formats. */
 export const dsExcludedKeys: { [keyPath: string]: string } = {
+	'dataDirs[]': 'a data folder of the dataset, read by tpFiles/registry.ts',
 	'cohort.db.file_fullpath': 'an absolute path, used in place of cohort.db.file',
 	'cohort.cumburden.bootsubdir': 'a folder name under cohort.cumburden.dir',
 	'cohort.cumburden.files.*': 'a file name under cohort.cumburden.dir',

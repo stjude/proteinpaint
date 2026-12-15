@@ -491,6 +491,10 @@ export async function initGenomesDs(serverconfig, opts = {}) {
 				}
 				ds.noHandleOnClient = d.noHandleOnClient
 				ds.label = d.name
+				// the data folders of the serverconfig entry are added to those of the dataset file, see tpFiles/registry.ts
+				if (Array.isArray(d.dataDirs) && (ds.dataDirs === undefined || Array.isArray(ds.dataDirs))) {
+					ds.dataDirs = [...new Set([...(ds.dataDirs || []), ...d.dataDirs])]
+				}
 				ds.genomename = genomename
 				ds.genomeObj = g // this makes genome obj readily accessible to functions that already accepts ds obj as argument, avoid retrofit to add in additional genome obj argument
 				g.datasets[ds.label] = ds

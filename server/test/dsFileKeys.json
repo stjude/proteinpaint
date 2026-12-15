@@ -387,6 +387,7 @@
 		"cohort.termdb.dictionary.source.file": "not read by the server",
 		"cohort.termdb.plotConfigByCohort.*.report.sections[].plots[].file": "not read by the server",
 		"cohort.termdb.termCollections[].plots[].file": "not read by the server",
+		"dataDirs[]": "a data folder of the dataset, read by tpFiles/registry.ts",
 		"queries.singleCell.LR.fileSuffix": "a suffix of the file name of a sample",
 		"queries.singleCell.data.plots[].fileSuffix": "a suffix of the file name of a sample",
 		"queries.singleCell.images.fileName": "a file name under the folder of a sample",
