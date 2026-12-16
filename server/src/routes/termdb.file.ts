@@ -6,6 +6,7 @@ import {
 	resolveTpFileRequest,
 	checkTpFileRequest,
 	toTpFileError,
+	toTpFileErrorBody,
 	requestKeys
 } from '#src/tpFiles/fileRequest.ts'
 
@@ -60,9 +61,9 @@ function init({ genomes }) {
 			const resolved = resolveTpFileRequest(validTpFileRequest(req.query), genomes)
 			res.send((await checkTpFileRequest(resolved, genomes, getTpFileLogin(req))) satisfies TpFileResponse)
 		} catch (e: any) {
-			const { status, body } = toTpFileError(typeof e == 'string' ? { kind: 'error', status: 400, error: e } : e)
-			if (status == 500 && e?.stack) console.log(e.stack)
-			res.status(status).send(body satisfies TpFileResponse)
+			const failure = toTpFileError(typeof e == 'string' ? { kind: 'error', status: 400, error: e } : e)
+			if (failure.status == 500 && e?.stack) console.log(e.stack)
+			res.status(failure.status).send(toTpFileErrorBody(failure) satisfies TpFileResponse)
 		}
 	}
 }

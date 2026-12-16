@@ -52,9 +52,6 @@ export type TpFileFailure =
 	| { kind: 'error'; status: number; error: string }
 	| { kind: 'loginRequired'; status: 401; error: string; dslabel: string }
 
-/** The response for a request that is not answered with content */
-export type TpFileErrorResponse = { status: number; body: TpFileError | TpFileLoginRequired }
-
 /** A request with the path of its file, relative to tpmasterdir: by says which of these objects it is, as
  * for the request. dataset is the one that the request names; kind is the one that a request by name names. */
 export type ResolvedTpFile =
@@ -62,13 +59,19 @@ export type ResolvedTpFile =
 	| { by: 'dsPath'; file: string; dataset: TpFileDataset }
 	| { by: 'path'; file: string }
 
+// whether a request must have a key that it may have
+type KeyUse = 'required' | 'optional'
+
+// the keys besides by of one object of TpFileRequest, each with its use as the type of the key says
+type KeysOf<Request> = {
+	[key in Exclude<keyof Request, 'by'>]-?: undefined extends Request[key] ? 'optional' : 'required'
+}
+
 // the keys that a request has besides by, by its by: each has every key of that object of TpFileRequest
-const keysBy: {
-	[By in TpFileRequest['by']]: { [key in Exclude<keyof Extract<TpFileRequest, { by: By }>, 'by'>]: true }
-} = {
-	name: { genome: true, dslabel: true, kind: true, name: true },
-	dsPath: { genome: true, dslabel: true, file: true },
-	path: { file: true }
+const keysBy: { [By in TpFileRequest['by']]: KeysOf<Extract<TpFileRequest, { by: By }>> } = {
+	name: { genome: 'required', dslabel: 'required', kind: 'required', name: 'required' },
+	dsPath: { genome: 'required', dslabel: 'required', file: 'required' },
+	path: { file: 'required' }
 }
 
 // the keys of a request besides by
@@ -100,10 +103,11 @@ export function validTpFileRequest(input: any): TpFileRequest {
 	}
 	if (!given('by') || !Object.hasOwn(keysBy, input.by)) throw `by must be one of ${Object.keys(keysBy).join(', ')}`
 	const by: TpFileRequest['by'] = input.by
+	const uses: { [key: string]: KeyUse } = keysBy[by]
 	for (const key of otherKeys) {
-		if (Object.hasOwn(keysBy[by], key)) {
-			if (!given(key)) throw `${key} must be a non-empty string`
-		} else if (given(key)) throw `${key} is not used with by=${by}`
+		if (!Object.hasOwn(uses, key)) {
+			if (given(key)) throw `${key} is not used with by=${by}`
+		} else if (uses[key] == 'required' && !given(key)) throw `${key} must be a non-empty string`
 	}
 	switch (by) {
 		case 'name':
@@ -238,15 +242,26 @@ export async function checkTpFileRequest(
 	return toContent(kind, data)
 }
 
-/** the HTTP status and the body of the response for what a function of this file threw */
-export function toTpFileError(e: any): TpFileErrorResponse {
-	const known = Number.isInteger(e?.status) && e.status >= 400 && typeof e?.error == 'string'
-	// only a message that this file made: an unexpected error may have a path
-	if (!known) return { status: 500, body: { kind: 'error', error: 'cannot read file' } }
-	if (e.kind == 'loginRequired' && e.status == 401 && typeof e.dslabel == 'string') {
-		return { status: 401, body: { kind: 'loginRequired', error: e.error, dslabel: e.dslabel } }
+/** Returns what was thrown as a TpFileFailure with only its own keys, when it is one; otherwise the failure
+ * with status 500. So a response has only a message that this file made: another error may have a path. */
+export function toTpFileError(e: any): TpFileFailure {
+	if (typeof e?.error == 'string') {
+		if (e.kind == 'loginRequired' && e.status === 401 && typeof e.dslabel == 'string') {
+			return loginRequired(e.error, e.dslabel)
+		}
+		if (e.kind == 'error' && Number.isInteger(e.status) && e.status >= 400) return fail(e.status, e.error)
 	}
-	return { status: e.status, body: { kind: 'error', error: e.error } }
+	return fail(500, 'cannot read file')
+}
+
+/** the body of the response for a failure */
+export function toTpFileErrorBody(failure: TpFileFailure): TpFileError | TpFileLoginRequired {
+	switch (failure.kind) {
+		case 'error':
+			return { kind: failure.kind, error: failure.error }
+		case 'loginRequired':
+			return { kind: failure.kind, error: failure.error, dslabel: failure.dslabel }
+	}
 }
 
 // the loaded dataset of a genome, by the names of a request or of a session

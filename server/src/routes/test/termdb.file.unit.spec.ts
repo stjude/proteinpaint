@@ -12,7 +12,8 @@ import {
 	validTpFileRequest,
 	resolveTpFileRequest,
 	checkTpFileRequest,
-	toTpFileError
+	toTpFileError,
+	toTpFileErrorBody
 } from '#src/tpFiles/fileRequest.ts'
 import type { TpFileRequest, TpFileKind } from '#types'
 import { Auth } from '#src/auth/Auth.ts'
@@ -1940,28 +1941,40 @@ tape('a file over the size limit, or outside of the data directory, is not sent'
 })
 
 tape('toTpFileError()', test => {
-	const cannotRead = { status: 500, body: { kind: 'error', error: 'cannot read file' } }
+	const cannotRead = { kind: 'error', status: 500, error: 'cannot read file' }
 	const login = { kind: 'loginRequired', status: 401, error: 'no', dslabel: 'A' }
-	const loginBody = { kind: 'loginRequired', error: 'no', dslabel: 'A' }
-	const error = (status: number, error: any, more = {}) => ({ kind: 'error', status, error, ...more })
+	const error = (status: any, error: any, more = {}) => ({ kind: 'error', status, error, ...more })
+	const withKeys = Object.assign(new Error('ENOENT a/b'), { kind: 'other', status: 403, error: 'ENOENT a/b' })
 	for (const [thrown, expected, message] of [
-		[error(404, 'x'), { status: 404, body: { kind: 'error', error: 'x' } }, 'an error'],
-		[login, { status: 401, body: loginBody }, 'a required login'],
-		[{ ...login, status: 403 }, { status: 403, body: { kind: 'error', error: 'no' } }, 'another status'],
-		[
-			{ ...login, dslabel: 1 },
-			{ status: 401, body: { kind: 'error', error: 'no' } },
-			'a required login without a dataset'
-		],
-		[error(404, 'x', { file: 'a/b' }), { status: 404, body: { kind: 'error', error: 'x' } }, 'another key'],
+		[error(404, 'x'), error(404, 'x'), 'an error'],
+		[login, login, 'a required login'],
+		[error(404, 'x', { file: 'a/b' }), error(404, 'x'), 'an error with another key'],
+		[{ ...login, file: 'a/b' }, login, 'a required login with another key'],
+		// as other code of the server throws
+		[{ status: 401, error: 'missing credentials' }, cannotRead, 'a status and an error without a kind'],
+		[{ kind: 'other', status: 403, error: 'x' }, cannotRead, 'another kind'],
+		[withKeys, cannotRead, 'an Error with a status and an error'],
 		[{ status: 403, body: { kind: 'error', error: 'x' } }, cannotRead, 'an object without an error'],
+		[{ ...login, status: 403 }, cannotRead, 'a required login with another status'],
+		[{ ...login, dslabel: 1 }, cannotRead, 'a required login without a dataset'],
 		[error(200, 'x'), cannotRead, 'a status that is not an error'],
+		[error('404', 'x'), cannotRead, 'a status that is not a number'],
 		[error(404, { a: 1 }), cannotRead, 'an error that is not a string'],
 		[new Error('ENOENT a/b'), cannotRead, 'an Error'],
 		['x', cannotRead, 'a string'],
 		[undefined, cannotRead, 'nothing']
 	] as [any, any, string][])
 		test.deepEqual(toTpFileError(thrown), expected, `should answer for ${message}`)
+	test.deepEqual(
+		toTpFileErrorBody({ kind: 'error', status: 404, error: 'x' }),
+		{ kind: 'error', error: 'x' },
+		'should give the body of an error'
+	)
+	test.deepEqual(
+		toTpFileErrorBody({ kind: 'loginRequired', status: 401, error: 'no', dslabel: 'A' }),
+		{ kind: 'loginRequired', error: 'no', dslabel: 'A' },
+		'should give the body of a required login'
+	)
 	test.end()
 })
 
