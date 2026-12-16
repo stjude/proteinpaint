@@ -1081,6 +1081,24 @@ export function renderPreAnalysisData(arg) {
 				if (self.tip) self.tip.hide()
 				launchPlot(self, config)
 			})
+
+		/* Promoter and gene-body methylation against expression, per transcript, for the same groups. Offered here and
+		not only on the volcano: a scan that calls no DMR draws no volcano, and so no button to open it from. */
+		if (pre.offersStarburst?.(termdbConfig)) {
+			launchDEDiv
+				.append('button')
+				.style('border', 'none')
+				.style('border-radius', '20px')
+				.style('padding', '10px 15px')
+				.style('margin-left', '10px')
+				.attr('data-testid', 'sjpp-da-starburst-btn')
+				.text('Methylation vs expression by isoform')
+				.on('click', () => {
+					if (tip) tip.hide()
+					if (self.tip) self.tip.hide()
+					launchPlot(self, { chartType: 'methylationStarburst', tw: samplelstTW })
+				})
+		}
 	}
 }
 

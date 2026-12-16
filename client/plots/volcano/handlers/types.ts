@@ -213,4 +213,6 @@ export type PreAnalysisHandler = {
 	getLaunchSettings?(numSamples: number): object
 	/** the element classes to choose from, and the class that the panel starts on */
 	getElementClasses?(termdbConfig: any): { elementTypes: { key: string; label: string }[]; defaultElementType?: string }
+	/** whether the panel also offers the methylation vs expression by isoform starburst for the groups */
+	offersStarburst?(termdbConfig: any): boolean
 }

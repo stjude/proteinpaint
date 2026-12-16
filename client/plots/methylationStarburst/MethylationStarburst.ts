@@ -1,6 +1,6 @@
 import { getCompInit, copyMerge, type RxComponent, type ComponentApi } from '#rx'
 import { PlotBase } from '../PlotBase'
-import { Menu, addGeneSearchbox, startElapsedTimer } from '#dom'
+import { Menu, DownloadMenu, addGeneSearchbox, startElapsedTimer } from '#dom'
 import { dofetch3 } from '#common/dofetch'
 import { launchMethylationBrowser } from '../../dnameth/launch'
 import { withOthersGroup } from '#mass/groups'
@@ -11,7 +11,7 @@ import { stripAccessionVersion } from '#shared'
 import { getIsoformTerm, sampleLevelGroups } from '../volcano/handlers/isoformExpression'
 import { sendsConfounders } from '../volcano/handlers/dnaMethylation'
 import { DMR_SCAN_ELEMENT_TYPE } from '#types'
-import { drawStarburst, type Cutoffs, type StarburstData } from './view'
+import { drawStarburst, regionLabels, type Cutoffs, type StarburstData } from './view'
 
 const defaultSettings: Cutoffs = { minDeltaBeta: 0.05, maxQ: 0.05 }
 
@@ -36,6 +36,8 @@ class MethylationStarburst extends PlotBase implements RxComponent {
 	searchTip = new Menu({ padding: '0px' })
 	data?: StarburstData
 	dataKey?: string
+	/** each panel's svg, as the downloads and the app's PDF of all plots take it */
+	chartImages: { name: string; svg: any }[] = []
 	destroyInteractions?: () => void
 
 	constructor(opts: any, api: ComponentApi) {
@@ -137,7 +139,7 @@ class MethylationStarburst extends PlotBase implements RxComponent {
 		this.dom.holder.selectAll('*').remove()
 		if (!this.dom.header) this.dom.holder.append('div').style('font-weight', 'bold').text(title)
 		const s = state.settings
-		this.renderControls(s)
+		const controls = this.renderControls(s)
 		// the click menus of the previous drawing live on <body>: dispose of them before drawing again
 		this.destroyInteractions?.()
 		const drawn = drawStarburst(
@@ -150,9 +152,13 @@ class MethylationStarburst extends PlotBase implements RxComponent {
 			s.highlightGenes,
 			this.opts.volcanoPlot?.()?.plot.height
 		)
-		this.dom.svg = drawn.svg
-		this.alignWithVolcano(drawn.svg, drawn.plotTop)
+		this.chartImages = drawn.panels.map(p => ({
+			name: `Methylation and expression by isoform, ${regionLabels[p.region]}: ${names[1]} vs ${names[0]}`,
+			svg: p.svg
+		}))
+		this.alignWithVolcano(drawn.figure, drawn.panels[0].svg, drawn.plotTop)
 		this.destroyInteractions = drawn.destroy
+		this.renderDownloads(controls, drawn.panels)
 		this.dom.holder
 			.append('div')
 			.style('font-size', '0.8em')
@@ -168,16 +174,36 @@ class MethylationStarburst extends PlotBase implements RxComponent {
 	/* Embedded, the starburst's plots and the volcano's start at the same height: whichever is higher on the page is
 	pushed down by the difference. Measured, because the starburst's title and controls above its plots wrap with
 	the width. */
-	alignWithVolcano(svg: any, plotTop: number) {
+	alignWithVolcano(figure: any, svg: any, plotTop: number) {
 		const v = this.opts.volcanoPlot?.()
 		if (!v) return
 		v.svg.style('margin-top', null)
-		svg.style('margin-top', null)
+		figure.style('margin-top', null)
 		const volcanoTop = v.svg.node().getBoundingClientRect().top + v.plot.y
 		const starburstTop = svg.node().getBoundingClientRect().top + plotTop
 		const d = Math.round(starburstTop - volcanoTop)
 		if (d > 0) v.svg.style('margin-top', `${d}px`)
-		else if (d < 0) svg.style('margin-top', `${-d}px`)
+		else if (d < 0) figure.style('margin-top', `${-d}px`)
+	}
+
+	/** a button per panel that downloads it alone, as PDF or SVG, in the row of controls */
+	renderDownloads(div: any, panels: { region: keyof typeof regionLabels }[]) {
+		const short = { promoter: 'core promoter', body: 'transcript body' }
+		panels.forEach((p, i) =>
+			div
+				.append('button')
+				.attr('type', 'button')
+				.attr('data-testid', `sjpp-methylationStarburst-download-${p.region}`)
+				.style('margin-right', '8px')
+				.text(`Download ${short[p.region]}`)
+				.on('click', (event: any) =>
+					new DownloadMenu([this.chartImages[i]], `methylation_starburst_${p.region}`).show(
+						event.clientX,
+						event.clientY,
+						event.target
+					)
+				)
+		)
 	}
 
 	/** this plot's settings, which embedded are the volcano's config too */
@@ -207,6 +233,7 @@ class MethylationStarburst extends PlotBase implements RxComponent {
 		num('|Δβ| >', 'minDeltaBeta', 0.01)
 		num('DE q <', 'maxQ', 0.01)
 		this.renderGeneFinder(div)
+		return div
 	}
 
 	/* Genes to ring and name, found with the portal's gene search and kept in the plot settings, each removable. A
@@ -323,10 +350,7 @@ class MethylationStarburst extends PlotBase implements RxComponent {
 	}
 
 	getChartImages() {
-		const out: { name: string; svg: any }[] = []
-		if (this.dom.svg && !this.dom.svg.empty())
-			out.push({ name: 'Methylation and expression by isoform', svg: this.dom.svg })
-		return out
+		return this.chartImages
 	}
 }
 

@@ -113,7 +113,7 @@ export function drawStarburst(
 	/* Axes as the DM volcano draws them (VolcanoPlotView renderScale): axisstyle black with the axis line, each set
 	AXIS_OFFSET px off the plot area, titles inheriting the page font and size ~50 px beyond the axis */
 	const AXIS_OFFSET = 20
-	const m = { top: 84, left: 100, bottom: 110, gap: 80 }
+	const m = { top: 84, left: 100, bottom: 110, right: 30 }
 	const regions: Region[] = ['promoter', 'body']
 	const allDb = regions.flatMap(r => data[r].filter(v => v != null) as number[])
 	const x = scaleLinear()
@@ -126,27 +126,35 @@ export function drawStarburst(
 	const yl = limit(data.log2fc)
 	const y = scaleLinear().domain([-yl, yl]).range([H, 0]).nice()
 	const radius = (pass: boolean) => (pass ? 2.5 : 1.5)
-	const svg = holder
-		.append('svg')
-		.attr('data-testid', 'sjpp-methylationStarburst-svg')
-		// block: a top margin, which lines the plots up with the volcano's, applies to a block
-		.style('display', 'block')
-		.attr('width', m.left + 2 * W + m.gap + 30)
-		.attr('height', m.top + H + m.bottom + 30)
+	/* One svg per panel, each with its own axes and legend, so that either downloads as a figure of its own. Side by
+	side in a row that wraps, so that a narrow slot beside the volcano stacks them. The row, a block, takes the top
+	margin that lines the plots up with the volcano's. */
+	const figure = holder
+		.append('div')
+		.attr('data-testid', 'sjpp-methylationStarburst-figure')
+		.style('display', 'flex')
+		.style('flex-wrap', 'wrap')
+		.style('align-items', 'flex-start')
+	const panels: { region: Region; svg: any }[] = []
 
 	const interactions: DataPointInteractions<Point>[] = []
 
-	regions.forEach((region, k) => {
+	regions.forEach(region => {
 		const idx = data.genes.map((_, i) => i).filter(i => data[region][i] != null)
 		const db = idx.map(i => data[region][i] as number)
 		const fc = idx.map(i => data.log2fc[i])
 		const q = idx.map(i => data.q[i])
 		const rho = spearman(db, fc)
 		const quad = quadrants(db, fc, q, cutoffs)
+		const svg = figure
+			.append('svg')
+			.attr('data-testid', 'sjpp-methylationStarburst-svg')
+			.attr('width', m.left + W + m.right)
+		panels.push({ region, svg })
 		const g = svg
 			.append('g')
 			.attr('data-testid', `sjpp-methylationStarburst-${region}`)
-			.attr('transform', `translate(${m.left + k * (W + m.gap)},${m.top})`)
+			.attr('transform', `translate(${m.left},${m.top})`)
 
 		g.append('text').attr('y', -66).attr('font-weight', 'bold').attr('font-size', 13).text(regionLabels[region])
 		// two lines, so that a long odds ratio is not cut off at the panel's width
@@ -263,20 +271,33 @@ export function drawStarburst(
 			[axisLeft(y).ticks(6), `translate(${-AXIS_OFFSET},0)`]
 		] as const)
 			axisstyle({ axis: g.append('g').attr('transform', at).call(axis), color: 'black', showline: true })
-		// worded as the volcano's x axis
-		g.append('text')
-			.attr('x', W / 2)
-			.attr('y', H + AXIS_OFFSET + 50)
-			.attr('text-anchor', 'middle')
-			.text(`Δβ (${groups[1]} − ${groups[0]})`)
-		// log₂ with a subscript, as the volcano's fold-change label
-		const yl = g
-			.append('text')
-			.attr('transform', `translate(${-AXIS_OFFSET - 47},${H / 2}) rotate(-90)`)
-			.attr('text-anchor', 'middle')
-		yl.append('tspan').text('log')
-		yl.append('tspan').attr('baseline-shift', 'sub').attr('font-size', '0.7em').text('2')
-		yl.append('tspan').text(`(fold-change, ${groups[1]} / ${groups[0]})`)
+		/* Titles worded as the volcano's, which name both groups: with long group names, wrapped to the length of
+		their axis, as measured in the page font, onto at most two lines */
+		const xTitle = `Δβ (${groups[1]} − ${groups[0]})`
+		const xt = g.append('text').attr('text-anchor', 'middle')
+		axisTitleLines(xt, xTitle, W).forEach((line, i) =>
+			xt
+				.append('tspan')
+				.attr('x', W / 2)
+				.attr('y', H + AXIS_OFFSET + 44 + i * TITLE_LINE)
+				.text(line)
+		)
+		/* log₂ with a subscript, as the volcano's fold-change label. Rotated, a later line is nearer the axis, so the
+		first is moved out by the lines after it. Measured as "log2", about as wide as the subscripted form. */
+		const yTitle = `log2(fold-change, ${groups[1]} / ${groups[0]})`
+		const yt = g.append('text').attr('text-anchor', 'middle')
+		const yLines = axisTitleLines(yt, yTitle, H)
+		yt.attr('transform', `translate(${-AXIS_OFFSET - 47 - (yLines.length - 1) * TITLE_LINE},${H / 2}) rotate(-90)`)
+		yLines.forEach((line, i) => {
+			const ts = yt
+				.append('tspan')
+				.attr('x', 0)
+				.attr('dy', i ? TITLE_LINE : 0)
+			if (i || !line.startsWith('log2')) return void ts.text(line)
+			ts.text('log')
+			yt.append('tspan').attr('baseline-shift', 'sub').attr('font-size', '0.7em').text('2')
+			yt.append('tspan').text(line.slice(4))
+		})
 
 		const hoverLayer = g.append('g').style('pointer-events', 'none')
 		const cover = g
@@ -345,28 +366,60 @@ export function drawStarburst(
 		})
 		dpi.attach()
 		interactions.push(dpi)
+
+		// each panel its own legend, so that a panel downloaded alone still says what its colors are
+		const lg = svg.append('g').attr('transform', `translate(${m.left},${m.top + H + m.bottom + 14})`)
+		const rows = drawLegend(lg, cutoffs, W + m.right)
+		svg.attr('height', m.top + H + m.bottom + 14 + rows * LEGEND_ROW)
 	})
 
-	// legend
-	const lg = svg.append('g').attr('transform', `translate(${m.left},${m.top + H + m.bottom + 14})`)
-	let lx = 0
+	/* figure: the row of panels, which lines up with the volcano. panels: each region's svg, to download alone.
+	plotTop: where the plot areas start in each svg */
+	return { figure, panels, plotTop: m.top, destroy: () => interactions.forEach(d => d.destroy()) }
+}
+
+/** Height of a line of a wrapped axis title, and of a row of the legend */
+const TITLE_LINE = 16
+const LEGEND_ROW = 16
+
+/** The lines of an axis title, wrapped at spaces to fit `width` as rendered in `text`'s font, at most `maxLines` of
+ * them. A title that does not fit ends in an ellipsis, and its full wording is the tooltip, so nothing is lost. */
+export function axisTitleLines(text: any, title: string, width: number, maxLines = 2): string[] {
+	const probe = text.append('tspan')
+	const fits = (str: string) => (probe.text(str).node()?.getComputedTextLength?.() ?? str.length * 8) <= width
+	const lines: string[] = []
+	const words = title.split(' ')
+	while (words.length && lines.length < maxLines) {
+		let line = words.shift()!
+		while (words.length && fits(`${line} ${words[0]}`)) line += ` ${words.shift()}`
+		lines.push(line)
+	}
+	let last = lines[lines.length - 1]
+	if (words.length || !fits(last)) {
+		while (last.length > 1 && !fits(`${last}…`)) last = last.slice(0, -1)
+		lines[lines.length - 1] = `${last.trimEnd()}…`
+		text.append('title').text(title)
+	}
+	probe.remove()
+	return lines
+}
+
+/** The color legend in rows that fit `width`; returns the number of rows */
+function drawLegend(lg: any, cutoffs: Cutoffs, width: number): number {
+	let [lx, row] = [0, 0]
 	for (const [c, label] of [
 		[colors.same, 'Same direction'],
 		[colors.opposite, 'Opposite direction'],
 		[colors.below, `Below cutoffs (|Δβ| ≤ ${cutoffs.minDeltaBeta} or DE q ≥ ${cutoffs.maxQ})`]
 	]) {
-		lg.append('circle')
-			.attr('cx', lx + 4)
-			.attr('cy', -4)
-			.attr('r', 4)
-			.attr('fill', c)
-		const t = lg
-			.append('text')
-			.attr('x', lx + 12)
-			.attr('font-size', 11)
-			.text(label)
-		lx += 12 + (t.node()?.getComputedTextLength?.() || label.length * 6) + 18
+		const item = lg.append('g')
+		item.append('circle').attr('cx', 4).attr('cy', -4).attr('r', 4).attr('fill', c)
+		const t = item.append('text').attr('x', 12).attr('font-size', 11).text(label)
+		const w = 12 + (t.node()?.getComputedTextLength?.() || label.length * 6)
+		// an item that would run past the panel starts a new row, unless it is the first of its row
+		if (lx && lx + w > width) [lx, row] = [0, row + 1]
+		item.attr('transform', `translate(${lx},${row * LEGEND_ROW})`)
+		lx += w + 18
 	}
-	// plotTop: where the panels' plot areas start in the svg, for lining them up with the volcano's
-	return { svg, plotTop: m.top, destroy: () => interactions.forEach(d => d.destroy()) }
+	return row + 1
 }

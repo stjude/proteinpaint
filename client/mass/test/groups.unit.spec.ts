@@ -679,6 +679,8 @@ tape('groups renderPreAnalysisData() by data type', test => {
 		])
 		const run = holder.select('[data-testid=sjpp-da-run-btn]')
 		if (!run.empty()) (run.node() as HTMLElement).click()
+		const sb = holder.select('[data-testid=sjpp-da-starburst-btn]')
+		if (!sb.empty()) (sb.node() as HTMLElement).click()
 		const note = holder.select('[data-testid=sjpp-da-note-counts]')
 		return {
 			radios,
@@ -686,7 +688,9 @@ tape('groups renderPreAnalysisData() by data type', test => {
 			note: note.empty() ? null : note.text(),
 			checkbox: !holder.select('[data-testid=sjpp-da-background-checkbox]').empty(),
 			runText: run.empty() ? null : run.text(),
-			config: dispatched[0]?.config
+			config: dispatched[0]?.config,
+			// what the starburst button dispatches, after the run button's
+			starburst: sb.empty() ? null : dispatched[dispatched.length - 1]?.config
 		}
 	}
 
@@ -706,6 +710,7 @@ tape('groups renderPreAnalysisData() by data type', test => {
 	)
 	test.ok(ge.radios[2].title?.includes('Server memory is too low to run Limma on 10 samples'), 'and why limma cannot')
 	test.equal(ge.runText, 'Run Differential Gene Expression Analysis', 'expression run button')
+	test.equal(ge.starburst, null, 'expression offers no starburst')
 	test.deepEqual(
 		[ge.config?.chartType, ge.config?.termType, ge.config?.settings],
 		['differentialAnalysis', TermTypes.GENE_EXPRESSION, { volcano: { method: 'edgeR' } }],
@@ -765,6 +770,18 @@ tape('groups renderPreAnalysisData() by data type', test => {
 		[noChoice.selects, noChoice.config?.settings],
 		[[], undefined],
 		'methylation offers no class without a caller to refetch the counts'
+	)
+	test.equal(scan.starburst, null, 'no starburst without per-CpG methylation and transcript counts')
+	const withIsoforms = render(
+		TermTypes.DNA_METHYLATION,
+		{ g1: 20, g2: 20 },
+		{},
+		{ isoformExpressionCount: {}, dnaMethylation: { regionAnalysis: 'cpg' } }
+	)
+	test.deepEqual(
+		withIsoforms.starburst,
+		{ chartType: 'methylationStarburst', tw: samplelstTW },
+		'methylation offers the starburst on the groups when the dataset has what it needs'
 	)
 
 	const ds = render(TermTypes.JUNCTION, { g1: 600, g2: 400 })

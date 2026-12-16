@@ -460,6 +460,14 @@ export const dnaMethylationHandler: VolcanoHandler = {
 		getElementClasses(termdbConfig) {
 			const dm = termdbConfig?.queries?.dnaMethylation
 			return { elementTypes: dm?.elementTypes || [], defaultElementType: dm?.defaultElementType }
-		}
+		},
+		offersStarburst: hasIsoformStarburst
 	}
+}
+
+/** the isoform starburst needs the dataset's transcript counts, and per-CpG methylation for its promoters and bodies */
+export function hasIsoformStarburst(termdbConfig: any): boolean {
+	return !!(
+		termdbConfig?.queries?.isoformExpressionCount && termdbConfig?.queries?.dnaMethylation?.regionAnalysis == 'cpg'
+	)
 }

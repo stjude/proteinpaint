@@ -123,6 +123,9 @@ export type DmrScanSummary = {
 	totalProbesAnalyzed: number
 	/** DMRs the scan called, before any filtering here */
 	called: number
+	/** CpGs that passed the per-CpG FDR cutoff over the whole run, the CpGs a DMR is built from; absent when the
+	 * run reported no constants */
+	sigCpgs?: number
 	/** the minCpgs that was applied, and how many DMRs met it */
 	minCpgs: number
 	kept: number

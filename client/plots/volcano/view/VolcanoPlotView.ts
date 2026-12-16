@@ -13,6 +13,7 @@ import {
 	type VolcanoAction,
 	type VolcanoHandler
 } from '../handlers'
+import { hasIsoformStarburst } from '../handlers/dnaMethylation'
 
 export class VolcanoPlotView {
 	dom: VolcanoDom
@@ -671,11 +672,4 @@ function renderDataPoints(self: any) {
 		.attr('cy', (d: DataPointEntry) => d.y)
 		.attr('r', (d: DataPointEntry) => d.radius)
 		.style('pointer-events', 'none')
-}
-
-/** the isoform starburst needs the dataset's transcript counts, and per-CpG methylation for its promoters and bodies */
-export function hasIsoformStarburst(termdbConfig: any): boolean {
-	return !!(
-		termdbConfig?.queries?.isoformExpressionCount && termdbConfig?.queries?.dnaMethylation?.regionAnalysis == 'cpg'
-	)
 }

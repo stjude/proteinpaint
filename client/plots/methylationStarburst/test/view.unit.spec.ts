@@ -11,6 +11,7 @@ Tests:
 	- highlighted genes are named where they have a value
 	- a click passes the nearest gene
 	- the axes cover every point, however extreme
+	- long group names: axis titles fit their axis on at most two lines, each panel its own svg
 */
 
 tape('\n', test => {
@@ -176,3 +177,65 @@ tape('the axes cover every point, however extreme', test => {
 	holder.remove()
 	test.end()
 })
+
+tape('long group names: axis titles fit their axis, each panel its own svg', test => {
+	const holder = d3s.select('body').append('div')
+	const long = (k: string) => `${k} loss, not CGS High Risk, with a much longer description of the group`
+	const drawn = drawStarburst(
+		holder,
+		getData(),
+		{ minDeltaBeta: 0.05, maxQ: 0.05 },
+		[long('no 2q'), long('2q')],
+		new Menu(),
+		() => []
+	)
+	test.deepEqual(
+		drawn.panels.map(p => p.region),
+		['promoter', 'body'],
+		'should give each region its own panel to download'
+	)
+	test.equal(holder.selectAll('svg').size(), 2, 'should draw each panel in its own svg')
+	for (const { region, svg } of drawn.panels) {
+		test.equal(svg.selectAll(`[data-testid=sjpp-methylationStarburst-${region}]`).size(), 1, `${region} svg`)
+		// the titles: the texts with a full-wording tooltip; x is the first, y the second
+		const titles = svg.selectAll('text').filter(function (this: Element) {
+			return !!this.querySelector(':scope > title')
+		})
+		test.equal(titles.size(), 2, `should shorten both ${region} titles and keep their wording as a tooltip`)
+		const [x, y] = titles.nodes() as SVGTextElement[]
+		for (const [t, axis, width] of [
+			[x, 'x', 300],
+			[y, 'y', 300]
+		] as const) {
+			const lines = [...t.querySelectorAll(':scope > tspan[x]')] as SVGTSpanElement[]
+			test.ok(lines.length >= 1 && lines.length <= 2, `${region} ${axis} title on at most two lines`)
+			for (const l of lines) {
+				// a y title's first line has its subscript in sibling tspans: measure from the line to the next line
+				const w = l.getComputedTextLength() + (axis == 'y' && l == lines[0] ? subscriptWidth(l, lines[1]) : 0)
+				test.ok(w <= width + 1, `${region} ${axis} title line fits the axis (${Math.round(w)} <= ${width})`)
+			}
+			test.ok(lines[lines.length - 1].textContent!.endsWith('…'), `${region} ${axis} title ends in an ellipsis`)
+		}
+		test.ok(
+			y.querySelector('title')!.textContent!.startsWith(`log2(fold-change, ${long('2q')}`),
+			`${region} y tooltip has the full wording`
+		)
+		test.ok(
+			svg.select('[data-testid=sjpp-methylationStarburst-' + region + ']').size() &&
+				Number(svg.attr('height')) > 0 &&
+				Number(svg.attr('width')) == 430,
+			`${region} svg sized for one panel`
+		)
+	}
+	drawn.destroy()
+	if (test['_ok']) holder.remove()
+	test.end()
+})
+
+/** the width of the tspans after `line` up to `next`: the subscript and the rest of a y title's first line */
+function subscriptWidth(line: SVGTSpanElement, next?: SVGTSpanElement) {
+	let w = 0
+	for (let n = line.nextElementSibling; n && n != next; n = n.nextElementSibling)
+		if (n instanceof SVGTSpanElement) w += n.getComputedTextLength()
+	return w
+}

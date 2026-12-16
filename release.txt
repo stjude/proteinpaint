@@ -1,1 +1,7 @@
+Features:
+- The DNA methylation menu of a groups variable opens the methylation and expression by isoform starburst, also when a DMR scan calls no DMR
+- Each starburst panel downloads on its own, with its own legend, and its axis titles wrap to fit long group names
 
+Fixes:
+- PDF downloads draw Greek letters, math symbols, subscripts and outlined labels as on screen, and wrap a long chart name
+- A DMR scan with no DMR to plot says whether no CpG passed the FDR cutoff or no DMR met the CpG floor
