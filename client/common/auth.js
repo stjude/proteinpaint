@@ -319,11 +319,12 @@ function convertAtoBresult(c) {
 */
 export async function mayLoginToDataset(dslabel, route) {
 	const a = getRequiredAuth(dslabel, route)
+	// share one in-flight login across concurrent requests: one form, or one request with the embedder token
 	if (a?.type == 'basic') {
 		// setDomRefs: so that the form resolves instead of reloading the page
-		await authUi(dslabel, a, { setDomRefs: () => {} })
+		a.login ||= authUi(dslabel, a, { setDomRefs: () => {} }).finally(() => delete a.login)
+		await a.login
 	} else if (a?.type == 'jwt' && getDatasetAccessToken) {
-		// share one in-flight login across concurrent requests
 		a.login ||= loginWithEmbedderToken(a).finally(() => delete a.login)
 		await a.login
 	}

@@ -176,3 +176,38 @@ tape('getRequiredAuth()', async test => {
 	await auth.setTokenByDsRoute(dslabel, route) // clear jwtByDsRoute[dslabel][route]
 	test.end()
 })
+
+tape('mayLoginToDataset() with a password login', async test => {
+	const dslabel = 'p7'
+	const route = 'termdb'
+	await auth.setTokenByDsRoute(dslabel, route) // clear jwtByDsRoute[dslabel][route]
+
+	let shown = 0
+	let finish
+	// a login form that is done when finish() is called, as after the password was accepted
+	const ui = () => {
+		shown++
+		return new Promise(resolve => {
+			finish = () => {
+				auth.setTokenByDsRoute(dslabel, route, 'fake-token-' + shown)
+				resolve(dslabel)
+			}
+		})
+	}
+	await auth.setDsAuthOk({ dsAuth: [{ dslabel, route, type: 'basic', insession: false }], ui })
+
+	const logins = [auth.mayLoginToDataset(dslabel, route), auth.mayLoginToDataset(dslabel, route)]
+	await new Promise(resolve => setTimeout(resolve, 0))
+	test.equal(shown, 1, 'should show one login form for two requests at the same time')
+	finish()
+	test.deepEqual(await Promise.all(logins), ['fake-token-1', 'fake-token-1'], 'should give both the saved token')
+
+	const again = auth.mayLoginToDataset(dslabel, route)
+	await new Promise(resolve => setTimeout(resolve, 0))
+	test.equal(shown, 2, 'should show a form again for a request after the login was done')
+	finish()
+	await again
+
+	await auth.setTokenByDsRoute(dslabel, route) // clear jwtByDsRoute[dslabel][route]
+	test.end()
+})
