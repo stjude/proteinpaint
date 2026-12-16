@@ -77,7 +77,7 @@ export type DMVolcanoSettings = DefaultVolcanoSettings & {
 	lambda: number
 	/** DMR scan only: DMRcate C, the kernel's scaling factor (sigma = lambda / C). */
 	C: number
-	/** DMR scan only: per-CpG FDR a CpG must pass to seed or extend a DMR. */
+	/** DMR scan only: the FDR of each CpG's own test, before smoothing, that counts it as significant; DMRcate keeps as many CpGs by smoothed FDR, and a DMR is a run of them. */
 	fdrCutoff: number
 }
 

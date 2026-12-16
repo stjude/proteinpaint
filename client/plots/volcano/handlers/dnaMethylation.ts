@@ -339,7 +339,7 @@ export const dnaMethylationHandler: VolcanoHandler = {
 				max: 0.5,
 				step: 0.01,
 				title:
-					"The FDR a CpG's smoothed statistic must pass to take part in a DMR. Raising it lets weaker CpGs join, which extends DMRs and bridges gaps between them; lowering it keeps only the strongest CpGs, giving shorter, fewer DMRs. DMRcate's default is 0.05. This is not the volcano's significance threshold, which is applied afterwards to each DMR. Changing it refits the scan."
+					"The FDR that a CpG's own test, before smoothing, must pass for the CpG to count as significant. DMRcate then smooths the statistics along the genome and keeps as many CpGs, ranked by smoothed FDR, as passed here, and a DMR is a run of those CpGs. So when no CpG passes, the scan calls no DMR. Raising it counts more CpGs, which gives more and longer DMRs that bridge gaps; lowering it gives fewer, shorter DMRs. DMRcate's default is 0.05. This is not the volcano's significance threshold, which is applied afterwards to each DMR. Changing it refits the scan."
 			},
 			{
 				label: 'Min samples per group',
