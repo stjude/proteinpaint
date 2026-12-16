@@ -1,5 +1,5 @@
 /** What a file is. For a file of a dataset, as declared by the dataset key that holds its path, see
- * server/src/dsFileKeys.ts. For a file that is in no dataset, the kind is only how the file is sent, as the
+ * server/src/tpFiles/dsFileKeys.ts. For a file that is in no dataset, the kind is only how the file is sent, as the
  * request states it: 'json', 'image' or 'text'. */
 export type TpFileKind = TpFileContent['kind']
 

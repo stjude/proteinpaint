@@ -2,7 +2,7 @@ import tape from 'tape'
 import fs from 'fs'
 import os from 'os'
 import path from 'path'
-import { walkDsFileKeys, addDsTrackFiles } from '#src/dsFileKeys.ts'
+import { walkDsFileKeys, addDsTrackFiles } from '#src/tpFiles/dsFileKeys.ts'
 import {
 	clearGeneratedPaths,
 	setGeneratedPaths,

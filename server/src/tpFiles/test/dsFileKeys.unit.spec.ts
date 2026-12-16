@@ -25,21 +25,21 @@ import {
 	addGeneratedPaths,
 	removeGeneratedPaths,
 	getListSource
-} from '../tpFiles/pathList.ts'
+} from '../pathList.ts'
 import type { DsFileEntry } from '../dsFileKeys.ts'
-import termdbTest from '../../dataset/termdb.test.ts'
+import termdbTest from '../../../dataset/termdb.test.ts'
 
 /*
-	server/test/dsFileKeys.json is emitted from the tables in src/dsFileKeys.ts when the server
+	server/test/dsFileKeys.json is emitted from the tables in src/tpFiles/dsFileKeys.ts when the server
 	is launched in debugmode, and is git-tracked, so that adding a dataset key that holds a file path,
 	or changing how one is classified, will fail this test, unless the change to dsFileKeys.json
 	is also committed and therefore visible in code review.
 */
-const jsonFile = path.join(import.meta.dirname, '../../test/dsFileKeys.json')
+const jsonFile = path.join(import.meta.dirname, '../../../test/dsFileKeys.json')
 const hint = `, if intended, relaunch the server in debugmode to regenerate dsFileKeys.json and commit the change`
 
 tape('\n', function (test) {
-	test.comment('-***- server/src/dsFileKeys specs -***-')
+	test.comment('-***- server/src/tpFiles/dsFileKeys specs -***-')
 	test.end()
 })
 
@@ -150,7 +150,7 @@ tape('TermdbTest has no unclassified key path', function (test) {
 	test.deepEqual(
 		result.unclassified,
 		[],
-		'should classify every key path named like a file path, in dsFileKeys{} or dsExcludedKeys{} of src/dsFileKeys.ts'
+		'should classify every key path named like a file path, in dsFileKeys{} or dsExcludedKeys{} of src/tpFiles/dsFileKeys.ts'
 	)
 	test.notOk(result.truncated, 'should visit the whole dataset object')
 	const byKeyPath = new Map(result.entries.map(e => [e.keyPath, e]))

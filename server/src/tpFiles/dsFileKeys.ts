@@ -1,7 +1,7 @@
 import fs from 'fs'
 import path from 'path'
-import { toListEntry, addGeneratedPaths, getListSource } from './tpFiles/pathList.ts'
-import { addDsDeclaredPaths } from './tpFiles/registry.ts'
+import { toListEntry, addGeneratedPaths, getListSource } from './pathList.ts'
+import { addDsDeclaredPaths } from './registry.ts'
 import type { TpFileKind } from '#types'
 
 /*
@@ -13,7 +13,7 @@ Tracks which dataset keys hold a file or folder path under serverconfig.tpmaster
   named like a path key that are in neither table.
 - server/test/dsFileKeys.json is emitted from the tables when the server is launched in debugmode, and is
   git-tracked, so that a change to how a key is classified is visible in code review. See
-  server/src/test/dsFileKeys.unit.spec.ts.
+  server/src/tpFiles/test/dsFileKeys.unit.spec.ts.
 
 Key path syntax
 - segments are joined by "."
@@ -518,7 +518,7 @@ export function trackDsFileKeys(ds: any): DsFileKeysResult | undefined {
 		Object.defineProperty(ds, '__fileKeys', { value: result, enumerable: false, configurable: true, writable: true })
 		if (result.unclassified.length) {
 			console.warn(
-				`!!! ${ds.genomename}/${ds.label}: dataset keys named like a file path are not in server/src/dsFileKeys.ts:\n` +
+				`!!! ${ds.genomename}/${ds.label}: dataset keys named like a file path are not in server/src/tpFiles/dsFileKeys.ts:\n` +
 					result.unclassified.map(k => `    ${k}`).join('\n')
 			)
 		}
@@ -588,7 +588,7 @@ export function trackGenomeFileKeys(genome: any): DsFileKeysResult | undefined {
 		const result = walkGenomeFileKeys(genome)
 		if (result.unclassified.length) {
 			console.warn(
-				`!!! ${genome.label}: genome keys named like a file path are not in server/src/dsFileKeys.ts:\n` +
+				`!!! ${genome.label}: genome keys named like a file path are not in server/src/tpFiles/dsFileKeys.ts:\n` +
 					result.unclassified.map(k => `    ${k}`).join('\n')
 			)
 		}

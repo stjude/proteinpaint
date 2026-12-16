@@ -8,7 +8,7 @@ import {
 	hasPatternChars,
 	foldSpelling
 } from './listEntries.js'
-import { trackGenomeFileKeys, getListEntries, isListedKey } from '../dsFileKeys.ts'
+import { trackGenomeFileKeys, getListEntries, isListedKey } from './dsFileKeys.ts'
 import { setDsTpFiles, clearTpFileRegistry, getDataDirOverlaps } from './registry.ts'
 import {
 	setGeneratedPaths,

@@ -4,7 +4,7 @@ import os from 'os'
 import path from 'path'
 import { spawnSync } from 'child_process'
 import serverconfig from '#src/serverconfig.js'
-import { trackDsFileKeys, walkDsFileKeys, addDsTrackFiles } from '#src/dsFileKeys.ts'
+import { trackDsFileKeys, walkDsFileKeys, addDsTrackFiles } from '#src/tpFiles/dsFileKeys.ts'
 import { startPathList, setDsListEntries, checkListEntriesOfDataDirs } from '#src/tpFiles/initPathList.js'
 import { clearGeneratedPaths } from '#src/tpFiles/pathList.ts'
 import { clearTpFileRegistry } from '#src/tpFiles/registry.ts'
@@ -765,7 +765,7 @@ tape('a path under a key that was not type checked is not sent', async test => {
 		files: Object.fromEntries(names.map(name => [`extra/${name}.json`, '{}']))
 	})
 	try {
-		// keys with an access, or a kind of file, that the tables of src/dsFileKeys.ts cannot have
+		// keys with an access, or a kind of file, that the tables of src/tpFiles/dsFileKeys.ts cannot have
 		const tables: any = {
 			fileKeys: { 'other.file': { access: 'other' }, 'plot.file': { access: 'download', kind: 'plot' } }
 		}
