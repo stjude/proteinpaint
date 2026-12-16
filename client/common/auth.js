@@ -253,7 +253,7 @@ async function defaultAuthUi(dslabel, auth, opts = {}) {
 
 	return new Promise((resolve, reject) => {
 		function login() {
-			fetch('/dslogin', {
+			fetch(getLoginUrl(), {
 				method: 'POST',
 				headers: {
 					'content-type': 'application/json',
@@ -291,6 +291,15 @@ async function defaultAuthUi(dslabel, auth, opts = {}) {
 				authUiHolder
 			})
 	})
+}
+
+/*
+	Returns the URL of the password login: on the server host that requests go to, see dofetch(), or on the
+	origin of the page when no host is set
+*/
+export function getLoginUrl() {
+	const host = sessionStorage.getItem('hostURL') || window.testHost || ''
+	return (host.endsWith('/') ? host.slice(0, -1) : host) + '/dslogin'
 }
 
 function decodeJwtPayload(token) {

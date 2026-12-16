@@ -220,3 +220,22 @@ tape('mayLoginToDataset() with a password login', async test => {
 	await auth.setTokenByDsRoute(dslabel, route) // clear jwtByDsRoute[dslabel][route]
 	test.end()
 })
+
+tape('getLoginUrl()', test => {
+	const hostURL = sessionStorage.getItem('hostURL')
+	const testHost = window.testHost
+	try {
+		sessionStorage.removeItem('hostURL')
+		delete window.testHost
+		test.equal(auth.getLoginUrl(), '/dslogin', 'should be on the origin of the page when no host is set')
+		sessionStorage.setItem('hostURL', 'https://pp.example.org')
+		test.equal(auth.getLoginUrl(), 'https://pp.example.org/dslogin', 'should be on the host that requests go to')
+		sessionStorage.setItem('hostURL', 'https://pp.example.org/')
+		test.equal(auth.getLoginUrl(), 'https://pp.example.org/dslogin', 'should not double the slash of the host')
+	} finally {
+		if (hostURL === null) sessionStorage.removeItem('hostURL')
+		else sessionStorage.setItem('hostURL', hostURL)
+		if (testHost !== undefined) window.testHost = testHost
+	}
+	test.end()
+})
