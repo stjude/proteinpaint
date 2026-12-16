@@ -437,8 +437,7 @@ export function walkDsFileKeys(ds: any, tables?: Tables): DsFileKeysResult {
 			const node = nodes.find(n => n.keyPath)
 			if (node?.keyPath) {
 				if (node.excluded || !value) return
-				const entry = toEntry(fileKeys[node.keyPath], { keyPath: node.keyPath, dsPath, value }, parent)
-				if (entry) entries.push(entry)
+				entries.push(toEntry(fileKeys[node.keyPath], { keyPath: node.keyPath, dsPath, value }, parent))
 			} else if (underPathKey && value) {
 				unclassified.add(normPath)
 			}
@@ -618,32 +617,8 @@ its path:
 - a key with access "route" and pathCheck "server", whose folder is read by a route of its own dataset, which
   makes the path and checks it without the list
 */
-// The entry of a value under a key. parent: the object that has the value, to read the sibling keys from.
-// None for a key that is not one of the kinds of key, such as from a table that was not type checked.
-function toEntry(
-	k: DsFileKey,
-	at: { keyPath: string; dsPath: string; value: string },
-	parent: any
-): DsFileEntry | undefined {
-	const common: DsFileEntryCommon = { ...at }
-	if (k.dir) common.isDir = true
-	if (k.template) common.isTemplate = true
-	switch (k.access) {
-		case 'download': {
-			const entry: DsDownloadEntry = { ...common, access: k.access, kind: k.kind }
-			if (k.nameKey && typeof parent?.[k.nameKey] == 'string') entry.name = parent[k.nameKey]
-			if (k.skipLoginKey && parent?.[k.skipLoginKey] === true) entry.skipLogin = true
-			return entry
-		}
-		case 'route':
-			return { ...common, access: k.access, pathCheck: k.pathCheck }
-		case 'init':
-			return { ...common, access: k.access }
-	}
-}
-
 /** Returns true for a key, or the entry of a walk, whose path is an entry of the generated path list */
-export function isListedKey(k: { access: DsFileKeyAccess; pathCheck?: DsFilePathCheck }): boolean {
+export function isListedKey(k: DsFileKey | DsFileEntry): boolean {
 	if (k.access == 'download') return true
 	// a key without a pathCheck is not valid, see the unit test of the tables; its path is not listed
 	return k.access == 'route' && k.pathCheck == 'client'
@@ -723,4 +698,25 @@ export function emitDsFileKeys(file: string) {
 	const content = JSON.stringify(getDsFileKeysJson(), null, '\t') + '\n'
 	if (fs.existsSync(file) && fs.readFileSync(file, { encoding: 'utf8' }) === content) return
 	fs.writeFileSync(file, content)
+}
+
+// The entry of a value under a key. parent: the object that has the value, to read the sibling keys from.
+// A key that is not one of the kinds of key, such as from a table that was not type checked, gives the entry of
+// an init key: a path of the dataset that is not in the path list, and is not sent.
+function toEntry(k: DsFileKey, at: { keyPath: string; dsPath: string; value: string }, parent: any): DsFileEntry {
+	const common: DsFileEntryCommon = { ...at }
+	if (k.dir) common.isDir = true
+	if (k.template) common.isTemplate = true
+	switch (k.access) {
+		case 'download': {
+			const entry: DsDownloadEntry = { ...common, access: k.access, kind: k.kind }
+			if (k.nameKey && typeof parent?.[k.nameKey] == 'string') entry.name = parent[k.nameKey]
+			if (k.skipLoginKey && parent?.[k.skipLoginKey] === true) entry.skipLogin = true
+			return entry
+		}
+		case 'route':
+			return { ...common, access: k.access, pathCheck: k.pathCheck }
+		default:
+			return { ...common, access: 'init' }
+	}
 }

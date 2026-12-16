@@ -89,8 +89,9 @@ export function reportSharedTpFiles(auth): string[] {
 	Checks the session of a request for a dataset that the server confirmed, which may differ from the
 	dataset that the request names, or the request may name none.
 
-	returns true if the dataset has no credential for the request's embedder that applies to the route, or
-	the request has a valid session for each of them, as checkSession() requires; otherwise { status, error }
+	returns { ok: true } if the dataset has no credential for the request's embedder that applies to the
+	route, or the request has a valid session for each of them, as checkSession() requires; otherwise
+	{ ok: false } with the status and the error of the response
 */
 function requireDsLogin(auth, req, dataset: TpFileDataset, checkSession): TpFileLoginResult {
 	try {

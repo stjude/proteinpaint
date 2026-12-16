@@ -5,6 +5,7 @@ import serverconfig from '../serverconfig.js'
 import { readTpFile, illegalpath } from '../utils.js'
 import { imageSize, type ImageSize } from '../utils/imageSize.ts'
 import { toListEntry } from './pathList.ts'
+import { encodings, isTpFileKind } from './kinds.ts'
 import { getDsDeclaration, getDeclaringDatasets, type TpFileDataset, type DsDeclaration } from './registry.ts'
 import { getUnloadedDatasetOfPath } from './unloadedDatasets.ts'
 
@@ -46,7 +47,7 @@ export type TpFileLogin = {
 export type TpFileLoginResult = { ok: true } | { ok: false; status: number; error: string }
 
 /** What is thrown for a request that is not answered with content: the HTTP status and the response */
-export type TpFileFailure = { status: number; body: TpFileError | TpFileLoginRequired }
+export type TpFileFailure = { status: number; body: TpFileError } | { status: 401; body: TpFileLoginRequired }
 
 /** A request with the path of its file, relative to tpmasterdir: by says which of these objects it is, as
  * for the request. dataset is the one that the request names; kind is the one that a request by name names. */
@@ -55,24 +56,20 @@ export type ResolvedTpFile =
 	| { by: 'dsPath'; file: string; dataset: TpFileDataset }
 	| { by: 'path'; file: string }
 
-// the keys of a request, by its by
-const keysBy: { [by in TpFileRequest['by']]: string[] } = {
+// the keys of a request other than by
+type RequestKey = 'genome' | 'dslabel' | 'kind' | 'name' | 'file'
+
+// the keys that a request has, by its by
+const keysBy: { [by in TpFileRequest['by']]: RequestKey[] } = {
 	name: ['genome', 'dslabel', 'kind', 'name'],
 	dsPath: ['genome', 'dslabel', 'file'],
 	path: ['file']
 }
 
-const requestKeys = ['by', 'genome', 'dslabel', 'kind', 'name', 'file']
+const otherKeys: RequestKey[] = ['genome', 'dslabel', 'kind', 'name', 'file']
 
-// every kind, with how its file is read: as text, or as bytes with null; toContent() has what is sent
-const encodings: { [kind in TpFileKind]: 'utf8' | null } = {
-	matrixPlot: 'utf8',
-	numericDictTermClusterPlot: 'utf8',
-	massSession: 'utf8',
-	image: null,
-	json: 'utf8',
-	text: 'utf8'
-}
+/** every key of a request */
+export const requestKeys: string[] = ['by', ...otherKeys]
 
 const imageExtensions = new Set(['.png', '.jpg', '.jpeg', '.gif', '.svg'])
 
@@ -97,14 +94,14 @@ export function validTpFileRequest(input: any): TpFileRequest {
 	}
 	if (!given('by') || !Object.hasOwn(keysBy, input.by)) throw `by must be one of ${Object.keys(keysBy).join(', ')}`
 	const by: TpFileRequest['by'] = input.by
-	for (const key of requestKeys.slice(1)) {
+	for (const key of otherKeys) {
 		if (keysBy[by].includes(key)) {
 			if (!given(key)) throw `${key} must be a non-empty string`
 		} else if (given(key)) throw `${key} is not used with by=${by}`
 	}
 	switch (by) {
 		case 'name':
-			if (!Object.hasOwn(encodings, input.kind)) throw 'kind is not a kind of file'
+			if (!isTpFileKind(input.kind)) throw 'kind is not a kind of file'
 			return { by, genome: input.genome, dslabel: input.dslabel, kind: input.kind, name: input.name }
 		case 'dsPath':
 			return { by, genome: input.genome, dslabel: input.dslabel, file: input.file }
@@ -226,7 +223,7 @@ export async function checkTpFileRequest(
 			}
 		}
 	}
-	if (!kind || !Object.hasOwn(encodings, kind)) throw notAvailable()
+	if (!isTpFileKind(kind)) throw notAvailable()
 
 	await checkPathOnDisk(file, dataset, declaration, login, genomes)
 

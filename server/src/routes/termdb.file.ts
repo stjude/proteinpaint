@@ -5,7 +5,8 @@ import {
 	validTpFileRequest,
 	resolveTpFileRequest,
 	checkTpFileRequest,
-	toTpFileError
+	toTpFileError,
+	requestKeys
 } from '#src/tpFiles/fileRequest.ts'
 
 /*
@@ -67,8 +68,6 @@ function init({ genomes }) {
 		}
 	}
 }
-
-const requestKeys = ['by', 'genome', 'dslabel', 'kind', 'name', 'file']
 
 /*
 	The query of a request, where a value of this route that was given in the URL as text such as 2024 or

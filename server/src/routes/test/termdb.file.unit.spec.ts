@@ -8,7 +8,13 @@ import { trackDsFileKeys, walkDsFileKeys, addDsTrackFiles } from '#src/dsFileKey
 import { startPathList, setDsListEntries, checkListEntriesOfDataDirs } from '#src/tpFiles/initPathList.js'
 import { clearGeneratedPaths } from '#src/tpFiles/pathList.ts'
 import { clearTpFileRegistry } from '#src/tpFiles/registry.ts'
-import { validTpFileRequest, resolveTpFileRequest, checkTpFileRequest } from '#src/tpFiles/fileRequest.ts'
+import {
+	validTpFileRequest,
+	resolveTpFileRequest,
+	checkTpFileRequest,
+	toTpFileError
+} from '#src/tpFiles/fileRequest.ts'
+import type { TpFileRequest, TpFileKind } from '#types'
 import { Auth } from '#src/auth/Auth.ts'
 import { getProtectedRouteMiddlewares } from '#src/auth/AuthMiddleWare.ts'
 import { AuthApiOpen } from '#src/auth/AuthApiOpen.ts'
@@ -36,6 +42,7 @@ Tests:
 	a path of a dataset with a login and of one without is not sent
 	the path on disk is checked when it differs from the requested path
 	a file over the size limit, or outside of the data directory, is not sent
+	toTpFileError()
 	the route reads no file without the login check of the middleware
 	the files of the test datasets are sent
 	the two test datasets declare no path in common
@@ -213,15 +220,28 @@ async function call(ctx: Ctx, query: any, opts: any = {}) {
 	return res
 }
 
-/** the status of the response to a request, with its error, or the kind of its content */
+/** the status of the response to a request, with the kind of its content or, for a body of the kind that
+ * its status has, with its error; otherwise with the whole body, which no test expects */
 async function answer(ctx: Ctx, query: any, opts: any = {}) {
 	const res = await call(ctx, query, opts)
-	return `${res.statusCode} ${res.body?.error ?? res.body?.kind}`
+	const { kind, error } = res.body || {}
+	const errorKind = res.statusCode == 401 ? 'loginRequired' : 'error'
+	if (res.statusCode == 200 && kind != 'error' && kind != 'loginRequired') return `200 ${kind}`
+	if (res.statusCode >= 400 && kind == errorKind && typeof error == 'string') return `${res.statusCode} ${error}`
+	return `${res.statusCode} with the body ${JSON.stringify(res.body)}`
 }
 
-const byName = (dslabel: string, name = 'm', kind = 'matrixPlot') => ({ by: 'name', genome, dslabel, kind, name })
-const byDsPath = (dslabel: string, file: string) => ({ by: 'dsPath', genome, dslabel, file })
-const byPath = (file: string) => ({ by: 'path', file })
+function byName(dslabel: string, name = 'm', kind: TpFileKind = 'matrixPlot'): TpFileRequest {
+	return { by: 'name', genome, dslabel, kind, name }
+}
+
+function byDsPath(dslabel: string, file: string): TpFileRequest {
+	return { by: 'dsPath', genome, dslabel, file }
+}
+
+function byPath(file: string): TpFileRequest {
+	return { by: 'path', file }
+}
 
 const notAvailable = '404 file is not available'
 const cannotRead = '404 cannot read file'
@@ -324,7 +344,24 @@ tape('the route has the tpFile middleware, and its own request validator', async
 				'200 matrixPlot',
 				`should answer a valid ${method} request`
 			)
+			for (const [query, error] of [
+				[{ genome, dslabel: 'A', kind: 'matrixPlot', name: 'm' }, 'by must be one of name, dsPath, path'],
+				[{ ...byName('A'), by: 'other' }, 'by must be one of name, dsPath, path'],
+				[{ ...byName('A'), kind: 'other' }, 'kind is not a kind of file']
+			] as [any, string][]) {
+				const res = await call(ctx, query, { method })
+				test.deepEqual(
+					[res.statusCode, res.body],
+					[400, { kind: 'error', error }],
+					`should respond with status 400 and an error body to ${method} ${JSON.stringify(query)}`
+				)
+			}
 		}
+		test.equal(
+			await answer(ctx, { ...byName('A'), by: true }, { method: 'get', originalUrl: '/termdb/file?by=true' }),
+			'400 by must be one of name, dsPath, path',
+			'should take by=true of a URL as text, which is not a by'
+		)
 		// a URL value that the server decoded to a number, a boolean or null is taken as the text of the URL
 		ctx.genomes[genome].datasets.A.cohort.matrixplots.plots.push(
 			...['2024', 'true', 'null', '1e3', '1.0'].map(name => ({ name, file: `a/n${name}.json` }))
@@ -1859,6 +1896,38 @@ tape('a file over the size limit, or outside of the data directory, is not sent'
 	test.end()
 })
 
+tape('toTpFileError()', test => {
+	const cannotRead = { status: 500, body: { kind: 'error', error: 'cannot read file' } }
+	const loginBody = { kind: 'loginRequired', error: 'no', dslabel: 'A' }
+	for (const [thrown, expected, message] of [
+		[
+			{ status: 404, body: { kind: 'error', error: 'x' } },
+			{ status: 404, body: { kind: 'error', error: 'x' } },
+			'an error'
+		],
+		[{ status: 401, body: loginBody }, { status: 401, body: loginBody }, 'a required login'],
+		[{ status: 403, body: loginBody }, { status: 403, body: { kind: 'error', error: 'no' } }, 'another status'],
+		[
+			{ status: 401, body: { ...loginBody, dslabel: 1 } },
+			{ status: 401, body: { kind: 'error', error: 'no' } },
+			'a required login without a dataset'
+		],
+		[
+			{ status: 404, body: { kind: 'error', error: 'x', file: 'a/b' } },
+			{ status: 404, body: { kind: 'error', error: 'x' } },
+			'another key'
+		],
+		[{ status: 403, error: 'x' }, cannotRead, 'an object without a body'],
+		[{ status: 200, body: { kind: 'error', error: 'x' } }, cannotRead, 'a status that is not an error'],
+		[{ status: 404, body: { kind: 'error', error: { a: 1 } } }, cannotRead, 'an error that is not a string'],
+		[new Error('ENOENT a/b'), cannotRead, 'an Error'],
+		['x', cannotRead, 'a string'],
+		[undefined, cannotRead, 'nothing']
+	] as [any, any, string][])
+		test.deepEqual(toTpFileError(thrown), expected, `should answer for ${message}`)
+	test.end()
+})
+
 tape('the route reads no file without the login check of the middleware', async test => {
 	const ctx = twoOpen({ whiteListPaths: ['free/'], files: { 'free/x.json': '{}' } })
 	try {
@@ -1873,7 +1942,7 @@ tape('the route reads no file without the login check of the middleware', async 
 				'500 cannot read file',
 				`should respond with status 500 when the middleware did not run: ${JSON.stringify(query)}`
 			)
-		const resolved = resolveTpFileRequest(byName('A') as any, ctx.genomes)
+		const resolved = resolveTpFileRequest(byName('A'), ctx.genomes)
 		if (resolved.by != 'name') throw 'expected a request by name'
 		for (const noLogin of [
 			undefined,

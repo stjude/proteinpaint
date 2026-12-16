@@ -547,6 +547,26 @@ tape('a data folder of a dataset is declared without a kind', test => {
 	setDsTpFiles(cut, { entries: [], unclassified: [], truncated: true })
 	test.equal(getDsDataDirs(cut).incomplete, true, 'should say so for keys that were not all read')
 
+	// entries that were not type checked
+	reset()
+	const loose: any = { isMds3: true, label: 'Loose', genomename: genome }
+	const entry = (value: string, kind?: string) => ({ keyPath: 'k', dsPath: 'k', value, access: 'download', kind })
+	setDsTpFiles(loose, {
+		entries: [entry('l/a.json', 'plot'), entry('l/b.json'), entry('l/c.json', 'toString'), entry('l/d.json', 'json')],
+		unclassified: []
+	} as any)
+	for (const file of ['l/a.json', 'l/b.json', 'l/c.json'])
+		test.deepEqual(
+			getDsDeclaration(loose, file),
+			{ as: 'other' },
+			`should not declare ${file} as sent, without a kind of file`
+		)
+	test.deepEqual(
+		getDsDeclaration(loose, 'l/d.json'),
+		{ as: 'download', kind: 'json', skipLogin: false },
+		'should declare a download entry with a kind of file as sent'
+	)
+
 	// another dataset sends a path under the data folder
 	reset()
 	register('Owner', { dataDirs: ['shared'] })

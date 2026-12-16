@@ -2,6 +2,7 @@ import fs from 'fs'
 import path from 'path'
 import { toListEntry, getGeneratedPaths, getGeneratedPathsVersion, getListSource } from './pathList.ts'
 import { foldSpelling } from './listEntries.js'
+import { isTpFileKind } from './kinds.ts'
 import type { DsFileKeysResult } from '../dsFileKeys.ts'
 import type { TpFileKind } from '#types'
 
@@ -59,6 +60,7 @@ type Declared = DownloadPath | DataDir | OtherPath
 /** of a key with access "download" */
 type DownloadPath = DeclaredPath & {
 	as: 'download'
+	isDir: boolean
 	/** the kind of the file, or of the files of the folder */
 	kind: TpFileKind
 	/** true when the dataset declares the path as sent without its login */
@@ -66,15 +68,14 @@ type DownloadPath = DeclaredPath & {
 }
 
 /** a data folder of the dataset, see ds.dataDirs[] */
-type DataDir = DeclaredPath & { as: 'dataDir'; isDir: true }
+type DataDir = DeclaredPath & { as: 'dataDir' }
 
 /** of another key, or added by the dataset during its init */
-type OtherPath = DeclaredPath & { as: 'other' }
+type OtherPath = DeclaredPath & { as: 'other'; isDir: boolean }
 
 type DeclaredPath = {
 	/** relative to tpmasterdir, without a trailing slash */
 	path: string
-	isDir: boolean
 }
 
 // what add() of setDsTpFiles() is told about a path
@@ -135,15 +136,15 @@ export function setDsTpFiles(
 		const entry = toListEntry(value, isDir, opts.tpmasterdir) || toListEntry(value, isDir, tpOnDisk)
 		if (!entry) return ''
 		const path = entry.replace(/\/$/, '')
-		declared.push(how.as == 'dataDir' ? { ...how, path, isDir: true } : { ...how, path, isDir })
+		declared.push(how.as == 'dataDir' ? { ...how, path } : { ...how, path, isDir })
 		return path
 	}
 	const chrs = (opts.chrs || []).filter(chr => typeof chr == 'string' && chr && !chr.includes('/'))
 	for (const e of result?.entries || []) {
 		const values = e.isTemplate ? chrs.map(chr => e.value.replaceAll('{chr}', chr)) : [e.value]
-		// also for an entry that was not type checked: a download entry without a kind is not sent
+		// also for an entry that was not type checked: a download entry without a kind of file is not sent
 		const how: DeclaredAs =
-			e.access == 'download' && typeof e.kind == 'string' && e.kind
+			e.access == 'download' && isTpFileKind(e.kind)
 				? { as: 'download', kind: e.kind, skipLogin: e.skipLogin === true }
 				: { as: 'other' }
 		for (const v of values) add(v, !!e.isDir, how)
@@ -350,7 +351,7 @@ function declareSessionDirs(
 	// tpmasterdir is in no list, and no request can name it
 	const isSessionDir = (dir: unknown) => {
 		const path = toListEntry(dir, true, tpmasterdir)?.replace(/\/$/, '')
-		return !path || declared.some(d => d.path == path && d.isDir && d.as == 'download' && d.kind == 'massSession')
+		return !path || declared.some(d => d.path == path && d.as == 'download' && d.isDir && d.kind == 'massSession')
 	}
 	if (valid && dirs.every(d => isSessionDir(d.dir))) return
 	// what can be read from the value is declared, without a kind
