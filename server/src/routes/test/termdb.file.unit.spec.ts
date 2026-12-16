@@ -193,6 +193,7 @@ async function call(ctx: Ctx, query: any, opts: any = {}) {
 		path: '/termdb/file',
 		method: method.toUpperCase(),
 		originalUrl: opts.originalUrl,
+		body: opts.body,
 		cookies: opts.cookies || {},
 		headers: {},
 		ip,
@@ -341,6 +342,21 @@ tape('the route has the tpFile middleware, and its own request validator', async
 			),
 			'200 matrixPlot',
 			'should take a value of the URL of a POST request as text when it is what was decoded'
+		)
+		ctx.write('a/n1e3.json', '{}')
+		test.equal(
+			await answer(
+				ctx,
+				{ ...byName('A'), name: 1000 },
+				{ originalUrl: `/termdb/file?name=1e3`, body: { genome, dslabel: 'A', kind: 'matrixPlot' } }
+			),
+			'200 matrixPlot',
+			'should take a value of the URL of a POST request as text when the body does not have the key'
+		)
+		test.equal(
+			await answer(ctx, { ...byName('A'), name: 1000 }, { originalUrl: `/termdb/file?name=1e3`, body: { name: 1000 } }),
+			'400 name must be a non-empty string',
+			'should not take it when the body has the key'
 		)
 		test.equal(
 			await answer(ctx, { ...byName('A'), name: 2024 }, { originalUrl: `/termdb/file?name=x&name=y` }),
@@ -2021,6 +2037,12 @@ tape('the two test datasets declare no path in common', test => {
 	// of files that are requested by path, which are files of its own
 	copyTestDatasetFiles(tp)
 	test.equal(copyTestDatasetFiles(tp), 0, 'should copy no file again')
+	// a copied file that names files of the folder names the copies
+	const tracks = fs.readFileSync(path.join(tp, 'files/hg38/ProtectedTest/trackLst/facet.json'), 'utf8')
+	test.ok(
+		tracks.includes('files/hg38/ProtectedTest/') && !tracks.includes('files/hg38/TermdbTest/'),
+		'should name its own track files in the copy of the track list'
+	)
 
 	// in a data directory of this test: links from an earlier setup are replaced, the source is not changed
 	const tmp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'termdbFileSpecCopy-')))
@@ -2061,6 +2083,20 @@ tape('the two test datasets declare no path in common', test => {
 		test.equal(copyTestDatasetFiles(tmp, repoTp), 1, 'should replace a folder where a file is expected')
 		test.equal(fs.readFileSync(path.join(to, 'db'), 'utf8'), 'db', 'should have the file')
 		test.equal(fs.readFileSync(path.join(from, 'db'), 'utf8'), 'db', 'should keep the file of the source')
+
+		// a file that names files of the folder
+		const facet = JSON.stringify({ tracks: [{ file: 'files/hg38/TermdbTest/trackLst/a.bw' }] })
+		fs.mkdirSync(path.join(from, 'trackLst'))
+		fs.writeFileSync(path.join(from, 'trackLst/facet.json'), facet)
+		fs.writeFileSync(path.join(from, 'trackLst/a.bw'), 'bw')
+		test.equal(copyTestDatasetFiles(tmp, repoTp), 2, 'should copy a file that names files of the folder')
+		test.equal(
+			fs.readFileSync(path.join(to, 'trackLst/facet.json'), 'utf8'),
+			facet.replace('TermdbTest', 'ProtectedTest'),
+			'should name the copies in its copy'
+		)
+		test.equal(fs.readFileSync(path.join(from, 'trackLst/facet.json'), 'utf8'), facet, 'should not change the source')
+		test.equal(copyTestDatasetFiles(tmp, repoTp), 0, 'should not copy it again')
 
 		// without the source, nothing is removed
 		fs.rmSync(to, { recursive: true })
@@ -2116,7 +2152,12 @@ tape('the two test datasets declare no path in common', test => {
 			if (ownFolders.includes(rest.split(path.sep)[0])) return false
 			if (entry.isSymbolicLink()) return true
 			if (!entry.isFile()) return false
-			return !fs.readFileSync(file).equals(fs.readFileSync(path.join(dir('TermdbTest'), rest)))
+			const source = fs.readFileSync(path.join(dir('TermdbTest'), rest))
+			// the track list names the copies, see above
+			if (rest.split(path.sep).join('/') == 'trackLst/facet.json') {
+				return fs.readFileSync(file, 'utf8') != source.toString().replaceAll('hg38/TermdbTest/', 'hg38/ProtectedTest/')
+			}
+			return !fs.readFileSync(file).equals(source)
 		})
 		.map(entry => entry.name)
 	test.deepEqual(notCopied, [], 'should have a copy, and no link, for each other file of TermdbTest')

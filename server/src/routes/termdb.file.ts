@@ -56,8 +56,8 @@ const requestKeys = ['genome', 'dslabel', 'kind', 'name', 'file']
 /*
 	The query of a request, where a value of this route that was given in the URL as text such as 2024 or
 	true is that text: the server decodes such a URL value to a number, a boolean or null before this route
-	sees it, and a name or a path may be written that way. A value of a request body is not changed: for
-	a request with a body, the text of the URL is used only when it is what was decoded.
+	sees it, and a name or a path may be written that way. A value of a request body is not changed: when
+	the body has the key, the text of the URL is used only when it is what was decoded.
 */
 function withUrlStrings(req: any) {
 	const query = req.query
@@ -75,9 +75,12 @@ function withUrlStrings(req: any) {
 		const value = query[key]
 		if (typeof value != 'number' && typeof value != 'boolean' && value !== null) continue
 		const given = params.getAll(key)
-		// only when the URL has the key once; text such as 1e3 or 1.0 does not print as it was written
+		// only when the URL has the key once
 		if (given.length != 1) continue
-		if (req.method == 'GET' || given[0] === String(value)) restored[key] = given[0]
+		// the value is the one of the URL when the body does not have the key; otherwise it may be the one of
+		// the body, and text such as 1e3 or 1.0 does not print as it was written
+		const inBody = req.method != 'GET' && req.body && typeof req.body == 'object' && Object.hasOwn(req.body, key)
+		if (!inBody || given[0] === String(value)) restored[key] = given[0]
 	}
 	return restored
 }

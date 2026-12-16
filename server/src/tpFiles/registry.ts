@@ -69,10 +69,30 @@ type Registration = TpFileDataset & {
 // dataset object => its registration
 const registrations = new Map<object, Registration>()
 
+// dataset object => the entries that it added during its init, see addDsDeclaredPaths()
+const addedPaths = new Map<object, Set<string>>()
+
 /** Removes all registrations, such as before the genomes and datasets are loaded, or in a test */
 export function clearTpFileRegistry() {
 	registrations.clear()
+	addedPaths.clear()
 	pathsOnDisk.clear()
+}
+
+/**
+ Keeps the paths that a dataset adds during its init, such as the files of its tracks, as paths that it
+ declares. They are kept when the entries of the dataset are removed from the generated path list, as for a
+ dataset whose init fails afterwards: the files are still files of that dataset.
+
+ entries: as returned by toListEntry()
+*/
+export function addDsDeclaredPaths(ds: object, entries: string[]) {
+	if (!entries.length) return
+	let added = addedPaths.get(ds)
+	if (!added) addedPaths.set(ds, (added = new Set()))
+	for (const entry of entries) added.add(entry)
+	const r = registrations.get(ds)
+	if (r) r.all = undefined
 }
 
 // tpmasterdir and a path under it => the path on disk, or undefined when it is the same or is not known
@@ -235,7 +255,8 @@ function covers(d: Declared, file: string): boolean {
 	return file == d.path || file.startsWith(d.path + '/')
 }
 
-// the paths of a registration, with those that the dataset added to the generated path list during its init
+// the paths of a registration, with those that the dataset added during its init: the ones that it has in
+// the generated path list, and the ones that were kept, see addDsDeclaredPaths()
 function allDeclared(r: Registration): Declared[] {
 	const version = getGeneratedPathsVersion()
 	if (r.all?.version !== version) r.all = { version, declared: withAddedPaths(r) }
@@ -245,9 +266,11 @@ function allDeclared(r: Registration): Declared[] {
 function withAddedPaths(r: Registration): Declared[] {
 	const paths = new Set(r.declared.map(d => d.path))
 	const added: Declared[] = []
-	for (const entry of getGeneratedPaths(getListSource(r.ds))) {
+	for (const entry of [...getGeneratedPaths(getListSource(r.ds)), ...(addedPaths.get(r.ds) || [])]) {
 		const path = entry.replace(/\/$/, '')
-		if (!paths.has(path)) added.push({ path, isDir: entry.endsWith('/') })
+		if (paths.has(path)) continue
+		paths.add(path)
+		added.push({ path, isDir: entry.endsWith('/') })
 	}
 	return withPathsOnDisk(r.tpmasterdir, added.length ? [...r.declared, ...added] : r.declared)
 }

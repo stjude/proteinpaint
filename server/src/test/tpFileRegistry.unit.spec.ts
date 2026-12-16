@@ -3,7 +3,13 @@ import fs from 'fs'
 import os from 'os'
 import path from 'path'
 import { walkDsFileKeys, addDsTrackFiles } from '#src/dsFileKeys.ts'
-import { clearGeneratedPaths, setGeneratedPaths, getListSource } from '#src/tpFiles/pathList.ts'
+import {
+	clearGeneratedPaths,
+	setGeneratedPaths,
+	removeGeneratedPaths,
+	isGeneratedPath,
+	getListSource
+} from '#src/tpFiles/pathList.ts'
 import {
 	setDsTpFiles,
 	clearTpFileRegistry,
@@ -273,6 +279,23 @@ tape('a path that a dataset adds to the path list during its init is declared, w
 		{ kind: 'massSession' },
 		'should keep the kind of the other files of the folder'
 	)
+	// the entries of a dataset whose init failed are removed from the list
+	removeGeneratedPaths(getListSource(ds, 'g/A'))
+	test.deepEqual(
+		labels('a/tracks/t.bw'),
+		['A'],
+		'should keep an added path when the entries of the dataset are removed'
+	)
+	test.deepEqual(getDsDeclaration(ds, 'a/sessions/t.json'), { kind: undefined }, 'should keep it without a kind')
+	const failed = register('B', {})
+	setGeneratedPaths(getListSource(failed, 'g/B'), [])
+	addDsTrackFiles(failed, [{ file: 'b/tracks/t.bw' }])
+	removeGeneratedPaths(getListSource(failed, 'g/B'))
+	test.deepEqual(labels('b/tracks/t.bw'), ['B'], 'should keep one that was not asked for before they were removed')
+	failed.init = { status: 'fatalError' }
+	addDsTrackFiles(failed, [{ file: 'b/tracks/late.bw' }])
+	test.deepEqual(labels('b/tracks/late.bw'), ['B'], 'should declare one that is added after the init failed')
+	test.notOk(isGeneratedPath('b/tracks/late.bw'), 'should not list it')
 	reset()
 	test.end()
 })

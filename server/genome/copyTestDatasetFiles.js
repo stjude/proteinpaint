@@ -17,6 +17,8 @@ const termdbTest = 'files/hg38/TermdbTest'
 const protectedTest = 'files/hg38/ProtectedTest'
 // the folders of ProtectedTest that have its own files, which are in the repo
 const ownDirs = ['sessions', 'openSessions']
+// the files of TermdbTest that name files of its folder: the copy names the copies
+const filesWithPaths = ['trackLst/facet.json']
 
 /*
 	tpmasterdir: the data directory, with files/hg38/TermdbTest
@@ -32,7 +34,8 @@ export function copyTestDatasetFiles(tpmasterdir, repoTp = path.join(import.meta
 	const to = path.join(tpmasterdir, protectedTest)
 	// from an earlier setup, where the folder or its entries were links
 	if (fs.lstatSync(to, { throwIfNoEntry: false })?.isSymbolicLink()) fs.unlinkSync(to)
-	let copied = copyDir(from, to, ownDirs)
+	let copied = copyDir(from, to, [...ownDirs, ...filesWithPaths])
+	for (const file of filesWithPaths) copied += copyWithOwnPaths(path.join(from, file), path.join(to, file))
 	const own = path.join(repoTp, protectedTest)
 	if (path.resolve(own) != path.resolve(to)) {
 		for (const dir of ownDirs) {
@@ -42,22 +45,37 @@ export function copyTestDatasetFiles(tpmasterdir, repoTp = path.join(import.meta
 	return copied
 }
 
+// Copies a text file, with the folder of TermdbTest replaced by the one of ProtectedTest. Returns 1 when the
+// copy was written, 0 when it had that content or the source is not there.
+function copyWithOwnPaths(source, target) {
+	if (!fs.statSync(source, { throwIfNoEntry: false })?.isFile()) return 0
+	const text = fs.readFileSync(source, 'utf8').replaceAll(termdbTest + '/', protectedTest + '/')
+	const targetStat = fs.lstatSync(target, { throwIfNoEntry: false })
+	if (targetStat?.isFile() && fs.readFileSync(target, 'utf8') == text) return 0
+	if (targetStat) fs.rmSync(target, { recursive: true, force: true })
+	fs.mkdirSync(path.dirname(target), { recursive: true })
+	fs.writeFileSync(target, text)
+	return 1
+}
+
 // utimesSync() does not keep a time below the millisecond
 const sameTime = (a, b) => Math.abs(a.mtimeMs - b.mtimeMs) < 2
 
-function copyDir(from, to, skip = []) {
+// skip[]: paths relative to the first folder; dir: the path of this folder relative to it
+function copyDir(from, to, skip = [], dir = '') {
 	let copied = 0
 	const toStat = fs.lstatSync(to, { throwIfNoEntry: false })
 	if (toStat && !toStat.isDirectory()) fs.unlinkSync(to)
 	fs.mkdirSync(to, { recursive: true })
 	for (const name of fs.readdirSync(from)) {
-		if (skip.includes(name) || name.startsWith('.')) continue
+		const relative = dir ? `${dir}/${name}` : name
+		if (skip.includes(relative) || name.startsWith('.')) continue
 		const source = path.join(from, name)
 		const target = path.join(to, name)
 		// follows a link
 		const stat = fs.statSync(source)
 		if (stat.isDirectory()) {
-			copied += copyDir(source, target)
+			copied += copyDir(source, target, skip, relative)
 			continue
 		}
 		if (!stat.isFile()) continue

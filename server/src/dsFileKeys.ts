@@ -1,6 +1,7 @@
 import fs from 'fs'
 import path from 'path'
 import { toListEntry, addGeneratedPaths, getListSource } from './tpFiles/pathList.ts'
+import { addDsDeclaredPaths } from './tpFiles/registry.ts'
 
 /*
 Tracks which dataset keys hold a file or folder path under serverconfig.tpmasterdir.
@@ -644,7 +645,9 @@ export function addDsTrackFiles(ds: any, tracks: unknown, tpmasterdir?: string) 
 		}
 	}
 	visit(tracks, 0)
-	// not for a dataset whose init ended in a failure, whose entries were removed
+	// the dataset declares them, also when its init fails afterwards
+	if (ds && typeof ds == 'object') addDsDeclaredPaths(ds, [...entries])
+	// not listed for a dataset whose init ended in a failure, whose entries were removed
 	const failed = ds?.init?.status == 'fatalError' || ds?.init?.status == 'zeroRetries'
 	if (entries.size && !failed) addGeneratedPaths(getListSource(ds), [...entries])
 	return [...entries]
