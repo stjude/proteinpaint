@@ -64,3 +64,15 @@ To minimize nested `if-else` conditionals and prevent downstream complexity, alw
 - Classify the intent or request type immediately.
 - Hand off execution to a dedicated, single-purpose function.
 - Keep downstream code completely oblivious to alternative execution paths.
+
+## Tests
+
+### CLI code
+
+Exercise logic in-process, off disk — inject the side-effecting dependency (defaulting to the real one, so production is unchanged) instead of spawning the CLI or writing temp files:
+
+- Route commands through an injectable runner (`ctx.execSync`, default `child_process.execSync`) and file reads through injectable content (`config.instances[*].rawDirectives`, else read disk). Examples: `context.js`, `validate.config.js`, `test/rollout.inproc.js`.
+- Guard each CLI entry with `if (require.main === module)` and export its function, so tests call it in-process with the fakes.
+- Fakes match the command/input and FAIL CLOSED: an unmodeled command throws, so drift surfaces instead of passing silently.
+- Keep 1–2 real subprocess smoke tests per entry point (context creation + exit-code propagation; `test/cli.smoke.test.js`).
+- Keep injectables minimal — seam only at the boundary to proven system libraries (`fs`, `child_process`), at the highest level that still runs your own logic: enough to cover production code, not so deep the test re-verifies the stdlib or so broad it litters production with seams.
