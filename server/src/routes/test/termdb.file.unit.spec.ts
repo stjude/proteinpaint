@@ -472,6 +472,25 @@ tape('a file of a dataset is sent by name and by path, as the object of its kind
 			{ kind: 'matrixPlot', json: { m: 1 } },
 			'should send the same file by its path with the dataset'
 		)
+		const plot = ctx.genomes[genome].datasets.A.cohort.matrixplots.plots[0]
+		plot.getConfig = (json: any) => ({ from: json.m })
+		test.deepEqual(
+			(await call(ctx, byName('A'))).body,
+			{ kind: 'matrixPlot', json: { from: 1 } },
+			'should send what getConfig() of the entry returns for the file, by name'
+		)
+		test.deepEqual(
+			(await call(ctx, byDsPath('A', 'a/m.json'))).body,
+			{ kind: 'matrixPlot', json: { m: 1 } },
+			'should send the file as it is, by its path'
+		)
+		plot.getConfig = () => undefined
+		test.deepEqual(
+			(await call(ctx, byName('A'))).body,
+			{ kind: 'matrixPlot', json: { m: 1 } },
+			'should send the file as it is when getConfig() returns nothing'
+		)
+		delete plot.getConfig
 		test.deepEqual(
 			(await call(ctx, byDsPath('A', 'a/sessions/s.json'))).body,
 			{ kind: 'massSession', json: JSON.parse(session('A')) },

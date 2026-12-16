@@ -56,7 +56,7 @@ export type TpFileFailure =
 /** A request with the path of its file, relative to tpmasterdir: by says which of these objects it is, as
  * for the request. dataset is the one that the request names; kind is the one that a request by name names. */
 export type ResolvedTpFile =
-	| { by: 'name'; file: string; dataset: TpFileDataset; kind: TpFileKind }
+	| { by: 'name'; file: string; dataset: TpFileDataset; kind: TpFileKind; name: string }
 	| { by: 'dsPath'; file: string; dataset: TpFileDataset }
 	| { by: 'path'; file: string; format: TpFileFormat }
 
@@ -149,7 +149,7 @@ export function resolveTpFileRequest(q: TpFileRequest, genomes: any): ResolvedTp
 	}
 	// no entry, or two entries with the same name and different files
 	if (files.size != 1) throw notAvailable()
-	return { by: q.by, file: [...files][0], dataset, kind: q.kind }
+	return { by: q.by, file: [...files][0], dataset, kind: q.kind, name: q.name }
 }
 
 /**
@@ -248,7 +248,8 @@ export async function checkTpFileRequest(
 
 	if (session) return { kind: 'massSession', json: session.json }
 	const data = await read(file, encodings[kind])
-	return toContent(kind, data)
+	const content = toContent(kind, data)
+	return resolved.by == 'name' ? withPlotConfig(content, resolved.dataset, resolved.name) : content
 }
 
 /** Returns what was thrown as a TpFileFailure with only its own keys, when it is one; otherwise the failure
@@ -363,6 +364,21 @@ async function readSession(file: string, genomes: any): Promise<{ json: any; dat
 	const dataset = vocab && typeof vocab == 'object' ? getDataset(genomes, vocab.genome, vocab.dslabel) : undefined
 	if (!dataset) throw notAvailable()
 	return { json, dataset }
+}
+
+/*
+	A premade plot that is requested by its name: when the entry of the plot in the dataset has getConfig(),
+	the content is what that function returns for the JSON of the file, as when the dataset is loaded, see
+	mayInitiateMatrixplots() in termdb.matrix.ts. A file that is requested by its path is sent as it is.
+*/
+function withPlotConfig(content: TpFileContent, dataset: TpFileDataset, name: string): TpFileContent {
+	if (content.kind != 'matrixPlot' && content.kind != 'numericDictTermClusterPlot') return content
+	const cohort = (dataset.ds as any).cohort
+	const plots =
+		content.kind == 'matrixPlot' ? cohort?.matrixplots?.plots : cohort?.termdb?.numericDictTermCluster?.plots
+	const plot = Array.isArray(plots) ? plots.find(p => p?.name === name) : undefined
+	if (typeof plot?.getConfig != 'function') return content
+	return { kind: content.kind, json: plot.getConfig(content.json) || content.json }
 }
 
 // reads through readTpFile(), with all of its checks
