@@ -598,6 +598,13 @@ export function trackGenomeFileKeys(genome: any): DsFileKeysResult | undefined {
 	}
 }
 
+/** Returns true for a key, or the entry of a walk, whose path is an entry of the generated path list */
+export function isListedKey(k: DsFileKey | DsFileEntry): boolean {
+	if (k.access == 'download') return true
+	// a key without a pathCheck is not valid, see the unit test of the tables; its path is not listed
+	return k.access == 'route' && k.pathCheck == 'client'
+}
+
 /**
 The entries of the generated path list for the result of a walk, see tpFiles/pathList.ts.
 
@@ -617,13 +624,6 @@ its path:
 - a key with access "route" and pathCheck "server", whose folder is read by a route of its own dataset, which
   makes the path and checks it without the list
 */
-/** Returns true for a key, or the entry of a walk, whose path is an entry of the generated path list */
-export function isListedKey(k: DsFileKey | DsFileEntry): boolean {
-	if (k.access == 'download') return true
-	// a key without a pathCheck is not valid, see the unit test of the tables; its path is not listed
-	return k.access == 'route' && k.pathCheck == 'client'
-}
-
 export function getListEntries(
 	result: DsFileKeysResult | undefined,
 	opts: { tpmasterdir?: string; chrs?: string[]; withInit?: boolean } = {}

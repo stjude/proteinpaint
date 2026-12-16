@@ -60,9 +60,7 @@ function init({ genomes }) {
 			const resolved = resolveTpFileRequest(validTpFileRequest(req.query), genomes)
 			res.send((await checkTpFileRequest(resolved, genomes, getTpFileLogin(req))) satisfies TpFileResponse)
 		} catch (e: any) {
-			const { status, body } = toTpFileError(
-				typeof e == 'string' ? { status: 400, body: { kind: 'error', error: e } } : e
-			)
+			const { status, body } = toTpFileError(typeof e == 'string' ? { kind: 'error', status: 400, error: e } : e)
 			if (status == 500 && e?.stack) console.log(e.stack)
 			res.status(status).send(body satisfies TpFileResponse)
 		}

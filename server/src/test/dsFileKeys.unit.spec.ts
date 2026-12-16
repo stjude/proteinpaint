@@ -272,23 +272,30 @@ tape('walkDsFileKeys() reports unclassified key paths', function (test) {
 		'should only apply a key path to its dataset formats'
 	)
 	// a table that was not type checked
-	const untyped: any = { fileKeys: { 'a.file': { access: 'other' }, 'b.file': { access: 'route' } } }
-	const loose = walkDsFileKeys({ isMds3: true, a: { file: 'x/a' }, b: { file: 'x/b' } }, untyped)
+	const untyped: any = {
+		fileKeys: {
+			'a.file': { access: 'other' },
+			'b.file': { access: 'route' },
+			'c.file': { access: 'download', kind: 'plot' }
+		}
+	}
+	const loose = walkDsFileKeys({ isMds3: true, a: { file: 'x/a' }, b: { file: 'x/b' }, c: { file: 'x/c' } }, untyped)
 	test.deepEqual(
 		loose,
 		{
 			entries: [
 				{ keyPath: 'a.file', dsPath: 'a.file', value: 'x/a', access: 'init' },
-				{ keyPath: 'b.file', dsPath: 'b.file', value: 'x/b', access: 'route', pathCheck: undefined }
+				{ keyPath: 'b.file', dsPath: 'b.file', value: 'x/b', access: 'route', pathCheck: undefined },
+				{ keyPath: 'c.file', dsPath: 'c.file', value: 'x/c', access: 'download', kind: 'plot' }
 			],
 			unclassified: []
 		},
-		'should keep the path of a key with an access, or a pathCheck, that is not one of the table'
+		'should keep the path of a key with an access, a pathCheck or a kind that is not one of the table'
 	)
-	test.deepEqual(getListEntries(loose), [], 'should give no entry of the path list for such a key')
+	test.deepEqual(getListEntries(loose), ['x/c'], 'should give an entry of the path list only for the download key')
 	test.deepEqual(
 		getListEntries(loose, { withInit: true }),
-		['x/a', 'x/b'],
+		['x/a', 'x/b', 'x/c'],
 		'should keep its path among the paths that the dataset declares'
 	)
 	test.end()

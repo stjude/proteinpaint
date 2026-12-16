@@ -33,6 +33,7 @@ Tests:
 	a path that the path list does not have is not sent, by name or by path
 	a file that no dataset declares is sent without a dataset, as the kind of its extension
 	a path that a dataset declares is not sent without a dataset
+	a path under a key that was not type checked is not sent
 	a file in a data folder of a dataset is not sent without a dataset
 	the server does not start with a path list entry that is in, or above, a data folder of a dataset
 	a session file by its path alone is sent for the dataset that it names
@@ -224,10 +225,13 @@ async function call(ctx: Ctx, query: any, opts: any = {}) {
  * its status has, with its error; otherwise with the whole body, which no test expects */
 async function answer(ctx: Ctx, query: any, opts: any = {}) {
 	const res = await call(ctx, query, opts)
-	const { kind, error } = res.body || {}
-	const errorKind = res.statusCode == 401 ? 'loginRequired' : 'error'
-	if (res.statusCode == 200 && kind != 'error' && kind != 'loginRequired') return `200 ${kind}`
-	if (res.statusCode >= 400 && kind == errorKind && typeof error == 'string') return `${res.statusCode} ${error}`
+	const { kind, error, dslabel } = res.body || {}
+	const isContent = typeof kind == 'string' && kind != 'error' && kind != 'loginRequired'
+	if (res.statusCode == 200 && isContent) return `200 ${kind}`
+	// a required login names its dataset; the tests of a login compare the name
+	const isLogin = res.statusCode == 401 && kind == 'loginRequired' && typeof dslabel == 'string' && dslabel != ''
+	const isError = res.statusCode >= 400 && res.statusCode != 401 && kind == 'error'
+	if ((isLogin || isError) && typeof error == 'string') return `${res.statusCode} ${error}`
 	return `${res.statusCode} with the body ${JSON.stringify(res.body)}`
 }
 
@@ -673,6 +677,45 @@ tape('a path that a dataset declares is not sent without a dataset', async test 
 		)
 		test.equal(await answer(ctx, byName('Open')), notAvailable, 'should not send it by name either')
 		test.equal(await answer(ctx, byPath('open/sessions/s.json')), notAvailable, 'should not send its session file')
+	} finally {
+		ctx.done()
+	}
+	test.end()
+})
+
+tape('a path under a key that was not type checked is not sent', async test => {
+	const names = ['access', 'kind', 'login', 'free']
+	const ctx = setup({
+		datasets: { Open: { isMds3: true }, Login: { isMds3: true } },
+		creds: { Login: { termdb: { '*': cred('termdb') } } },
+		whiteListPaths: ['extra/'],
+		files: Object.fromEntries(names.map(name => [`extra/${name}.json`, '{}']))
+	})
+	try {
+		// keys with an access, or a kind of file, that the tables of src/dsFileKeys.ts cannot have
+		const tables: any = {
+			fileKeys: { 'other.file': { access: 'other' }, 'plot.file': { access: 'download', kind: 'plot' } }
+		}
+		const { Open, Login } = ctx.genomes[genome].datasets
+		Open.other = { file: 'extra/access.json' }
+		Open.plot = { file: 'extra/kind.json' }
+		Login.plot = { file: 'extra/login.json' }
+		for (const ds of [Open, Login]) setDsListEntries(ds, {}, walkDsFileKeys(ds, tables))
+		for (const query of [
+			byPath('extra/access.json'),
+			byDsPath('Open', 'extra/access.json'),
+			byPath('extra/kind.json'),
+			byDsPath('Open', 'extra/kind.json'),
+			byPath('extra/login.json'),
+			byDsPath('Login', 'extra/login.json')
+		])
+			test.equal(await answer(ctx, query), notAvailable, `should not send ${JSON.stringify(query)}`)
+		test.equal(
+			await answer(ctx, byDsPath('Login', 'extra/login.json'), { cookies: login(ctx, 'Login', 'termdb') }),
+			notAvailable,
+			'nor with the session of its dataset'
+		)
+		test.equal(await answer(ctx, byPath('extra/free.json')), '200 json', 'should send a file that no dataset has')
 	} finally {
 		ctx.done()
 	}
@@ -1898,28 +1941,22 @@ tape('a file over the size limit, or outside of the data directory, is not sent'
 
 tape('toTpFileError()', test => {
 	const cannotRead = { status: 500, body: { kind: 'error', error: 'cannot read file' } }
+	const login = { kind: 'loginRequired', status: 401, error: 'no', dslabel: 'A' }
 	const loginBody = { kind: 'loginRequired', error: 'no', dslabel: 'A' }
+	const error = (status: number, error: any, more = {}) => ({ kind: 'error', status, error, ...more })
 	for (const [thrown, expected, message] of [
+		[error(404, 'x'), { status: 404, body: { kind: 'error', error: 'x' } }, 'an error'],
+		[login, { status: 401, body: loginBody }, 'a required login'],
+		[{ ...login, status: 403 }, { status: 403, body: { kind: 'error', error: 'no' } }, 'another status'],
 		[
-			{ status: 404, body: { kind: 'error', error: 'x' } },
-			{ status: 404, body: { kind: 'error', error: 'x' } },
-			'an error'
-		],
-		[{ status: 401, body: loginBody }, { status: 401, body: loginBody }, 'a required login'],
-		[{ status: 403, body: loginBody }, { status: 403, body: { kind: 'error', error: 'no' } }, 'another status'],
-		[
-			{ status: 401, body: { ...loginBody, dslabel: 1 } },
+			{ ...login, dslabel: 1 },
 			{ status: 401, body: { kind: 'error', error: 'no' } },
 			'a required login without a dataset'
 		],
-		[
-			{ status: 404, body: { kind: 'error', error: 'x', file: 'a/b' } },
-			{ status: 404, body: { kind: 'error', error: 'x' } },
-			'another key'
-		],
-		[{ status: 403, error: 'x' }, cannotRead, 'an object without a body'],
-		[{ status: 200, body: { kind: 'error', error: 'x' } }, cannotRead, 'a status that is not an error'],
-		[{ status: 404, body: { kind: 'error', error: { a: 1 } } }, cannotRead, 'an error that is not a string'],
+		[error(404, 'x', { file: 'a/b' }), { status: 404, body: { kind: 'error', error: 'x' } }, 'another key'],
+		[{ status: 403, body: { kind: 'error', error: 'x' } }, cannotRead, 'an object without an error'],
+		[error(200, 'x'), cannotRead, 'a status that is not an error'],
+		[error(404, { a: 1 }), cannotRead, 'an error that is not a string'],
 		[new Error('ENOENT a/b'), cannotRead, 'an Error'],
 		['x', cannotRead, 'a string'],
 		[undefined, cannotRead, 'nothing']
@@ -1956,7 +1993,7 @@ tape('the route reads no file without the login check of the middleware', async 
 			await checkTpFileRequest(resolved, ctx.genomes, noLogin).catch(e => (error = e))
 			test.deepEqual(
 				error,
-				{ status: 500, body: { kind: 'error', error: 'cannot read file' } },
+				{ kind: 'error', status: 500, error: 'cannot read file' },
 				'should throw without a complete login check'
 			)
 		}
@@ -1972,7 +2009,7 @@ tape('the route reads no file without the login check of the middleware', async 
 		await checkTpFileRequest(resolved, ctx.genomes, refuse).catch(e => (error = e))
 		test.deepEqual(
 			error,
-			{ status: 401, body: { kind: 'loginRequired', error: 'no', dslabel: 'A' } },
+			{ kind: 'loginRequired', status: 401, error: 'no', dslabel: 'A' },
 			'should throw what the login check answers'
 		)
 		await checkTpFileRequest({ by: 'path', file: 'a/sessions/s.json' }, ctx.genomes, refuse).catch(e => (error = e))
@@ -1983,7 +2020,7 @@ tape('the route reads no file without the login check of the middleware', async 
 		)
 		test.deepEqual(
 			[asked, error],
-			[[], { status: 404, body: { kind: 'error', error: 'file is not available' } }],
+			[[], { kind: 'error', status: 404, error: 'file is not available' }],
 			'should not ask before the registry'
 		)
 	} finally {

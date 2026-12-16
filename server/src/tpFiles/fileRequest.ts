@@ -46,8 +46,14 @@ export type TpFileLogin = {
 /** The answer of TpFileLogin.require(): without the login, the HTTP status and the message of the response */
 export type TpFileLoginResult = { ok: true } | { ok: false; status: number; error: string }
 
-/** What is thrown for a request that is not answered with content: the HTTP status and the response */
-export type TpFileFailure = { status: number; body: TpFileError } | { status: 401; body: TpFileLoginRequired }
+/** What is thrown for a request that is not answered with content: the kind says which of these objects it
+ * is, as for the response; with the HTTP status of the response */
+export type TpFileFailure =
+	| { kind: 'error'; status: number; error: string }
+	| { kind: 'loginRequired'; status: 401; error: string; dslabel: string }
+
+/** The response for a request that is not answered with content */
+export type TpFileErrorResponse = { status: number; body: TpFileError | TpFileLoginRequired }
 
 /** A request with the path of its file, relative to tpmasterdir: by says which of these objects it is, as
  * for the request. dataset is the one that the request names; kind is the one that a request by name names. */
@@ -56,20 +62,20 @@ export type ResolvedTpFile =
 	| { by: 'dsPath'; file: string; dataset: TpFileDataset }
 	| { by: 'path'; file: string }
 
-// the keys of a request other than by
-type RequestKey = 'genome' | 'dslabel' | 'kind' | 'name' | 'file'
-
-// the keys that a request has, by its by
-const keysBy: { [by in TpFileRequest['by']]: RequestKey[] } = {
-	name: ['genome', 'dslabel', 'kind', 'name'],
-	dsPath: ['genome', 'dslabel', 'file'],
-	path: ['file']
+// the keys that a request has besides by, by its by: each has every key of that object of TpFileRequest
+const keysBy: {
+	[By in TpFileRequest['by']]: { [key in Exclude<keyof Extract<TpFileRequest, { by: By }>, 'by'>]: true }
+} = {
+	name: { genome: true, dslabel: true, kind: true, name: true },
+	dsPath: { genome: true, dslabel: true, file: true },
+	path: { file: true }
 }
 
-const otherKeys: RequestKey[] = ['genome', 'dslabel', 'kind', 'name', 'file']
+// the keys of a request besides by
+const otherKeys: readonly string[] = [...new Set(Object.values(keysBy).flatMap(keys => Object.keys(keys)))]
 
 /** every key of a request */
-export const requestKeys: string[] = ['by', ...otherKeys]
+export const requestKeys: readonly string[] = ['by', ...otherKeys]
 
 const imageExtensions = new Set(['.png', '.jpg', '.jpeg', '.gif', '.svg'])
 
@@ -95,7 +101,7 @@ export function validTpFileRequest(input: any): TpFileRequest {
 	if (!given('by') || !Object.hasOwn(keysBy, input.by)) throw `by must be one of ${Object.keys(keysBy).join(', ')}`
 	const by: TpFileRequest['by'] = input.by
 	for (const key of otherKeys) {
-		if (keysBy[by].includes(key)) {
+		if (Object.hasOwn(keysBy[by], key)) {
 			if (!given(key)) throw `${key} must be a non-empty string`
 		} else if (given(key)) throw `${key} is not used with by=${by}`
 	}
@@ -233,15 +239,14 @@ export async function checkTpFileRequest(
 }
 
 /** the HTTP status and the body of the response for what a function of this file threw */
-export function toTpFileError(e: any): TpFileFailure {
-	const body = e?.body
-	const known = Number.isInteger(e?.status) && e.status >= 400 && typeof body?.error == 'string'
+export function toTpFileError(e: any): TpFileErrorResponse {
+	const known = Number.isInteger(e?.status) && e.status >= 400 && typeof e?.error == 'string'
 	// only a message that this file made: an unexpected error may have a path
-	if (!known) return fail(500, 'cannot read file')
-	if (body.kind == 'loginRequired' && e.status == 401 && typeof body.dslabel == 'string') {
-		return loginRequired(body.error, body.dslabel)
+	if (!known) return { status: 500, body: { kind: 'error', error: 'cannot read file' } }
+	if (e.kind == 'loginRequired' && e.status == 401 && typeof e.dslabel == 'string') {
+		return { status: 401, body: { kind: 'loginRequired', error: e.error, dslabel: e.dslabel } }
 	}
-	return fail(e.status, body.error)
+	return { status: e.status, body: { kind: 'error', error: e.error } }
 }
 
 // the loaded dataset of a genome, by the names of a request or of a session
@@ -345,7 +350,9 @@ async function read(file: string, encoding: 'utf8' | null): Promise<string | Buf
 }
 
 // a text file may start with a byte order mark, which is not part of its JSON
-const withoutByteOrderMark = (text: string) => (text.charCodeAt(0) == 0xfeff ? text.slice(1) : text)
+function withoutByteOrderMark(text: string): string {
+	return text.charCodeAt(0) == 0xfeff ? text.slice(1) : text
+}
 
 // the response for the content of a file, as the object of its kind
 function toContent(kind: TpFileKind, data: string | Buffer): TpFileContent {
@@ -387,16 +394,21 @@ function toImage(data: Buffer): { src: string; width: number; height: number } {
 	}
 }
 
-const fail = (status: number, error: string): TpFileFailure => ({ status, body: { kind: 'error', error } })
+function fail(status: number, error: string): TpFileFailure {
+	return { kind: 'error', status, error }
+}
 
 // the answer for a dataset whose login the request does not have
-const loginRequired = (error: string, dslabel: string): TpFileFailure => ({
-	status: 401,
-	body: { kind: 'loginRequired', error, dslabel }
-})
+function loginRequired(error: string, dslabel: string): TpFileFailure {
+	return { kind: 'loginRequired', status: 401, error, dslabel }
+}
 
 // one message for every file that the route does not send, so that it does not tell why
-const notAvailable = () => fail(404, 'file is not available')
+function notAvailable(): TpFileFailure {
+	return fail(404, 'file is not available')
+}
 
 // the same as for a file that does not exist
-const cannotRead = () => fail(404, 'cannot read file')
+function cannotRead(): TpFileFailure {
+	return fail(404, 'cannot read file')
+}
