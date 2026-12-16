@@ -776,9 +776,8 @@ async function getNumericFilterTermValues(
 ): Promise<{ term: string; start?: string; stop?: string } | MsgToUser | undefined> {
 	// For numeric filters, we need to determine the term being filtered on and any specified cutoffs
 	// (e.g. "age > 60" → term="age" start="60"). Branch by termObj.term shape:
-	//   - DictTerm: use an LLM against numeric (integer/float) rag_docs rows to pick the term
-	//   - GeneTerm / MethTerm: the term identifier is already known, skip the rag_docs lookup
-	// Then use a second LLM call to extract start/stop cutoffs from termObj.phrase.
+	//   - DictTerm: a single LLM call picks the term AND extracts cutoffs together
+	//   - GeneTerm / MethTerm: the term identifier is already known; only extract cutoffs
 	let termName: string
 
 	if ('id' in termObj.term) {
@@ -797,16 +796,26 @@ async function getNumericFilterTermValues(
 			return undefined
 		}
 
-		const termPrompt = `You are an assistant that selects the best matching numeric dictionary term for a user-supplied filter phrase.
+		const prompt = `You are an assistant that selects the best matching numeric dictionary term for a user-supplied filter phrase, and extracts any numeric cutoffs from that phrase.
 
 You will be given:
 1. A phrase describing a numeric filter condition (e.g. "age > 60", "BMI between 20 and 30").
 2. A list of dictionary rows. Each row describes one numeric term: its field name, its type (integer/float), and its description.
 
-Your job:
+## Step 1: Select the term
 - Select the SINGLE row whose term is most semantically similar to the phrase.
-- Return ONLY a JSON object conforming to this schema, with no explanation, no markdown, no extra keys:
-  { "term": "<the field name of the selected row>" }
+
+## Step 2: Extract cutoffs
+- "> N", ">= N", "above N", "greater than N", "older than N", "higher than N", "at least N" → start = N
+- "< N", "<= N", "below N", "less than N", "younger than N", "lower than N", "at most N" → stop = N
+- "between A and B", "from A to B", "A to B", "in the range A-B" → start = A, stop = B
+- Return numeric values as strings without units (e.g. "60" not "60 years").
+- If the phrase contains implied cutoffs with ("early onset of cancer" → stop = 15), ("senior citizens" → start = 65), ("young patients" → stop = 30), use your best judgment to assign reasonable numeric values.
+- Omit the "start" key if no lower bound is mentioned. Omit the "stop" key if no upper bound is mentioned.
+
+Return ONLY a JSON object conforming to this schema, with no explanation, no markdown, no extra keys:
+{ "term": "<the field name of the selected row>", "start": "<number>", "stop": "<number>" }
+
 
 Dictionary rows:
 ${candidateDocs.map((doc, i) => `Row ${i + 1}: ${doc}`).join('\n')}
@@ -815,13 +824,12 @@ Phrase: "${termObj.phrase}"
 
 JSON response:`
 
-		const termResponse = await route_to_appropriate_llm_provider(termPrompt, llm, llm.classifierModelConfig)
+		const termResponse = await route_to_appropriate_llm_provider(prompt, llm, llm.classifierModelConfig)
 		// The LLM provider call failed and returned a user-facing message; propagate it for UI display.
 		if (isMsgToUser(termResponse)) return termResponse
-		let parsed: { term: string }
+		let parsed: { term: string; start?: string; stop?: string }
 		try {
-			parsed = JSON.parse(termResponse) as { term: string }
-			termName = parsed.term
+			parsed = JSON.parse(termResponse) as { term: string; start?: string; stop?: string }
 		} catch (e) {
 			mayLog(`getNumericFilterTermValues: failed to parse term response: ${termResponse}`, e)
 			return {
@@ -833,7 +841,17 @@ JSON response:`
 			mayLog(`getNumericFilterTermValues: LLM response missing term: ${termResponse}`)
 			return undefined
 		}
-	} else if ('gene' in termObj.term) {
+		if (!parsed.start && !parsed.stop) {
+			throw `getNumericFilterTermValues: no start or stop could be extracted from phrase "${termObj.phrase}"`
+		}
+		mayLog(
+			`getNumericFilterTermValues: phrase="${termObj.phrase}" → term="${parsed.term}" start="${
+				parsed.start ?? ''
+			}" stop="${parsed.stop ?? ''}"`
+		)
+		return { term: parsed.term, start: parsed.start, stop: parsed.stop }
+	}
+	if ('gene' in termObj.term) {
 		termName = termObj.term.gene
 	} else if ('chr' in termObj.term) {
 		termName = `${termObj.term.chr}:${termObj.term.startPos}-${termObj.term.endPos}`
