@@ -14,11 +14,23 @@ import path from 'path'
 */
 
 const termdbTest = 'files/hg38/TermdbTest'
+
 const protectedTest = 'files/hg38/ProtectedTest'
+
 // the folders of ProtectedTest that have its own files, which are in the repo
 const ownDirs = ['sessions', 'openSessions']
+
 // the files of TermdbTest that name files of its folder: the copy names the copies
 const filesWithPaths = ['trackLst/facet.json']
+
+if (isMain()) {
+	const tpmasterdir = process.argv[2]
+	if (!tpmasterdir) {
+		console.error('usage: node copyTestDatasetFiles.js <tpmasterdir>')
+		process.exit(1)
+	}
+	console.log(`copied ${copyTestDatasetFiles(tpmasterdir)} files to ${path.join(tpmasterdir, protectedTest)}`)
+}
 
 /*
 	tpmasterdir: the data directory, with files/hg38/TermdbTest
@@ -44,22 +56,6 @@ export function copyTestDatasetFiles(tpmasterdir, repoTp = path.join(import.meta
 	}
 	return copied
 }
-
-// Copies a text file, with the folder of TermdbTest replaced by the one of ProtectedTest. Returns 1 when the
-// copy was written, 0 when it had that content or the source is not there.
-function copyWithOwnPaths(source, target) {
-	if (!fs.statSync(source, { throwIfNoEntry: false })?.isFile()) return 0
-	const text = fs.readFileSync(source, 'utf8').replaceAll(termdbTest + '/', protectedTest + '/')
-	const targetStat = fs.lstatSync(target, { throwIfNoEntry: false })
-	if (targetStat?.isFile() && fs.readFileSync(target, 'utf8') == text) return 0
-	if (targetStat) fs.rmSync(target, { recursive: true, force: true })
-	fs.mkdirSync(path.dirname(target), { recursive: true })
-	fs.writeFileSync(target, text)
-	return 1
-}
-
-// utimesSync() does not keep a time below the millisecond
-const sameTime = (a, b) => Math.abs(a.mtimeMs - b.mtimeMs) < 2
 
 // skip[]: paths relative to the first folder; dir: the path of this folder relative to it
 function copyDir(from, to, skip = [], dir = '') {
@@ -89,6 +85,24 @@ function copyDir(from, to, skip = [], dir = '') {
 	return copied
 }
 
+// Copies a text file, with the folder of TermdbTest replaced by the one of ProtectedTest. Returns 1 when the
+// copy was written, 0 when it had that content or the source is not there.
+function copyWithOwnPaths(source, target) {
+	if (!fs.statSync(source, { throwIfNoEntry: false })?.isFile()) return 0
+	const text = fs.readFileSync(source, 'utf8').replaceAll(termdbTest + '/', protectedTest + '/')
+	const targetStat = fs.lstatSync(target, { throwIfNoEntry: false })
+	if (targetStat?.isFile() && fs.readFileSync(target, 'utf8') == text) return 0
+	if (targetStat) fs.rmSync(target, { recursive: true, force: true })
+	fs.mkdirSync(path.dirname(target), { recursive: true })
+	fs.writeFileSync(target, text)
+	return 1
+}
+
+// utimesSync() does not keep a time below the millisecond
+function sameTime(a, b) {
+	return Math.abs(a.mtimeMs - b.mtimeMs) < 2
+}
+
 // true when this file is the one that node was started with, also by a path that has a link, or that is
 // written without the extension
 function isMain() {
@@ -103,13 +117,4 @@ function isMain() {
 		}
 	}
 	return false
-}
-
-if (isMain()) {
-	const tpmasterdir = process.argv[2]
-	if (!tpmasterdir) {
-		console.error('usage: node copyTestDatasetFiles.js <tpmasterdir>')
-		process.exit(1)
-	}
-	console.log(`copied ${copyTestDatasetFiles(tpmasterdir)} files to ${path.join(tpmasterdir, protectedTest)}`)
 }

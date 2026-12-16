@@ -51,6 +51,19 @@ export const api: RouteApi = {
 	}
 }
 
+function init({ genomes }) {
+	return async (req: any, res: any): Promise<void> => {
+		try {
+			const resolved = resolveTpFileRequest(validTpFileRequest(req.query), genomes)
+			res.send((await checkTpFileRequest(resolved, genomes, getTpFileLogin(req))) satisfies TpFileResponse)
+		} catch (e: any) {
+			const { status, body } = toTpFileError(typeof e == 'string' ? { status: 400, error: e } : e)
+			if (status == 500 && e?.stack) console.log(e.stack)
+			res.status(status).send(body satisfies TpFileResponse)
+		}
+	}
+}
+
 const requestKeys = ['genome', 'dslabel', 'kind', 'name', 'file']
 
 /*
@@ -83,17 +96,4 @@ function withUrlStrings(req: any) {
 		if (!inBody || given[0] === String(value)) restored[key] = given[0]
 	}
 	return restored
-}
-
-function init({ genomes }) {
-	return async (req: any, res: any): Promise<void> => {
-		try {
-			const resolved = resolveTpFileRequest(validTpFileRequest(req.query), genomes)
-			res.send((await checkTpFileRequest(resolved, genomes, getTpFileLogin(req))) satisfies TpFileResponse)
-		} catch (e: any) {
-			const { status, body } = toTpFileError(typeof e == 'string' ? { status: 400, error: e } : e)
-			if (status == 500 && e?.stack) console.log(e.stack)
-			res.status(status).send(body satisfies TpFileResponse)
-		}
-	}
 }

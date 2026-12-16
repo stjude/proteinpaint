@@ -29,69 +29,6 @@ type UnloadedDataset = {
 // tpmasterdir as it is on disk when it was first asked for, kept for the last value that could be resolved
 const onDisk: { tpmasterdir?: string; path?: string } = {}
 
-// a folder of a dataDirs[] as a path relative to tpmasterdir, as setDsTpFiles() in registry.ts reads it: an
-// absolute path may be written with tpmasterdir as it is on disk; undefined for a value that is not usable
-function toDataDir(dir: unknown, tpmasterdir?: string): string | undefined {
-	const usable = toListEntry(dir, true, tpmasterdir)
-	if (usable || !tpmasterdir || typeof dir != 'string' || !dir.startsWith('/')) return usable
-	if (onDisk.tpmasterdir !== tpmasterdir) {
-		try {
-			onDisk.path = fs.realpathSync.native(tpmasterdir)
-			onDisk.tpmasterdir = tpmasterdir
-		} catch (_) {
-			// asked again the next time
-			onDisk.tpmasterdir = undefined
-			return
-		}
-	}
-	return onDisk.path ? toListEntry(dir, true, onDisk.path) : undefined
-}
-
-// the usable folders of the dataDirs[] of a dataset entry; undefined for an entry without one that is usable
-function getDataDirs(entry: any, tpmasterdir?: string): string[] | undefined {
-	if (!Array.isArray(entry?.dataDirs)) return
-	const dirs: string[] = []
-	for (const dir of entry.dataDirs) {
-		const usable = toDataDir(dir, tpmasterdir)
-		if (usable) dirs.push(usable.replace(/\/$/, ''))
-	}
-	return dirs.length ? dirs : undefined
-}
-
-// true for a dataset entry whose dataDirs is set and is not an array of folders under tpmasterdir
-function hasInvalidDataDirs(entry: any, tpmasterdir?: string): boolean {
-	if (entry?.dataDirs === undefined) return false
-	if (!Array.isArray(entry.dataDirs)) return true
-	return entry.dataDirs.some(dir => !toDataDir(dir, tpmasterdir))
-}
-
-// the loaded dataset object of a dataset entry, or undefined
-function getLoaded(genomes: any, genome: string, dslabel: string): any {
-	if (!genomes || !Object.hasOwn(genomes, genome)) return
-	const datasets = genomes[genome]?.datasets
-	return (datasets && Object.hasOwn(datasets, dslabel) && datasets[dslabel]) || undefined
-}
-
-// true when the files of the dataset are known: it is loaded, and either its keys were all read or it has
-// data folders, which are then taken to hold its files
-function isLoaded(genomes: any, genome: string, dslabel: string): boolean {
-	const ds = getLoaded(genomes, genome, dslabel)
-	if (!ds) return false
-	const { dirs, incomplete } = getDsDataDirs(ds)
-	return !incomplete || !!dirs
-}
-
-// each dataset entry of serverconfig with a name, with its genome name
-function* dsEntries(serverconfig: any): Generator<{ genome: string; entry: any }> {
-	if (!Array.isArray(serverconfig?.genomes)) return
-	for (const g of serverconfig.genomes) {
-		if (typeof g?.name != 'string' || !Array.isArray(g.datasets)) continue
-		for (const entry of g.datasets) {
-			if (typeof entry?.name == 'string' && entry.name) yield { genome: g.name, entry }
-		}
-	}
-}
-
 /**
  The datasets of serverconfig whose files are not known now, see isLoaded(), with their data folders.
 
@@ -171,4 +108,67 @@ export function reportDsDataDirs(serverconfig: any, genomes: any): string[] {
 	}
 	for (const message of messages) console.warn(`!!! ${message}`)
 	return messages
+}
+
+// each dataset entry of serverconfig with a name, with its genome name
+function* dsEntries(serverconfig: any): Generator<{ genome: string; entry: any }> {
+	if (!Array.isArray(serverconfig?.genomes)) return
+	for (const g of serverconfig.genomes) {
+		if (typeof g?.name != 'string' || !Array.isArray(g.datasets)) continue
+		for (const entry of g.datasets) {
+			if (typeof entry?.name == 'string' && entry.name) yield { genome: g.name, entry }
+		}
+	}
+}
+
+// true when the files of the dataset are known: it is loaded, and either its keys were all read or it has
+// data folders, which are then taken to hold its files
+function isLoaded(genomes: any, genome: string, dslabel: string): boolean {
+	const ds = getLoaded(genomes, genome, dslabel)
+	if (!ds) return false
+	const { dirs, incomplete } = getDsDataDirs(ds)
+	return !incomplete || !!dirs
+}
+
+// the loaded dataset object of a dataset entry, or undefined
+function getLoaded(genomes: any, genome: string, dslabel: string): any {
+	if (!genomes || !Object.hasOwn(genomes, genome)) return
+	const datasets = genomes[genome]?.datasets
+	return (datasets && Object.hasOwn(datasets, dslabel) && datasets[dslabel]) || undefined
+}
+
+// the usable folders of the dataDirs[] of a dataset entry; undefined for an entry without one that is usable
+function getDataDirs(entry: any, tpmasterdir?: string): string[] | undefined {
+	if (!Array.isArray(entry?.dataDirs)) return
+	const dirs: string[] = []
+	for (const dir of entry.dataDirs) {
+		const usable = toDataDir(dir, tpmasterdir)
+		if (usable) dirs.push(usable.replace(/\/$/, ''))
+	}
+	return dirs.length ? dirs : undefined
+}
+
+// true for a dataset entry whose dataDirs is set and is not an array of folders under tpmasterdir
+function hasInvalidDataDirs(entry: any, tpmasterdir?: string): boolean {
+	if (entry?.dataDirs === undefined) return false
+	if (!Array.isArray(entry.dataDirs)) return true
+	return entry.dataDirs.some(dir => !toDataDir(dir, tpmasterdir))
+}
+
+// a folder of a dataDirs[] as a path relative to tpmasterdir, as setDsTpFiles() in registry.ts reads it: an
+// absolute path may be written with tpmasterdir as it is on disk; undefined for a value that is not usable
+function toDataDir(dir: unknown, tpmasterdir?: string): string | undefined {
+	const usable = toListEntry(dir, true, tpmasterdir)
+	if (usable || !tpmasterdir || typeof dir != 'string' || !dir.startsWith('/')) return usable
+	if (onDisk.tpmasterdir !== tpmasterdir) {
+		try {
+			onDisk.path = fs.realpathSync.native(tpmasterdir)
+			onDisk.tpmasterdir = tpmasterdir
+		} catch (_) {
+			// asked again the next time
+			onDisk.tpmasterdir = undefined
+			return
+		}
+	}
+	return onDisk.path ? toListEntry(dir, true, onDisk.path) : undefined
 }

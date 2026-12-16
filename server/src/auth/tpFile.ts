@@ -22,11 +22,6 @@ const routePath = '/termdb/file'
 // the login check of a request; only the middleware sets it
 const loginByReq = new WeakMap<object, TpFileLogin>()
 
-/** the login check that the tpFile middleware gave a request, or undefined when it did not run */
-export function getTpFileLogin(req: object): TpFileLogin | undefined {
-	return loginByReq.get(req)
-}
-
 // for a server without credentials: no dataset requires a login
 const openLogin: TpFileLogin = Object.freeze({
 	require: () => true as const,
@@ -55,6 +50,39 @@ export function getTpFileMiddleware(auth?, checkSession?) {
 		)
 		next()
 	}
+}
+
+/** the login check that the tpFile middleware gave a request, or undefined when it did not run */
+export function getTpFileLogin(req: object): TpFileLogin | undefined {
+	return loginByReq.get(req)
+}
+
+/*
+	To be called when the server starts, after the datasets are loaded. Reports each path that a dataset
+	declares for the route and that another dataset declares as well, when one of the two sends it only with
+	its login and the other without one: the route does not send such a path, see checkTpFileRequest(), since
+	the login would depend on which dataset a request names. The two datasets need separate files or folders.
+	Not reported, since it depends on the embedder of a request: a path that both send without a login, which
+	the route does not send for an embedder that one of the two does not allow; and a path that both send
+	only with a login, which the route does not send for an embedder for which only the other dataset has a
+	credential.
+
+	auth: the Auth instance
+	returns the messages
+*/
+export function reportSharedTpFiles(auth): string[] {
+	const messages = new Set<string>()
+	const needsLogin = (d: TpFileDataset, path: string) =>
+		dsHasLogin(auth, d.dslabel, routePath) && getDsDeclaration(d.ds, path)?.skipLogin !== true
+	for (const { path, dataset, other } of getSharedTpFiles()) {
+		if (needsLogin(dataset, path) == needsLogin(other, path)) continue
+		messages.add(
+			`${dataset.genome}/${dataset.dslabel}: "${path}" is also declared by ${other.genome}/${other.dslabel}, ` +
+				`and only one of the two requires a login: the termdb/file route does not send what both declare`
+		)
+	}
+	for (const message of messages) console.warn(`!!! ${message}`)
+	return [...messages]
 }
 
 /*
@@ -94,11 +122,24 @@ function requireDsLogin(auth, req, dataset: TpFileDataset, checkSession): true |
 	}
 }
 
-// the query of a request, with the dataset that the server confirmed and the embedder of the request
-function getDsQuery(req, dataset: TpFileDataset) {
-	const query = { ...req.query, genome: dataset.genome, dslabel: dataset.dslabel }
-	if (!query.embedder) query.embedder = req.get?.('host')?.split(':')[0]
-	return query
+/*
+	true if the dataset has, under a route key that applies to the route, a credential that is not open
+	access, for at least one embedder; or if that cannot be determined. It does not depend on the embedder of a
+	request, so that it is the same when the server starts and for every request.
+*/
+function dsHasLogin(auth, dslabel: string, reqPath: string): boolean {
+	try {
+		for (const ds of auth.getMatchedDsEntries(dslabel)) {
+			for (const routeKey of Object.keys(ds)) {
+				const route = ds[routeKey]
+				if (!route || typeof route != 'object' || !routeKeyApplies(auth, dslabel, routeKey, reqPath)) continue
+				if (Object.values<any>(route).some(cred => cred?.type != 'open')) return true
+			}
+		}
+		return false
+	} catch (_) {
+		return true
+	}
 }
 
 // true if the dataset has a credential for the request's embedder that applies to the route, which
@@ -119,16 +160,6 @@ function dsForbidsEmbedder(auth, req, dataset: TpFileDataset): boolean {
 	} catch (_) {
 		return true
 	}
-}
-
-// true for a route key of the credentials of a dataset that applies to the route: the termdb key, a key for
-// all routes, or a key that matches the path as a pattern, as in Auth.getRequiredCred()
-function routeKeyApplies(auth, dslabel: string, routeKey: string, reqPath: string): boolean {
-	if (routeKey == 'termdb' || routeKey == '/**' || routeKey == '*') return true
-	const p = stripBasepath(reqPath, auth.basepath)
-	return auth
-		.getMatchedDsEntries(dslabel)
-		.some(ds => Object.hasOwn(ds, routeKey) && pm.isMatch(p, ds[routeKey]?.routePattern || routeKey, { nocase: true }))
 }
 
 /*
@@ -157,50 +188,19 @@ function getDsCreds(auth, query, reqPath: string): any[] {
 	return creds
 }
 
-/*
-	true if the dataset has, under a route key that applies to the route, a credential that is not open
-	access, for at least one embedder; or if that cannot be determined. It does not depend on the embedder of a
-	request, so that it is the same when the server starts and for every request.
-*/
-function dsHasLogin(auth, dslabel: string, reqPath: string): boolean {
-	try {
-		for (const ds of auth.getMatchedDsEntries(dslabel)) {
-			for (const routeKey of Object.keys(ds)) {
-				const route = ds[routeKey]
-				if (!route || typeof route != 'object' || !routeKeyApplies(auth, dslabel, routeKey, reqPath)) continue
-				if (Object.values<any>(route).some(cred => cred?.type != 'open')) return true
-			}
-		}
-		return false
-	} catch (_) {
-		return true
-	}
+// true for a route key of the credentials of a dataset that applies to the route: the termdb key, a key for
+// all routes, or a key that matches the path as a pattern, as in Auth.getRequiredCred()
+function routeKeyApplies(auth, dslabel: string, routeKey: string, reqPath: string): boolean {
+	if (routeKey == 'termdb' || routeKey == '/**' || routeKey == '*') return true
+	const p = stripBasepath(reqPath, auth.basepath)
+	return auth
+		.getMatchedDsEntries(dslabel)
+		.some(ds => Object.hasOwn(ds, routeKey) && pm.isMatch(p, ds[routeKey]?.routePattern || routeKey, { nocase: true }))
 }
 
-/*
-	To be called when the server starts, after the datasets are loaded. Reports each path that a dataset
-	declares for the route and that another dataset declares as well, when one of the two sends it only with
-	its login and the other without one: the route does not send such a path, see checkTpFileRequest(), since
-	the login would depend on which dataset a request names. The two datasets need separate files or folders.
-	Not reported, since it depends on the embedder of a request: a path that both send without a login, which
-	the route does not send for an embedder that one of the two does not allow; and a path that both send
-	only with a login, which the route does not send for an embedder for which only the other dataset has a
-	credential.
-
-	auth: the Auth instance
-	returns the messages
-*/
-export function reportSharedTpFiles(auth): string[] {
-	const messages = new Set<string>()
-	const needsLogin = (d: TpFileDataset, path: string) =>
-		dsHasLogin(auth, d.dslabel, routePath) && getDsDeclaration(d.ds, path)?.skipLogin !== true
-	for (const { path, dataset, other } of getSharedTpFiles()) {
-		if (needsLogin(dataset, path) == needsLogin(other, path)) continue
-		messages.add(
-			`${dataset.genome}/${dataset.dslabel}: "${path}" is also declared by ${other.genome}/${other.dslabel}, ` +
-				`and only one of the two requires a login: the termdb/file route does not send what both declare`
-		)
-	}
-	for (const message of messages) console.warn(`!!! ${message}`)
-	return [...messages]
+// the query of a request, with the dataset that the server confirmed and the embedder of the request
+function getDsQuery(req, dataset: TpFileDataset) {
+	const query = { ...req.query, genome: dataset.genome, dslabel: dataset.dslabel }
+	if (!query.embedder) query.embedder = req.get?.('host')?.split(':')[0]
+	return query
 }

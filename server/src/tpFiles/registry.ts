@@ -72,78 +72,8 @@ const registrations = new Map<object, Registration>()
 // dataset object => the entries that it added during its init, see addDsDeclaredPaths()
 const addedPaths = new Map<object, Set<string>>()
 
-/** Removes all registrations, such as before the genomes and datasets are loaded, or in a test */
-export function clearTpFileRegistry() {
-	registrations.clear()
-	addedPaths.clear()
-	pathsOnDisk.clear()
-}
-
-/**
- Keeps the paths that a dataset adds during its init, such as the files of its tracks, as paths that it
- declares. They are kept when the entries of the dataset are removed from the generated path list, as for a
- dataset whose init fails afterwards: the files are still files of that dataset.
-
- entries: as returned by toListEntry()
-*/
-export function addDsDeclaredPaths(ds: object, entries: string[]) {
-	if (!entries.length) return
-	let added = addedPaths.get(ds)
-	if (!added) addedPaths.set(ds, (added = new Set()))
-	for (const entry of entries) added.add(entry)
-	const r = registrations.get(ds)
-	if (r) r.all = undefined
-}
-
 // tpmasterdir and a path under it => the path on disk, or undefined when it is the same or is not known
 const pathsOnDisk = new Map<string, string | undefined>()
-
-/*
-	The path of a declared path as it is on disk, relative to tpmasterdir, when that differs from the path as
-	written: a link, or a folder above it that is a link, or another spelling that the file system takes as
-	the same name. For a path that does not exist, the part of it that exists is resolved.
-	Returns undefined when the path on disk is the same, is outside of tpmasterdir, or cannot be read.
-*/
-function getPathOnDisk(tpmasterdir: string | undefined, declared: string): string | undefined {
-	if (!tpmasterdir) return
-	const key = `${tpmasterdir}\0${declared}`
-	if (!pathsOnDisk.has(key)) pathsOnDisk.set(key, resolveOnDisk(tpmasterdir, declared))
-	return pathsOnDisk.get(key)
-}
-
-// realpathSync.native(), as the check of a request does: it also gives the letter case that a name has on disk
-function resolveOnDisk(tpmasterdir: string, declared: string): string | undefined {
-	try {
-		const tp = fs.realpathSync.native(tpmasterdir)
-		const segments = declared.split('/')
-		const rest: string[] = []
-		while (segments.length) {
-			let resolved: string
-			try {
-				resolved = fs.realpathSync.native(path.join(tp, ...segments))
-			} catch (_) {
-				// this part does not exist, or cannot be read: resolve what is above it
-				rest.unshift(segments.pop() as string)
-				continue
-			}
-			const onDisk = toListEntry(path.join(resolved, ...rest), false, tp)
-			return onDisk && onDisk != declared ? onDisk : undefined
-		}
-	} catch (_) {
-		// as written only
-	}
-	return
-}
-
-// the declared paths, with the path on disk of each one that is at another place on disk
-function withPathsOnDisk(tpmasterdir: string | undefined, declared: Declared[]): Declared[] {
-	const onDisk: Declared[] = []
-	for (const d of declared) {
-		const path = getPathOnDisk(tpmasterdir, d.path)
-		if (path) onDisk.push({ ...d, path })
-	}
-	return onDisk.length ? [...declared, ...onDisk] : declared
-}
 
 /**
  Registers the paths that a dataset declares. To be called before the init of the dataset.
@@ -225,54 +155,20 @@ export function setDsTpFiles(
 	if (sessionDirsError) throw sessionDirsError
 }
 
-// declares what can be read from a cohort.massSessionDirs that is not usable; returns the message for it
-function declareSessionDirs(
-	ds: any,
-	declared: Declared[],
-	add: (value: unknown, isDir: boolean) => unknown,
-	tpmasterdir?: string
-): string | undefined {
-	const dirs = ds.cohort?.massSessionDirs
-	if (dirs === undefined) return
-	const valid = Array.isArray(dirs) && dirs.every(d => d && typeof d == 'object' && typeof d.dir == 'string' && d.dir)
-	// every folder must have been registered as a session folder; a value that is not a path under
-	// tpmasterdir is in no list, and no request can name it
-	const isSessionDir = (dir: unknown) => {
-		const path = toListEntry(dir, true, tpmasterdir)?.replace(/\/$/, '')
-		return !path || declared.some(d => d.path == path && d.isDir && d.kind == 'massSession')
-	}
-	if (valid && dirs.every(d => isSessionDir(d.dir))) return
-	// what can be read from the value is declared, without a kind
-	for (const d of Array.isArray(dirs) ? dirs : [dirs]) add(typeof d == 'string' ? d : d?.dir, true)
-	if (!valid) {
-		return `${ds.label}: cohort.massSessionDirs must be an array of objects with a dir, such as [{ dir: "a/sessions" }]`
-	}
-	return `${ds.label}: cohort.massSessionDirs has a dir that cannot be used as a session folder of this dataset`
-}
+/**
+ Keeps the paths that a dataset adds during its init, such as the files of its tracks, as paths that it
+ declares. They are kept when the entries of the dataset are removed from the generated path list, as for a
+ dataset whose init fails afterwards: the files are still files of that dataset.
 
-// true if the file is the declared path, or under it
-function covers(d: Declared, file: string): boolean {
-	return file == d.path || file.startsWith(d.path + '/')
-}
-
-// the paths of a registration, with those that the dataset added during its init: the ones that it has in
-// the generated path list, and the ones that were kept, see addDsDeclaredPaths()
-function allDeclared(r: Registration): Declared[] {
-	const version = getGeneratedPathsVersion()
-	if (r.all?.version !== version) r.all = { version, declared: withAddedPaths(r) }
-	return r.all.declared
-}
-
-function withAddedPaths(r: Registration): Declared[] {
-	const paths = new Set(r.declared.map(d => d.path))
-	const added: Declared[] = []
-	for (const entry of [...getGeneratedPaths(getListSource(r.ds)), ...(addedPaths.get(r.ds) || [])]) {
-		const path = entry.replace(/\/$/, '')
-		if (paths.has(path)) continue
-		paths.add(path)
-		added.push({ path, isDir: entry.endsWith('/') })
-	}
-	return withPathsOnDisk(r.tpmasterdir, added.length ? [...r.declared, ...added] : r.declared)
+ entries: as returned by toListEntry()
+*/
+export function addDsDeclaredPaths(ds: object, entries: string[]) {
+	if (!entries.length) return
+	let added = addedPaths.get(ds)
+	if (!added) addedPaths.set(ds, (added = new Set()))
+	for (const entry of entries) added.add(entry)
+	const r = registrations.get(ds)
+	if (r) r.all = undefined
 }
 
 /**
@@ -404,4 +300,108 @@ export function getDataDirOverlaps(
 		}
 	}
 	return overlaps
+}
+
+/** Removes all registrations, such as before the genomes and datasets are loaded, or in a test */
+export function clearTpFileRegistry() {
+	registrations.clear()
+	addedPaths.clear()
+	pathsOnDisk.clear()
+}
+
+// declares what can be read from a cohort.massSessionDirs that is not usable; returns the message for it
+function declareSessionDirs(
+	ds: any,
+	declared: Declared[],
+	add: (value: unknown, isDir: boolean) => unknown,
+	tpmasterdir?: string
+): string | undefined {
+	const dirs = ds.cohort?.massSessionDirs
+	if (dirs === undefined) return
+	const valid = Array.isArray(dirs) && dirs.every(d => d && typeof d == 'object' && typeof d.dir == 'string' && d.dir)
+	// every folder must have been registered as a session folder; a value that is not a path under
+	// tpmasterdir is in no list, and no request can name it
+	const isSessionDir = (dir: unknown) => {
+		const path = toListEntry(dir, true, tpmasterdir)?.replace(/\/$/, '')
+		return !path || declared.some(d => d.path == path && d.isDir && d.kind == 'massSession')
+	}
+	if (valid && dirs.every(d => isSessionDir(d.dir))) return
+	// what can be read from the value is declared, without a kind
+	for (const d of Array.isArray(dirs) ? dirs : [dirs]) add(typeof d == 'string' ? d : d?.dir, true)
+	if (!valid) {
+		return `${ds.label}: cohort.massSessionDirs must be an array of objects with a dir, such as [{ dir: "a/sessions" }]`
+	}
+	return `${ds.label}: cohort.massSessionDirs has a dir that cannot be used as a session folder of this dataset`
+}
+
+// the paths of a registration, with those that the dataset added during its init: the ones that it has in
+// the generated path list, and the ones that were kept, see addDsDeclaredPaths()
+function allDeclared(r: Registration): Declared[] {
+	const version = getGeneratedPathsVersion()
+	if (r.all?.version !== version) r.all = { version, declared: withAddedPaths(r) }
+	return r.all.declared
+}
+
+function withAddedPaths(r: Registration): Declared[] {
+	const paths = new Set(r.declared.map(d => d.path))
+	const added: Declared[] = []
+	for (const entry of [...getGeneratedPaths(getListSource(r.ds)), ...(addedPaths.get(r.ds) || [])]) {
+		const path = entry.replace(/\/$/, '')
+		if (paths.has(path)) continue
+		paths.add(path)
+		added.push({ path, isDir: entry.endsWith('/') })
+	}
+	return withPathsOnDisk(r.tpmasterdir, added.length ? [...r.declared, ...added] : r.declared)
+}
+
+// true if the file is the declared path, or under it
+function covers(d: Declared, file: string): boolean {
+	return file == d.path || file.startsWith(d.path + '/')
+}
+
+// the declared paths, with the path on disk of each one that is at another place on disk
+function withPathsOnDisk(tpmasterdir: string | undefined, declared: Declared[]): Declared[] {
+	const onDisk: Declared[] = []
+	for (const d of declared) {
+		const path = getPathOnDisk(tpmasterdir, d.path)
+		if (path) onDisk.push({ ...d, path })
+	}
+	return onDisk.length ? [...declared, ...onDisk] : declared
+}
+
+/*
+	The path of a declared path as it is on disk, relative to tpmasterdir, when that differs from the path as
+	written: a link, or a folder above it that is a link, or another spelling that the file system takes as
+	the same name. For a path that does not exist, the part of it that exists is resolved.
+	Returns undefined when the path on disk is the same, is outside of tpmasterdir, or cannot be read.
+*/
+function getPathOnDisk(tpmasterdir: string | undefined, declared: string): string | undefined {
+	if (!tpmasterdir) return
+	const key = `${tpmasterdir}\0${declared}`
+	if (!pathsOnDisk.has(key)) pathsOnDisk.set(key, resolveOnDisk(tpmasterdir, declared))
+	return pathsOnDisk.get(key)
+}
+
+// realpathSync.native(), as the check of a request does: it also gives the letter case that a name has on disk
+function resolveOnDisk(tpmasterdir: string, declared: string): string | undefined {
+	try {
+		const tp = fs.realpathSync.native(tpmasterdir)
+		const segments = declared.split('/')
+		const rest: string[] = []
+		while (segments.length) {
+			let resolved: string
+			try {
+				resolved = fs.realpathSync.native(path.join(tp, ...segments))
+			} catch (_) {
+				// this part does not exist, or cannot be read: resolve what is above it
+				rest.unshift(segments.pop() as string)
+				continue
+			}
+			const onDisk = toListEntry(path.join(resolved, ...rest), false, tp)
+			return onDisk && onDisk != declared ? onDisk : undefined
+		}
+	} catch (_) {
+		// as written only
+	}
+	return
 }
