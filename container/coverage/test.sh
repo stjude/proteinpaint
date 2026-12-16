@@ -30,6 +30,11 @@ docker ps -aq --filter "name=ppcov" | xargs -r docker rm -f
 set -e
 
 TPDIR=$(node -p "require('./server/serverconfig.json').tpmasterdir")
+# the tp dir is mounted as read-only, so the server in the container cannot make the copies
+# of the test dataset files that the ProtectedTest dataset reads
+if [[ -d "$TPDIR/files/hg38/TermdbTest" ]]; then
+  node ../../server/genome/copyTestDatasetFiles.js "$TPDIR"
+fi
 APPDIR=$PWD/server
 CONTAPP=/home/root/pp/app/active/server
 HOSTPORT=$(node -p "require('./server/serverconfig.json').URL?.split(':')[2]")

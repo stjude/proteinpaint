@@ -33,6 +33,7 @@ export type ProtectedRouteMiddlewares = {
 	termdb: RouteMiddleware
 	samples: RouteMiddleware
 	minSampleSize: RouteMiddleware
+	tpFile: RouteMiddleware
 }
 
 // app should call this as early as possible to avoid unnecessarily exposing to other code

@@ -35,3 +35,60 @@ removes any co-author line, so you don't need to remove one yourself.
 ## Pull request descriptions
 Do not add a "Generated with Claude Code" line, or other AI-tool attribution, to a pull request
 title or description.
+
+## Code style and structure
+
+### In-file code layout
+
+Follow the Stepdown Rule: place main entry points, public interfaces, and high-level orchestration
+functions at the top of the file, and private helper functions below them.
+
+- Order: imports, types, immediate invocation of the main function if any, main and exported functions,
+  helpers.
+- Name the main function after the file, or `main()`. It should read as a short list of high-level steps,
+  each calling a function that has the details.
+- Use named function declarations, which can be called ahead of where they are declared.
+- Prefer ESM over CommonJS, except for devops or utility scripts.
+
+### Type definitions
+
+For a type whose objects come in different shapes, use a union of object types where each member has
+its own discriminant property, a property with a literal type such as `kind: 'image'`, so that a check of
+that property narrows the type and a mismatch does not compile.
+
+- The discriminant is part of each member of the union, not a property that is shared outside of it: it
+  gives meaning to the object that it is in. `{ kind: 'image'; src: string } | { kind: 'text'; text: string }`,
+  not `{ kind: 'image' | 'text' } & ({ src: string } | { text: string })`.
+- A member has only the properties that make sense for its discriminant value. Do not model the shapes with
+  optional properties, or with a second property that repeats what the discriminant says.
+- Derive the type of the discriminant from the union, such as `Content['kind']`, so that the two cannot differ.
+- Do not return a bare `true`, `false` or `undefined` next to an object as the other shape of a result.
+
+## Code architecture and patterns
+
+### Router-first pattern (early branching)
+
+To minimize nested `if-else` conditionals and prevent downstream complexity, always use a routing layer at
+the earliest possible entry point.
+
+- Classify the intent or request type immediately.
+- Hand off execution to a dedicated, single-purpose function.
+- Keep downstream code completely oblivious to alternative execution paths.
+
+## Tests
+
+### CLI code
+
+Exercise logic in-process, off disk: inject the side-effecting dependency (defaulting to the real one, so
+production is unchanged) instead of spawning the CLI or writing temp files.
+
+- Route commands through an injectable runner, which defaults to the one of `child_process`, and file reads
+  through injectable content, which defaults to reading the disk.
+- Guard each CLI entry so that it runs only when its file is the one that was started, and export its
+  function, so tests call it in-process with the fakes.
+- Fakes match the command or input and fail closed: an unmodeled command throws, so drift surfaces instead
+  of passing silently.
+- Keep 1–2 real subprocess smoke tests per entry point, for the startup and for the exit code.
+- Keep injectables minimal: seam only at the boundary to proven system libraries (`fs`, `child_process`),
+  at the highest level that still runs your own logic. That is enough to cover production code, not so deep
+  that the test re-verifies the standard library, and not so broad that it litters production with seams.

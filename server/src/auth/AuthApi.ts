@@ -5,6 +5,8 @@ import { type AuthInterface, type ProtectedRouteMiddlewares } from '../auth.ts'
 import { Auth, assertStringOrUndefined, getCredSessionEntry, getStringArray, getMatchedEntry } from './Auth.ts'
 import { setAuthMiddleware, getProtectedRouteMiddlewares, getSampleLogin, isForcedOpenRoute } from './AuthMiddleWare.ts'
 import { setAuthRoutes } from './AuthRoutes.ts'
+import { reportSharedTpFiles } from './tpFile.ts'
+import { reportDsDataDirs } from '../tpFiles/unloadedDatasets.ts'
 import { sleep } from '../utils.js'
 
 // const authRouteByCredType = {
@@ -114,6 +116,9 @@ export class AuthApi implements AuthInterface {
 		this.#auth.basepath = basepath
 		setAuthMiddleware(app, genomes, this, this.#auth)
 		/*** call app.use() before any await lines ***/
+		// the datasets are loaded by now
+		reportSharedTpFiles(this.#auth)
+		reportDsDataDirs(serverconfig, genomes)
 
 		// app.use() from other route setters must be called before app.get|post|all
 		// so delay setting these optional routes (this is done in server/src/test/routes/gdc.js also)

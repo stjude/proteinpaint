@@ -1,6 +1,8 @@
 import fs from 'fs'
 import path from 'path'
 import { toListEntry, addGeneratedPaths, getListSource } from './tpFiles/pathList.ts'
+import { addDsDeclaredPaths } from './tpFiles/registry.ts'
+import type { TpFileKind } from '#types'
 
 /*
 Tracks which dataset keys hold a file or folder path under serverconfig.tpmasterdir.
@@ -32,12 +34,14 @@ both.
 */
 
 /**
-- download: the file may be sent as is, when requested by the name of its entry
+- download: the file may be sent as is by the termdb/file route, see tpFiles/registry.ts: with a nameKey, when
+  requested by the name of its entry or by its path; without one, when requested by its path, or by a path
+  under it as a folder
 - route: read by the route of its data type, such as by sample name or by genomic range; the content is parsed
   or filtered before it is sent
 - init: read at dataset init only, into memory or a db connection
 */
-export type DsFileKeyAccess = 'download' | 'route' | 'init'
+export type DsFileKeyAccess = DsFileKey['access']
 
 /**
 For a key with access "route": how the path of the key, or a path under it, is checked for a request. Only a
@@ -53,14 +57,34 @@ path that the client requests from a route that takes a file path needs an entry
 */
 export type DsFilePathCheck = 'server' | 'client' | 'none'
 
-export type DsFileKey = {
-	access: DsFileKeyAccess
-	/** required for download: what kind of file this is */
-	kind?: string
-	/** required for download: the sibling key whose value names the entry, such as "name" in plots[] */
+/** A key that holds the path of a file or folder: its access says which of these objects it is */
+export type DsFileKey = DsDownloadKey | DsRouteKey | DsInitKey
+
+/** A file that the termdb/file route sends, see tpFiles/fileRequest.ts */
+export type DsDownloadKey = DsFileKeyCommon & {
+	access: 'download'
+	/** what kind of file this is */
+	kind: TpFileKind
+	/** the sibling key whose value names the entry, such as "name" in plots[]; the file may then be
+	requested by that name */
 	nameKey?: string
-	/** required for route, see DsFilePathCheck */
-	pathCheck?: DsFilePathCheck
+	/** the sibling key that, with the value true, lets the file be sent without the login of the dataset, see
+	tpFiles/fileRequest.ts. Any other value of the sibling, or none, keeps the login. */
+	skipLoginKey?: string
+}
+
+/** A file that is read for a request */
+export type DsRouteKey = DsFileKeyCommon & {
+	access: 'route'
+	pathCheck: DsFilePathCheck
+}
+
+/** A file that is read when the genome or dataset is loaded */
+export type DsInitKey = DsFileKeyCommon & {
+	access: 'init'
+}
+
+type DsFileKeyCommon = {
 	/** true when the value is a folder; without it, the value is one file */
 	dir?: true
 	/** true when the value is a file path with the {chr} placeholder, for one file per chromosome */
@@ -69,20 +93,34 @@ export type DsFileKey = {
 	dsTypes?: DsType[]
 }
 
-/** mds3: ds.isMds3; mds: ds.isMds; legacy: neither */
 export type DsType = 'mds3' | 'mds' | 'legacy'
 
-export type DsFileEntry = {
+/** A path that a dataset has under a key: its access says which of these objects it is, as for the key */
+export type DsFileEntry = DsDownloadEntry | DsRouteEntry | DsInitEntry
+
+export type DsDownloadEntry = DsFileEntryCommon & {
+	access: 'download'
+	kind: TpFileKind
+	/** the value of the nameKey sibling */
+	name?: string
+	/** true when the skipLoginKey sibling is true */
+	skipLogin?: true
+}
+
+export type DsRouteEntry = DsFileEntryCommon & {
+	access: 'route'
+	pathCheck: DsFilePathCheck
+}
+
+export type DsInitEntry = DsFileEntryCommon & {
+	access: 'init'
+}
+
+type DsFileEntryCommon = {
 	/** the key path in dsFileKeys{} */
 	keyPath: string
 	/** where the value is in this dataset, such as "cohort.matrixplots.plots[0].file" */
 	dsPath: string
-	access: DsFileKeyAccess
-	/** of the key, for access "route" */
-	pathCheck?: DsFilePathCheck
-	kind?: string
-	/** the value of the nameKey sibling */
-	name?: string
 	/** the value in the dataset */
 	value: string
 	/** true when the value is a folder */
@@ -115,6 +153,8 @@ export const dsFileKeys: { [keyPath: string]: DsFileKey } = {
 		kind: 'numericDictTermClusterPlot',
 		nameKey: 'name'
 	},
+	// folders of saved mass app sessions, which a link names by path: routes/termdb.file.ts
+	'cohort.massSessionDirs[].dir': { access: 'download', kind: 'massSession', dir: true, skipLoginKey: 'skipLogin' },
 	// parsed on the first request of a plot: routes/termdb.sampleScatter.ts
 	'cohort.scatterplots.plots[].file': { access: 'route', pathCheck: 'none' },
 	'cohort.scatterplots.bySample.foldername': { access: 'route', pathCheck: 'none', dir: true },
@@ -180,8 +220,9 @@ export const dsFileKeys: { [keyPath: string]: DsFileKey } = {
 	'queries.proteome.dbfile': { access: 'init' },
 	// read and filtered per request: routes/termdb.proteome.ts, termdb.bubbleHeatmap.ts and others
 	'queries.proteome.organisms.*.assays.*.cohorts.*.DAPfile': { access: 'route', pathCheck: 'none' },
-	// the path is in the termdb config of the client, which requests the image by its path: routes/img.ts
-	'queries.proteome.organisms.*.assays.*.cohorts.*.qcFigures[].file': { access: 'route', pathCheck: 'client' },
+	// the path is in the termdb config of the client, which requests the image by its path: routes/img.ts,
+	// routes/termdb.file.ts
+	'queries.proteome.organisms.*.assays.*.cohorts.*.qcFigures[].file': { access: 'download', kind: 'image' },
 	// a tsv by ranking key: routes/termdb.geneRanking.ts
 	'queries.geneRanking.rankings.*': { access: 'route', pathCheck: 'none' },
 
@@ -221,8 +262,9 @@ export const dsFileKeys: { [keyPath: string]: DsFileKey } = {
 	'queries.singleCell.LR.folder': { access: 'route', pathCheck: 'none', dir: true },
 	// a matrix file by feature type: singleCell/validateLR.ts, singleCell/diffLRRoute.ts
 	'queries.singleCell.LR.matrix.*': { access: 'route', pathCheck: 'none' },
-	// the route of a sample checks that its image exists, and the client requests it by path: routes/img.ts
-	'queries.singleCell.images.folder': { access: 'route', pathCheck: 'client', dir: true },
+	// the route of a sample checks that its image exists, and the client requests it by path: routes/img.ts,
+	// routes/termdb.file.ts
+	'queries.singleCell.images.folder': { access: 'download', kind: 'image', dir: true },
 	'queries.singleCell.pseudobulk.*.*.folder': { access: 'route', pathCheck: 'none', dir: true },
 
 	/*** the mds format: mds.init.js, mds.svcnv.js and the other mds.*.js ***/
@@ -248,6 +290,7 @@ export const dsFileKeys: { [keyPath: string]: DsFileKey } = {
 /** Key paths that are named like a path key and are left out of dsFileKeys{}, each with the reason: the value is
 not a path under tpmasterdir, or no server code reads it. They apply to all dataset formats. */
 export const dsExcludedKeys: { [keyPath: string]: string } = {
+	'dataDirs[]': 'a data folder of the dataset, read by tpFiles/registry.ts',
 	'cohort.db.file_fullpath': 'an absolute path, used in place of cohort.db.file',
 	'cohort.cumburden.bootsubdir': 'a folder name under cohort.cumburden.dir',
 	'cohort.cumburden.files.*': 'a file name under cohort.cumburden.dir',
@@ -394,14 +437,7 @@ export function walkDsFileKeys(ds: any, tables?: Tables): DsFileKeysResult {
 			const node = nodes.find(n => n.keyPath)
 			if (node?.keyPath) {
 				if (node.excluded || !value) return
-				const k = fileKeys[node.keyPath]
-				const entry: DsFileEntry = { keyPath: node.keyPath, dsPath, access: k.access, value }
-				if (k.pathCheck) entry.pathCheck = k.pathCheck
-				if (k.kind) entry.kind = k.kind
-				if (k.dir) entry.isDir = true
-				if (k.template) entry.isTemplate = true
-				if (k.nameKey && typeof parent?.[k.nameKey] == 'string') entry.name = parent[k.nameKey]
-				entries.push(entry)
+				entries.push(toEntry(fileKeys[node.keyPath], { keyPath: node.keyPath, dsPath, value }, parent))
 			} else if (underPathKey && value) {
 				unclassified.add(normPath)
 			}
@@ -526,7 +562,8 @@ export const genomeFileKeys: { [keyPath: string]: DsFileKey } = {
 /** Genome keys that are named like a path key and are left out of genomeFileKeys{}, each with the reason */
 export const genomeExcludedKeys: { [keyPath: string]: string } = {
 	'driverKb.file': 'a path under the server package, not under tpmasterdir',
-	'rawdslst[].jsfile': 'a dataset file of the server, not under tpmasterdir'
+	'rawdslst[].jsfile': 'a dataset file of the server, not under tpmasterdir',
+	'rawdslst[].dataDirs[]': 'a data folder of a dataset, read by tpFiles/registry.ts'
 }
 
 const genomeTables: Tables = {
@@ -561,6 +598,13 @@ export function trackGenomeFileKeys(genome: any): DsFileKeysResult | undefined {
 	}
 }
 
+/** Returns true for a key, or the entry of a walk, whose path is an entry of the generated path list */
+export function isListedKey(k: DsFileKey | DsFileEntry): boolean {
+	if (k.access == 'download') return true
+	// a key without a pathCheck is not valid, see the unit test of the tables; its path is not listed
+	return k.access == 'route' && k.pathCheck == 'client'
+}
+
 /**
 The entries of the generated path list for the result of a walk, see tpFiles/pathList.ts.
 
@@ -580,13 +624,6 @@ its path:
 - a key with access "route" and pathCheck "server", whose folder is read by a route of its own dataset, which
   makes the path and checks it without the list
 */
-/** Returns true for a key, or the entry of a walk, whose path is an entry of the generated path list */
-export function isListedKey(k: { access: DsFileKeyAccess; pathCheck?: DsFilePathCheck }): boolean {
-	if (k.access == 'download') return true
-	// a key without a pathCheck is not valid, see the unit test of the tables; its path is not listed
-	return k.access == 'route' && k.pathCheck == 'client'
-}
-
 export function getListEntries(
 	result: DsFileKeysResult | undefined,
 	opts: { tpmasterdir?: string; chrs?: string[]; withInit?: boolean } = {}
@@ -629,7 +666,9 @@ export function addDsTrackFiles(ds: any, tracks: unknown, tpmasterdir?: string) 
 		}
 	}
 	visit(tracks, 0)
-	// not for a dataset whose init ended in a failure, whose entries were removed
+	// the dataset declares them, also when its init fails afterwards
+	if (ds && typeof ds == 'object') addDsDeclaredPaths(ds, [...entries])
+	// not listed for a dataset whose init ended in a failure, whose entries were removed
 	const failed = ds?.init?.status == 'fatalError' || ds?.init?.status == 'zeroRetries'
 	if (entries.size && !failed) addGeneratedPaths(getListSource(ds), [...entries])
 	return [...entries]
@@ -659,4 +698,25 @@ export function emitDsFileKeys(file: string) {
 	const content = JSON.stringify(getDsFileKeysJson(), null, '\t') + '\n'
 	if (fs.existsSync(file) && fs.readFileSync(file, { encoding: 'utf8' }) === content) return
 	fs.writeFileSync(file, content)
+}
+
+// The entry of a value under a key. parent: the object that has the value, to read the sibling keys from.
+// A key that is not one of the kinds of key, such as from a table that was not type checked, gives the entry of
+// an init key: a path of the dataset that is not in the path list, and is not sent.
+function toEntry(k: DsFileKey, at: { keyPath: string; dsPath: string; value: string }, parent: any): DsFileEntry {
+	const common: DsFileEntryCommon = { ...at }
+	if (k.dir) common.isDir = true
+	if (k.template) common.isTemplate = true
+	switch (k.access) {
+		case 'download': {
+			const entry: DsDownloadEntry = { ...common, access: k.access, kind: k.kind }
+			if (k.nameKey && typeof parent?.[k.nameKey] == 'string') entry.name = parent[k.nameKey]
+			if (k.skipLoginKey && parent?.[k.skipLoginKey] === true) entry.skipLogin = true
+			return entry
+		}
+		case 'route':
+			return { ...common, access: k.access, pathCheck: k.pathCheck }
+		default:
+			return { ...common, access: 'init' }
+	}
 }

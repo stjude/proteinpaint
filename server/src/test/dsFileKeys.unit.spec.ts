@@ -26,6 +26,7 @@ import {
 	removeGeneratedPaths,
 	getListSource
 } from '../tpFiles/pathList.ts'
+import type { DsFileEntry } from '../dsFileKeys.ts'
 import termdbTest from '../../dataset/termdb.test.ts'
 
 /*
@@ -81,11 +82,14 @@ tape('the tables have valid entries', function (test) {
 	const accesses = ['download', 'route', 'init']
 	const dsTypes = ['mds3', 'mds', 'legacy']
 	const invalid: string[] = []
-	for (const [keyPath, k] of Object.entries(dsFileKeys)) {
+	// as any object: the checks are also for a table that was not type checked
+	for (const [keyPath, k] of Object.entries<any>(dsFileKeys)) {
 		if (!/^[^.[\]]+(\[\])?(\.[^.[\]]+(\[\])?)*$/.test(keyPath)) invalid.push(`${keyPath}: key path syntax`)
 		if (!accesses.includes(k.access)) invalid.push(`${keyPath}: access`)
-		if (k.access == 'download' && (!k.kind || !k.nameKey)) invalid.push(`${keyPath}: download without kind or nameKey`)
-		if (k.access != 'download' && (k.kind || k.nameKey)) invalid.push(`${keyPath}: kind or nameKey without download`)
+		// a download key without a nameKey is a file or folder that is requested by its path
+		if (k.access == 'download' && !k.kind) invalid.push(`${keyPath}: download without kind`)
+		if (k.access != 'download' && (k.kind || k.nameKey || k.skipLoginKey))
+			invalid.push(`${keyPath}: kind, nameKey or skipLoginKey without download`)
 		if (k.dsTypes && (!k.dsTypes.length || k.dsTypes.some(t => !dsTypes.includes(t))))
 			invalid.push(`${keyPath}: dsTypes`)
 		if (keyPath in dsExcludedKeys) invalid.push(`${keyPath}: in both tables`)
@@ -130,11 +134,12 @@ tape('a route key states its pathCheck, which decides its list entry', function 
 	for (const pathCheck of ['server', 'client', 'none'])
 		test.deepEqual(pathCheckErrors('k', { access: 'route', pathCheck }), [], `should accept pathCheck=${pathCheck}`)
 
-	test.ok(isListedKey({ access: 'download' }), 'should list a download key')
+	test.ok(isListedKey({ access: 'download', kind: 'json' }), 'should list a download key')
 	test.notOk(isListedKey({ access: 'route', pathCheck: 'server' }), 'should not list a route key with pathCheck=server')
 	test.ok(isListedKey({ access: 'route', pathCheck: 'client' }), 'should list a route key with pathCheck=client')
 	test.notOk(isListedKey({ access: 'route', pathCheck: 'none' }), 'should not list a route key with pathCheck=none')
-	test.notOk(isListedKey({ access: 'route' }), 'should not list a route key without a pathCheck')
+	// a key of a table that was not type checked
+	test.notOk(isListedKey({ access: 'route' } as any), 'should not list a route key without a pathCheck')
 	test.notOk(isListedKey({ access: 'init' }), 'should not list an init key')
 	test.end()
 })
@@ -152,7 +157,13 @@ tape('TermdbTest has no unclassified key path', function (test) {
 	test.equal(byKeyPath.get('cohort.db.file')?.value, ds.cohort?.db?.file, 'should resolve cohort.db.file')
 	const plot = result.entries.find(e => e.keyPath == 'cohort.matrixplots.plots[].file')
 	test.deepEqual(
-		plot && { access: plot.access, kind: plot.kind, name: plot.name, value: plot.value, dsPath: plot.dsPath },
+		plot?.access == 'download' && {
+			access: plot.access,
+			kind: plot.kind,
+			name: plot.name,
+			value: plot.value,
+			dsPath: plot.dsPath
+		},
 		{
 			access: 'download',
 			kind: 'matrixPlot',
@@ -165,17 +176,17 @@ tape('TermdbTest has no unclassified key path', function (test) {
 	test.end()
 })
 
-const tables = {
+const tables: Parameters<typeof walkDsFileKeys>[1] = {
 	fileKeys: {
 		'cohort.db.file': { access: 'init' as const },
-		'cohort.plots[].file': { access: 'download' as const, kind: 'plot', nameKey: 'name' },
-		'queries.bySample.*.folder': { access: 'route' as const },
+		'cohort.plots[].file': { access: 'download' as const, kind: 'matrixPlot' as const, nameKey: 'name' },
+		'queries.bySample.*.folder': { access: 'route' as const, pathCheck: 'none' as const },
 		'queries.special.folder': { access: 'init' as const },
-		'queries.*.folder': { access: 'route' as const },
-		'queries.ref.*.samples': { access: 'route' as const },
-		'queries.byChr.chr2file.*': { access: 'route' as const },
+		'queries.*.folder': { access: 'route' as const, pathCheck: 'none' as const },
+		'queries.ref.*.samples': { access: 'route' as const, pathCheck: 'none' as const },
+		'queries.byChr.chr2file.*': { access: 'route' as const, pathCheck: 'none' as const },
 		'queries.list.files[]': { access: 'init' as const },
-		'tracks[].file': { access: 'route' as const, dsTypes: ['mds' as const] }
+		'tracks[].file': { access: 'route' as const, pathCheck: 'none' as const, dsTypes: ['mds' as const] }
 	},
 	excludedKeys: { 'queries.*.fileSuffix': 'a suffix' }
 }
@@ -199,11 +210,11 @@ tape('walkDsFileKeys() resolves arrays, maps and wildcards', function (test) {
 	const result = walkDsFileKeys(ds, tables)
 	test.deepEqual(result.unclassified, [], 'should have no unclassified key path')
 	test.deepEqual(
-		result.entries.map(e => `${e.dsPath}=${e.value}|${e.keyPath}|${e.access}|${e.kind || ''}|${e.name || ''}`).sort(),
+		result.entries.map(e => `${e.dsPath}=${e.value}|${e.keyPath}|${e.access}|${downloadOf(e)}`).sort(),
 		[
 			'cohort.db.file=a/db|cohort.db.file|init||',
-			'cohort.plots[0].file=a/p1.json|cohort.plots[].file|download|plot|p1',
-			'cohort.plots[1].file=a/p2.json|cohort.plots[].file|download|plot|',
+			'cohort.plots[0].file=a/p1.json|cohort.plots[].file|download|matrixPlot|p1',
+			'cohort.plots[1].file=a/p2.json|cohort.plots[].file|download|matrixPlot|',
 			'queries.anything.folder=a/any|queries.*.folder|route||',
 			'queries.byChr.chr2file.chr1=a/chr1|queries.byChr.chr2file.*|route||',
 			'queries.byChr.chr2file.chr2=a/chr2|queries.byChr.chr2file.*|route||',
@@ -253,10 +264,39 @@ tape('walkDsFileKeys() reports unclassified key paths', function (test) {
 	test.deepEqual(
 		walkDsFileKeys({ isMds: true, tracks: [{ file: 'a/track' }], cohort: { db: { file: 'a/db' } } }, tables),
 		{
-			entries: [{ keyPath: 'tracks[].file', dsPath: 'tracks[0].file', access: 'route', value: 'a/track' }],
+			entries: [
+				{ keyPath: 'tracks[].file', dsPath: 'tracks[0].file', value: 'a/track', access: 'route', pathCheck: 'none' }
+			],
 			unclassified: ['cohort.db.file']
 		},
 		'should only apply a key path to its dataset formats'
+	)
+	// a table that was not type checked
+	const untyped: any = {
+		fileKeys: {
+			'a.file': { access: 'other' },
+			'b.file': { access: 'route' },
+			'c.file': { access: 'download', kind: 'plot' }
+		}
+	}
+	const loose = walkDsFileKeys({ isMds3: true, a: { file: 'x/a' }, b: { file: 'x/b' }, c: { file: 'x/c' } }, untyped)
+	test.deepEqual(
+		loose,
+		{
+			entries: [
+				{ keyPath: 'a.file', dsPath: 'a.file', value: 'x/a', access: 'init' },
+				{ keyPath: 'b.file', dsPath: 'b.file', value: 'x/b', access: 'route', pathCheck: undefined },
+				{ keyPath: 'c.file', dsPath: 'c.file', value: 'x/c', access: 'download', kind: 'plot' }
+			],
+			unclassified: []
+		},
+		'should keep the path of a key with an access, a pathCheck or a kind that is not one of the table'
+	)
+	test.deepEqual(getListEntries(loose), ['x/c'], 'should give an entry of the path list only for the download key')
+	test.deepEqual(
+		getListEntries(loose, { withInit: true }),
+		['x/a', 'x/b', 'x/c'],
+		'should keep its path among the paths that the dataset declares'
 	)
 	test.end()
 })
@@ -271,7 +311,7 @@ tape('walkDsFileKeys() applies the key paths of the target of a root alias', fun
 	}
 	const result = walkDsFileKeys(ds, aliased)
 	test.deepEqual(
-		result.entries.map(e => `${e.dsPath}|${e.keyPath}|${e.name || ''}`).sort(),
+		result.entries.map(e => `${e.dsPath}|${e.keyPath}|${e.access == 'download' ? e.name || '' : ''}`).sort(),
 		[
 			'cohort.plots[0].file|cohort.plots[].file|p2',
 			'plots2[0].file|cohort.plots[].file|p1',
@@ -752,3 +792,8 @@ tape('the files of TermdbTest are in its list entries', function (test) {
 	}
 	test.end()
 })
+
+// the kind and the name of a download entry, as kind|name; |, without them, for another entry
+function downloadOf(e: DsFileEntry): string {
+	return e.access == 'download' ? `${e.kind}|${e.name || ''}` : '|'
+}

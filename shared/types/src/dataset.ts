@@ -2361,6 +2361,15 @@ type Regression = {
 	settings?: RegressionSettings
 }
 
+type MassSessionDir = {
+	/** the folder, relative to the data directory of the server */
+	dir: string
+	/** set to true for a dataset that requires a login, when the session files of this folder may be opened
+	 * without that login: such as sessions with only the aggregate charts that the portal shows before a
+	 * login. Without it, a session file of a dataset that requires a login is sent only after the login. */
+	skipLogin?: true
+}
+
 type MatrixPlotsEntry = {
 	name: string
 	file: string
@@ -3051,6 +3060,9 @@ export type Cohort = {
 	 * missing it opens dictionary ui */
 	defaultChartType?: string
 	massNav?: MassNav
+	/** folders of saved mass app session files of this dataset; a session file in one of them may be
+	 * requested by its path, such as from a link */
+	massSessionDirs?: MassSessionDir[]
 	matrixplots?: MatrixPlots
 	mutationset?: MutationSet[]
 	renamedChartTypes?: { singleCellPlot?: string; sampleScatter?: string }
@@ -3292,6 +3304,9 @@ type ViewMode = {
 /*** types supporting Mds Dataset types ***/
 type BaseMds = {
 	genome?: string //Not declared in TermdbTest
+	/** the folders, relative to tpmasterdir, that hold the files of the dataset, such as ['files/hg38/abc'];
+	the entry of the dataset in serverconfig.genomes[].datasets[] may add folders as dataDirs[] */
+	dataDirs?: string[]
 	assayAvailability?: Mds3AssayAvailability | Mds3AssayAvailabilityGet | LegacyAssayAvailability
 }
 

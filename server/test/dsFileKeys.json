@@ -24,6 +24,12 @@
 				"legacy"
 			]
 		},
+		"cohort.massSessionDirs[].dir": {
+			"access": "download",
+			"kind": "massSession",
+			"dir": true,
+			"skipLoginKey": "skipLogin"
+		},
 		"cohort.matrixplots.plots[].file": {
 			"access": "download",
 			"kind": "matrixPlot",
@@ -232,8 +238,8 @@
 			"pathCheck": "none"
 		},
 		"queries.proteome.organisms.*.assays.*.cohorts.*.qcFigures[].file": {
-			"access": "route",
-			"pathCheck": "client"
+			"access": "download",
+			"kind": "image"
 		},
 		"queries.rnaseqGeneCount.file": {
 			"access": "route",
@@ -265,8 +271,8 @@
 			"dir": true
 		},
 		"queries.singleCell.images.folder": {
-			"access": "route",
-			"pathCheck": "client",
+			"access": "download",
+			"kind": "image",
 			"dir": true
 		},
 		"queries.singleCell.pseudobulk.*.*.folder": {
@@ -381,6 +387,7 @@
 		"cohort.termdb.dictionary.source.file": "not read by the server",
 		"cohort.termdb.plotConfigByCohort.*.report.sections[].plots[].file": "not read by the server",
 		"cohort.termdb.termCollections[].plots[].file": "not read by the server",
+		"dataDirs[]": "a data folder of the dataset, read by tpFiles/registry.ts",
 		"queries.singleCell.LR.fileSuffix": "a suffix of the file name of a sample",
 		"queries.singleCell.data.plots[].fileSuffix": "a suffix of the file name of a sample",
 		"queries.singleCell.images.fileName": "a file name under the folder of a sample",
@@ -449,6 +456,7 @@
 	},
 	"genomeExcludedKeys": {
 		"driverKb.file": "a path under the server package, not under tpmasterdir",
+		"rawdslst[].dataDirs[]": "a data folder of a dataset, read by tpFiles/registry.ts",
 		"rawdslst[].jsfile": "a dataset file of the server, not under tpmasterdir"
 	}
 }

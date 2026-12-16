@@ -12,6 +12,9 @@
 	"termdb/cuminc": [
 		"minSampleSize"
 	],
+	"termdb/file": [
+		"tpFile"
+	],
 	"termdb/getSamplesByName": [
 		"samples"
 	],

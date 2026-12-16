@@ -16,6 +16,7 @@ dist/*
 server/app.js
 server/genome/*.js
 !server/genome/copyDataFilesFromRepo2Tp.js
+!server/genome/copyTestDatasetFiles.js
 server/dataset/*.js
 server/test/*.bundle.js
 server/test/cache/*

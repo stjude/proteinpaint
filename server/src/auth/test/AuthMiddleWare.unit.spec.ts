@@ -811,7 +811,11 @@ function makeRouteMiddlewares(auth, authApi: any = {}) {
 tape('getProtectedRouteMiddlewares: returns a frozen object of named middlewares', function (test) {
 	test.timeoutAfter(500)
 	const mw = makeRouteMiddlewares(makeAuth())
-	test.deepEqual(Object.keys(mw), ['termdb', 'samples', 'minSampleSize'], 'should have the expected middleware keys')
+	test.deepEqual(
+		Object.keys(mw),
+		['termdb', 'samples', 'minSampleSize', 'tpFile'],
+		'should have the expected middleware keys'
+	)
 	test.ok(Object.isFrozen(mw), 'should be frozen')
 	test.end()
 })

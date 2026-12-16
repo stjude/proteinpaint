@@ -9,6 +9,7 @@ import {
 	foldSpelling
 } from './listEntries.js'
 import { trackGenomeFileKeys, getListEntries, isListedKey } from '../dsFileKeys.ts'
+import { setDsTpFiles, clearTpFileRegistry, getDataDirOverlaps } from './registry.ts'
 import {
 	setGeneratedPaths,
 	clearGeneratedPaths,
@@ -97,6 +98,8 @@ export function dsNotListed() {
 */
 export function startPathList(genomes, serverconfig) {
 	clearGeneratedPaths()
+	// what each dataset declares for the termdb/file route, see registry.ts and setDsListEntries()
+	clearTpFileRegistry()
 	negatedEntries.clear()
 	allDsListed = true
 	for (const p of Array.isArray(serverconfig.whiteListPaths) ? serverconfig.whiteListPaths : []) {
@@ -142,11 +145,15 @@ export function checkUnmatchedNegatedEntries() {
 	sets the entries of a dataset in the generated path list, from the result of trackDsFileKeys();
 	a path template is expanded by the chromosome names of the genome
 
+	dataDirs: optional, the dataDirs of the dataset entry of serverconfig, see setDsTpFiles() in registry.ts
+
 	returns the number of negated entries that do not name a folder and apply to the dataset
 */
-export function setDsListEntries(ds, g, result) {
+export function setDsListEntries(ds, g, result, dataDirs) {
 	const chrs = [...Object.keys(g.majorchr || {}), ...Object.keys(g.minorchr || {})]
 	const entries = getListEntries(result, { tpmasterdir: serverconfig.tpmasterdir, chrs })
+	// first, since it throws for a dataset that cannot be registered, which then has no entry in the list
+	setDsTpFiles(ds, result, { tpmasterdir: serverconfig.tpmasterdir, chrs, dataDirs })
 	setGeneratedPaths(getListSource(ds, `${ds.genomename}/${ds.label}`), entries)
 	const warnings = negatedEntries.size
 		? matchNegatedEntries(
@@ -188,4 +195,27 @@ function warnListEntryTypes(ds, entries) {
 			console.warn(`!!! ${ds.genomename}/${ds.label}: ${entry} is a ${is}, and its key is a ${listed} in dsFileKeys.ts`)
 		}
 	}
+}
+
+/*
+	The files of a data folder of a dataset, see dataDirs in registry.ts, are files of that dataset. An entry of
+	serverconfig.whiteListPaths[] that is not negated, and that is such a folder or is under or above one, lists
+	files of the dataset as files that are not of a dataset. The server does not start for such an entry.
+	To be called after the datasets are loaded.
+
+	serverconfig: the one that initGenomesDs() was given
+*/
+export function checkListEntriesOfDataDirs(serverconfig) {
+	const entries = (Array.isArray(serverconfig.whiteListPaths) ? serverconfig.whiteListPaths : []).filter(
+		p => typeof p == 'string' && p && p[0] != '!'
+	)
+	const overlaps = getDataDirOverlaps(entries, serverconfig.tpmasterdir)
+	if (!overlaps.length) return
+	throw (
+		`serverconfig.whiteListPaths: ` +
+		overlaps
+			.map(o => `"${o.entry}" and the data folder "${o.dir}/" of ${o.dataset.genome}/${o.dataset.dslabel}`)
+			.join(', ') +
+		`: an entry must not be a data folder of a dataset, or be under or above one`
+	)
 }

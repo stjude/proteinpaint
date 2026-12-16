@@ -1,5 +1,8 @@
 import type { Genome } from '#types'
 import { copyDataFilesFromRepo2Tp } from './copyDataFilesFromRepo2Tp.js'
+import { copyTestDatasetFiles } from './copyTestDatasetFiles.js'
+import serverconfig from '@sjcrh/proteinpaint-server/src/serverconfig.js'
+import * as path from 'path'
 
 /*
 The call to copyDataFilesFromRepo2Tp() was moved from dataset/termdb.test.js to here,
@@ -12,6 +15,14 @@ Upon loading this dataset script in the dev environment, if the tp dir is writab
 */
 
 await copyDataFilesFromRepo2Tp('files/hg38/TermdbTest')
+// the folder of the ProtectedTest dataset has its own copies of the files of TermdbTest, see dataset/protected.test.ts
+try {
+	copyTestDatasetFiles(serverconfig.tpmasterdir, path.join(serverconfig.binpath, 'test/tp'))
+} catch (e: any) {
+	// such as a data directory that is not writable: the copies must then be made before the server starts,
+	// see copyTestDatasetFiles.js
+	console.warn(`!!! ProtectedTest files were not copied: ${e?.code || e?.message || e}`)
+}
 
 const genome: Genome = {
 	species: 'human',
