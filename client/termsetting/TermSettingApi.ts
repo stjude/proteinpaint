@@ -26,7 +26,7 @@ const fractionOverlayTargets = new Set(['barchart', 'violin', 'boxplot', 'surviv
 is what turns the fraction chooser on: see handlers/termCollectionFractionSelection.ts, and
 allowsCollectionFraction() in TermTypeSearch.ts, where the mode doubles as the permission to offer
 collections for a usecase that otherwise excludes them. */
-function allowsCollectionFraction(usecase: { target: string; detail?: string }): boolean {
+export function allowsCollectionFraction(usecase: { target: string; detail?: string }): boolean {
 	/* all summary childTypes, not just barchart: selecting a continuous overlay switches childType
 	(see plots/summary.ts mayAdjustConfig), so the same pill is later opened with the violin/boxplot
 	usecase and must still offer collections as fractions */
@@ -34,6 +34,9 @@ function allowsCollectionFraction(usecase: { target: string; detail?: string }):
 	/* a regression variable is one number per sample, which a fraction supplies; the outcome is
 	excluded because it must be a dictionary term, per TermdbVocab.getRegressionData() */
 	if (usecase.target === 'regression') return usecase.detail === 'independent'
+	/* a scatter dot is colored by one value per sample, which a fraction supplies. Only the Color
+	pill for now: the other scatter pills have not been tried with a fraction tw */
+	if (usecase.target === 'sampleScatter') return usecase.detail === 'colorTW'
 	return false
 }
 

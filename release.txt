@@ -1,1 +1,2 @@
-
+Fixes:
+- sample scatter: a numeric term collection, such as mutation signature, can be selected to color the samples, as the fraction of its members
