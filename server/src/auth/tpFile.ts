@@ -28,7 +28,12 @@ export function getTpFileLogin(req: object): TpFileLogin | undefined {
 }
 
 // for a server without credentials: no dataset requires a login
-const openLogin: TpFileLogin = Object.freeze({ require: () => true as const, has: () => false, forbids: () => false })
+const openLogin: TpFileLogin = Object.freeze({
+	require: () => true as const,
+	has: () => false,
+	asks: () => false,
+	forbids: () => false
+})
 
 /*
 	auth: the Auth instance; without it, the middleware of a server that has no credentials
@@ -43,6 +48,7 @@ export function getTpFileMiddleware(auth?, checkSession?) {
 				? Object.freeze({
 						require: (dataset: TpFileDataset) => requireDsLogin(auth, req, dataset, checkSession),
 						has: (dataset: TpFileDataset) => dsHasLogin(auth, dataset.dslabel, req.path),
+						asks: (dataset: TpFileDataset) => dsAsksLogin(auth, req, dataset),
 						forbids: (dataset: TpFileDataset) => dsForbidsEmbedder(auth, req, dataset)
 				  })
 				: openLogin
@@ -95,6 +101,16 @@ function getDsQuery(req, dataset: TpFileDataset) {
 	return query
 }
 
+// true if the dataset has a credential for the request's embedder that applies to the route, which
+// requireDsLogin() then checks, or if that cannot be determined
+function dsAsksLogin(auth, req, dataset: TpFileDataset): boolean {
+	try {
+		return getDsCreds(auth, getDsQuery(req, dataset), req.path).length > 0
+	} catch (_) {
+		return true
+	}
+}
+
 // true if a credential of the dataset that applies to the route does not allow the request's embedder, or
 // if that cannot be determined
 function dsForbidsEmbedder(auth, req, dataset: TpFileDataset): boolean {
@@ -143,7 +159,7 @@ function getDsCreds(auth, query, reqPath: string): any[] {
 
 /*
 	true if the dataset has, under a route key that applies to the route, a credential that is not open
-	access, for any embedder; or if that cannot be determined. It does not depend on the embedder of a
+	access, for at least one embedder; or if that cannot be determined. It does not depend on the embedder of a
 	request, so that it is the same when the server starts and for every request.
 */
 function dsHasLogin(auth, dslabel: string, reqPath: string): boolean {
@@ -166,8 +182,10 @@ function dsHasLogin(auth, dslabel: string, reqPath: string): boolean {
 	declares for the route and that another dataset declares as well, when one of the two sends it only with
 	its login and the other without one: the route does not send such a path, see checkTpFileRequest(), since
 	the login would depend on which dataset a request names. The two datasets need separate files or folders.
-	Not reported: a path that both send without a login, which the route does not send for an embedder that
-	one of the two does not allow.
+	Not reported, since it depends on the embedder of a request: a path that both send without a login, which
+	the route does not send for an embedder that one of the two does not allow; and a path that both send
+	only with a login, which the route does not send for an embedder for which only the other dataset has a
+	credential.
 
 	auth: the Auth instance
 	returns the messages

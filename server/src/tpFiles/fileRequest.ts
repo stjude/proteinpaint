@@ -33,8 +33,12 @@ export type TpFileLogin = {
 	/** true when the request has a valid session for each credential that the dataset requires for this
 	 * route; otherwise the HTTP status and the message of the response */
 	require(dataset: TpFileDataset): true | { status: number; error: string }
-	/** true when the dataset has a credential for this route that requires a login, for any embedder */
+	/** true when the dataset has a credential for this route that requires a login, for at least one embedder;
+	 * the same for every request */
 	has(dataset: TpFileDataset): boolean
+	/** true when the dataset has a credential for this route and the embedder of the request, which require()
+	 * then checks */
+	asks(dataset: TpFileDataset): boolean
 	/** true when a credential of the dataset for this route does not allow the embedder of the request */
 	forbids(dataset: TpFileDataset): boolean
 }
@@ -188,7 +192,8 @@ async function getPathOnDisk(file: string): Promise<string> {
 	}
 }
 
-// true when a file of the dataset is sent only with the login of the dataset
+// true when the dataset has a login and does not declare the file as sent without it; the login is then
+// asked for when the dataset has a credential for the embedder of the request, see TpFileLogin
 function needsLogin(dataset: TpFileDataset, file: string, login: TpFileLogin): boolean {
 	return login.has(dataset) && getDsDeclaration(dataset.ds, file)?.skipLogin !== true
 }
@@ -269,9 +274,10 @@ function toContent(kind: TpFileKind, data: string | Buffer): TpFileContent {
       dataset that the session names is taken as the dataset of the request, which must declare the path
       as a session folder like any other dataset of a request
     - a request without a dataset for any other path that a dataset declares is not answered
-    A path that the dataset of the request sends only with its login, and that another dataset declares and
-    sends without one, or the reverse, is not sent. A path that both send without a login is not sent for an
-    embedder that the other dataset does not allow.
+    A path that the dataset of the request sends only with its login, and that another dataset declares
+    without such a login, or the reverse, is not sent. A path that both send without a login is not sent for
+    an embedder that the other dataset does not allow. A path that both send only with a login is not sent
+    for an embedder for which only the other dataset has a credential.
  3. the login of the dataset; when the dataset declares the path as sent without it, only that the dataset
     allows the embedder of the request
  4. the path as it is on disk, see checkPathOnDisk()
@@ -284,7 +290,7 @@ export async function checkTpFileRequest(
 	genomes: any,
 	login: TpFileLogin | undefined
 ): Promise<TpFileContent> {
-	if (!login || ['require', 'has', 'forbids'].some(key => typeof login[key] != 'function')) {
+	if (!login || ['require', 'has', 'asks', 'forbids'].some(key => typeof login[key] != 'function')) {
 		throw fail(500, 'cannot read file')
 	}
 	const { file } = resolved
@@ -318,6 +324,9 @@ export async function checkTpFileRequest(
 		for (const other of getDeclaringDatasets(file)) {
 			if (other.ds === dataset.ds) continue
 			if (needsLogin(other, file, login) != withLogin) throw notAvailable()
+			// a path that both send with a login: not when only the other dataset has a credential for the
+			// embedder of the request, since the login of the dataset of the request then asks for nothing
+			if (withLogin && !login.asks(dataset) && login.asks(other)) throw notAvailable()
 			// a path that both send without a login: not for an embedder that the other dataset does not allow;
 			// an embedder that the dataset of the request does not allow gets the answer of that dataset, below
 			if (!withLogin && !login.forbids(dataset) && login.forbids(other)) throw notAvailable()

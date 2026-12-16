@@ -1357,6 +1357,91 @@ tape('a path of a dataset with a login and of one without is not sent', async te
 		ctx.done()
 	}
 
+	// two datasets with the same paths; one has a credential for one embedder only, and is open for the others
+	const openForOthers = { termdb: { 'a.org': cred('termdb'), '*': { type: 'open' } } }
+	ctx = setup({
+		datasets: { Login: makeDs('login'), Other: makeDs('login') },
+		files: dsFiles('login', 'Login'),
+		creds: { Login: openForOthers, Other: { termdb: { '*': cred('termdb') } } }
+	})
+	try {
+		for (const query of [
+			byName('Login'),
+			byDsPath('Login', 'login/sessions/s.json'),
+			{ file: 'login/sessions/s.json' }
+		])
+			test.equal(
+				await answer(ctx, { ...query, embedder: 'e.org' }),
+				notAvailable,
+				`should not send a path for an embedder for which only the other dataset has a credential: ${JSON.stringify(
+					query
+				)}`
+			)
+		test.equal(
+			await answer(ctx, { ...byName('Login'), embedder: 'a.org' }),
+			noSession,
+			'should ask for the login for the embedder of the credential'
+		)
+		test.equal(
+			await answer(ctx, { ...byName('Login'), embedder: 'a.org' }, { cookies: login(ctx, 'Login', 'termdb') }),
+			'200 matrixPlot',
+			'should send it with that login'
+		)
+	} finally {
+		ctx.done()
+	}
+	ctx = setup({
+		datasets: { Login: makeDs('login'), Other: makeDs('login') },
+		files: dsFiles('login', 'Login'),
+		creds: { Login: openForOthers, Other: { termdb: { 'b.org': cred('termdb'), '*': { type: 'open' } } } }
+	})
+	try {
+		test.equal(
+			await answer(ctx, { ...byName('Login'), embedder: 'e.org' }),
+			'200 matrixPlot',
+			'should send a path for an embedder for which neither dataset has a credential'
+		)
+	} finally {
+		ctx.done()
+	}
+
+	// two datasets with a credential, and a folder that only one of them sends without the login
+	const withFolder = (dir: string, more: any = {}) => {
+		const ds = makeDs(dir)
+		ds.cohort.massSessionDirs.push({ dir: 'login/openSessions', ...more })
+		return ds
+	}
+	ctx = setup({
+		datasets: { Login: makeDs('login'), Other: withFolder('other') },
+		files: { ...dsFiles('login', 'Login'), ...dsFiles('other', 'Other') },
+		creds: { Login: { termdb: { '*': cred('termdb') } }, Other: { termdb: { '*': cred('termdb') } } }
+	})
+	try {
+		const query = byDsPath('Login', 'login/openSessions/s.json')
+		test.equal(await answer(ctx, query), notAvailable, 'should not send a file of that folder')
+		test.equal(
+			await answer(ctx, query, { cookies: login(ctx, 'Login', 'termdb') }),
+			notAvailable,
+			'should not send it with the login of the dataset that sends it without one'
+		)
+	} finally {
+		ctx.done()
+	}
+
+	// three datasets send a folder without a login, and the last one does not allow the embedder
+	ctx = setup({
+		datasets: { Login: makeDs('login'), Open: withFolder('open'), Other: withFolder('other', { skipLogin: true }) },
+		files: { ...dsFiles('login', 'Login'), ...dsFiles('open', 'Open'), ...dsFiles('other', 'Other') },
+		creds: { Login: { termdb: { '*': cred('termdb') } }, Other: forEmbedder('z.org') }
+	})
+	try {
+		const query = byDsPath('Login', 'login/openSessions/s.json')
+		test.equal(await answer(ctx, query), notAvailable, 'should not send it for that embedder')
+		test.equal(await answer(ctx, { ...query, embedder: 'z.org' }), '200 massSession', 'should send it for another')
+	} finally {
+		ctx.done()
+	}
+
 	// two datasets with the same paths and the same credential: the answer of one dataset alone
 	ctx = setup({
 		datasets: { Login: makeDs('login'), Other: makeDs('login') },
@@ -1789,7 +1874,8 @@ tape('the route reads no file without the login check of the middleware', async 
 			{},
 			{ require: () => true },
 			{ has: () => false },
-			{ require: () => true, has: () => false }
+			{ require: () => true, has: () => false },
+			{ require: () => true, has: () => false, forbids: () => false }
 		] as any[]) {
 			let error: any
 			await checkTpFileRequest(resolved, ctx.genomes, noLogin).catch(e => (error = e))
@@ -1800,6 +1886,7 @@ tape('the route reads no file without the login check of the middleware', async 
 		const refuse = {
 			require: d => (asked.push(d.dslabel), { status: 401, error: 'no' }),
 			has: () => true,
+			asks: () => true,
 			forbids: () => false
 		}
 		let error: any
