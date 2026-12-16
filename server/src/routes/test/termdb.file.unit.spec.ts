@@ -15,7 +15,7 @@ import {
 	toTpFileError,
 	toTpFileErrorBody
 } from '#src/tpFiles/fileRequest.ts'
-import type { TpFileRequest, TpFileKind } from '#types'
+import type { TpFileRequest, TpFileKind, TpFileFormat } from '#types'
 import { Auth } from '#src/auth/Auth.ts'
 import { getProtectedRouteMiddlewares } from '#src/auth/AuthMiddleWare.ts'
 import { AuthApiOpen } from '#src/auth/AuthApiOpen.ts'
@@ -32,7 +32,7 @@ Tests:
 	a file of a dataset is sent by name and by path, as the object of its kind
 	a request names a dataset that does not declare the path
 	a path that the path list does not have is not sent, by name or by path
-	a file that no dataset declares is sent without a dataset, as the kind of its extension
+	a file that no dataset declares is sent without a dataset, as the format of the request
 	a path that a dataset declares is not sent without a dataset
 	a path under a key that was not type checked is not sent
 	a file in a data folder of a dataset is not sent without a dataset
@@ -244,8 +244,14 @@ function byDsPath(dslabel: string, file: string): TpFileRequest {
 	return { by: 'dsPath', genome, dslabel, file }
 }
 
-function byPath(file: string): TpFileRequest {
-	return { by: 'path', file }
+// by path alone; without a format, the one that fits the name of the file
+function byPath(file: string, format?: TpFileFormat): TpFileRequest {
+	return { by: 'path', file, format: format || formatOfName(file) }
+}
+
+function formatOfName(file: string): TpFileFormat {
+	const ext = path.extname(file).toLowerCase()
+	return ext == '.json' ? 'json' : ['.png', '.jpg', '.jpeg', '.gif', '.svg'].includes(ext) ? 'image' : 'text'
 }
 
 const notAvailable = '404 file is not available'
@@ -293,7 +299,7 @@ tape('validTpFileRequest()', test => {
 		'should return the keys of a request by path with a dataset'
 	)
 	test.deepEqual(
-		validTpFileRequest({ ...byPath('a/b.json'), embedder: 'localhost', format: 'image' }),
+		validTpFileRequest({ ...byPath('a/b.json'), embedder: 'localhost', other: 'image' }),
 		byPath('a/b.json'),
 		'should return the keys of a request by path alone'
 	)
@@ -319,6 +325,12 @@ tape('validTpFileRequest()', test => {
 		[{ ...byPath('a/b.json'), dslabel: 'A' }, 'dslabel is not used with by=path'],
 		[{ ...byPath('a/b.json'), genome }, 'genome is not used with by=path'],
 		[{ ...byPath('a/b.json'), kind: 'json' }, 'kind is not used with by=path'],
+		[{ by: 'path', file: 'a/b.json' }, 'format must be a non-empty string'],
+		[{ ...byPath('a/b.json'), format: 'other' }, 'format must be one of json, text, image'],
+		[{ ...byPath('a/b.json'), format: 'matrixPlot' }, 'format must be one of json, text, image'],
+		[{ ...byPath('a/b.json'), format: ['json'] }, 'format must be a non-empty string'],
+		[{ ...byName('A'), format: 'json' }, 'format is not used with by=name'],
+		[{ ...byDsPath('A', 'a/b.json'), format: 'json' }, 'format is not used with by=dsPath'],
 		[{ by: 'dsPath', file: 'a/b.json', dslabel: 'A' }, 'genome must be a non-empty string'],
 		[{ by: 'dsPath', file: 'a/b.json', genome }, 'dslabel must be a non-empty string'],
 		[{ ...byDsPath('A', 'a/b.json'), name: 'x' }, 'name is not used with by=dsPath'],
@@ -439,7 +451,7 @@ tape('the route has the tpFile middleware, and its own request validator', async
 			'400 name must be a non-empty string',
 			'should not change a value of a request body'
 		)
-		const res = await call(ctx, { ...byName('A'), extra: { a: 1 }, format: 'text' })
+		const res = await call(ctx, { ...byName('A'), extra: { a: 1 }, encoding: 'text' })
 		test.deepEqual(res.body, { kind: 'matrixPlot', json: { m: 1 } }, 'should not use another key')
 	} finally {
 		ctx.done()
@@ -608,7 +620,7 @@ tape('a path that the path list does not have is not sent, by name or by path', 
 	test.end()
 })
 
-tape('a file that no dataset declares is sent without a dataset, as the kind of its extension', async test => {
+tape('a file that no dataset declares is sent without a dataset, as the format of the request', async test => {
 	const ctx = twoOpen({
 		whiteListPaths: ['free/', 'one/file.txt'],
 		files: {
@@ -640,6 +652,30 @@ tape('a file that no dataset declares is sent without a dataset, as the kind of 
 		test.equal(await answer(ctx, byPath('one/file.txt')), '200 text', 'should send a file that is an entry')
 		test.equal(await answer(ctx, byPath('one/other.txt')), illegal, 'should not send another file of its folder')
 		test.equal(await answer(ctx, byPath('free/bad.json')), '500 file is not valid JSON', 'should not send bad JSON')
+		test.deepEqual(
+			(await call(ctx, byPath('free/x.json', 'text'))).body,
+			{ kind: 'text', text: '{"x":1}' },
+			'should send a .json file as text when the request states text'
+		)
+		test.equal(
+			await answer(ctx, byPath('free/notes.txt', 'json')),
+			'500 file is not valid JSON',
+			'should not send a text file that is not JSON as JSON'
+		)
+		ctx.write('free/data.txt', '{"x":3}')
+		test.deepEqual(
+			(await call(ctx, byPath('free/data.txt', 'json'))).body,
+			{ kind: 'json', json: { x: 3 } },
+			'should send a .txt file as JSON when the request states json'
+		)
+		for (const format of ['text', 'json'] as const)
+			test.equal(
+				await answer(ctx, byPath('free/sub/a.png', format)),
+				notAvailable,
+				`should not send a .png file as ${format}`
+			)
+		for (const file of ['free/x.json', 'free/notes.txt', 'free/noext'])
+			test.equal(await answer(ctx, byPath(file, 'image')), notAvailable, `should not send ${file} as an image`)
 		test.equal(await answer(ctx, byPath('free/track.gz')), illegal, 'should not send a file of a listed extension')
 		test.equal(await answer(ctx, byPath('free/none.txt')), cannotRead, 'should respond 404 for a missing file')
 		test.equal(await answer(ctx, byPath('free')), illegal, 'should not send a folder')
@@ -913,6 +949,12 @@ tape('a session file by its path alone is sent for the dataset that it names', a
 			'should send a session of a dataset without a credential'
 		)
 		test.equal(await answer(ctx, byPath('open/sessions/s.json'), { method: 'get' }), '200 massSession', 'should by GET')
+		for (const format of ['text', 'image'] as const)
+			test.equal(
+				await answer(ctx, byPath('open/sessions/s.json', format)),
+				notAvailable,
+				`should not send a session as ${format}`
+			)
 		ctx.write('open/sessions/bom.json', '﻿' + session('Open'))
 		test.equal(await answer(ctx, byPath('open/sessions/bom.json')), '200 massSession', 'should read a byte order mark')
 
@@ -2042,7 +2084,9 @@ tape('the route reads no file without the login check of the middleware', async 
 			{ kind: 'loginRequired', status: 401, error: 'no', dslabel: 'A' },
 			'should throw what the login check answers'
 		)
-		await checkTpFileRequest({ by: 'path', file: 'a/sessions/s.json' }, ctx.genomes, refuse).catch(e => (error = e))
+		await checkTpFileRequest({ by: 'path', file: 'a/sessions/s.json', format: 'json' }, ctx.genomes, refuse).catch(
+			e => (error = e)
+		)
 		test.deepEqual(asked, ['A', 'A'], 'should ask for the dataset of the request, and for the one that a session names')
 		asked.length = 0
 		await checkTpFileRequest({ by: 'dsPath', file: 'b/m.json', dataset: resolved.dataset }, ctx.genomes, refuse).catch(

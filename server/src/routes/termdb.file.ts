@@ -17,7 +17,7 @@ termdb/file: sends a whole file of the data directory of the server, as it is.
   the name of its entry or by its path, with the genome and dslabel of the dataset. The login of the dataset
   applies.
 - a file that no dataset declares, requested by its path alone: sent without a login when the path list has
-  it, see isListedPath() in src/tpFiles/listedPath.js
+  it, see isListedPath() in src/tpFiles/listedPath.js, as the format that the request states
 - a saved session in a session folder of a dataset, requested by its path alone, such as from a link: the
   session names its dataset, whose login applies
 
