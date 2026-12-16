@@ -50,6 +50,20 @@ functions at the top of the file, and private helper functions below them.
 - Use named function declarations, which can be called ahead of where they are declared.
 - Prefer ESM over CommonJS, except for devops or utility scripts.
 
+### Type definitions
+
+For a type whose objects come in different shapes, use a union of object types where each member has
+its own discriminant property, a property with a literal type such as `kind: 'image'`, so that a check of
+that property narrows the type and a mismatch does not compile.
+
+- The discriminant is part of each member of the union, not a property that is shared outside of it: it
+  gives meaning to the object that it is in. `{ kind: 'image'; src: string } | { kind: 'text'; text: string }`,
+  not `{ kind: 'image' | 'text' } & ({ src: string } | { text: string })`.
+- A member has only the properties that make sense for its discriminant value. Do not model the shapes with
+  optional properties, or with a second property that repeats what the discriminant says.
+- Derive the type of the discriminant from the union, such as `Content['kind']`, so that the two cannot differ.
+- Do not return a bare `true`, `false` or `undefined` next to an object as the other shape of a result.
+
 ## Code architecture and patterns
 
 ### Router-first pattern (early branching)
