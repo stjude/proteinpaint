@@ -35,3 +35,32 @@ removes any co-author line, so you don't need to remove one yourself.
 ## Pull request descriptions
 Do not add a "Generated with Claude Code" line, or other AI-tool attribution, to a pull request
 title or description.
+
+## Code style and structure
+
+### In-file code layout
+
+A developer should easily recognize familiar patterns and follow the code execution flow.
+
+Structure files in the following order:
+1. Imports (external libraries first, then local paths)
+2. Types / Interfaces (TypeScript or other typed languages only)
+3. Immediate invocation of a main function, if applicable
+4. A main function containing core execution logic. It should be named after the filename (preferred) or `main()`.
+  - This should read like a short, ordered list of high-level instructions
+  - Most of the steps should call a function that has more logic and details
+5. Helper / Utility functions
+
+For `.ts` and `.js` files:
+- Prefer ESM over commonjs, except for devops or utility scripts.
+- Prefer named functions that can be called ahead of its declaration block, allowing a main function to be declared at the beginning.
+
+## Code architecture and patterns
+
+### Router-first pattern (early branching)
+
+To minimize nested `if-else` conditionals and prevent downstream complexity, always use a routing layer at the earliest possible entry point.
+
+- Classify the intent or request type immediately.
+- Hand off execution to a dedicated, single-purpose function.
+- Keep downstream code completely oblivious to alternative execution paths.
