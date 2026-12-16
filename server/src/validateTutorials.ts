@@ -7,6 +7,9 @@ showing up in the browser of a user in the middle of a tour. The client trusts t
 
 A tour is a title and a list of steps. A step has a type, and each type needs its own fields. To support a new step
 type, add it to the TutorialStep type in shared/types, and then to stepValidators below (tsc fails until you do).
+
+For developers and AI agents: before you change the fields that a tour may have, or how the client shows them, read
+"Fields of a tour" in dev/tutorials/README.md of the sjpp repo, and follow it. Do not write its details here.
 */
 
 /** called when a dataset loads. throws one message with every problem of the tours, if there are any */
