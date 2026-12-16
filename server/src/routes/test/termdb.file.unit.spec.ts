@@ -395,8 +395,25 @@ tape('the route has the tpFile middleware, and its own request validator', async
 				{ originalUrl: `/termdb/file?genome=${genome}&dslabel=A&kind=matrixPlot&name=2024` }
 			),
 			'200 matrixPlot',
-			'should take a value of the URL of a POST request as text when it is what was decoded'
+			'should take a value of the URL of a POST request as text'
 		)
+		for (const [name, value] of [
+			['2024', 2024],
+			['true', true],
+			['null', null]
+		] as [string, any][])
+			test.equal(
+				await answer(
+					ctx,
+					{ ...byName('A'), name: value },
+					{
+						originalUrl: `/termdb/file?genome=${genome}&dslabel=A&kind=matrixPlot&name=${name}`,
+						body: { name: value }
+					}
+				),
+				'400 name must be a non-empty string',
+				`should not take name=${name} of the URL for the same value of the body, which is not text`
+			)
 		ctx.write('a/n1e3.json', '{}')
 		test.equal(
 			await answer(
