@@ -19,12 +19,13 @@ its files, and does not send a file without a dataset from its data folders:
 Folder names are compared without regard to letter case, which only refuses more.
 */
 
-type UnloadedDataset = {
-	genome: string
-	dslabel: string
-	/** the usable folders of dataDirs[], in lower case and without a trailing slash; undefined without dataDirs[] */
-	dirs?: string[]
-}
+/** A dataset whose files are not known: by says how its data folders are found */
+type UnloadedDataset =
+	/** by the usable folders of the dataDirs[] of its serverconfig entry, in lower case and without a
+	 * trailing slash */
+	| { by: 'dataDirs'; genome: string; dslabel: string; dirs: string[] }
+	/** without such folders: by every folder that has the name of the dataset */
+	| { by: 'name'; genome: string; dslabel: string }
 
 // tpmasterdir as it is on disk when it was first asked for, kept for the last value that could be resolved
 const onDisk: { tpmasterdir?: string; path?: string } = {}
@@ -40,7 +41,8 @@ export function getUnloadedDatasets(serverconfig: any, genomes: any): UnloadedDa
 	for (const { genome, entry } of dsEntries(serverconfig)) {
 		if (isLoaded(genomes, genome, entry.name)) continue
 		const dirs = getDataDirs(entry, serverconfig.tpmasterdir)?.map(dir => dir.toLowerCase())
-		unloaded.push({ genome, dslabel: entry.name, dirs })
+		if (dirs) unloaded.push({ by: 'dataDirs', genome, dslabel: entry.name, dirs })
+		else unloaded.push({ by: 'name', genome, dslabel: entry.name })
 	}
 	return unloaded
 }
@@ -56,7 +58,7 @@ export function getUnloadedDatasetOfPath(file: string, serverconfig: any, genome
 	// the folders of the path, without the name of the file
 	const folders = lower.split('/').slice(0, -1)
 	for (const d of getUnloadedDatasets(serverconfig, genomes)) {
-		if (d.dirs) {
+		if (d.by == 'dataDirs') {
 			if (d.dirs.some(dir => lower.startsWith(dir + '/'))) return d
 		} else if (folders.includes(d.dslabel.toLowerCase())) return d
 	}

@@ -1,7 +1,7 @@
 import pm from 'picomatch'
 import { stripBasepath } from './Auth.ts'
-import { getSharedTpFiles, getDsDeclaration, type TpFileDataset } from '../tpFiles/registry.ts'
-import type { TpFileLogin } from '../tpFiles/fileRequest.ts'
+import { getSharedTpFiles, getDsDeclaration, type TpFileDataset, type DsDeclaration } from '../tpFiles/registry.ts'
+import type { TpFileLogin, TpFileLoginResult } from '../tpFiles/fileRequest.ts'
 
 /*
 The tpFile middleware, for the termdb/file route that sends a file of a dataset, see routes/termdb.file.ts.
@@ -24,7 +24,7 @@ const loginByReq = new WeakMap<object, TpFileLogin>()
 
 // for a server without credentials: no dataset requires a login
 const openLogin: TpFileLogin = Object.freeze({
-	require: () => true as const,
+	require: () => ({ ok: true as const }),
 	has: () => false,
 	asks: () => false,
 	forbids: () => false
@@ -73,7 +73,7 @@ export function getTpFileLogin(req: object): TpFileLogin | undefined {
 export function reportSharedTpFiles(auth): string[] {
 	const messages = new Set<string>()
 	const needsLogin = (d: TpFileDataset, path: string) =>
-		dsHasLogin(auth, d.dslabel, routePath) && getDsDeclaration(d.ds, path)?.skipLogin !== true
+		dsHasLogin(auth, d.dslabel, routePath) && !sentWithoutLogin(getDsDeclaration(d.ds, path))
 	for (const { path, dataset, other } of getSharedTpFiles()) {
 		if (needsLogin(dataset, path) == needsLogin(other, path)) continue
 		messages.add(
@@ -92,7 +92,7 @@ export function reportSharedTpFiles(auth): string[] {
 	returns true if the dataset has no credential for the request's embedder that applies to the route, or
 	the request has a valid session for each of them, as checkSession() requires; otherwise { status, error }
 */
-function requireDsLogin(auth, req, dataset: TpFileDataset, checkSession): true | { status: number; error: string } {
+function requireDsLogin(auth, req, dataset: TpFileDataset, checkSession): TpFileLoginResult {
 	try {
 		// the query of the request, with the confirmed dataset; the request is not changed
 		const query = getDsQuery(req, dataset)
@@ -114,11 +114,15 @@ function requireDsLogin(auth, req, dataset: TpFileDataset, checkSession): true |
 			checkSession(auth, dsReq, res, () => (passed = true), cred)
 			if (passed) continue
 			// checkSession() responds without a status for some errors; an error of this check always has one
-			return { status: status >= 400 ? status : 401, error: typeof error == 'string' ? error : 'requires a login' }
+			return {
+				ok: false,
+				status: status >= 400 ? status : 401,
+				error: typeof error == 'string' ? error : 'requires a login'
+			}
 		}
-		return true
+		return { ok: true }
 	} catch (_) {
-		return { status: 401, error: 'requires a login' }
+		return { ok: false, status: 401, error: 'requires a login' }
 	}
 }
 
@@ -196,6 +200,11 @@ function routeKeyApplies(auth, dslabel: string, routeKey: string, reqPath: strin
 	return auth
 		.getMatchedDsEntries(dslabel)
 		.some(ds => Object.hasOwn(ds, routeKey) && pm.isMatch(p, ds[routeKey]?.routePattern || routeKey, { nocase: true }))
+}
+
+// true for a path that the dataset declares as sent without its login
+function sentWithoutLogin(declaration: DsDeclaration): boolean {
+	return declaration.as == 'download' && declaration.skipLogin
 }
 
 // the query of a request, with the dataset that the server confirmed and the embedder of the request

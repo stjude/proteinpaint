@@ -5,6 +5,7 @@ export type TpFileKind = TpFileContent['kind']
 
 /** A file that a dataset declares, requested by the name of its entry in the dataset */
 export type TpFileByName = {
+	by: 'name'
 	genome: string
 	dslabel: string
 	kind: TpFileKind
@@ -14,6 +15,7 @@ export type TpFileByName = {
 /** A file that a dataset declares, requested by its path relative to the data directory of the server.
  * The dataset must declare the path, or a folder above it, for this route. */
 export type TpFileByDsPath = {
+	by: 'dsPath'
 	genome: string
 	dslabel: string
 	file: string
@@ -23,9 +25,11 @@ export type TpFileByDsPath = {
  * dataset declares, in a folder that the server config lists; or a saved session in a session folder of the
  * dataset that the session names, such as from a link. */
 export type TpFileByPath = {
+	by: 'path'
 	file: string
 }
 
+/** A request: by says which of these objects it is */
 export type TpFileRequest = TpFileByName | TpFileByDsPath | TpFileByPath
 
 /** A file whose content is JSON. For a file of a dataset, the kind says what the JSON is; 'json' is a file
@@ -53,9 +57,17 @@ export type TpFileContent = TpFileJson | TpFileText | TpFileImage
 
 /** Sent with an HTTP error status */
 export type TpFileError = {
+	kind: 'error'
 	error: string
-	/** with status 401: the dataset to log in to */
-	dslabel?: string
 }
 
-export type TpFileResponse = TpFileContent | TpFileError
+/** Sent with status 401 */
+export type TpFileLoginRequired = {
+	kind: 'loginRequired'
+	error: string
+	/** the dataset to log in to */
+	dslabel: string
+}
+
+/** A response: the kind says which of these objects it is */
+export type TpFileResponse = TpFileContent | TpFileError | TpFileLoginRequired

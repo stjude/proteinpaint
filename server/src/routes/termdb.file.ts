@@ -22,8 +22,9 @@ termdb/file: sends a whole file of the data directory of the server, as it is.
 See src/tpFiles/fileRequest.ts for the request, and for the checks, which are the same for every request.
 The protectedRoutes.tpFile middleware gives the request the login check of a dataset, which the checks use.
 
-A response with content has status 200. Every other response has an HTTP error status and { error }, and
-with status 401 also { dslabel }, the dataset to log in to.
+A response with content has status 200 and the kind of the file. Every other response has an HTTP error
+status and { kind: 'error', error }, or with status 401 { kind: 'loginRequired', error, dslabel }, with the
+dataset to log in to.
 */
 
 const payload: RoutePayload = {
@@ -35,7 +36,8 @@ const payload: RoutePayload = {
 		try {
 			Object.assign(req.query, validTpFileRequest(withUrlStrings(req)))
 		} catch (e: any) {
-			res.status(400).send({ error: typeof e == 'string' ? e : 'invalid request' } satisfies TpFileResponse)
+			const error = typeof e == 'string' ? e : 'invalid request'
+			res.status(400).send({ kind: 'error', error } satisfies TpFileResponse)
 			return
 		}
 		next()
@@ -57,14 +59,16 @@ function init({ genomes }) {
 			const resolved = resolveTpFileRequest(validTpFileRequest(req.query), genomes)
 			res.send((await checkTpFileRequest(resolved, genomes, getTpFileLogin(req))) satisfies TpFileResponse)
 		} catch (e: any) {
-			const { status, body } = toTpFileError(typeof e == 'string' ? { status: 400, error: e } : e)
+			const { status, body } = toTpFileError(
+				typeof e == 'string' ? { status: 400, body: { kind: 'error', error: e } } : e
+			)
 			if (status == 500 && e?.stack) console.log(e.stack)
 			res.status(status).send(body satisfies TpFileResponse)
 		}
 	}
 }
 
-const requestKeys = ['genome', 'dslabel', 'kind', 'name', 'file']
+const requestKeys = ['by', 'genome', 'dslabel', 'kind', 'name', 'file']
 
 /*
 	The query of a request, where a value of this route that was given in the URL as text such as 2024 or

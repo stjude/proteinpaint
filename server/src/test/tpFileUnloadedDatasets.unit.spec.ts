@@ -56,11 +56,11 @@ tape('getUnloadedDatasets() lists the datasets of serverconfig that are not load
 	test.deepEqual(
 		getUnloadedDatasets(serverconfig, genomes),
 		[
-			{ genome: 'g', dslabel: 'B', dirs: undefined },
-			{ genome: 'g', dslabel: 'C', dirs: ['files/g/cdata', 'other/c'] },
-			{ genome: 'g', dslabel: 'D', dirs: undefined },
-			{ genome: 'g', dslabel: 'constructor', dirs: undefined },
-			{ genome: 'g2', dslabel: 'A', dirs: undefined }
+			{ by: 'name', genome: 'g', dslabel: 'B' },
+			{ by: 'dataDirs', genome: 'g', dslabel: 'C', dirs: ['files/g/cdata', 'other/c'] },
+			{ by: 'name', genome: 'g', dslabel: 'D' },
+			{ by: 'name', genome: 'g', dslabel: 'constructor' },
+			{ by: 'name', genome: 'g2', dslabel: 'A' }
 		],
 		'should list each one with the usable folders of its dataDirs, in lower case'
 	)
@@ -203,9 +203,9 @@ tape('a loaded dataset whose keys were not all read is taken as not loaded, unle
 		test.deepEqual(
 			getUnloadedDatasets(serverconfig, genomes),
 			[
-				{ genome: 'g', dslabel: 'Failed', dirs: undefined },
-				{ genome: 'g', dslabel: 'Cut', dirs: ['files/cut-data'] },
-				{ genome: 'g', dslabel: 'Unregistered', dirs: undefined }
+				{ by: 'name', genome: 'g', dslabel: 'Failed' },
+				{ by: 'dataDirs', genome: 'g', dslabel: 'Cut', dirs: ['files/cut-data'] },
+				{ by: 'name', genome: 'g', dslabel: 'Unregistered' }
 			],
 			'should list the ones whose keys were not all read and that have no dataDirs of their own'
 		)
