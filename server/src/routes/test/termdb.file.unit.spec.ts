@@ -22,10 +22,10 @@ import protectedTest from '../../../dataset/protected.test.ts'
 Tests:
 	validTpFileRequest()
 	the route has the tpFile middleware, and its own request validator
-	a file of a dataset is sent by name and by path, in the format of its kind
+	a file of a dataset is sent by name and by path, as the object of its kind
 	a request names a dataset that does not declare the path
 	a path that the path list does not have is not sent, by name or by path
-	a file that no dataset declares is sent without a dataset, in the format of its extension
+	a file that no dataset declares is sent without a dataset, as the kind of its extension
 	a path that a dataset declares is not sent without a dataset
 	a file in a data folder of a dataset is not sent without a dataset
 	the server does not start with a path list entry that is in, or above, a data folder of a dataset
@@ -369,35 +369,35 @@ tape('the route has the tpFile middleware, and its own request validator', async
 			'should not change a value of a request body'
 		)
 		const res = await call(ctx, { ...byName('A'), extra: { a: 1 }, format: 'text' })
-		test.deepEqual(res.body, { kind: 'matrixPlot', format: 'json', json: { m: 1 } }, 'should not use another key')
+		test.deepEqual(res.body, { kind: 'matrixPlot', json: { m: 1 } }, 'should not use another key')
 	} finally {
 		ctx.done()
 	}
 	test.end()
 })
 
-tape('a file of a dataset is sent by name and by path, in the format of its kind', async test => {
+tape('a file of a dataset is sent by name and by path, as the object of its kind', async test => {
 	const ctx = twoOpen()
 	try {
 		test.deepEqual(
 			(await call(ctx, byName('A'))).body,
-			{ kind: 'matrixPlot', format: 'json', json: { m: 1 } },
+			{ kind: 'matrixPlot', json: { m: 1 } },
 			'should send a file by the name of its entry, as JSON'
 		)
 		test.deepEqual(
 			(await call(ctx, byDsPath('A', 'a/m.json'))).body,
-			{ kind: 'matrixPlot', format: 'json', json: { m: 1 } },
+			{ kind: 'matrixPlot', json: { m: 1 } },
 			'should send the same file by its path with the dataset'
 		)
 		test.deepEqual(
 			(await call(ctx, byDsPath('A', 'a/sessions/s.json'))).body,
-			{ kind: 'massSession', format: 'json', json: JSON.parse(session('A')) },
+			{ kind: 'massSession', json: JSON.parse(session('A')) },
 			'should send a file of a session folder by its path with the dataset'
 		)
 		const image = (await call(ctx, byDsPath('A', 'a/img/s1/a.png'))).body
 		test.deepEqual(
 			{ ...image, src: image.src?.slice(0, 22) },
-			{ kind: 'image', format: 'image', src: 'data:image/png;base64,', width: 1, height: 1 },
+			{ kind: 'image', src: 'data:image/png;base64,', width: 1, height: 1 },
 			'should send a file of an image folder as an image with its size'
 		)
 
@@ -537,7 +537,7 @@ tape('a path that the path list does not have is not sent, by name or by path', 
 	test.end()
 })
 
-tape('a file that no dataset declares is sent without a dataset, in the format of its extension', async test => {
+tape('a file that no dataset declares is sent without a dataset, as the kind of its extension', async test => {
 	const ctx = twoOpen({
 		whiteListPaths: ['free/', 'one/file.txt'],
 		files: {
@@ -554,14 +554,14 @@ tape('a file that no dataset declares is sent without a dataset, in the format o
 	try {
 		test.deepEqual(
 			(await call(ctx, { file: 'free/x.json' })).body,
-			{ kind: 'json', format: 'json', json: { x: 1 } },
+			{ kind: 'json', json: { x: 1 } },
 			'should send a .json file as JSON'
 		)
 		ctx.write('free/upper.JSON', '{"x":2}')
 		test.deepEqual((await call(ctx, { file: 'free/upper.JSON' })).body.json, { x: 2 }, 'should not regard the case')
 		test.deepEqual(
 			(await call(ctx, { file: 'free/notes.txt' })).body,
-			{ kind: 'text', format: 'text', text: 'notes' },
+			{ kind: 'text', text: 'notes' },
 			'should send a .txt file as text'
 		)
 		test.equal(await answer(ctx, { file: 'free/noext' }), '200 text', 'should send a file without an extension as text')
@@ -799,7 +799,7 @@ tape('a session file by its path alone is sent for the dataset that it names', a
 	try {
 		test.deepEqual(
 			(await call(ctx, { file: 'open/sessions/s.json' })).body,
-			{ kind: 'massSession', format: 'json', json: JSON.parse(session('Open')) },
+			{ kind: 'massSession', json: JSON.parse(session('Open')) },
 			'should send a session of a dataset without a credential'
 		)
 		test.equal(

@@ -57,14 +57,14 @@ export type ResolvedTpFile = {
 
 const requestKeys = ['genome', 'dslabel', 'kind', 'name', 'file']
 
-// how a file of each kind is sent
-const formats: { [kind in TpFileKind]: 'json' | 'text' | 'image' } = {
-	matrixPlot: 'json',
-	numericDictTermClusterPlot: 'json',
-	massSession: 'json',
-	image: 'image',
-	json: 'json',
-	text: 'text'
+// every kind, with how its file is read: as text, or as bytes with null; toContent() has what is sent
+const encodings: { [kind in TpFileKind]: 'utf8' | null } = {
+	matrixPlot: 'utf8',
+	numericDictTermClusterPlot: 'utf8',
+	massSession: 'utf8',
+	image: null,
+	json: 'utf8',
+	text: 'utf8'
 }
 
 const imageExtensions = new Set(['.png', '.jpg', '.jpeg', '.gif', '.svg'])
@@ -154,7 +154,7 @@ export function resolveTpFileRequest(q: TpFileRequest, genomes: any): ResolvedTp
  4. the path as it is on disk, see checkPathOnDisk()
  5. the read with readTpFile(), which has its own checks of the path, of the path on disk and of the size
 
- Returns the content in the format of its kind. Throws a TpFileFailure.
+ Returns the content as the object of its kind. Throws a TpFileFailure.
 */
 export async function checkTpFileRequest(
 	resolved: ResolvedTpFile,
@@ -213,12 +213,12 @@ export async function checkTpFileRequest(
 			}
 		}
 	}
-	if (!kind || !Object.hasOwn(formats, kind)) throw notAvailable()
+	if (!kind || !Object.hasOwn(encodings, kind)) throw notAvailable()
 
 	await checkPathOnDisk(file, dataset, declaration, login, genomes)
 
-	if (session) return { kind: 'massSession', format: 'json', json: session.json }
-	const data = await read(file, formats[kind as TpFileKind] == 'image' ? null : 'utf8')
+	if (session) return { kind: 'massSession', json: session.json }
+	const data = await read(file, encodings[kind as TpFileKind])
 	return toContent(kind as TpFileKind, data)
 }
 
@@ -330,20 +330,32 @@ async function read(file: string, encoding: 'utf8' | null): Promise<string | Buf
 // a text file may start with a byte order mark, which is not part of its JSON
 const withoutByteOrderMark = (text: string) => (text.charCodeAt(0) == 0xfeff ? text.slice(1) : text)
 
-// the response for the content of a file, in the format of its kind
+// the response for the content of a file, as the object of its kind
 function toContent(kind: TpFileKind, data: string | Buffer): TpFileContent {
-	const format = formats[kind]
-	if (format == 'json') {
-		try {
-			return { kind, format, json: JSON.parse(withoutByteOrderMark(data as string)) }
-		} catch (_) {
-			throw fail(500, 'file is not valid JSON')
-		}
+	switch (kind) {
+		case 'image':
+			return { kind, ...toImage(data as Buffer) }
+		case 'text':
+			return { kind, text: data as string }
+		default:
+			// every other kind is JSON
+			return { kind, json: toJson(data as string) }
 	}
-	if (format == 'text') return { kind, format, text: data as string }
+}
+
+function toJson(text: string): unknown {
+	try {
+		return JSON.parse(withoutByteOrderMark(text))
+	} catch (_) {
+		throw fail(500, 'file is not valid JSON')
+	}
+}
+
+// an image as a data URL, with its size
+function toImage(data: Buffer): { src: string; width: number; height: number } {
 	let size: ImageSize
 	try {
-		size = imageSize(data as Buffer)
+		size = imageSize(data)
 	} catch (_) {
 		throw fail(500, 'file is not a supported image')
 	}
@@ -351,8 +363,11 @@ function toContent(kind: TpFileKind, data: string | Buffer): TpFileContent {
 	if (!(Number.isFinite(size.width) && Number.isFinite(size.height) && size.width > 0 && size.height > 0)) {
 		throw fail(500, 'file is not a supported image')
 	}
-	const src = `data:${imageTypes[size.type]};base64,${(data as Buffer).toString('base64')}`
-	return { kind, format, src, width: size.width, height: size.height }
+	return {
+		src: `data:${imageTypes[size.type]};base64,${data.toString('base64')}`,
+		width: size.width,
+		height: size.height
+	}
 }
 
 const fail = (status: number, error: string): TpFileFailure => ({ status, error })

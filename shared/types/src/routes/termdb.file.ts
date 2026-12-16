@@ -1,7 +1,7 @@
 /** What a file is. For a file of a dataset, as declared by the dataset key that holds its path, see
  * server/src/dsFileKeys.ts. For a file that is in no dataset, the kind is only how the file is sent, from the
  * extension of its name: 'json', 'image' or 'text'. */
-export type TpFileKind = 'matrixPlot' | 'numericDictTermClusterPlot' | 'massSession' | 'image' | 'json' | 'text'
+export type TpFileKind = TpFileContent['kind']
 
 /** A file that a dataset declares, requested by the name of its entry in the dataset */
 export type TpFileByName = {
@@ -28,12 +28,28 @@ export type TpFileByPath = {
 
 export type TpFileRequest = TpFileByName | TpFileByDsPath | TpFileByPath
 
-/** The content of the file, in the format of its kind */
-export type TpFileContent = { kind: TpFileKind } & (
-	| { format: 'json'; json: unknown }
-	| { format: 'text'; text: string }
-	| { format: 'image'; src: string; width: number; height: number }
-)
+/** A file whose content is JSON. For a file of a dataset, the kind says what the JSON is; 'json' is a file
+ * that is in no dataset. */
+export type TpFileJson = {
+	kind: 'matrixPlot' | 'numericDictTermClusterPlot' | 'massSession' | 'json'
+	json: unknown
+}
+
+export type TpFileText = {
+	kind: 'text'
+	text: string
+}
+
+export type TpFileImage = {
+	kind: 'image'
+	/** a data URL */
+	src: string
+	width: number
+	height: number
+}
+
+/** The content of the file: the kind says which of these objects it is */
+export type TpFileContent = TpFileJson | TpFileText | TpFileImage
 
 /** Sent with an HTTP error status */
 export type TpFileError = {
