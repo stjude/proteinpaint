@@ -2,6 +2,7 @@ import fs from 'fs'
 import path from 'path'
 import { toListEntry, addGeneratedPaths, getListSource } from './tpFiles/pathList.ts'
 import { addDsDeclaredPaths } from './tpFiles/registry.ts'
+import type { TpFileKind } from '#types'
 
 /*
 Tracks which dataset keys hold a file or folder path under serverconfig.tpmasterdir.
@@ -40,7 +41,7 @@ both.
   or filtered before it is sent
 - init: read at dataset init only, into memory or a db connection
 */
-export type DsFileKeyAccess = 'download' | 'route' | 'init'
+export type DsFileKeyAccess = DsFileKey['access']
 
 /**
 For a key with access "route": how the path of the key, or a path under it, is checked for a request. Only a
@@ -56,18 +57,34 @@ path that the client requests from a route that takes a file path needs an entry
 */
 export type DsFilePathCheck = 'server' | 'client' | 'none'
 
-export type DsFileKey = {
-	access: DsFileKeyAccess
-	/** required for download: what kind of file this is, a TpFileKind */
-	kind?: string
-	/** for download: the sibling key whose value names the entry, such as "name" in plots[]; the file may
-	then be requested by that name */
+/** A key that holds the path of a file or folder: its access says which of these objects it is */
+export type DsFileKey = DsDownloadKey | DsRouteKey | DsInitKey
+
+/** A file that the termdb/file route sends, see tpFiles/fileRequest.ts */
+export type DsDownloadKey = DsFileKeyCommon & {
+	access: 'download'
+	/** what kind of file this is */
+	kind: TpFileKind
+	/** the sibling key whose value names the entry, such as "name" in plots[]; the file may then be
+	requested by that name */
 	nameKey?: string
-	/** for download: the sibling key that, with the value true, lets the file be sent without the login of
-	the dataset, see tpFiles/fileRequest.ts. Any other value of the sibling, or none, keeps the login. */
+	/** the sibling key that, with the value true, lets the file be sent without the login of the dataset, see
+	tpFiles/fileRequest.ts. Any other value of the sibling, or none, keeps the login. */
 	skipLoginKey?: string
-	/** required for route, see DsFilePathCheck */
-	pathCheck?: DsFilePathCheck
+}
+
+/** A file that is read for a request */
+export type DsRouteKey = DsFileKeyCommon & {
+	access: 'route'
+	pathCheck: DsFilePathCheck
+}
+
+/** A file that is read when the genome or dataset is loaded */
+export type DsInitKey = DsFileKeyCommon & {
+	access: 'init'
+}
+
+type DsFileKeyCommon = {
 	/** true when the value is a folder; without it, the value is one file */
 	dir?: true
 	/** true when the value is a file path with the {chr} placeholder, for one file per chromosome */
@@ -76,22 +93,34 @@ export type DsFileKey = {
 	dsTypes?: DsType[]
 }
 
-/** mds3: ds.isMds3; mds: ds.isMds; legacy: neither */
 export type DsType = 'mds3' | 'mds' | 'legacy'
 
-export type DsFileEntry = {
-	/** the key path in dsFileKeys{} */
-	keyPath: string
-	/** where the value is in this dataset, such as "cohort.matrixplots.plots[0].file" */
-	dsPath: string
-	access: DsFileKeyAccess
-	/** of the key, for access "route" */
-	pathCheck?: DsFilePathCheck
-	kind?: string
+/** A path that a dataset has under a key: its access says which of these objects it is, as for the key */
+export type DsFileEntry = DsDownloadEntry | DsRouteEntry | DsInitEntry
+
+export type DsDownloadEntry = DsFileEntryCommon & {
+	access: 'download'
+	kind: TpFileKind
 	/** the value of the nameKey sibling */
 	name?: string
 	/** true when the skipLoginKey sibling is true */
 	skipLogin?: true
+}
+
+export type DsRouteEntry = DsFileEntryCommon & {
+	access: 'route'
+	pathCheck: DsFilePathCheck
+}
+
+export type DsInitEntry = DsFileEntryCommon & {
+	access: 'init'
+}
+
+type DsFileEntryCommon = {
+	/** the key path in dsFileKeys{} */
+	keyPath: string
+	/** where the value is in this dataset, such as "cohort.matrixplots.plots[0].file" */
+	dsPath: string
 	/** the value in the dataset */
 	value: string
 	/** true when the value is a folder */
@@ -408,15 +437,8 @@ export function walkDsFileKeys(ds: any, tables?: Tables): DsFileKeysResult {
 			const node = nodes.find(n => n.keyPath)
 			if (node?.keyPath) {
 				if (node.excluded || !value) return
-				const k = fileKeys[node.keyPath]
-				const entry: DsFileEntry = { keyPath: node.keyPath, dsPath, access: k.access, value }
-				if (k.pathCheck) entry.pathCheck = k.pathCheck
-				if (k.kind) entry.kind = k.kind
-				if (k.dir) entry.isDir = true
-				if (k.template) entry.isTemplate = true
-				if (k.nameKey && typeof parent?.[k.nameKey] == 'string') entry.name = parent[k.nameKey]
-				if (k.skipLoginKey && parent?.[k.skipLoginKey] === true) entry.skipLogin = true
-				entries.push(entry)
+				const entry = toEntry(fileKeys[node.keyPath], { keyPath: node.keyPath, dsPath, value }, parent)
+				if (entry) entries.push(entry)
 			} else if (underPathKey && value) {
 				unclassified.add(normPath)
 			}
@@ -596,6 +618,30 @@ its path:
 - a key with access "route" and pathCheck "server", whose folder is read by a route of its own dataset, which
   makes the path and checks it without the list
 */
+// The entry of a value under a key. parent: the object that has the value, to read the sibling keys from.
+// None for a key that is not one of the kinds of key, such as from a table that was not type checked.
+function toEntry(
+	k: DsFileKey,
+	at: { keyPath: string; dsPath: string; value: string },
+	parent: any
+): DsFileEntry | undefined {
+	const common: DsFileEntryCommon = { ...at }
+	if (k.dir) common.isDir = true
+	if (k.template) common.isTemplate = true
+	switch (k.access) {
+		case 'download': {
+			const entry: DsDownloadEntry = { ...common, access: k.access, kind: k.kind }
+			if (k.nameKey && typeof parent?.[k.nameKey] == 'string') entry.name = parent[k.nameKey]
+			if (k.skipLoginKey && parent?.[k.skipLoginKey] === true) entry.skipLogin = true
+			return entry
+		}
+		case 'route':
+			return { ...common, access: k.access, pathCheck: k.pathCheck }
+		case 'init':
+			return { ...common, access: k.access }
+	}
+}
+
 /** Returns true for a key, or the entry of a walk, whose path is an entry of the generated path list */
 export function isListedKey(k: { access: DsFileKeyAccess; pathCheck?: DsFilePathCheck }): boolean {
 	if (k.access == 'download') return true

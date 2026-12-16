@@ -81,7 +81,8 @@ tape('the tables have valid entries', function (test) {
 	const accesses = ['download', 'route', 'init']
 	const dsTypes = ['mds3', 'mds', 'legacy']
 	const invalid: string[] = []
-	for (const [keyPath, k] of Object.entries(dsFileKeys)) {
+	// as any object: the checks are also for a table that was not type checked
+	for (const [keyPath, k] of Object.entries<any>(dsFileKeys)) {
 		if (!/^[^.[\]]+(\[\])?(\.[^.[\]]+(\[\])?)*$/.test(keyPath)) invalid.push(`${keyPath}: key path syntax`)
 		if (!accesses.includes(k.access)) invalid.push(`${keyPath}: access`)
 		// a download key without a nameKey is a file or folder that is requested by its path
@@ -152,7 +153,7 @@ tape('TermdbTest has no unclassified key path', function (test) {
 	test.notOk(result.truncated, 'should visit the whole dataset object')
 	const byKeyPath = new Map(result.entries.map(e => [e.keyPath, e]))
 	test.equal(byKeyPath.get('cohort.db.file')?.value, ds.cohort?.db?.file, 'should resolve cohort.db.file')
-	const plot = result.entries.find(e => e.keyPath == 'cohort.matrixplots.plots[].file')
+	const plot: any = result.entries.find(e => e.keyPath == 'cohort.matrixplots.plots[].file')
 	test.deepEqual(
 		plot && { access: plot.access, kind: plot.kind, name: plot.name, value: plot.value, dsPath: plot.dsPath },
 		{
@@ -167,17 +168,18 @@ tape('TermdbTest has no unclassified key path', function (test) {
 	test.end()
 })
 
-const tables = {
+// not type checked: the kind and the route keys are not those of the tables of src/dsFileKeys.ts
+const tables: any = {
 	fileKeys: {
 		'cohort.db.file': { access: 'init' as const },
 		'cohort.plots[].file': { access: 'download' as const, kind: 'plot', nameKey: 'name' },
-		'queries.bySample.*.folder': { access: 'route' as const },
+		'queries.bySample.*.folder': { access: 'route' as const, pathCheck: 'none' as const },
 		'queries.special.folder': { access: 'init' as const },
-		'queries.*.folder': { access: 'route' as const },
-		'queries.ref.*.samples': { access: 'route' as const },
-		'queries.byChr.chr2file.*': { access: 'route' as const },
+		'queries.*.folder': { access: 'route' as const, pathCheck: 'none' as const },
+		'queries.ref.*.samples': { access: 'route' as const, pathCheck: 'none' as const },
+		'queries.byChr.chr2file.*': { access: 'route' as const, pathCheck: 'none' as const },
 		'queries.list.files[]': { access: 'init' as const },
-		'tracks[].file': { access: 'route' as const, dsTypes: ['mds' as const] }
+		'tracks[].file': { access: 'route' as const, pathCheck: 'none' as const, dsTypes: ['mds' as const] }
 	},
 	excludedKeys: { 'queries.*.fileSuffix': 'a suffix' }
 }
@@ -201,7 +203,9 @@ tape('walkDsFileKeys() resolves arrays, maps and wildcards', function (test) {
 	const result = walkDsFileKeys(ds, tables)
 	test.deepEqual(result.unclassified, [], 'should have no unclassified key path')
 	test.deepEqual(
-		result.entries.map(e => `${e.dsPath}=${e.value}|${e.keyPath}|${e.access}|${e.kind || ''}|${e.name || ''}`).sort(),
+		result.entries
+			.map((e: any) => `${e.dsPath}=${e.value}|${e.keyPath}|${e.access}|${e.kind || ''}|${e.name || ''}`)
+			.sort(),
 		[
 			'cohort.db.file=a/db|cohort.db.file|init||',
 			'cohort.plots[0].file=a/p1.json|cohort.plots[].file|download|plot|p1',
@@ -255,7 +259,9 @@ tape('walkDsFileKeys() reports unclassified key paths', function (test) {
 	test.deepEqual(
 		walkDsFileKeys({ isMds: true, tracks: [{ file: 'a/track' }], cohort: { db: { file: 'a/db' } } }, tables),
 		{
-			entries: [{ keyPath: 'tracks[].file', dsPath: 'tracks[0].file', access: 'route', value: 'a/track' }],
+			entries: [
+				{ keyPath: 'tracks[].file', dsPath: 'tracks[0].file', value: 'a/track', access: 'route', pathCheck: 'none' }
+			],
 			unclassified: ['cohort.db.file']
 		},
 		'should only apply a key path to its dataset formats'
@@ -273,7 +279,7 @@ tape('walkDsFileKeys() applies the key paths of the target of a root alias', fun
 	}
 	const result = walkDsFileKeys(ds, aliased)
 	test.deepEqual(
-		result.entries.map(e => `${e.dsPath}|${e.keyPath}|${e.name || ''}`).sort(),
+		result.entries.map((e: any) => `${e.dsPath}|${e.keyPath}|${e.name || ''}`).sort(),
 		[
 			'cohort.plots[0].file|cohort.plots[].file|p2',
 			'plots2[0].file|cohort.plots[].file|p1',
