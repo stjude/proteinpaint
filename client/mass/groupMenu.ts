@@ -1,6 +1,6 @@
 import { filterJoin, getWrappedTvslst } from '#filter'
 import { TermTypes } from '#types'
-import type { DataAvailabilityGroup, DataAvailabilityType, Filter } from '#types'
+import type { DataAvailabilityGroup, DataAvailabilityType, Filter, PremadeMatrixPlot } from '#types'
 import { dtsnvindel, dtcnv, dtfusionrna, dtsv } from '#shared/common.js'
 import { isNumericTerm } from '#shared/terms.js'
 import {
@@ -51,7 +51,7 @@ export type GroupMenuHost = {
 		/** {filter, filter0} of the app */
 		termfilter: any
 		currentCohortChartTypes: string[]
-		matrixplots?: any
+		matrixplots?: PremadeMatrixPlot[]
 	}
 	/** the menu that the menu of groups is in, if it is in one; hidden when a plot is created */
 	tip?: any

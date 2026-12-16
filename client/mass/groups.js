@@ -18,6 +18,7 @@ import { uiLabel } from '#shared'
 import { TermTypes, DMR_SCAN_ELEMENT_TYPE } from '#types'
 import { dofetch3 } from '#common/dofetch'
 import { getBrainImagingSampleSet } from '#plots/getBrainImagingSampleSet.ts'
+import { getPremadeMatrixConfig } from '#plots/matrix/matrix.premade.ts'
 import { findVolcanoHandler } from '../plots/volcano/handlers/index.ts'
 import { getDefaultLRFeatureType } from '#tw/ligandReceptor'
 import { getGEunit } from '#tw/geneExpression'
@@ -1507,9 +1508,11 @@ export function mayAddMatrixMenuItems(div, text, tip, samplelstTW, id, parent, s
 						.style('display', 'inline-block')
 						.text('Divide ' + plot.name)
 						.on('click', async () => {
-							const config = await parent.app.vocabApi.getMatrixByName(plot.name)
-							if (!config || config.error) {
-								parent.app.printError(config?.error || 'cannot load the plot')
+							let config
+							try {
+								config = await getPremadeMatrixConfig(plot, parent.app.vocabApi)
+							} catch (e) {
+								sayerror(preBuiltMatrixDiv, e)
 								return
 							}
 							config.divideBy = samplelstTW

@@ -1569,7 +1569,7 @@ async function mayQueryMutatedSamples(q) {
 }
 
 /*
-works with "canned" matrix plot in a dataset, e.g. data from a text file
+works with "canned" matrix plot in a dataset: data from a json file, or the top mutated genes that the client requests
 called in mds3.init
 */
 export async function mayInitiateMatrixplots(ds) {
@@ -1577,14 +1577,25 @@ export async function mayInitiateMatrixplots(ds) {
 	if (!Array.isArray(ds.cohort.matrixplots.plots)) throw 'cohort.matrixplots.plots is not array'
 	for (const p of ds.cohort.matrixplots.plots) {
 		if (!p.name) throw '.name missing from one of matrixplots.plots[]'
-		if (p.file) {
-			const matrixConfig = await read_file(path.join(serverconfig.tpmasterdir, p.file))
-			const parsedConfig = JSON.parse(matrixConfig)
-			p.matrixConfig = p.getConfig?.(parsedConfig) || parsedConfig
-		} else {
-			throw 'unknown data source of one of matrixplots.plots[]'
-		}
+		if (p.kind == 'topMutatedGenes') validateTopMutatedGenesMatrixplot(p, ds)
+		else if (p.kind == undefined || p.kind == 'file') await loadMatrixplotFile(p)
+		else throw `unknown kind of matrixplots.plots[] "${p.name}"`
 	}
+}
+
+// the genes of this plot are requested by the client when the plot is created, so there is no config to load
+function validateTopMutatedGenesMatrixplot(p, ds) {
+	if (!ds.queries?.topMutatedGenes) throw `matrixplots.plots[] "${p.name}" requires queries.topMutatedGenes`
+	if (!Number.isInteger(p.maxGenes) || p.maxGenes < 1)
+		throw `maxGenes of matrixplots.plots[] "${p.name}" is not a positive integer`
+	if (p.geneFilter != undefined && p.geneFilter != 'CGC') throw `unknown geneFilter of matrixplots.plots[] "${p.name}"`
+}
+
+async function loadMatrixplotFile(p) {
+	if (!p.file) throw 'unknown data source of one of matrixplots.plots[]'
+	const matrixConfig = await read_file(path.join(serverconfig.tpmasterdir, p.file))
+	const parsedConfig = JSON.parse(matrixConfig)
+	p.matrixConfig = p.getConfig?.(parsedConfig) || parsedConfig
 }
 /*
 works with "canned" NumericDictionaryTerm plot in a dataset, e.g. data from a text file

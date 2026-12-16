@@ -156,6 +156,7 @@ tape('TermdbTest has no unclassified key path', function (test) {
 	const byKeyPath = new Map(result.entries.map(e => [e.keyPath, e]))
 	test.equal(byKeyPath.get('cohort.db.file')?.value, ds.cohort?.db?.file, 'should resolve cohort.db.file')
 	const plot = result.entries.find(e => e.keyPath == 'cohort.matrixplots.plots[].file')
+	const dsPlot = ds.cohort?.matrixplots?.plots?.[0]
 	test.deepEqual(
 		plot?.access == 'download' && {
 			access: plot.access,
@@ -167,8 +168,8 @@ tape('TermdbTest has no unclassified key path', function (test) {
 		{
 			access: 'download',
 			kind: 'matrixPlot',
-			name: ds.cohort?.matrixplots?.plots?.[0].name,
-			value: ds.cohort?.matrixplots?.plots?.[0].file,
+			name: dsPlot?.name,
+			value: dsPlot && 'file' in dsPlot && dsPlot.file,
 			dsPath: 'cohort.matrixplots.plots[0].file'
 		},
 		'should resolve a download entry with its kind and name'

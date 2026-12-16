@@ -1,5 +1,6 @@
 import { copyMerge } from '#rx'
 import { getSortOptions } from './matrix.sort'
+import { getPremadeMatrixConfigByName } from './matrix.premade.ts'
 import { fillTermWrapper } from '#termsetting'
 import {
 	mclass,
@@ -186,10 +187,7 @@ export async function getPlotConfig(opts = {}, app) {
 
 	if (opts.name) {
 		// name should be identifier of a premade plot from the datase; load data of the premade plot and override into config{}
-		const data = await app.vocabApi.getMatrixByName(opts.name)
-		if (!data) throw 'error from getMatrixByName()'
-		if (data.error) throw data.error
-		copyMerge(config, data)
+		copyMerge(config, await getPremadeMatrixConfigByName(opts.name, app.vocabApi))
 	}
 
 	const os = opts?.settings?.matrix

@@ -10,6 +10,7 @@ import * as matrixSerieses from './matrix.serieses'
 import * as matrixLegend from './matrix.legend'
 import * as matrixGroups from './matrix.groups'
 import { setComputedConfig } from './matrix.config'
+import { getPremadeMatrixConfig } from './matrix.premade.ts'
 import { getTermGroups } from './matrix.xtw'
 import svgLegend from '#dom/svg.legend'
 import { mclass, dt2label, morigin, dtsnvindel, dtcnv } from '#shared/common.js'
@@ -465,11 +466,7 @@ export function makeChartBtnMenu(holder, chartsInstance) {
 	const menuDiv = holder.append('div')
 	if (chartsInstance.state.termdbConfig.matrixplots) {
 		for (const plot of chartsInstance.state.termdbConfig.matrixplots) {
-			/* plot: 
-			{
-				name=str
-			}
-			*/
+			// plot: a PremadeMatrixPlot, see #types
 			menuDiv
 				.append('button')
 				.style('margin', '10px')
@@ -480,9 +477,11 @@ export function makeChartBtnMenu(holder, chartsInstance) {
 				.text(plot.name)
 				.on('click', async () => {
 					chartsInstance.dom.tip.hide()
-					const config = await chartsInstance.app.vocabApi.getMatrixByName(plot.name)
-					if (!config || config.error) {
-						chartsInstance.app.printError(config?.error || 'cannot load the plot')
+					let config
+					try {
+						config = await getPremadeMatrixConfig(plot, chartsInstance.app.vocabApi)
+					} catch (e) {
+						chartsInstance.app.printError(e)
 						return
 					}
 					//add pre-built plot name to config to be shown in the sandbox header

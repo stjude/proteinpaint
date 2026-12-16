@@ -6,6 +6,7 @@ import {
 	getClientMassNav,
 	addNonDictionaryQueries,
 	getNumericDictTermCluster,
+	addMatrixplots,
 	init
 } from '../termdb.config.ts'
 import { getAuthApi, authApi } from '../../auth.js'
@@ -950,5 +951,30 @@ tape('addNonDictionaryQueries() - singleSampleMutation sampleTrack', function (t
 		'Should not be set on a ds that does not'
 	)
 	test.notOk('sampleTrack' in get({ queries }), 'Should not be set on a ds without a termdb')
+	test.end()
+})
+
+tape('addMatrixplots() - gives the kind of each plot, and only what the client needs of it', function (test) {
+	const get = (plots?: any[]) => {
+		const c: any = {}
+		addMatrixplots(c, { cohort: plots ? { matrixplots: { plots } } : {} })
+		return c.matrixplots
+	}
+	test.deepEqual(
+		get([
+			{ name: 'no kind', file: 'a/m.json', matrixConfig: { chartType: 'matrix' }, settings: {} },
+			{ kind: 'file', name: 'with kind', file: 'a/m.json', matrixConfig: { chartType: 'matrix' } },
+			{ kind: 'topMutatedGenes', name: 'top', maxGenes: 20 },
+			{ kind: 'topMutatedGenes', name: 'top CGC', maxGenes: 20, geneFilter: 'CGC' }
+		]),
+		[
+			{ kind: 'file', name: 'no kind' },
+			{ kind: 'file', name: 'with kind' },
+			{ kind: 'topMutatedGenes', name: 'top', maxGenes: 20 },
+			{ kind: 'topMutatedGenes', name: 'top CGC', maxGenes: 20, geneFilter: 'CGC' }
+		],
+		'Should give the name of a plot from a file, and the arguments of a plot of the top mutated genes'
+	)
+	test.notOk(get(), 'Should not be set on a ds without premade matrix plots')
 	test.end()
 })

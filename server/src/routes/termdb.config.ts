@@ -25,7 +25,7 @@ import {
 	TERM_COLLECTION,
 	SINGLECELL_NUMERIC_VALUE
 } from '#types'
-import type { Mds3, Mds3WithCohort } from '#types'
+import type { Mds3, Mds3WithCohort, PremadeMatrixPlot } from '#types'
 import { getMetaResultIds } from '#src/singleCell/validateLR.ts'
 import { DEFAULT_TUMOR_OPACITY } from '#src/brainImaging/brainImaging.ts'
 
@@ -285,11 +285,16 @@ export function getNumericDictTermCluster(tdb) {
 	return { ...c, plots: c.plots.map(p => ({ name: p.name })) }
 }
 
-function addMatrixplots(c, ds) {
+export function addMatrixplots(c, ds) {
 	if (!ds.cohort.matrixplots) return
-	// this dataset has premade matrixplots. reveal matrix plot names to client
-	c.matrixplots = ds.cohort.matrixplots.plots.map(p => {
-		return { name: p.name }
+	// this dataset has premade matrixplots. reveal to the client the name of each, and what the client needs to build one that is not from a file
+	c.matrixplots = ds.cohort.matrixplots.plots.map((p): PremadeMatrixPlot => {
+		if (p.kind == 'topMutatedGenes') {
+			const plot: PremadeMatrixPlot = { kind: p.kind, name: p.name, maxGenes: p.maxGenes }
+			if (p.geneFilter) plot.geneFilter = p.geneFilter
+			return plot
+		}
+		return { kind: 'file', name: p.name }
 	})
 }
 

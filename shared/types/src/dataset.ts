@@ -2370,7 +2370,13 @@ type MassSessionDir = {
 	skipLogin?: true
 }
 
-type MatrixPlotsEntry = {
+/** A premade matrix plot of a dataset, which the matrix chart button and the menu of a group offer by its name */
+type MatrixPlotsEntry = MatrixPlotFromFile | MatrixPlotOfTopMutatedGenes
+
+/** The config of the plot is read from a json file when the server starts */
+type MatrixPlotFromFile = {
+	/** optional, as the entries that were written when this was the only kind do not have it */
+	kind?: 'file'
 	name: string
 	file: string
 	settings?: {
@@ -2378,6 +2384,21 @@ type MatrixPlotsEntry = {
 	}
 	getConfig?: (f: any) => void
 }
+
+/** The plot has the top mutated genes of the current cohort, which are requested from queries.topMutatedGenes
+ * when the plot is created. Requires that query. */
+type MatrixPlotOfTopMutatedGenes = {
+	kind: 'topMutatedGenes'
+	name: string
+	/** number of genes to request */
+	maxGenes: number
+	/** to restrict to CGC genes */
+	geneFilter?: 'CGC'
+}
+
+/** What the client gets of a MatrixPlotsEntry, as termdbConfig.matrixplots[]: the kind is always set, and
+ * a plot from a file has only its name, by which its config is requested */
+export type PremadeMatrixPlot = { kind: 'file'; name: string } | MatrixPlotOfTopMutatedGenes
 
 type MatrixPlots = {
 	plots: MatrixPlotsEntry[]

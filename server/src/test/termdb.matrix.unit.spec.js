@@ -23,7 +23,8 @@ import {
 	getAnnotationSampleMapping,
 	getSqlAnnotationSampleMapping,
 	mayMapNonDictionaryData,
-	getSampleTypeName
+	getSampleTypeName,
+	mayInitiateMatrixplots
 } from '../termdb.matrix.js'
 import { getAuthApi, authApi } from '../auth.js'
 import { init } from './load.testds.js'
@@ -65,6 +66,9 @@ shouldMapParent2Children: handles object sample type metadata with child sample 
 getData: custom bins of a non-dict numeric term come back colored and distinct
 getData: custom bins of a single-cell gene expression term come back colored and distinct
 getData: single-cell terms take precedence over configured sample type labels
+mayInitiateMatrixplots: loads the config of a plot from a file, with or without the kind
+mayInitiateMatrixplots: a plot of the top mutated genes is validated and has no config to load
+mayInitiateMatrixplots: rejects a plot of the top mutated genes that the dataset cannot serve
 */
 
 tape('id2sampleRef(): prefers id2sampleRefs, else id2sampleName raw-then-Number, no NaN on string ids', test => {
@@ -3338,5 +3342,71 @@ tape("getData: checkAccessToSampleData.need='count' checks the sample count of e
 	} finally {
 		termdb.checkAccessToSampleData = saved
 	}
+	t.end()
+})
+
+const matrixplotFile = 'files/hg38/TermdbTest/TermdbTest_matrix.json'
+
+async function getMatrixplotsError(plot, queries) {
+	try {
+		await mayInitiateMatrixplots({ queries, cohort: { matrixplots: { plots: [plot] } } })
+	} catch (e) {
+		return String(e)
+	}
+	return ''
+}
+
+tape('mayInitiateMatrixplots: loads the config of a plot from a file, with or without the kind', async t => {
+	const plots = [
+		{ name: 'no kind', file: matrixplotFile },
+		{ kind: 'file', name: 'with kind', file: matrixplotFile }
+	]
+	await mayInitiateMatrixplots({ cohort: { matrixplots: { plots } } })
+	for (const p of plots) t.equal(p.matrixConfig?.chartType, 'matrix', `should load the config of the plot "${p.name}"`)
+	t.match(
+		await getMatrixplotsError({ name: 'no file' }),
+		/unknown data source/,
+		'should reject a plot without a kind and without a file'
+	)
+	t.match(
+		await getMatrixplotsError({ kind: 'topGenes', name: 'x', file: matrixplotFile }),
+		/unknown kind/,
+		'should reject an unknown kind'
+	)
+	t.end()
+})
+
+tape('mayInitiateMatrixplots: a plot of the top mutated genes is validated and has no config to load', async t => {
+	const queries = { topMutatedGenes: { get: () => [] } }
+	const plots = [
+		{ kind: 'topMutatedGenes', name: 'top', maxGenes: 10 },
+		{ kind: 'topMutatedGenes', name: 'top CGC', maxGenes: 10, geneFilter: 'CGC' }
+	]
+	await mayInitiateMatrixplots({ queries, cohort: { matrixplots: { plots } } })
+	for (const p of plots) t.notOk('matrixConfig' in p, `should not set a config on the plot "${p.name}"`)
+	t.end()
+})
+
+tape('mayInitiateMatrixplots: rejects a plot of the top mutated genes that the dataset cannot serve', async t => {
+	const queries = { topMutatedGenes: { get: () => [] } }
+	const plot = { kind: 'topMutatedGenes', name: 'top', maxGenes: 10 }
+	t.match(
+		await getMatrixplotsError(plot, {}),
+		/requires queries.topMutatedGenes/,
+		'should reject the plot on a dataset without the query'
+	)
+	for (const maxGenes of [undefined, 0, -1, 1.5, '10']) {
+		t.match(
+			await getMatrixplotsError({ ...plot, maxGenes }, queries),
+			/maxGenes .* is not a positive integer/,
+			`should reject maxGenes=${JSON.stringify(maxGenes)}`
+		)
+	}
+	t.match(
+		await getMatrixplotsError({ ...plot, geneFilter: 'other' }, queries),
+		/unknown geneFilter/,
+		'should reject an unknown geneFilter'
+	)
+	t.equal(await getMatrixplotsError(plot, queries), '', 'should accept the plot that the other cases are changed from')
 	t.end()
 })
