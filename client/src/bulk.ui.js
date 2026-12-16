@@ -1,4 +1,5 @@
 import * as client from './client'
+import { getTpFileText } from '#common/tpFile'
 import * as bulk from '#shared/bulk.js'
 import * as bulksnv from '#shared/bulk.snv.js'
 import * as bulksv from '#shared/bulk.sv.js'
@@ -572,87 +573,8 @@ export function bulkembed(arg) {
 
 			for (const mset of arg.mutationset) {
 				const flag = bulk.init_bulk_flag(cohort.genome)
-				const tasks = []
 
-				if (mset.snvindel) {
-					// not cached, since a data file may be large
-					const task = client.dofetch2('textfile', { method: 'POST', body: { file: mset.snvindel } }).then(data => {
-						if (data.error) throw { message: 'error with snvindel file: ' + data.error }
-						const e = parse_snvindel(data.text, flag)
-						if (e) throw { message: 'error with snvindel file: ' + e }
-					})
-					tasks.push(task)
-				}
-
-				if (mset.cnv) {
-					// not cached, since a data file may be large
-					const task = client.dofetch2('textfile', { method: 'POST', body: { file: mset.cnv } }).then(data => {
-						if (data.error) throw { message: 'error with cnv file: ' + data.error }
-						const e = parse_cnv(data.text, flag)
-						if (e) throw { message: 'error with cnv file: ' + e }
-					})
-					tasks.push(task)
-				}
-
-				if (mset.sv) {
-					// not cached, since a data file may be large
-					const task = client.dofetch2('textfile', { method: 'POST', body: { file: mset.sv } }).then(data => {
-						if (data.error) throw { message: 'error with sv file: ' + data.error }
-						const e = parse_sv(data.text, flag, true)
-						if (e) throw { message: 'error with sv file: ' + e }
-					})
-					tasks.push(task)
-				}
-
-				if (mset.fusion) {
-					// not cached, since a data file may be large
-					const task = client.dofetch2('textfile', { method: 'POST', body: { file: mset.fusion } }).then(data => {
-						if (data.error) throw { message: 'error with fusion file: ' + data.error }
-						const e = parse_sv(data.text, flag, false)
-						if (e) throw { message: 'error with fusion file: ' + e }
-					})
-					tasks.push(task)
-				}
-				if (mset.svjson) {
-					// not cached, since a data file may be large
-					const task = client.dofetch2('textfile', { method: 'POST', body: { file: mset.svjson } }).then(data => {
-						if (data.error) throw { message: 'error with svjson file: ' + data.error }
-						const e = parse_svjson(data.text, flag, false)
-						if (e) throw { message: 'error with svjson file: ' + e }
-					})
-					tasks.push(task)
-				}
-				if (mset.deletion) {
-					// not cached, since a data file may be large
-					const task = client.dofetch2('textfile', { method: 'POST', body: { file: mset.deletion } }).then(data => {
-						if (data.error) throw { message: 'error with deletion file: ' + data.error }
-						const e = parse_del(data.text, flag, false)
-						if (e) throw { message: 'error with deletion file: ' + e }
-					})
-					tasks.push(task)
-				}
-
-				if (mset.truncation) {
-					// not cached, since a data file may be large
-					const task = client.dofetch2('textfile', { method: 'POST', body: { file: mset.truncation } }).then(data => {
-						if (data.error) throw { message: 'error with truncation file: ' + data.error }
-						const e = parse_trunc(data.text, flag, false)
-						if (e) throw { message: 'error with truncation file: ' + e }
-					})
-					tasks.push(task)
-				}
-
-				if (mset.itd) {
-					// not cached, since a data file may be large
-					const task = client.dofetch2('textfile', { method: 'POST', body: { file: mset.itd } }).then(data => {
-						if (data.error) throw { message: 'error with itd file: ' + data.error }
-						const e = parse_itd(data.text, flag, false)
-						if (e) throw { message: 'error with itd file: ' + e }
-					})
-					tasks.push(task)
-				}
-
-				const task2 = Promise.all(tasks).then(data => {
+				const task2 = loadMutationSetFiles(mset, flag).then(data => {
 					const err = bulkin({
 						flag: flag,
 						filename: arg.name,
@@ -689,6 +611,94 @@ export function bulkembed(arg) {
 		})
 }
 
+/*
+	Loads the server hosted text files that one set of a mutationset[] names, each by its data type,
+	and parses them into flag. Rejects with { message }.
+*/
+export function loadMutationSetFiles(mset, flag) {
+	const tasks = []
+
+	if (mset.snvindel) {
+		// not cached, since a data file may be large
+		const task = getTpFileText(mset.snvindel).then(data => {
+			if (data.error) throw { message: 'error with snvindel file: ' + data.error }
+			const e = parse_snvindel(data.text, flag)
+			if (e) throw { message: 'error with snvindel file: ' + e }
+		})
+		tasks.push(task)
+	}
+
+	if (mset.cnv) {
+		// not cached, since a data file may be large
+		const task = getTpFileText(mset.cnv).then(data => {
+			if (data.error) throw { message: 'error with cnv file: ' + data.error }
+			const e = parse_cnv(data.text, flag)
+			if (e) throw { message: 'error with cnv file: ' + e }
+		})
+		tasks.push(task)
+	}
+
+	if (mset.sv) {
+		// not cached, since a data file may be large
+		const task = getTpFileText(mset.sv).then(data => {
+			if (data.error) throw { message: 'error with sv file: ' + data.error }
+			const e = parse_sv(data.text, flag, true)
+			if (e) throw { message: 'error with sv file: ' + e }
+		})
+		tasks.push(task)
+	}
+
+	if (mset.fusion) {
+		// not cached, since a data file may be large
+		const task = getTpFileText(mset.fusion).then(data => {
+			if (data.error) throw { message: 'error with fusion file: ' + data.error }
+			const e = parse_sv(data.text, flag, false)
+			if (e) throw { message: 'error with fusion file: ' + e }
+		})
+		tasks.push(task)
+	}
+	if (mset.svjson) {
+		// not cached, since a data file may be large
+		const task = getTpFileText(mset.svjson).then(data => {
+			if (data.error) throw { message: 'error with svjson file: ' + data.error }
+			const e = parse_svjson(data.text, flag, false)
+			if (e) throw { message: 'error with svjson file: ' + e }
+		})
+		tasks.push(task)
+	}
+	if (mset.deletion) {
+		// not cached, since a data file may be large
+		const task = getTpFileText(mset.deletion).then(data => {
+			if (data.error) throw { message: 'error with deletion file: ' + data.error }
+			const e = parse_del(data.text, flag, false)
+			if (e) throw { message: 'error with deletion file: ' + e }
+		})
+		tasks.push(task)
+	}
+
+	if (mset.truncation) {
+		// not cached, since a data file may be large
+		const task = getTpFileText(mset.truncation).then(data => {
+			if (data.error) throw { message: 'error with truncation file: ' + data.error }
+			const e = parse_trunc(data.text, flag, false)
+			if (e) throw { message: 'error with truncation file: ' + e }
+		})
+		tasks.push(task)
+	}
+
+	if (mset.itd) {
+		// not cached, since a data file may be large
+		const task = getTpFileText(mset.itd).then(data => {
+			if (data.error) throw { message: 'error with itd file: ' + data.error }
+			const e = parse_itd(data.text, flag, false)
+			if (e) throw { message: 'error with itd file: ' + e }
+		})
+		tasks.push(task)
+	}
+
+	return Promise.all(tasks)
+}
+
 /********* helper functions *********
 
 of loading text data of various types of mutations from server-hosted files
@@ -714,7 +724,7 @@ function parse_snvindel(text, flag) {
 }
 
 function parse_svjson(text, flag) {
-	const lines = text.split(/\r?\n/)
+	const lines = text.trim().split(/\r?\n/)
 	let headerline = lines[0]
 	let lineidx = 0
 	while (headerline[0] == '#') {
@@ -732,7 +742,7 @@ function parse_svjson(text, flag) {
 }
 
 function parse_cnv(text, flag) {
-	const lines = text.split(/\r?\n/)
+	const lines = text.trim().split(/\r?\n/)
 	let headerline = lines[0]
 	let lineidx = 0
 	while (headerline[0] == '#') {
@@ -750,7 +760,7 @@ function parse_cnv(text, flag) {
 }
 
 function parse_itd(text, flag) {
-	const lines = text.split(/\r?\n/)
+	const lines = text.trim().split(/\r?\n/)
 	let headerline = lines[0]
 	let lineidx = 0
 	while (headerline[0] == '#') {
@@ -768,7 +778,7 @@ function parse_itd(text, flag) {
 }
 
 function parse_del(text, flag) {
-	const lines = text.split(/\r?\n/)
+	const lines = text.trim().split(/\r?\n/)
 	let headerline = lines[0]
 	let lineidx = 0
 	while (headerline[0] == '#') {
@@ -786,7 +796,7 @@ function parse_del(text, flag) {
 }
 
 function parse_trunc(text, flag) {
-	const lines = text.split(/\r?\n/)
+	const lines = text.trim().split(/\r?\n/)
 	let headerline = lines[0]
 	let lineidx = 0
 	while (headerline[0] == '#') {
@@ -805,7 +815,7 @@ function parse_trunc(text, flag) {
 
 function parse_sv(text, flag, isSv) {
 	// for both sv and fusion, from tabular text file
-	const lines = text.split(/\r?\n/)
+	const lines = text.trim().split(/\r?\n/)
 	let headerline = lines[0]
 	let lineidx = 0
 	while (headerline[0] == '#') {

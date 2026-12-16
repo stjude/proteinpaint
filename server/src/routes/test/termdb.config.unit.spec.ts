@@ -5,6 +5,7 @@ import {
 	getUserTab,
 	getClientMassNav,
 	addNonDictionaryQueries,
+	getNumericDictTermCluster,
 	init
 } from '../termdb.config.ts'
 import { getAuthApi, authApi } from '../../auth.js'
@@ -42,6 +43,30 @@ import {
 ***************/
 tape('\n', function (test) {
 	test.comment('-***- #routes/termdb.config getDsAllowedTermTypes -***-')
+	test.end()
+})
+
+tape('getNumericDictTermCluster() - premade plots by name only', test => {
+	const plots = [
+		{ name: 'plot A', file: 'a/b.json', numericDictTermClusterConfig: { termgroups: [] }, getConfig: () => {} },
+		{ name: 'plot B', file: 'a/c.json', settings: { x: 1 } }
+	]
+	const tdb: any = { numericDictTermCluster: { appName: 'App', settings: { y: 2 }, exclude: ['t1'], plots } }
+	test.deepEqual(
+		getNumericDictTermCluster(tdb),
+		{ appName: 'App', settings: { y: 2 }, exclude: ['t1'], plots: [{ name: 'plot A' }, { name: 'plot B' }] },
+		'should return the config with only the name of each plot'
+	)
+	test.equal(tdb.numericDictTermCluster.plots, plots, 'should not change the plots of the dataset')
+	test.equal(plots[0].file, 'a/b.json', 'should not change a plot of the dataset')
+
+	const noPlots = { appName: 'App' }
+	test.equal(
+		getNumericDictTermCluster({ numericDictTermCluster: noPlots }),
+		noPlots,
+		'should return a config without plots as it is'
+	)
+	test.equal(getNumericDictTermCluster({}), undefined, 'should return undefined for a dataset without the config')
 	test.end()
 })
 

@@ -4,6 +4,7 @@ import { loadstudycohort } from './tp.init'
 import { string2pos } from '#shared/common.js'
 import * as mdsjson from './app.mdsjson'
 import { getSavedToken } from '#common/dofetch'
+import { getTpFileJson } from '#common/tpFile'
 import urlmap from '#common/urlmap'
 import { first_genetrack_tolist } from '#common/1stGenetk'
 import { parentCorsMessage, childCorsMessage } from '#common/embedder-helpers'
@@ -220,14 +221,9 @@ upon error, throw err message as a string
 
 	if (urlp.has('mass-session-file')) {
 		const file = urlp.get('mass-session-file')
-		const d = await client.dofetch3(`/textfile`, {
-			method: 'POST',
-			body: JSON.stringify({ file })
-		})
-		if (typeof d != 'object') throw 'data not object'
+		const d = await getTpFileJson(file)
 		if (d.error) throw d.error
-		if (!d.text) throw 'data.text missing'
-		const state = JSON.parse(d.text)
+		const state = d.json
 		const refusal = getSavedStateRefusal(state)
 		if (refusal) throw refusal
 
@@ -396,13 +392,11 @@ upon error, throw err message as a string
 		}
 		if (urlp.has('tsnejson')) {
 			const file_str = urlp.get('tsnejson')
-			const data = await client.dofetch('textfile', { file: file_str })
+			const data = await getTpFileJson(file_str)
 			if (data.error) throw data.error
-			else if (data.text) {
-				plot_data = {
-					mdssamplescatterplot: {
-						analysisdata: JSON.parse(data.text)
-					}
+			plot_data = {
+				mdssamplescatterplot: {
+					analysisdata: data.json
 				}
 			}
 		}
@@ -785,10 +779,9 @@ export async function mayGetTkobj(key, value, urlp, genomeobj) {
 	}
 
 	if (key == 'tkjsonfile') {
-		const re = await client.dofetch('textfile', { file: value })
+		const re = await getTpFileJson(value)
 		if (re.error) throw re.error
-		if (!re.text) throw '.text missing'
-		const lst = JSON.parse(re.text)
+		const lst = re.json
 		const tks = []
 		for (const i of lst) {
 			if (i.isfacet) {

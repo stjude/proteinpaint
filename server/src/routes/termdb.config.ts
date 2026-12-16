@@ -110,7 +110,7 @@ async function make(q, req, res, ds: Mds3WithCohort, genome) {
 		dataDownloadCatch: tdb.dataDownloadCatch,
 		matrix: tdb.matrix,
 		hierCluster: tdb.hierCluster,
-		numericDictTermCluster: tdb.numericDictTermCluster,
+		numericDictTermCluster: getNumericDictTermCluster(tdb),
 		mclass: tdb.mclass,
 		alwaysRefillCategoricalTermValues: tdb.alwaysRefillCategoricalTermValues,
 		isGeneSetTermdb: tdb.isGeneSetTermdb,
@@ -273,6 +273,16 @@ function addScatterplots(c, ds, info) {
 	// when plots are generated per-sample from a folder, the plot names are sample ids.
 	// signal the client to render a sample-search UI instead of one button per plot
 	if (ds.cohort.scatterplots.bySample) c.scatterplotsBySample = true
+}
+
+/*
+	returns the numericDictTermCluster config of a dataset for the client, with only the name of each premade
+	plot: the client requests the file of a plot by its name, see termdb.file.ts
+*/
+export function getNumericDictTermCluster(tdb) {
+	const c = tdb.numericDictTermCluster
+	if (!c || !Array.isArray(c.plots)) return c
+	return { ...c, plots: c.plots.map(p => ({ name: p.name })) }
 }
 
 function addMatrixplots(c, ds) {

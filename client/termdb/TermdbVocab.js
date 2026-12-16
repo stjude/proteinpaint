@@ -1,5 +1,6 @@
 import { Vocab } from './Vocab'
 import { dofetch2 } from '#common/dofetch'
+import { getTpFileJson } from '#common/tpFile'
 import { getNormalRoot } from '#filter'
 import { isUsableTerm } from '#shared/termdb.usecase.js'
 import { throwMsgWithFilePathAndFnName } from '../dom/sayerror'
@@ -1248,25 +1249,20 @@ export class TermdbVocab extends Vocab {
 
 	async getMatrixByName(name) {
 		// find a pre-built matrix by name from this dataset
-		return await this.dofetch3('termdb/matrix', {
-			body: {
-				getPlotDataByName: name,
-				genome: this.state.vocab.genome,
-				dslabel: this.state.vocab.dslabel
-			}
-		})
+		return await this.getPlotFileByName('matrixPlot', name)
 	}
 
 	async getNumericDictTermClusterByName(name) {
 		// find a pre-built numericDictTermCluster by name from this dataset
-		return await this.dofetch3('termdb', {
-			body: {
-				for: 'numericDictTermCluster',
-				getPlotDataByName: name,
-				genome: this.state.vocab.genome,
-				dslabel: this.state.vocab.dslabel
-			}
-		})
+		return await this.getPlotFileByName('numericDictTermClusterPlot', name)
+	}
+
+	// returns the config of a pre-built plot of this dataset, or { error }
+	async getPlotFileByName(kind, name) {
+		const { genome, dslabel } = this.state.vocab
+		const signal = this.getAbortSignal?.() || this.app?.getAbortSignal?.()
+		const data = await getTpFileJson({ by: 'name', genome, dslabel, kind, name }, { signal })
+		return data.error ? data : data.json
 	}
 
 	async getTopMutatedGenes(arg) {

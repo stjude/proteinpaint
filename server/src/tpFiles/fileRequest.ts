@@ -1,6 +1,6 @@
 import fs from 'fs'
 import path from 'path'
-import type { TpFileRequest, TpFileContent, TpFileKind, TpFileError, TpFileLoginRequired } from '#types'
+import type { TpFileRequest, TpFileContent, TpFileKind, TpFileFormat, TpFileError, TpFileLoginRequired } from '#types'
 import serverconfig from '../serverconfig.js'
 import { readTpFile, illegalpath } from '../utils.js'
 import { imageSize, type ImageSize } from '../utils/imageSize.ts'
@@ -22,8 +22,9 @@ A request is one of
 - by name { genome, dslabel, kind, name }: a file that the dataset declares in an entry with that name
 - by path with a dataset { genome, dslabel, file }: a file that the dataset declares, or that is in a folder
   that it declares, for this route
-- by path alone { file }: a file that no dataset declares, which is sent without a login when the path list
-  has it; or a saved session in a session folder of a dataset, where the session names its dataset
+- by path alone { file, format }: a file that no dataset declares, which is sent without a login when the path
+  list has it, as the format that the request states; or a saved session in a session folder of a dataset,
+  where the session names its dataset
 
 The dataset that a request names, or that a session names, is a claim: the registry, see registry.ts, must
 show that this dataset declares the path, before the login of the dataset is asked for and the file is sent.
@@ -55,9 +56,9 @@ export type TpFileFailure =
 /** A request with the path of its file, relative to tpmasterdir: by says which of these objects it is, as
  * for the request. dataset is the one that the request names; kind is the one that a request by name names. */
 export type ResolvedTpFile =
-	| { by: 'name'; file: string; dataset: TpFileDataset; kind: TpFileKind }
+	| { by: 'name'; file: string; dataset: TpFileDataset; kind: TpFileKind; name: string }
 	| { by: 'dsPath'; file: string; dataset: TpFileDataset }
-	| { by: 'path'; file: string }
+	| { by: 'path'; file: string; format: TpFileFormat }
 
 // whether a request must have a key that it may have
 type KeyUse = 'required' | 'optional'
@@ -71,7 +72,7 @@ type KeysOf<Request> = {
 const keysBy: { [By in TpFileRequest['by']]: KeysOf<Extract<TpFileRequest, { by: By }>> } = {
 	name: { genome: 'required', dslabel: 'required', kind: 'required', name: 'required' },
 	dsPath: { genome: 'required', dslabel: 'required', file: 'required' },
-	path: { file: 'required' }
+	path: { file: 'required', format: 'required' }
 }
 
 // the keys of a request besides by
@@ -80,6 +81,10 @@ const otherKeys: readonly string[] = [...new Set(Object.values(keysBy).flatMap(k
 /** every key of a request */
 export const requestKeys: readonly string[] = ['by', ...otherKeys]
 
+// the formats that a request by path alone may state
+const formats: readonly TpFileFormat[] = ['json', 'text', 'image']
+
+// only a file with one of these extensions is sent as an image, and it is sent only as an image
 const imageExtensions = new Set(['.png', '.jpg', '.jpeg', '.gif', '.svg'])
 
 // the media type of an image, from the format that its content has
@@ -116,7 +121,8 @@ export function validTpFileRequest(input: any): TpFileRequest {
 		case 'dsPath':
 			return { by, genome: input.genome, dslabel: input.dslabel, file: input.file }
 		case 'path':
-			return { by, file: input.file }
+			if (!formats.includes(input.format)) throw `format must be one of ${formats.join(', ')}`
+			return { by, file: input.file, format: input.format }
 	}
 }
 
@@ -131,7 +137,7 @@ export function validTpFileRequest(input: any): TpFileRequest {
  Throws a TpFileFailure for a dataset that is not loaded, or a name that is not one entry.
 */
 export function resolveTpFileRequest(q: TpFileRequest, genomes: any): ResolvedTpFile {
-	if (q.by == 'path') return { by: q.by, file: q.file }
+	if (q.by == 'path') return { by: q.by, file: q.file, format: q.format }
 	const dataset = getDataset(genomes, q.genome, q.dslabel)
 	if (!dataset) throw notAvailable()
 	if (q.by == 'dsPath') return { by: q.by, file: q.file, dataset }
@@ -143,7 +149,7 @@ export function resolveTpFileRequest(q: TpFileRequest, genomes: any): ResolvedTp
 	}
 	// no entry, or two entries with the same name and different files
 	if (files.size != 1) throw notAvailable()
-	return { by: q.by, file: [...files][0], dataset, kind: q.kind }
+	return { by: q.by, file: [...files][0], dataset, kind: q.kind, name: q.name }
 }
 
 /**
@@ -159,10 +165,11 @@ export function resolveTpFileRequest(q: TpFileRequest, genomes: any): ResolvedTp
     - a request with a dataset: the dataset must declare the path for this route; by name, as the kind of
       the request
     - a request without a dataset, for a path that no dataset declares: the file is sent without a login,
-      unless it is in a data folder of a dataset that is not loaded, see unloadedDatasets.ts
-    - a request without a dataset, for a path in a session folder of a dataset: the file is read, and the
-      dataset that the session names is taken as the dataset of the request, which must declare the path
-      as a session folder like any other dataset of a request
+      unless it is in a data folder of a dataset that is not loaded, see unloadedDatasets.ts. It is sent as
+      the format of the request, see formatOfRequest()
+    - a request without a dataset, for a path in a session folder of a dataset, with the format json: the
+      file is read, and the dataset that the session names is taken as the dataset of the request, which
+      must declare the path as a session folder like any other dataset of a request
     - a request without a dataset for any other path that a dataset declares is not answered
     A path that the dataset of the request sends only with its login, and that another dataset declares
     without such a login, or the reverse, is not sent. A path that both send without a login is not sent for
@@ -197,9 +204,11 @@ export async function checkTpFileRequest(
 		if (!declaring.length) {
 			// a dataset that is not loaded declares nothing: its data folders are not sent from
 			if (getUnloadedDatasetOfPath(file, serverconfig, genomes)) throw notAvailable()
-			kind = kindByExtension(file)
+			kind = formatOfRequest(resolved)
 		} else {
 			if (!declaring.some(d => isSessionFile(getDsDeclaration(d.ds, file)))) throw notAvailable()
+			// a session is JSON
+			if (resolved.by == 'path' && resolved.format != 'json') throw notAvailable()
 			session = await readSession(file, genomes)
 			dataset = session.dataset
 		}
@@ -239,7 +248,8 @@ export async function checkTpFileRequest(
 
 	if (session) return { kind: 'massSession', json: session.json }
 	const data = await read(file, encodings[kind])
-	return toContent(kind, data)
+	const content = toContent(kind, data)
+	return resolved.by == 'name' ? withPlotConfig(content, resolved.dataset, resolved.name) : content
 }
 
 /** Returns what was thrown as a TpFileFailure with only its own keys, when it is one; otherwise the failure
@@ -275,10 +285,13 @@ function getDataset(genomes: any, genome: unknown, dslabel: unknown): TpFileData
 	return { genome, dslabel, ds }
 }
 
-// the kind of a file that no dataset declares, from the extension of its name
-function kindByExtension(file: string): TpFileKind {
-	const ext = path.posix.extname(file).toLowerCase()
-	return ext == '.json' ? 'json' : imageExtensions.has(ext) ? 'image' : 'text'
+// the kind of a file that no dataset declares: the format that the request states. A file with the
+// extension of an image is sent only as an image, and no other file is.
+function formatOfRequest(resolved: ResolvedTpFile): TpFileFormat {
+	if (resolved.by != 'path') throw notAvailable()
+	const isImageName = imageExtensions.has(path.posix.extname(resolved.file).toLowerCase())
+	if (isImageName != (resolved.format == 'image')) throw notAvailable()
+	return resolved.format
 }
 
 // true when the dataset has a login and does not declare the file as sent without it; the login is then
@@ -351,6 +364,21 @@ async function readSession(file: string, genomes: any): Promise<{ json: any; dat
 	const dataset = vocab && typeof vocab == 'object' ? getDataset(genomes, vocab.genome, vocab.dslabel) : undefined
 	if (!dataset) throw notAvailable()
 	return { json, dataset }
+}
+
+/*
+	A premade plot that is requested by its name: when the entry of the plot in the dataset has getConfig(),
+	the content is what that function returns for the JSON of the file, as when the dataset is loaded, see
+	mayInitiateMatrixplots() in termdb.matrix.ts. A file that is requested by its path is sent as it is.
+*/
+function withPlotConfig(content: TpFileContent, dataset: TpFileDataset, name: string): TpFileContent {
+	if (content.kind != 'matrixPlot' && content.kind != 'numericDictTermClusterPlot') return content
+	const cohort = (dataset.ds as any).cohort
+	const plots =
+		content.kind == 'matrixPlot' ? cohort?.matrixplots?.plots : cohort?.termdb?.numericDictTermCluster?.plots
+	const plot = Array.isArray(plots) ? plots.find(p => p?.name === name) : undefined
+	if (typeof plot?.getConfig != 'function') return content
+	return { kind: content.kind, json: plot.getConfig(content.json) || content.json }
 }
 
 // reads through readTpFile(), with all of its checks

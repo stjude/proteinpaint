@@ -1508,6 +1508,10 @@ export function mayAddMatrixMenuItems(div, text, tip, samplelstTW, id, parent, s
 						.text('Divide ' + plot.name)
 						.on('click', async () => {
 							const config = await parent.app.vocabApi.getMatrixByName(plot.name)
+							if (!config || config.error) {
+								parent.app.printError(config?.error || 'cannot load the plot')
+								return
+							}
 							config.divideBy = samplelstTW
 							config.insertBefore = id
 							config.settings.matrix.colw = 0

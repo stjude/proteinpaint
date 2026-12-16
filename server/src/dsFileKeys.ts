@@ -146,7 +146,8 @@ export const dsFileKeys: { [keyPath: string]: DsFileKey } = {
 	/*** cohort ***/
 	// sqlite db, connected to at init: termdb.server.init.ts
 	'cohort.db.file': { access: 'init' },
-	// json read at init, and sent by plot name: termdb.matrix.ts mayInitiateMatrixplots(), mayInitiateNumericDictTermplots()
+	// json checked at init: termdb.matrix.ts mayInitiateMatrixplots(), mayInitiateNumericDictionaryTermplots();
+	// and sent by plot name: routes/termdb.file.ts
 	'cohort.matrixplots.plots[].file': { access: 'download', kind: 'matrixPlot', nameKey: 'name' },
 	'cohort.termdb.numericDictTermCluster.plots[].file': {
 		access: 'download',
@@ -220,8 +221,7 @@ export const dsFileKeys: { [keyPath: string]: DsFileKey } = {
 	'queries.proteome.dbfile': { access: 'init' },
 	// read and filtered per request: routes/termdb.proteome.ts, termdb.bubbleHeatmap.ts and others
 	'queries.proteome.organisms.*.assays.*.cohorts.*.DAPfile': { access: 'route', pathCheck: 'none' },
-	// the path is in the termdb config of the client, which requests the image by its path: routes/img.ts,
-	// routes/termdb.file.ts
+	// the path is in the termdb config of the client, which requests the image by its path: routes/termdb.file.ts
 	'queries.proteome.organisms.*.assays.*.cohorts.*.qcFigures[].file': { access: 'download', kind: 'image' },
 	// a tsv by ranking key: routes/termdb.geneRanking.ts
 	'queries.geneRanking.rankings.*': { access: 'route', pathCheck: 'none' },
@@ -262,7 +262,7 @@ export const dsFileKeys: { [keyPath: string]: DsFileKey } = {
 	'queries.singleCell.LR.folder': { access: 'route', pathCheck: 'none', dir: true },
 	// a matrix file by feature type: singleCell/validateLR.ts, singleCell/diffLRRoute.ts
 	'queries.singleCell.LR.matrix.*': { access: 'route', pathCheck: 'none' },
-	// the route of a sample checks that its image exists, and the client requests it by path: routes/img.ts,
+	// the route of a sample checks that its image exists, and the client requests it by path:
 	// routes/termdb.file.ts
 	'queries.singleCell.images.folder': { access: 'download', kind: 'image', dir: true },
 	'queries.singleCell.pseudobulk.*.*.folder': { access: 'route', pathCheck: 'none', dir: true },

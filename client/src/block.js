@@ -19,6 +19,7 @@ import {
 	sketchProtein2
 } from '#dom'
 import { dofetch3 } from '../common/dofetch'
+import { getTpFileImage } from '#common/tpFile'
 import * as common from '#shared/common.js'
 import { invalidcoord, string2pos } from '#shared/common.js'
 import { aa2gmcoord } from '#shared/gmcoord.js'
@@ -1001,7 +1002,7 @@ export class Block {
 		.file: tp path to an image file
 		.height: optional icon height
 		*/
-		const data = await dofetch3('img?file=' + arg.file)
+		const data = await getTpFileImage(arg.file)
 		if (data.error) {
 			div.text(data.error)
 			return

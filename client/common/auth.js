@@ -253,7 +253,7 @@ async function defaultAuthUi(dslabel, auth, opts = {}) {
 
 	return new Promise((resolve, reject) => {
 		function login() {
-			fetch('/dslogin', {
+			fetch(getLoginUrl(), {
 				method: 'POST',
 				headers: {
 					'content-type': 'application/json',
@@ -293,6 +293,15 @@ async function defaultAuthUi(dslabel, auth, opts = {}) {
 	})
 }
 
+/*
+	Returns the URL of the password login: on the server host that requests go to, see dofetch(), or on the
+	origin of the page when no host is set
+*/
+export function getLoginUrl() {
+	const host = sessionStorage.getItem('hostURL') || window.testHost || ''
+	return (host.endsWith('/') ? host.slice(0, -1) : host) + '/dslogin'
+}
+
 function decodeJwtPayload(token) {
 	// 1. Split the token into its 3 parts (header, payload, signature)
 	const base64Url = token.split('.')[1]
@@ -306,4 +315,28 @@ function decodeJwtPayload(token) {
 
 function convertAtoBresult(c) {
 	return '%' + ('00' + c.charCodeAt(0).toString(16)).slice(-2)
+}
+
+/*
+	Asks for the login of a dataset that a response named, when the request itself did not name the
+	dataset, such as for a saved session that was requested by its path.
+
+	dslabel: the dataset to log in to
+	route: the route key of the dataset credential, such as 'termdb'
+
+	Returns the saved session token of the dataset for the route, if there is one after this.
+*/
+export async function mayLoginToDataset(dslabel, route) {
+	const a = getRequiredAuth(dslabel, route)
+	// share one in-flight login across concurrent requests: one form, or one request with the embedder token
+	if (a?.type == 'basic') {
+		// setDomRefs: so that the form resolves instead of reloading the page
+		// a custom login UI may not return a promise
+		a.login ||= Promise.resolve(authUi(dslabel, a, { setDomRefs: () => {} })).finally(() => delete a.login)
+		await a.login
+	} else if (a?.type == 'jwt' && getDatasetAccessToken) {
+		a.login ||= loginWithEmbedderToken(a).finally(() => delete a.login)
+		await a.login
+	}
+	return getSavedToken(dslabel, route)
 }

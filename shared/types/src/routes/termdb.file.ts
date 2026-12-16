@@ -1,6 +1,6 @@
 /** What a file is. For a file of a dataset, as declared by the dataset key that holds its path, see
- * server/src/dsFileKeys.ts. For a file that is in no dataset, the kind is only how the file is sent, from the
- * extension of its name: 'json', 'image' or 'text'. */
+ * server/src/dsFileKeys.ts. For a file that is in no dataset, the kind is only how the file is sent, as the
+ * request states it: 'json', 'image' or 'text'. */
 export type TpFileKind = TpFileContent['kind']
 
 /** A file that a dataset declares, requested by the name of its entry in the dataset */
@@ -27,7 +27,13 @@ export type TpFileByDsPath = {
 export type TpFileByPath = {
 	by: 'path'
 	file: string
+	/** how the file is sent, which the server does not find out from the file: 'image' for a file whose name
+	 * has the extension of an image, and only for such a file; 'json' for a saved session */
+	format: TpFileFormat
 }
+
+/** How a file that is requested by its path alone is sent */
+export type TpFileFormat = Extract<TpFileKind, 'json' | 'text' | 'image'>
 
 /** A request: by says which of these objects it is */
 export type TpFileRequest = TpFileByName | TpFileByDsPath | TpFileByPath

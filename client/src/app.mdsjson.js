@@ -1,4 +1,4 @@
-import * as client from './client'
+import { getTpFileJson } from '#common/tpFile'
 
 /*
 ********************** EXPORTED
@@ -26,11 +26,11 @@ async function tklst_pipeline(json_file) {
 
 async function mdsjson_parse(json_file) {
 	if (!json_file) throw '.jsonfile missing'
-	const tmp = await client.dofetch('textfile', { file: json_file })
+	const tmp = await getTpFileJson(json_file)
 	if (tmp.error) {
 		throw tmp.error
 	}
-	return JSON.parse(tmp.text)
+	return tmp.json
 }
 
 export function validate_mdsjson(obj) {

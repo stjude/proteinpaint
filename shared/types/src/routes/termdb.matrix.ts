@@ -13,7 +13,6 @@ export type TermdbMatrixRequest = {
 	isHierCluster?: boolean
 	isSummary?: boolean
 	currentGeneNames?: string[] | null
-	getPlotDataByName?: string
 	[k: string]: any
 }
 
@@ -34,12 +33,4 @@ export type TermdbMatrixDataResponse = {
 	}
 }
 
-/** Sent as-is when req.getPlotDataByName is set: the raw matrixConfig of a premade
- * matrix plot (see MatrixPlotsEntry in dataset.ts), read from a dataset-supplied JSON
- * file and optionally transformed by that entry's getConfig(). Its keys get merged into
- * the client's matrix plot config (see matrix.config.js), so the shape is open-ended. */
-export type TermdbMatrixConfigResponse = {
-	[key: string]: any
-}
-
-export type TermdbMatrixResponse = TermdbMatrixDataResponse | TermdbMatrixConfigResponse
+export type TermdbMatrixResponse = TermdbMatrixDataResponse
