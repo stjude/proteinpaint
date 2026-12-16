@@ -40,26 +40,22 @@ title or description.
 
 ### In-file code layout
 
-A developer should easily recognize familiar patterns and follow the code execution flow.
+Follow the Stepdown Rule: place main entry points, public interfaces, and high-level orchestration
+functions at the top of the file, and private helper functions below them.
 
-Structure files in the following order:
-1. Imports (external libraries first, then local paths)
-2. Types / Interfaces (TypeScript or other typed languages only)
-3. Immediate invocation of a main function, if applicable
-4. A main function containing core execution logic. It should be named after the filename (preferred) or `main()`.
-  - This should read like a short, ordered list of high-level instructions
-  - Most of the steps should call a function that has more logic and details
-5. Helper / Utility functions
-
-For `.ts` and `.js` files:
-- Prefer ESM over commonjs, except for devops or utility scripts.
-- Prefer named functions that can be called ahead of its declaration block, allowing a main function to be declared at the beginning.
+- Order: imports, types, immediate invocation of the main function if any, main and exported functions,
+  helpers.
+- Name the main function after the file, or `main()`. It should read as a short list of high-level steps,
+  each calling a function that has the details.
+- Use named function declarations, which can be called ahead of where they are declared.
+- Prefer ESM over CommonJS, except for devops or utility scripts.
 
 ## Code architecture and patterns
 
 ### Router-first pattern (early branching)
 
-To minimize nested `if-else` conditionals and prevent downstream complexity, always use a routing layer at the earliest possible entry point.
+To minimize nested `if-else` conditionals and prevent downstream complexity, always use a routing layer at
+the earliest possible entry point.
 
 - Classify the intent or request type immediately.
 - Hand off execution to a dedicated, single-purpose function.
@@ -69,10 +65,16 @@ To minimize nested `if-else` conditionals and prevent downstream complexity, alw
 
 ### CLI code
 
-Exercise logic in-process, off disk — inject the side-effecting dependency (defaulting to the real one, so production is unchanged) instead of spawning the CLI or writing temp files:
+Exercise logic in-process, off disk: inject the side-effecting dependency (defaulting to the real one, so
+production is unchanged) instead of spawning the CLI or writing temp files.
 
-- Route commands through an injectable runner (`ctx.execSync`, default `child_process.execSync`) and file reads through injectable content (`config.instances[*].rawDirectives`, else read disk). Examples: `context.js`, `validate.config.js`, `test/rollout.inproc.js`.
-- Guard each CLI entry with `if (require.main === module)` and export its function, so tests call it in-process with the fakes.
-- Fakes match the command/input and FAIL CLOSED: an unmodeled command throws, so drift surfaces instead of passing silently.
-- Keep 1–2 real subprocess smoke tests per entry point (context creation + exit-code propagation; `test/cli.smoke.test.js`).
-- Keep injectables minimal — seam only at the boundary to proven system libraries (`fs`, `child_process`), at the highest level that still runs your own logic: enough to cover production code, not so deep the test re-verifies the stdlib or so broad it litters production with seams.
+- Route commands through an injectable runner, which defaults to the one of `child_process`, and file reads
+  through injectable content, which defaults to reading the disk.
+- Guard each CLI entry so that it runs only when its file is the one that was started, and export its
+  function, so tests call it in-process with the fakes.
+- Fakes match the command or input and fail closed: an unmodeled command throws, so drift surfaces instead
+  of passing silently.
+- Keep 1–2 real subprocess smoke tests per entry point, for the startup and for the exit code.
+- Keep injectables minimal: seam only at the boundary to proven system libraries (`fs`, `child_process`),
+  at the highest level that still runs your own logic. That is enough to cover production code, not so deep
+  that the test re-verifies the standard library, and not so broad that it litters production with seams.
