@@ -322,7 +322,8 @@ export async function mayLoginToDataset(dslabel, route) {
 	// share one in-flight login across concurrent requests: one form, or one request with the embedder token
 	if (a?.type == 'basic') {
 		// setDomRefs: so that the form resolves instead of reloading the page
-		a.login ||= authUi(dslabel, a, { setDomRefs: () => {} }).finally(() => delete a.login)
+		// a custom login UI may not return a promise
+		a.login ||= Promise.resolve(authUi(dslabel, a, { setDomRefs: () => {} })).finally(() => delete a.login)
 		await a.login
 	} else if (a?.type == 'jwt' && getDatasetAccessToken) {
 		a.login ||= loginWithEmbedderToken(a).finally(() => delete a.login)

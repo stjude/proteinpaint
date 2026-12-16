@@ -481,6 +481,10 @@ export function makeChartBtnMenu(holder, chartsInstance) {
 				.on('click', async () => {
 					chartsInstance.dom.tip.hide()
 					const config = await chartsInstance.app.vocabApi.getMatrixByName(plot.name)
+					if (!config || config.error) {
+						chartsInstance.app.printError(config?.error || 'cannot load the plot')
+						return
+					}
 					//add pre-built plot name to config to be shown in the sandbox header
 					config.preBuiltPlotTitle = plot.name
 					chartsInstance.app.dispatch({

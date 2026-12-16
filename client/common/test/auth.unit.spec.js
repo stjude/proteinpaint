@@ -208,6 +208,15 @@ tape('mayLoginToDataset() with a password login', async test => {
 	finish()
 	await again
 
+	// a custom login UI that returns no promise
+	await auth.setTokenByDsRoute(dslabel, route) // clear jwtByDsRoute[dslabel][route]
+	await auth.setDsAuthOk({ dsAuth: [{ dslabel, route, type: 'basic', insession: false }], ui: () => undefined })
+	test.equal(
+		await auth.mayLoginToDataset(dslabel, route),
+		undefined,
+		'should not throw for a login UI without a promise'
+	)
+
 	await auth.setTokenByDsRoute(dslabel, route) // clear jwtByDsRoute[dslabel][route]
 	test.end()
 })

@@ -22,6 +22,9 @@ child plot (parentId = this plot), so it lives inside the tile instead of its ow
 protein tools' plots open as new charts below, so this tool grid stays available.
 */
 
+/** the dataset of the figure files */
+type FigureDataset = { genome: string; dslabel: string }
+
 type InputTool = {
 	key: string
 	title: string
@@ -718,8 +721,6 @@ function toolGlyph(holder: any, kind: 'violin' | 'scatter' | 'cluster', hint: st
 }
 
 /** data quality face: up to QC_THUMBS figure thumbnails in a 2-column grid + the figure count */
-type FigureDataset = { genome: string; dslabel: string }
-
 function renderQcFace(holder: any, figures: DataQualityFigure[], ds: FigureDataset) {
 	const grid = holder
 		.append('div')
