@@ -528,6 +528,8 @@ export async function resolveToTwTvs(
 			twTvsObjects[key] = termWrapper
 		}
 	} else if (plotType === 'dge') {
+		type Job = { key: string; filterValues: Value[] }
+		const jobs: Job[] = []
 		for (const [key, value] of Object.entries(entity)) {
 			if (key === 'method') {
 				twTvsObjects[key] = typeof value === 'string' ? value.toLowerCase() : value
@@ -535,23 +537,34 @@ export async function resolveToTwTvs(
 			}
 			const filterValues = value as Value[] | undefined
 			if (!filterValues) throw new Error(`Invalid term entity for key ${key}`)
-			const termWrapper = await resolveToTvs(filterValues, db, llm)
+			jobs.push({ key, filterValues })
+		}
+
+		const results = await Promise.all(jobs.map(job => resolveToTvs(job.filterValues, db, llm)))
+		for (let i = 0; i < jobs.length; i++) {
+			const termWrapper = results[i]
 			if (termWrapper && 'type' in termWrapper && termWrapper.type === 'text') return termWrapper as MsgToUser
-			twTvsObjects[key] = termWrapper
+			twTvsObjects[jobs[i].key] = termWrapper
 		}
 	} else if (plotType === 'hiercluster') {
 		// Dicts → array of tws; filter → single tvslst
 		const DictValues = entity['DictPhrases'] as Value[] | undefined
 		if (!DictValues || DictValues.length === 0) throw new Error('Invalid Dict term entity for hierCluster')
+
+		const [dictResults, filterResult] = await Promise.all([
+			Promise.all(DictValues.map(gv => resolveToTw(gv, llm, genome))),
+			entity['filter'] ? resolveToTvs(entity['filter'] as Value[], db, llm) : Promise.resolve(undefined)
+		])
+
 		const DictTws: any[] = []
-		for (const gv of DictValues) {
-			const tw = await resolveToTw(gv, llm, genome)
+		for (let i = 0; i < dictResults.length; i++) {
+			const tw = dictResults[i]
 			if (isMsgToUser(tw)) return tw
-			if (!tw) throw new Error(`Failed to resolve Dict tw for phrase "${gv.phrase}"`)
+			if (!tw) throw new Error(`Failed to resolve Dict tw for phrase "${DictValues[i].phrase}"`)
 			if (tw.type != 'float' && tw.type != 'integer' && tw.type != TermTypes.SSGSEA) {
 				return {
 					type: 'text',
-					text: `Only numeric terms can be used in hierarchical clustering. Term "${gv.phrase}" is of type "${tw.type}". Please rephrase your request using only numeric terms for hierarchical clustering.`
+					text: `Only numeric terms can be used in hierarchical clustering. Term "${DictValues[i].phrase}" is of type "${tw.type}". Please rephrase your request using only numeric terms for hierarchical clustering.`
 				} as MsgToUser
 			}
 			DictTws.push(tw)
@@ -559,10 +572,8 @@ export async function resolveToTwTvs(
 		twTvsObjects['HierTerms'] = DictTws
 
 		if (entity['filter']) {
-			const filterValues = entity['filter'] as Value[]
-			const termWrapper = await resolveToTvs(filterValues, db, llm)
-			if (termWrapper && 'type' in termWrapper && termWrapper.type === 'text') return termWrapper as MsgToUser
-			twTvsObjects['filter'] = termWrapper
+			if (filterResult && 'type' in filterResult && filterResult.type === 'text') return filterResult as MsgToUser
+			twTvsObjects['filter'] = filterResult
 		}
 	} else if (plotType === 'survival') {
 		// term holds the already-resolved survival term(s) (a matched name string, or the full
@@ -611,42 +622,60 @@ export async function resolveToTwTvs(
 			twTvsObjects.filter = termWrapper
 		}
 	} else if (plotType === 'matrix') {
+		type Job =
+			| { kind: 'filter'; key: string; filterValues: Value[] }
+			| { kind: 'twLstItem'; key: string; twValue: Value }
+			| { kind: 'single'; key: string; twValue: Value }
+
+		const jobs: Job[] = []
+		let hasTwLstKey = false
 		for (const [key, value] of Object.entries(entity)) {
-			// special handling for filters
 			if (key === 'filter') {
 				const filterValues = value as Value[] | undefined
 				if (!filterValues) throw new Error(`Invalid term entity for key ${key}`)
-				const termWrapper = await resolveToTvs(filterValues, db, llm)
-				if (termWrapper && 'type' in termWrapper && termWrapper.type === 'text') return termWrapper as MsgToUser
-				twTvsObjects[key] = termWrapper
-				continue
-			}
-
-			if (key === 'twLst') {
+				jobs.push({ kind: 'filter', key, filterValues })
+			} else if (key === 'twLst') {
+				hasTwLstKey = true
 				const twValues = value as Value[] | undefined
 				if (!twValues || twValues.length === 0) throw new Error(`Invalid term entity for key ${key}`)
 				// TOOD: better to restrict the types for twLst values
-				const twLst: any[] = []
 				for (const twValue of twValues) {
 					if (!twValue) throw new Error(`Invalid term entity for key ${key}`)
-					const termWrapper = await resolveToTw(twValue, llm, genome)
-					if (isMsgToUser(termWrapper)) return termWrapper
-					if (!termWrapper) throw new Error(`Failed to resolve tw for phrase "${twValue.phrase}"`)
-					mayLog(`Resolved term for twLst item:`, JSON.stringify(termWrapper))
-					twLst.push(termWrapper)
+					jobs.push({ kind: 'twLstItem', key, twValue })
 				}
-				twTvsObjects[key] = twLst
-				continue
+			} else {
+				const twValue = value as Value | undefined
+				if (!twValue) throw new Error(`Invalid term entity for key ${key}`)
+				jobs.push({ kind: 'single', key, twValue })
 			}
-			// For divideBy keys we expect a single Term in the array
-			const twValue = value as Value | undefined
-			if (!twValue) throw new Error(`Invalid term entity for key ${key}`)
-			const termWrapper = await resolveToTw(twValue, llm, genome)
-			if (isMsgToUser(termWrapper)) return termWrapper
-			if (!termWrapper) throw new Error(`Failed to resolve tw for phrase "${twValue.phrase}"`)
-			mayLog(`Resolved term for key ${key}:`, JSON.stringify(termWrapper))
-			twTvsObjects[key] = termWrapper
 		}
+
+		const results = await Promise.all(
+			jobs.map(job =>
+				job.kind === 'filter' ? resolveToTvs(job.filterValues, db, llm) : resolveToTw(job.twValue, llm, genome)
+			)
+		)
+
+		const twLst: any[] = []
+		for (let i = 0; i < jobs.length; i++) {
+			const job = jobs[i]
+			const result = results[i]
+			if (job.kind === 'filter') {
+				if (result && 'type' in result && result.type === 'text') return result as MsgToUser
+				twTvsObjects[job.key] = result
+			} else if (job.kind === 'twLstItem') {
+				if (isMsgToUser(result)) return result
+				if (!result) throw new Error(`Failed to resolve tw for phrase "${job.twValue.phrase}"`)
+				mayLog(`Resolved term for twLst item:`, JSON.stringify(result))
+				twLst.push(result)
+			} else {
+				if (isMsgToUser(result)) return result
+				if (!result) throw new Error(`Failed to resolve tw for phrase "${job.twValue.phrase}"`)
+				mayLog(`Resolved term for key ${job.key}:`, JSON.stringify(result))
+				twTvsObjects[job.key] = result
+			}
+		}
+		if (hasTwLstKey) twTvsObjects['twLst'] = twLst
 	} else if (plotType === 'prebuiltscatter') {
 		// prebuiltScatter handling
 		if (entity['name']) {
