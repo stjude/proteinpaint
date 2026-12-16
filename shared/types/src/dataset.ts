@@ -719,6 +719,9 @@ export type GeneArgumentEntry = {
 				type: string
 				value: string[] | null
 		  }
+	/** whether the checkbox is checked when the menu opens: for type 'string', which is checked by
+	 * default, and for a 'boolean' with .options[], which is not */
+	checked?: boolean
 	options?: {
 		/** Type of dom element to render underneath the radio
 		 * 'text': creates a text area input

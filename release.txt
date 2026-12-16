@@ -1,2 +1,4 @@
 Features:
 - matrix: a dataset can offer a premade plot of the top mutated genes of the current cohort
+- gene set edit menu with tabs: the top mutated genes option uses the gene count and the other arguments that the dataset declares, and shows a checkbox for an argument such as a gene filter
+- gene set edit menu of a matrix: the top mutated genes option opens with the gene count and the gene filter of the last request for the gene group, such as that of a premade plot, instead of the default values of the dataset

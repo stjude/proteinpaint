@@ -29,8 +29,10 @@ function getVocabApi(responses: { file?: any; genes?: any } = {}) {
 			return responses.file
 		},
 		async getTopMutatedGenes(arg: any) {
-			requests.push({ method: 'getTopMutatedGenes', arg })
+			requests.push({ method: 'getTopMutatedGenes', arg: { ...arg } })
 			if (!('genes' in responses)) throw 'unexpected request of the top mutated genes'
+			// as the vocab api adds the dataset and the filters of the app to the argument
+			arg.genome = 'hg38'
 			return responses.genes
 		}
 	}
@@ -91,16 +93,25 @@ tape('getPremadeMatrixConfig(): a plot of the top mutated genes', async test => 
 					lst: [
 						{ term: { gene: 'AAA', name: 'AAA', type: 'geneVariant' } },
 						{ term: { gene: 'BBB', name: 'BBB', type: 'geneVariant' } }
-					]
+					],
+					topMutatedGenes: { maxGenes: 3, geneFilter: 'CGC' }
 				}
 			],
 			settings: { matrix: {} }
 		},
-		'should give a matrix config with one group of the genes, in the order of the response'
+		'should give a matrix config with one group of the genes, in the order of the response, that has the arguments of the request'
 	)
 
 	const noFilter = getVocabApi({ genes })
-	await getPremadeMatrixConfig({ kind: 'topMutatedGenes', name: 'top', maxGenes: 5 }, noFilter.vocabApi)
+	const noFilterConfig = await getPremadeMatrixConfig(
+		{ kind: 'topMutatedGenes', name: 'top', maxGenes: 5 },
+		noFilter.vocabApi
+	)
+	test.deepEqual(
+		noFilterConfig.termgroups[0].topMutatedGenes,
+		{ maxGenes: 5 },
+		'should give the group the arguments of a request without a geneFilter'
+	)
 	test.deepEqual(
 		noFilter.requests,
 		[{ method: 'getTopMutatedGenes', arg: { maxGenes: 5 } }],

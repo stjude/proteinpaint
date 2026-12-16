@@ -7,6 +7,7 @@ import type { ClientGenome } from '../../types/clientGenome'
 import { type GeneArgumentEntry, TermTypes } from '#types'
 import { GenesMenu } from './GenesMenu'
 import { addButton } from './addButton.ts'
+import { getTopMutatedGenesParams, type TopMutatedGenesArgs } from './topMutatedGenesArgs.ts'
 
 export type API = {
 	dom: {
@@ -57,6 +58,9 @@ export type CallbackArg = {
 	geneList: Gene[]
 	/** optional, gene set name */
 	name?: string
+	/** the arguments of the request of the top mutated genes that was made in this menu, if one was made: a caller
+	 * can keep them, to give them as GeneSetEditArg.topMutatedGenesArgs when it opens the menu for this gene list again */
+	topMutatedGenesArgs?: TopMutatedGenesArgs
 }
 
 /** optional instruction to add new button(s) and pull in gene sets by custom-designed means.
@@ -103,6 +107,10 @@ export type GeneSetEditArg = {
 		callback: () => void
 	}
 	hideDefaultMenu?: boolean
+	/** the arguments of a request of the top mutated genes that was already made for the gene list, such as that of a
+	 * premade plot. The menu of the top mutated genes opens with these values, instead of the default values that the
+	 * dataset declares in queries.topMutatedGenes.arguments */
+	topMutatedGenesArgs?: TopMutatedGenesArgs
 }
 
 export type MenuListEntry = {
@@ -141,6 +149,8 @@ export class GeneSetEditUI {
 	limitedGenesList?: string[]
 	termsAsListed?: boolean
 	msigClickTerm?: (term: any) => void
+	/** the arguments of the request of the top mutated genes that was made in this menu, if one was made */
+	topMutatedGenesRequest?: TopMutatedGenesArgs
 
 	constructor(opts: GeneSetEditArg) {
 		this.holder = opts.holder
@@ -176,7 +186,7 @@ export class GeneSetEditUI {
 				opts.holder.remove()
 			}
 		}
-		this.getParams()
+		this.getParams(opts.topMutatedGenesArgs)
 		this.createMenuList()
 		this.renderTextControls(this.api.dom.textControlDiv)
 		this.renderGenes()
@@ -279,16 +289,18 @@ export class GeneSetEditUI {
 					this.api.dom.submitBtn.property('disabled', true).text('Loading...') // to prevent repeated clicking and triggering callback. when this ui is used in geneVariant tw edit, it can keep showing a while after user clicks btn thus this fix is needed
 					const result: CallbackArg = { geneList: this.geneList }
 					if (this.nameInput) result.name = this.nameInput.property('value')
+					if (this.topMutatedGenesRequest) result.topMutatedGenesArgs = this.topMutatedGenesRequest
 					this.callback(result)
 				}
 			})
 		}
 	}
 
-	getParams() {
+	getParams(topMutatedGenesArgs?: TopMutatedGenesArgs) {
 		if (this.mode == TermTypes.GENE_VARIANT && this.vocabApi.termdbConfig?.queries?.topMutatedGenes) {
 			if (this.vocabApi.termdbConfig.queries.topMutatedGenes.arguments) {
-				for (const param of this.vocabApi.termdbConfig.queries.topMutatedGenes.arguments)
+				const params = this.vocabApi.termdbConfig.queries.topMutatedGenes.arguments
+				for (const param of getTopMutatedGenesParams(params, topMutatedGenesArgs))
 					this.api.topMutatedGenesParams.push({ param })
 			}
 		}
@@ -337,6 +349,8 @@ export class GeneSetEditUI {
 					const callback = async () => {
 						const args = {}
 						this.getInputs(this.api.topMutatedGenesParams, args)
+						// a copy for the caller, as the vocab api adds the dataset and the filters of the app to the args
+						this.topMutatedGenesRequest = { ...args }
 						const result = await this.vocabApi.getTopMutatedGenes(args)
 						this.geneList = []
 						this.geneList.push(...result.genes)

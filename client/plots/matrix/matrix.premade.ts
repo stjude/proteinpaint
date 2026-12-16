@@ -31,14 +31,16 @@ async function getFileConfig(plot: Extract<PremadeMatrixPlot, { kind: 'file' }>,
 	return config
 }
 
-// one group of the top mutated genes of the current cohort: the vocab api adds the filters of the app to the request
+// one group of the top mutated genes of the current cohort: the vocab api adds the filters of the app to the request.
+// the group keeps the arguments of the request, for the gene set menu of the group to open with them
 async function getTopMutatedGenesConfig(
 	plot: Extract<PremadeMatrixPlot, { kind: 'topMutatedGenes' }>,
 	vocabApi: VocabApi
 ) {
 	const arg: Parameters<VocabApi['getTopMutatedGenes']>[0] = { maxGenes: plot.maxGenes }
 	if (plot.geneFilter) arg.geneFilter = plot.geneFilter
-	const data = await vocabApi.getTopMutatedGenes(arg)
+	// a copy, as the vocab api adds the dataset and the filters of the app to the argument
+	const data = await vocabApi.getTopMutatedGenes({ ...arg })
 	if (!data) throw 'no response to the request of the top mutated genes'
 	if (data.error) throw data.error
 	if (!Array.isArray(data.genes)) throw 'genes[] missing from the response of the top mutated genes'
@@ -48,7 +50,8 @@ async function getTopMutatedGenesConfig(
 		termgroups: [
 			{
 				name: '',
-				lst: data.genes.map(g => ({ term: { gene: g.gene, name: g.gene, type: TermTypes.GENE_VARIANT } }))
+				lst: data.genes.map(g => ({ term: { gene: g.gene, name: g.gene, type: TermTypes.GENE_VARIANT } })),
+				topMutatedGenes: arg
 			}
 		],
 		settings: { matrix: {} }

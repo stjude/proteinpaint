@@ -1,5 +1,13 @@
-import type { Div, Button } from '../../types/d3'
+import type { Div, Button, Input } from '../../types/d3'
+import type { GeneArgumentEntry } from '#types'
 import { GeneSetEditUI, type GeneSetEditArg, type CallbackArg } from './GeneSetEditUI.ts'
+import {
+	getDefaultTopMutatedGenesArgs,
+	getCheckboxArgValue,
+	isCheckboxArg,
+	isCheckedByDefault,
+	type TopMutatedGenesArgs
+} from './topMutatedGenesArgs.ts'
 
 const tabRadioSuffix = Math.random().toString().slice(-5)
 let tabRadioIndex = 0
@@ -12,12 +20,20 @@ export class GeneSetEditUIwithTabs extends GeneSetEditUI {
 	presetMenu!: Div
 	/** this corresponds to GeneSetEditUI.api.dom.defaultMenu */
 	customMenu!: Div
+	/** the arguments of the request of the top mutated genes when the menu opens: those of the request that was
+	already made for the gene list, if the caller gave one, and otherwise the default values of the dataset */
+	topMutatedGenesArgs: TopMutatedGenesArgs
+	/** the checkboxes of the quick menu, one per argument of the top mutated genes that is a checkbox */
+	topMutatedGenesCheckboxes: { param: GeneArgumentEntry; input: Input }[] = []
+	/** holds the checkboxes, shown under the quick menu while it is selected */
+	quickArgsDiv!: Div
 
 	msigClickTerm?: (term: any) => void
 
 	constructor(opts: GeneSetEditArg) {
 		super({ ...opts, hideDefaultMenu: true })
 		this.opts = opts
+		this.topMutatedGenesArgs = getDefaultTopMutatedGenesArgs(this.api.topMutatedGenesParams.map(p => p.param))
 		this.api.dom.defaultMenu.style('display', 'none')
 		this.tabRadioName = `sjpp-geneset-tab-radio-${tabRadioIndex++}-${tabRadioSuffix}`
 		const tabsDiv = this.api.dom.holder.insert('div', '.sja_genesetinput')
@@ -41,14 +57,14 @@ export class GeneSetEditUIwithTabs extends GeneSetEditUI {
 				this.api.dom.geneHoldingDiv.style('display', 'none')
 				this.presetMenu.style('display', 'none')
 				delete this.msigClickTerm
-				this.quickApplyBtn.style('display', '')
+				this.setQuickControlsDisplay('')
 			})
 		topGenesLabel.append('span').text(`Top `)
 		const numGenesInput = topGenesLabel
 			.append('input')
 			.attr('type', 'number')
 			.style('width', '60px')
-			.property('value', this.maxNumGenes)
+			.property('value', this.getDefaultNumGenes())
 		topGenesLabel.append('span').text(`${rankingType} genes`)
 		this.quickApplyBtn = quickDiv
 			.append('button')
@@ -65,6 +81,30 @@ export class GeneSetEditUIwithTabs extends GeneSetEditUI {
 					this.quickApplyBtn.property('disabled', false)
 				}
 			})
+		this.quickArgsDiv = quickDiv.append('div').style('padding', '2px 0px 4px 24px')
+		this.setQuickArgCheckboxes()
+	}
+
+	/** a checkbox for each argument of the top mutated genes that the dataset declares as one, such as a gene filter,
+	so that it shows what the request is limited to and can be turned off */
+	setQuickArgCheckboxes() {
+		for (const { param } of this.api.topMutatedGenesParams) {
+			if (!isCheckboxArg(param)) continue
+			const label = this.quickArgsDiv.append('label').style('display', 'block')
+			const input = label
+				.append('input')
+				.attr('type', 'checkbox')
+				.attr('data-testid', `sjpp-geneset-quick-arg-${param.id}`)
+				.property('checked', isCheckedByDefault(param))
+			label.append('span').style('padding-left', '3px').text(param.label)
+			this.topMutatedGenesCheckboxes.push({ param, input })
+		}
+	}
+
+	/** the button and the checkboxes of the quick menu are shown only while it is the selected option */
+	setQuickControlsDisplay(display: '' | 'none') {
+		this.quickApplyBtn.style('display', display)
+		this.quickArgsDiv.style('display', display)
 	}
 
 	setPresetMenu(tabsDiv: Div) {
@@ -77,7 +117,7 @@ export class GeneSetEditUIwithTabs extends GeneSetEditUI {
 			//.property('checked', true)
 			.property('value', 'presetGenes')
 			.on('change', () => {
-				this.quickApplyBtn.style('display', 'none')
+				this.setQuickControlsDisplay('none')
 				this.api.dom.geneHoldingDiv.style('display', 'none')
 				this.customMenu.style('display', 'none')
 				this.presetMenu.selectAll('*').remove()
@@ -107,7 +147,7 @@ export class GeneSetEditUIwithTabs extends GeneSetEditUI {
 			//.property('checked', true)
 			.property('value', 'customGenes')
 			.on('change', () => {
-				this.quickApplyBtn.style('display', 'none')
+				this.setQuickControlsDisplay('none')
 				this.presetMenu.style('display', 'none')
 				delete this.msigClickTerm
 				this.api.dom.geneHoldingDiv.style('display', '')
@@ -119,6 +159,28 @@ export class GeneSetEditUIwithTabs extends GeneSetEditUI {
 		//this.customMenu.append('p').text(`Search for genes, edit a computed top genes list, or edit an MSigDb gene set.`)
 	}
 
+	/** the number of genes that the quick menu offers: for the top mutated genes, the gene count of the request that
+	was already made or that the dataset declares in its arguments, if any */
+	getDefaultNumGenes(): number | undefined {
+		if (this.mode != 'geneVariant') return this.maxNumGenes
+		const maxGenes = this.topMutatedGenesArgs.maxGenes
+		return typeof maxGenes == 'number' ? maxGenes : this.maxNumGenes
+	}
+
+	/** the arguments of a request of the top mutated genes: those that the menu opened with, with the state of the
+	checkboxes of the quick menu, and the given number of genes */
+	getTopMutatedGenesArgs(numGenes = 0): TopMutatedGenesArgs {
+		const args: TopMutatedGenesArgs = { ...this.topMutatedGenesArgs }
+		for (const { param, input } of this.topMutatedGenesCheckboxes) {
+			const value = getCheckboxArgValue(param, input.property('checked'))
+			if (value === undefined) delete args[param.id]
+			else args[param.id] = value
+		}
+		const maxGenes = numGenes || this.getDefaultNumGenes()
+		if (maxGenes !== undefined) args.maxGenes = maxGenes
+		return args
+	}
+
 	async setTopGenes(numGenes = 0) {
 		// let waitDiv
 		// if (this.opts.showWaitMessage) {
@@ -128,10 +190,11 @@ export class GeneSetEditUIwithTabs extends GeneSetEditUI {
 
 		// genes are not predefined. query to get top genes using the current cohort
 		let data
+		const result: CallbackArg = { geneList: [] }
 		if (this.mode == 'geneVariant') {
-			const body = {
-				maxGenes: numGenes || this.maxNumGenes
-			}
+			const body = this.getTopMutatedGenesArgs(numGenes)
+			// a copy for the caller, as the vocab api adds the dataset and the filters of the app to the body
+			result.topMutatedGenesArgs = { ...body }
 			// XXX this is optional query!! if ds is missing then should show input ui instead
 			data = await this.vocabApi.getTopMutatedGenes(body)
 		} else if (this.mode == 'geneExpression') {
@@ -152,10 +215,9 @@ export class GeneSetEditUIwithTabs extends GeneSetEditUI {
 		if (!data.genes) return [] // do not throw and halt. downstream will detect no genes and handle it by showing edit ui
 		//waitDiv.remove()
 		//this.dom.loadingOverlay?.style('display', 'none')
-		this.callback({
-			geneList: data.genes.map(gene => ({
-				gene: typeof gene == 'string' ? gene : gene.gene
-			}))
-		})
+		result.geneList = data.genes.map(gene => ({
+			gene: typeof gene == 'string' ? gene : gene.gene
+		}))
+		this.callback(result)
 	}
 }

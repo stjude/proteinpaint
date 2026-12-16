@@ -107,7 +107,7 @@ export class GenesMenu {
 			input = make_one_checkbox({
 				holder: div,
 				id: param.id,
-				checked: true,
+				checked: param.checked !== false,
 				labeltext: param.label,
 				callback: event => {
 					event.stopPropagation()

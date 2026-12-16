@@ -194,8 +194,11 @@ export function addGenesetInput(self: MatrixControls, app: any, parent: any, tr:
 			mode: selectedGroup.mode,
 			minNumGenes: selectedGroup.mode == 'geneExpression' ? 3 : 1,
 			maxNumGenes: maxGenes,
+			// the arguments of the last request of the top mutated genes for this group, if any, such as that of a premade
+			// plot: the menu opens with these instead of the default values of the dataset
+			topMutatedGenesArgs: selectedGroup.status == 'new' ? undefined : tg[selectedGroup.index]?.topMutatedGenes,
 			vocabApi: self.opts.app.vocabApi,
-			callback: async ({ geneList, groupName }: any) => {
+			callback: async ({ geneList, groupName, topMutatedGenesArgs }: any) => {
 				if (!selectedGroup) throw `missing selectedGroup`
 				tip.hide()
 				const group = selectedGroup.status == 'new' ? { name: groupName, lst: [] } : tg[selectedGroup.index]
@@ -234,6 +237,8 @@ export function addGenesetInput(self: MatrixControls, app: any, parent: any, tr:
 					})
 				)
 				group.lst = [...lst, ...tws]
+				// the menu made a request of the top mutated genes: the group keeps its arguments
+				if (topMutatedGenesArgs) group.topMutatedGenes = topMutatedGenesArgs
 				if (!group.lst.length) tg.splice(selectedGroup.index, 1)
 				app.dispatch({
 					type: 'plot_edit',
