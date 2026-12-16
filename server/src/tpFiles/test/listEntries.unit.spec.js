@@ -1,7 +1,7 @@
 import tape from 'tape'
 import fs from 'fs'
 import path from 'path'
-import { checkWhiteListPaths, allPathsEntry } from '../tpFiles/listEntries.js'
+import { checkWhiteListPaths, allPathsEntry } from '../listEntries.js'
 
 /*
 Specs for the check of serverconfig.whiteListPaths[] when the server starts, see checkWhiteListPaths().
@@ -15,7 +15,7 @@ tape('serverconfig.whiteListPaths: must be an array', async test => {
 	for (const [i, whiteListPaths] of ['a/b', { a: 1 }, null, 1].entries()) {
 		process.env.PP_SERVERCONFIG_OVERRIDES = JSON.stringify({ whiteListPaths })
 		try {
-			checkWhiteListPaths((await import(`../serverconfig.js?white_list_paths=invalid-${i}`)).default)
+			checkWhiteListPaths((await import(`../../serverconfig.js?white_list_paths=invalid-${i}`)).default)
 			test.fail(`should throw for ${JSON.stringify(whiteListPaths)}`)
 		} catch (e) {
 			test.equal(
@@ -30,7 +30,7 @@ tape('serverconfig.whiteListPaths: must be an array', async test => {
 	for (const [i, whiteListPaths] of [[], ['a/b', 'c/']].entries()) {
 		process.env.PP_SERVERCONFIG_OVERRIDES = JSON.stringify({ whiteListPaths })
 		try {
-			const { default: config } = await import(`../serverconfig.js?white_list_paths=valid-${i}`)
+			const { default: config } = await import(`../../serverconfig.js?white_list_paths=valid-${i}`)
 			checkWhiteListPaths(config)
 			// in debugmode with the test genome, the folder of the test track files is added after the given entries
 			test.deepEqual(
@@ -46,7 +46,7 @@ tape('serverconfig.whiteListPaths: must be an array', async test => {
 	for (const [i, entry] of [['!a/b'], 1, null, '', {}].entries()) {
 		process.env.PP_SERVERCONFIG_OVERRIDES = JSON.stringify({ whiteListPaths: ['x', entry] })
 		try {
-			checkWhiteListPaths((await import(`../serverconfig.js?white_list_paths=not-a-string-${i}`)).default)
+			checkWhiteListPaths((await import(`../../serverconfig.js?white_list_paths=not-a-string-${i}`)).default)
 			test.fail(`should throw for the entry ${JSON.stringify(entry)}`)
 		} catch (e) {
 			test.equal(
@@ -62,7 +62,7 @@ tape('serverconfig.whiteListPaths: must be an array', async test => {
 	for (const [i, entry] of ['a/*.txt', 'a/**', 'a/?', 'a/[bc]', 'a/b]', 'a/{b,c}', 'a/b}', '*', 'a*/b'].entries()) {
 		process.env.PP_SERVERCONFIG_OVERRIDES = JSON.stringify({ whiteListPaths: ['x', entry, 'y/'] })
 		try {
-			checkWhiteListPaths((await import(`../serverconfig.js?white_list_paths=pattern-${i}`)).default)
+			checkWhiteListPaths((await import(`../../serverconfig.js?white_list_paths=pattern-${i}`)).default)
 			test.fail(`should throw for the entry ${entry}`)
 		} catch (e) {
 			test.equal(
@@ -79,7 +79,7 @@ tape('serverconfig.whiteListPaths: must be an array', async test => {
 	for (const [i, entry] of ['!*.txt', '!**/x.bam', '!./a/**', '!/a', '!', '! a/b'].entries()) {
 		process.env.PP_SERVERCONFIG_OVERRIDES = JSON.stringify({ whiteListPaths: ['x', entry] })
 		try {
-			checkWhiteListPaths((await import(`../serverconfig.js?white_list_paths=negated-invalid-${i}`)).default)
+			checkWhiteListPaths((await import(`../../serverconfig.js?white_list_paths=negated-invalid-${i}`)).default)
 			test.fail(`should throw for the negated entry ${entry}`)
 		} catch (e) {
 			test.match(
@@ -99,7 +99,7 @@ tape('serverconfig.whiteListPaths: must be an array', async test => {
 		const warned = []
 		console.warn = line => warned.push(String(line))
 		try {
-			checkWhiteListPaths((await import(`../serverconfig.js?white_list_paths=negated-reported`)).default)
+			checkWhiteListPaths((await import(`../../serverconfig.js?white_list_paths=negated-reported`)).default)
 		} finally {
 			console.warn = warn
 			delete process.env.PP_SERVERCONFIG_OVERRIDES
@@ -118,7 +118,7 @@ tape('serverconfig.whiteListPaths: must be an array', async test => {
 		const whiteListPaths = ['!a/b', '!a/b/', '!a/b/**', '!a/(b)/**', 'c/(d)/', 'e/f.txt', 'g/h+i@j', 'k']
 		process.env.PP_SERVERCONFIG_OVERRIDES = JSON.stringify({ whiteListPaths })
 		try {
-			const { default: config } = await import(`../serverconfig.js?white_list_paths=negated-valid`)
+			const { default: config } = await import(`../../serverconfig.js?white_list_paths=negated-valid`)
 			checkWhiteListPaths(config)
 			test.deepEqual(
 				config.whiteListPaths.slice(0, whiteListPaths.length),
@@ -130,7 +130,7 @@ tape('serverconfig.whiteListPaths: must be an array', async test => {
 		}
 	}
 	{
-		const { default: config } = await import(`../serverconfig.js?white_list_paths=default`)
+		const { default: config } = await import(`../../serverconfig.js?white_list_paths=default`)
 		checkWhiteListPaths(config)
 		test.true(Array.isArray(config.whiteListPaths), 'should be an array when not set by an override')
 	}
@@ -172,7 +172,7 @@ tape('serverconfig.whiteListPaths: the entry for all paths', async test => {
 	].entries()) {
 		process.env.PP_SERVERCONFIG_OVERRIDES = JSON.stringify({ whiteListPaths })
 		try {
-			checkWhiteListPaths((await import(`../serverconfig.js?white_list_paths=all-paths-invalid-${i}`)).default)
+			checkWhiteListPaths((await import(`../../serverconfig.js?white_list_paths=all-paths-invalid-${i}`)).default)
 			test.fail(`should throw for ${JSON.stringify(whiteListPaths)}`)
 		} catch (e) {
 			test.equal(String(e.message || e), message, `should throw for ${JSON.stringify(whiteListPaths)}`)
@@ -185,7 +185,7 @@ tape('serverconfig.whiteListPaths: the entry for all paths', async test => {
 	const warned = []
 	console.warn = line => warned.push(String(line))
 	try {
-		const { default: config } = await import(`../serverconfig.js?white_list_paths=all-paths`)
+		const { default: config } = await import(`../../serverconfig.js?white_list_paths=all-paths`)
 		checkWhiteListPaths(config)
 		console.warn = warn
 		// also in debugmode with the test genome, where the folder of the test track files is otherwise added
@@ -205,7 +205,7 @@ tape('serverconfig.whiteListPaths: the entry for all paths', async test => {
 })
 
 tape('the check runs when the server starts', test => {
-	const src = fs.readFileSync(path.join(import.meta.dirname, '../app.ts'), 'utf8')
+	const src = fs.readFileSync(path.join(import.meta.dirname, '../../app.ts'), 'utf8')
 	const launch = src.slice(src.indexOf('export async function launch()'))
 	const check = launch.indexOf('checkWhiteListPaths(serverconfig)')
 	test.true(check != -1, 'launch() should call checkWhiteListPaths() with serverconfig')

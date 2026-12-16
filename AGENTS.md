@@ -77,6 +77,16 @@ the earliest possible entry point.
 
 ## Tests
 
+### Location of spec files
+
+Put the spec files of the code files in a dir under its `test` dir: the spec of `dir/abc.ts` is
+`dir/test/abc.unit.spec.ts` or `dir/test/abc.integration.spec.ts`, named after the file that it tests.
+So `server/src/test` is for the specs of the files directly under `server/src`, not for the specs of
+files in its subdirs.
+
+A spec may be elsewhere when there is a reason, such as a spec that covers files of several dirs. Some
+existing specs do not follow this pattern yet.
+
 ### CLI code
 
 Exercise logic in-process, off disk: inject the side-effecting dependency (defaulting to the real one, so
