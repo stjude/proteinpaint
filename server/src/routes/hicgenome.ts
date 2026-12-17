@@ -1,3 +1,5 @@
+import { protectedRoutes } from '#src/auth/protectedRoutes.ts'
+import { checkedTrackRoute } from '#src/tpFiles/trackRoute.ts'
 import type { RoutePayload } from '#types'
 import type { HicGenomeRequest, HicGenomeResponse, XYZCoord, RouteApi } from '#types'
 import { fileurl } from '#src/utils.js'
@@ -18,13 +20,23 @@ export const payload: RoutePayload = {
 
 export const api: RouteApi = {
 	endpoint: 'hicgenome',
+	middlewares: [protectedRoutes.tpFile],
 	methods: {
 		get: payload,
 		post: payload
 	}
 }
 
-function init() {
+function init(opts) {
+	return checkedTrackRoute(opts.genomes, tpPathsOf, getHandler())
+}
+
+// the values of a request that are paths of files under tpmasterdir, see checkedTrackRoute()
+function tpPathsOf(q) {
+	return [q.file]
+}
+
+function getHandler() {
 	return async (req, res): Promise<void> => {
 		const query: HicGenomeRequest = req.query
 		const data: { items: XYZCoord[]; lead: string; follow: string }[] = []

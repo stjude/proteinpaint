@@ -1,3 +1,5 @@
+import { protectedRoutes } from '#src/auth/protectedRoutes.ts'
+import { checkedTrackRoute } from '#src/tpFiles/trackRoute.ts'
 import { fileurl, file_is_readable } from '#src/utils.js'
 import { do_hicstat } from '#src/hicstat.ts'
 import serverconfig from '#src/serverconfig.js'
@@ -14,13 +16,23 @@ const payload: RoutePayload = {
 
 export const api: RouteApi = {
 	endpoint: 'hicstat',
+	middlewares: [protectedRoutes.tpFile],
 	methods: {
 		get: payload,
 		post: payload
 	}
 }
 
-function init() {
+function init(opts) {
+	return checkedTrackRoute(opts.genomes, tpPathsOf, getHandler())
+}
+
+// the values of a request that are paths of files under tpmasterdir, see checkedTrackRoute()
+function tpPathsOf(q) {
+	return [q.file]
+}
+
+function getHandler() {
 	return async (req: { query: HicstatRequest }, res): Promise<void> => {
 		try {
 			const [e, file, isurl] = fileurl(req)

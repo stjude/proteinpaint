@@ -1,3 +1,5 @@
+import { protectedRoutes } from '#src/auth/protectedRoutes.ts'
+import { checkedTrackRoute } from '#src/tpFiles/trackRoute.ts'
 import type { RouteApi, RoutePayload } from '#types'
 import * as utils from '#src/utils.js'
 import serverconfig from '#src/serverconfig.js'
@@ -17,12 +19,22 @@ const payload: RoutePayload = {
 
 export const api: RouteApi = {
 	endpoint: 'tabixheader',
+	middlewares: [protectedRoutes.tpFile],
 	methods: {
 		get: payload
 	}
 }
 
-function init() {
+function init(opts) {
+	return checkedTrackRoute(opts.genomes, tpPathsOf, getHandler())
+}
+
+// the values of a request that are paths of files under tpmasterdir, see checkedTrackRoute()
+function tpPathsOf(q) {
+	return [q.file]
+}
+
+function getHandler() {
 	return handle_tabixheader
 }
 

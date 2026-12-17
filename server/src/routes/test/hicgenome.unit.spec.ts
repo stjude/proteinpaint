@@ -26,7 +26,7 @@ fi
 
 function getHandler() {
 	const payload: any = api.methods.get
-	return payload.init()
+	return payload.init({ genomes: {} })
 }
 
 async function request(query) {

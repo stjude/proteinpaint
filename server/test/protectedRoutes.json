@@ -1,4 +1,19 @@
 {
+	"bcfheader": [
+		"tpFile"
+	],
+	"hicdata": [
+		"tpFile"
+	],
+	"hicgenome": [
+		"tpFile"
+	],
+	"hicstat": [
+		"tpFile"
+	],
+	"tabixheader": [
+		"tpFile"
+	],
 	"termdb": [
 		"samples"
 	],
@@ -18,6 +33,9 @@
 	"termdb/getSamplesByName": [
 		"samples"
 	],
+	"termdb/junction/onesampletk": [
+		"tpFile"
+	],
 	"termdb/junctions/sampleEvents": [
 		"samples"
 	],
@@ -25,6 +43,9 @@
 		"termdb",
 		"samples",
 		"minSampleSize"
+	],
+	"termdb/mds3": [
+		"tpFile"
 	],
 	"termdb/methylationLocus": [
 		"termdb",
@@ -56,5 +77,26 @@
 	],
 	"termdb/survival": [
 		"minSampleSize"
+	],
+	"tkaicheck": [
+		"tpFile"
+	],
+	"tkbam": [
+		"tpFile"
+	],
+	"tkbampile": [
+		"tpFile"
+	],
+	"tkbedj": [
+		"tpFile"
+	],
+	"tkbigwig": [
+		"tpFile"
+	],
+	"tkld": [
+		"tpFile"
+	],
+	"vcfheader": [
+		"tpFile"
 	]
 }
