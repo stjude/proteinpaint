@@ -125,8 +125,8 @@ tape('fetchTrackFile(): the session of the dataset', async test => {
 	)
 	test.deepEqual(
 		await send({ headers: { Authorization: 'Bearer own' } }),
-		{ Authorization: 'Bearer own' },
-		'should keep an authorization header of the request'
+		{ authorization: 'Bearer own' },
+		'should keep an authorization header of the request, under its name in lower case'
 	)
 	setTokenByDsRoute(dslabel, 'termdb')
 	setTokenByDsRoute('OtherDsFileSpec', 'termdb')
@@ -182,9 +182,24 @@ tape('fetchTrackFile(): the login headers of a dataset that requires a login', a
 		setSessionIdByDsRoute(dslabel, 'termdb', undefined)
 		test.notOk('x-sjppds-sessionid' in (await send(tk)), 'should send no session id after it is removed')
 		test.deepEqual(asked, [], 'should not ask the embedder for its token with a saved session either')
+
+		setTokenByDsRoute(dslabel, 'termdb')
+		setSessionIdByDsRoute(dslabel, '/**', 'all-routes-session-id')
+		test.deepEqual(
+			await send(tk),
+			{ 'x-sjppds-sessionid': 'all-routes-session-id' },
+			'should send the session id of a login for all routes of the dataset'
+		)
+		setSessionIdByDsRoute(dslabel, 'termdb', 'session-id')
+		test.deepEqual(
+			await send(tk),
+			{ 'x-sjppds-sessionid': 'session-id' },
+			'should send the session id of the termdb login over the one for all routes'
+		)
 	} finally {
 		setTokenByDsRoute(dslabel, 'termdb')
 		setSessionIdByDsRoute(dslabel, 'termdb', undefined)
+		setSessionIdByDsRoute(dslabel, '/**', undefined)
 		setAuth({ dsAuth: [] })
 	}
 	test.end()

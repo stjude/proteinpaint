@@ -53,7 +53,12 @@ export async function fetchTrackFile(tk: any, genome: string, path: string, init
 // the init of the request, for a file of the dataset
 function toDsRequest(init: any, genome: string, dslabel: string) {
 	const body = typeof init.body == 'string' ? JSON.parse(init.body) : init.body
-	const headers = { ...init.headers }
+	// an authorization header of the request is given under the name that dofetch2() looks for, so that it
+	// adds no second one
+	const headers: Record<string, any> = {}
+	for (const [name, value] of Object.entries(init.headers || {})) {
+		headers[name.toLowerCase() == 'authorization' ? 'authorization' : name] = value
+	}
 	// header names are case-insensitive
 	const names = new Set(Object.keys(headers).map(name => name.toLowerCase()))
 	for (const [name, value] of Object.entries(getDsLoginHeaders(dslabel, loginRoute))) {

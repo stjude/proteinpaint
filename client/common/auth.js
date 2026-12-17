@@ -79,7 +79,8 @@ export function getDsLoginHeaders(dslabel, route) {
 		const headerKey = getRequiredAuth(dslabel, route)?.headerKey
 		if (headerKey) headers[headerKey] = saved
 	}
-	const sessionId = sessionIdByDsRoute.get(`${dslabel} ${route}`)
+	// as for getSavedToken(): the login of a credential for all routes is kept under '/**'
+	const sessionId = sessionIdByDsRoute.get(`${dslabel} ${route}`) || sessionIdByDsRoute.get(`${dslabel} /**`)
 	if (sessionId) headers['x-sjppds-sessionid'] = sessionId
 	return headers
 }
