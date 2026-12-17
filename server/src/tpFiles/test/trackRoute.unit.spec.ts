@@ -2,6 +2,7 @@ import tape from 'tape'
 import fs from 'fs'
 import os from 'os'
 import path from 'path'
+import jsonwebtoken from 'jsonwebtoken'
 import serverconfig from '#src/serverconfig.js'
 import { trackDsFileKeys } from '#src/tpFiles/dsFileKeys.ts'
 import { startPathList, setDsListEntries } from '#src/tpFiles/initPathList.js'
@@ -9,6 +10,7 @@ import { clearGeneratedPaths } from '#src/tpFiles/pathList.ts'
 import { clearTpFileRegistry } from '#src/tpFiles/registry.ts'
 import { checkedTrackRoute } from '#src/tpFiles/trackRoute.ts'
 import { Auth } from '#src/auth/Auth.ts'
+import { jwtSignOpts } from '#src/auth/auth.jwtOptions.ts'
 import { getProtectedRouteMiddlewares } from '#src/auth/AuthMiddleWare.ts'
 import { AuthApiOpen } from '#src/auth/AuthApiOpen.ts'
 import { api as tkbigwig } from '#routes/tkbigwig.ts'
@@ -31,6 +33,7 @@ Tests:
 	a request without a dataset has only the checks of the handler
 	a request with a dataset is for a track file of that dataset
 	a request for a dataset with a credential requires a session
+	a session of a dataset is taken from the cookie or from the authorization header
 	each path of a request is checked, and a value that is not set is skipped
 	the track routes have the tpFile middleware, and answer a request with a dataset by its checks
 
@@ -92,13 +95,13 @@ function setup(creds?: any): Ctx {
 	return { genomes, auth, tpFile, done }
 }
 
-function makeReq(query: any, cookies: any = {}, routePath = '/tkbigwig') {
+function makeReq(query: any, cookies: any = {}, headers: any = {}, routePath = '/tkbigwig') {
 	return {
 		query,
 		path: routePath,
 		method: 'POST',
 		cookies,
-		headers: {},
+		headers,
 		ip,
 		get: (name: string) => (name == 'host' ? 'localhost:3000' : undefined)
 	}
@@ -122,8 +125,12 @@ function makeRes() {
 
 /** a request through the tpFile middleware and a checked handler: 'handler' when the handler of the route
  * was called, otherwise the status and the body of the response */
-async function call(ctx: Ctx, query: any, opts: { cookies?: any; tpPathsOf?: (q: any) => unknown[] } = {}) {
-	const req = makeReq(query, opts.cookies)
+async function call(
+	ctx: Ctx,
+	query: any,
+	opts: { cookies?: any; headers?: any; tpPathsOf?: (q: any) => unknown[] } = {}
+) {
+	const req = makeReq(query, opts.cookies, opts.headers)
 	const res = makeRes()
 	ctx.tpFile(req, res, () => {})
 	let called = false
@@ -132,6 +139,14 @@ async function call(ctx: Ctx, query: any, opts: { cookies?: any; tpPathsOf?: (q:
 	})
 	await handler(req, res)
 	return called ? 'handler' : `${res.statusCode} ${JSON.stringify(res.body)}`
+}
+
+/** the header of a request with a session jwt, as the login of a dataset responds with it */
+function bearer(dslabel: string, jwtSecret = secret) {
+	const iat = Math.floor(Date.now() / 1000)
+	const payload = { dslabel, iat, exp: iat + 3600, time: Date.now(), ip, route: 'termdb', email: 'user@test.tld' }
+	const jwt = jsonwebtoken.sign(payload, jwtSecret, jwtSignOpts)
+	return { authorization: `Bearer ${Buffer.from(jwt).toString('base64')}` }
 }
 
 const notAvailable = '404 {"kind":"error","error":"file is not available"}'
@@ -238,6 +253,44 @@ tape('a request for a dataset with a credential requires a session', async test 
 	test.end()
 })
 
+tape('a session of a dataset is taken from the cookie or from the authorization header', async test => {
+	const cred = { type: 'jwt', secret, headerKey: 'x-ds-access-token', cookieId: 'cookie-termdb', route: 'termdb' }
+	const ctx = setup({ B: { termdb: { '*': cred } } })
+	try {
+		const q = { genome, dslabel: 'B', file: 'b/gbtk/1.gz' }
+		const loginRequired =
+			'401 {"kind":"loginRequired","error":"unestablished or expired browser session","dslabel":"B"}'
+		test.equal(
+			await call(ctx, q, { headers: bearer('B') }),
+			'handler',
+			'should call the handler with a session jwt of the dataset in the header'
+		)
+		test.equal(
+			await call(ctx, q, { headers: bearer('B', 'another-secret') }),
+			loginRequired,
+			'should not call it with a jwt that the credential did not sign'
+		)
+		test.equal(
+			await call(ctx, q, { headers: bearer('A') }),
+			loginRequired,
+			'should not call it with a session jwt of another dataset'
+		)
+		test.equal(
+			await call(ctx, { ...q, file: 'b/m.json' }, { headers: bearer('B') }),
+			notAvailable,
+			'should not call it with the session for a file that is not a track file'
+		)
+		test.equal(
+			await call(ctx, { ...q, file: 'a/gbtk/1.gz' }, { headers: bearer('B') }),
+			notAvailable,
+			'should not call it with the session for a track file of another dataset'
+		)
+	} finally {
+		ctx.done()
+	}
+	test.end()
+})
+
 tape('each path of a request is checked, and a value that is not set is skipped', async test => {
 	const ctx = setup()
 	try {
@@ -302,7 +355,7 @@ tape('the track routes have the tpFile middleware, and answer a request with a d
 				`should have the middleware on ${api.endpoint}`
 			)
 			for (const [method, payload] of Object.entries<any>(api.methods)) {
-				const req = makeReq({ genome, dslabel: 'A', file: 'a/m.json' }, {}, `/${api.endpoint}`)
+				const req = makeReq({ genome, dslabel: 'A', file: 'a/m.json' }, {}, {}, `/${api.endpoint}`)
 				const res = makeRes()
 				ctx.tpFile(req, res, () => {})
 				await payload.init({ genomes: ctx.genomes })(req, res)
@@ -325,7 +378,7 @@ tape('the track routes have the tpFile middleware, and answer a request with a d
 				['tpFile'],
 				`should have the middleware on ${api.endpoint}`
 			)
-			const req = makeReq(query, {}, `/${api.endpoint}`)
+			const req = makeReq(query, {}, {}, `/${api.endpoint}`)
 			const res = makeRes()
 			ctx.tpFile(req, res, () => {})
 			// the handler of the route answers, in its own way, without the status of a check

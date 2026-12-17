@@ -97,8 +97,8 @@ function requireDsLogin(auth, req, dataset: TpFileDataset, checkSession): TpFile
 	try {
 		// the query of the request, with the confirmed dataset; the request is not changed
 		const query = getDsQuery(req, dataset)
-		const dsReq = Object.create(req, { query: { value: query } })
 		for (const cred of getDsCreds(auth, query, req.path)) {
+			const dsReq = Object.create(req, { query: { value: query }, path: { value: getSessionPath(cred, req.path) } })
 			let passed = false
 			let status = 0
 			let error: any
@@ -125,6 +125,18 @@ function requireDsLogin(auth, req, dataset: TpFileDataset, checkSession): TpFile
 	} catch (_) {
 		return { ok: false, status: 401, error: 'requires a login' }
 	}
+}
+
+/*
+	The path of the request for the session check of a credential. A session that a request has in its
+	authorization header is taken only when the path of the request is of the route of the credential, see
+	Auth.mayAddSessionFromJwt(). The credential of the termdb key applies to every route that has this
+	middleware, see routeKeyApplies(), also to one whose path is not under termdb, such as a track route: its
+	session is checked with the path of the termdb/file route, so that it is taken from the header or from
+	the cookie on each of these routes.
+*/
+function getSessionPath(cred, reqPath: string): string {
+	return cred.route == 'termdb' ? routePath : reqPath
 }
 
 /*
