@@ -16,9 +16,10 @@ import { rgb } from 'd3-color'
 import { termType2label } from '#shared/terms.js'
 import { uiLabel } from '#shared'
 import { TermTypes, DMR_SCAN_ELEMENT_TYPE } from '#types'
-import { dofetch3 } from '#common/dofetch'
+import { dofetch2, dofetch3 } from '#common/dofetch'
 import { getBrainImagingSampleSet } from '#plots/getBrainImagingSampleSet.ts'
 import { findVolcanoHandler } from '../plots/volcano/handlers/index.ts'
+import { getStarburstDeSettings } from '../plots/volcano/settings/defaults.ts'
 import { getDefaultLRFeatureType } from '#tw/ligandReceptor'
 import { getGEunit } from '#tw/geneExpression'
 import { renderGroupMenu } from './groupMenu.ts'
@@ -835,24 +836,46 @@ function renderCountsFileInfo(holder, preview, sampleLabel) {
 
 /* The starburst also runs a DE of the samples with methylation and expression, which has limits of its own, such as a
 lower sample limit than methylation's: the button is disabled, with the reason as its tooltip, when the server says that
-the run would fail. A failed check leaves it enabled, since the run reports its own error. */
-async function mayDisableStarburst(btn, self, groups) {
+the run would fail. A failed check leaves it enabled, since the run reports its own error. The note under it says what
+the run would compare: the samples, and the most transcripts that each panel can have. */
+async function mayDisableStarburst(btn, note, self, groups) {
 	try {
 		const { genome, dslabel } = self.app.vocabApi.vocab
 		const body = {
 			genome,
 			dslabel,
 			samplelst: { groups },
+			// as the plot sends them, so that a cached run of these groups gives its exact numbers
+			...getStarburstDeSettings(self.app.vocabApi.termdbConfig),
 			filter: self.state.termfilter?.filter,
 			filter0: self.state.termfilter?.filter0,
 			preAnalysis: true
 		}
-		const res = await dofetch3('termdb/methylationStarburst', { body })
+		// dofetch2 without serverData skips the page's response cache: a run of these groups since the last check
+		// changes the answer, from the most transcripts to the exact ones
+		const res = await dofetch2('termdb/methylationStarburst', { body })
 		const reason = res?.error || res?.alert
 		if (reason) btn.property('disabled', true).attr('title', reason)
+		if (res?.transcripts) note.text(starburstNoteText(res))
 	} catch (e) {
 		console.log(e)
 	}
+}
+
+/* What the starburst would compare: the samples with both data, and the transcripts of each panel, exact from an
+earlier run of these groups, else the most that each panel can have */
+export function starburstNoteText(res) {
+	const n = v => v.toLocaleString()
+	const t = res.transcripts
+	const samples = `The isoform starburst plot compares ${n(res.sampleSize1)} vs ${n(res.sampleSize2)} samples with both`
+	if (t.kind == 'plotted')
+		return `${samples}, on ${n(t.promoter)} transcripts by core promoter and ${n(
+			t.body
+		)} by body (from an earlier run of these groups).`
+	return (
+		`${samples}, on up to ${n(t.promoter)} transcripts by core promoter and ${n(t.body)} by body:` +
+		' those that pass the expression count filters and have 5 CpGs in the region.'
+	)
 }
 
 /** Counts and available methods for the expression pre-analysis panel used by group pickers. */
@@ -877,7 +900,7 @@ export async function getGeneExpressionPreAnalysis(app, samplelstTW, termfilter 
 	return res
 }
 
-/* Renders the group sample counts and the "Run Differential X Analysis" button, for both
+/* Renders the group sample counts and the "Differential X Analysis" button, for both
 differential gene expression and differential DNA methylation.
 
 arg.termType selects the assay; it defaults to gene expression so existing callers are
@@ -1075,7 +1098,7 @@ export function renderPreAnalysisData(arg) {
 			.style('border-radius', '20px')
 			.style('padding', '10px 15px')
 			.attr('data-testid', 'sjpp-da-run-btn')
-			.text(`Run Differential ${termType2label(termType)} Analysis`)
+			.text(`Differential ${termType2label(termType)} Analysis`)
 			.on('click', async () => {
 				const volcano = {}
 				// methylation carries no method; passing an undefined one would fail volcano settings validation
@@ -1114,13 +1137,19 @@ export function renderPreAnalysisData(arg) {
 				.style('padding', '10px 15px')
 				.style('margin-left', '10px')
 				.attr('data-testid', 'sjpp-da-starburst-btn')
-				.text('Methylation vs expression by isoform')
+				.text('Isoform Starburst Plot')
 				.on('click', () => {
 					if (tip) tip.hide()
 					if (self.tip) self.tip.hide()
 					launchPlot(self, { chartType: 'methylationStarburst', tw: samplelstTW })
 				})
-			mayDisableStarburst(starburstBtn, self, groups)
+			const starburstNote = launchDEDiv
+				.append('div')
+				.attr('data-testid', 'sjpp-da-starburst-note')
+				.style('margin-top', '6px')
+				.style('font-size', '.85em')
+				.style('opacity', 0.65)
+			mayDisableStarburst(starburstBtn, starburstNote, self, groups)
 		}
 	}
 }

@@ -104,7 +104,7 @@ export class VolcanoInteractions {
 			},
 			// the panel's name, such as Transcript body, from its aria-label
 			...starbursts.map(svg => {
-				const name = `Methylation and expression by isoform, ${svg.getAttribute('aria-label')}`
+				const name = `Isoform Starburst Plot, ${svg.getAttribute('aria-label')}`
 				return {
 					text: `Download starburst plot, ${svg.getAttribute('aria-label')}`,
 					callback: () => to_svg(svg, name, { apply_dom_styles: true })

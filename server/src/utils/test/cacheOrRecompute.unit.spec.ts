@@ -3,7 +3,7 @@ import fs from 'fs'
 import path from 'path'
 import crypto from 'crypto'
 import serverconfig from '#src/serverconfig.js'
-import { cacheFilePath, cacheOrRecompute, generateHash } from '#src/utils/cacheOrRecompute.ts'
+import { cacheFilePath, cacheOrRecompute, generateHash, readCached } from '#src/utils/cacheOrRecompute.ts'
 import { cacheRegistry } from '#src/CacheManager.ts'
 import { canonicalizeSamplelst } from '#src/utils/sampleGroups.ts'
 
@@ -15,6 +15,7 @@ generateHash is keyed, not a plain sha256 of the args
 cacheScope separates the cacheIds and cache files of identical args
 canonicalizeSamplelst sorts values by sampleId
 first call: miss → computeFresh runs; second call: hit, no recompute
+readCached: null before a compute, the cached result after, under the same key inputs
 shouldPersist false: the result is returned but not cached, so the next call recomputes
 100 concurrent same-input calls dedup to one computeFresh (conference-room property)
 corrupted JSON file is treated as a miss and recomputed
@@ -143,6 +144,28 @@ tape('first call: miss → computeFresh runs; second call: hit, no recompute', a
 	t.equal(computeCount, 1, 'computeFresh did not run on second call (hit)')
 	t.equal(r2.cacheId, r1.cacheId, 'same cacheId across calls with same args')
 
+	cleanup()
+	t.end()
+})
+
+tape('readCached: null before a compute, the cached result after, under the same key inputs', async t => {
+	ensureSubdir()
+	const tag = crypto.randomBytes(8).toString('hex')
+	const key = { computeArgument: { tag, kind: 'read-only' }, cacheSubdir: 'de' as const }
+	t.equal(await readCached(key), null, 'should be null for inputs that have not been computed')
+	await cacheOrRecompute({
+		...key,
+		computeFresh: async ({ cacheId }: { cacheId: string }) => {
+			trackCachePath(cacheId)
+			return { payload: 'fresh-result' }
+		}
+	})
+	t.deepEqual(await readCached(key), { payload: 'fresh-result' }, 'should read the result that cacheOrRecompute cached')
+	t.equal(
+		await readCached({ ...key, cacheScope: 'another-scope' }),
+		null,
+		'should be null under another cache scope, as cacheOrRecompute keys it'
+	)
 	cleanup()
 	t.end()
 })

@@ -52,3 +52,17 @@ export function validateVolcanoSettings(config: any, opts: any) {
 
 	handler.validateSettings?.(settings, opts)
 }
+
+/** The isoform DE settings of the methylation starburst, as its request names them: the isoform volcano's count filters,
+ * and the dataset's preferred method for transcripts, else the Wilcoxon test, since the methylation groups are large,
+ * where edgeR is the slower of the two (the server runs edgeR when neither group has more than 8 samples). Shared by the
+ * plot and the groups menu, whose look at the cached run needs the same settings to find it. */
+export function getStarburstDeSettings(termdbConfig: any) {
+	const de = getDefaultVolcanoSettings({}, { termType: 'isoformExpression' }) as any
+	return {
+		method: termdbConfig?.queries?.isoformExpressionCount?.defaultMethod || 'wilcoxon',
+		min_count: de.minCount,
+		min_total_count: de.minTotalCount,
+		cpm_cutoff: de.cpmCutoff
+	}
+}

@@ -1,5 +1,5 @@
 Features:
-- The DNA methylation menu of a groups variable opens the methylation and expression by isoform starburst, also when a DMR scan calls no DMR
+- The DNA methylation menu of a groups variable opens the isoform starburst plot, also when a DMR scan calls no DMR
 - Each starburst panel downloads on its own, with its own legend, and its axis titles wrap to fit long group names
 
 Fixes:

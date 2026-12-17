@@ -100,7 +100,8 @@ function helpBtnInit(opts) {
 			'boxplot',
 			'correlationVolcano',
 			'differentialAnalysis',
-			'grin2'
+			'grin2',
+			'methylationStarburst'
 		],
 		dom: {
 			btn: infoDiv

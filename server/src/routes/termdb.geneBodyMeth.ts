@@ -19,7 +19,7 @@ import {
 import { getDeCacheResult } from '#src/routes/termdb.DE.ts'
 import { median } from '#src/utils/dmrStats.ts'
 import { GENE_BODY_PAD } from '#src/utils/dmrGenes.ts'
-import { cacheOrRecompute } from '#src/utils/cacheOrRecompute.ts'
+import { cacheOrRecompute, readCached } from '#src/utils/cacheOrRecompute.ts'
 import { sampleFilterScope, resolveGroups, resolveGroupPair } from '#src/utils/sampleGroups.ts'
 import { fingerprint } from '#src/routes/termdb.dmrBatch.ts'
 import { genomes } from '#src/initGenomesDs.js'
@@ -182,6 +182,30 @@ type GeneBodyQuery = {
 }
 
 async function getCachedGeneBodies(q: GeneBodyQuery, genomes: any): Promise<Record<string, number>> {
+	const { genome, ds, chromosomes, computeArgument, cacheScope } = await geneBodyCacheKey(q, genomes)
+	const { result } = await cacheOrRecompute({
+		computeArgument,
+		cacheScope,
+		cacheSubdir: 'geneBodyMeth',
+		// the validated list, so the compute cannot see the raw one
+		computeFresh: async () => computeGeneBodyDeltas({ ...q, chromosomes }, genome, ds)
+	})
+	return result
+}
+
+/** The cached deltas of this query, or null when they have not been computed: it never computes them */
+export async function readGeneBodyDeltas(q: GeneBodyQuery, genomes: any): Promise<Record<string, number> | null> {
+	const { computeArgument, cacheScope } = await geneBodyCacheKey(q, genomes)
+	return await readCached<typeof computeArgument, Record<string, number>>({
+		computeArgument,
+		cacheScope,
+		cacheSubdir: 'geneBodyMeth'
+	})
+}
+
+/** the validated chromosomes and the cache key inputs of a query, which one computation and a look at its cache must
+ * share. Resolves q.group1 and q.group2 in place. */
+async function geneBodyCacheKey(q: GeneBodyQuery, genomes: any) {
 	const genome = genomes[q.genome]
 	if (!genome) throw new Error('unknown genome')
 	const ds = genome.datasets?.[q.dslabel]
@@ -203,7 +227,11 @@ async function getCachedGeneBodies(q: GeneBodyQuery, genomes: any): Promise<Reco
 	const matrixFiles = (chromosomes || validateChromosomes(genome, undefined, true)).map(
 		c => resolveMethylationMatrix(ds, c, q.element_type).matrixFile
 	)
-	const { result } = await cacheOrRecompute({
+	return {
+		genome,
+		ds,
+		chromosomes,
+		cacheScope: sampleFilterScope(q, ds),
 		computeArgument: {
 			v: CACHE_VERSION,
 			genome: q.genome,
@@ -217,13 +245,8 @@ async function getCachedGeneBodies(q: GeneBodyQuery, genomes: any): Promise<Reco
 			// undefined for genes; sorted, so that the same transcripts in another order share an entry
 			isoforms: q.isoforms ? [...new Set(q.isoforms)].sort() : undefined,
 			files: fingerprint([...new Set<string>(matrixFiles)].concat(genome?.genedb?.dbfile))
-		},
-		cacheScope: sampleFilterScope(q, ds),
-		cacheSubdir: 'geneBodyMeth',
-		// the validated list, so the compute cannot see the raw one
-		computeFresh: async () => computeGeneBodyDeltas({ ...q, chromosomes }, genome, ds)
-	})
-	return result
+		}
+	}
 }
 
 /** Core promoter: the default isoform's TSS from PROMOTER_UP bp upstream to PROMOTER_DOWN bp downstream. It ends

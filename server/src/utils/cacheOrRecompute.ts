@@ -126,6 +126,17 @@ export async function cacheOrRecompute<TArgs, TResult>(
 	}) as Promise<CacheOrRecomputeResult<TResult>>
 }
 
+/** The cached result of these inputs, or null when there is none: it never computes. For a look at whether a result
+ * is known already, such as for numbers shown before a run, from the same key inputs as cacheOrRecompute() takes. */
+export async function readCached<TArgs, TResult>(
+	opts: Pick<CacheOrRecomputeOpts<TArgs, TResult>, 'computeArgument' | 'cacheSubdir' | 'cacheScope'>
+): Promise<TResult | null> {
+	if (disableFileCache) return null
+	return await tryReadJson<TResult>(
+		cacheFilePath(opts.cacheSubdir, generateHash(opts.computeArgument, opts.cacheScope))
+	)
+}
+
 /** Returns null on ENOENT (cache miss) or JSON parse failure (corruption or
  * partial write). */
 async function tryReadJson<T>(filePath: string): Promise<T | null> {

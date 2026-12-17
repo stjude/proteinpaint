@@ -1,6 +1,13 @@
 import type { RoutePayload, RouteApi, MethylationStarburstRequest, MethylationStarburstResponse } from '#types'
-import { getDeCacheResult, resolveDE, resolveSampleGroups, deSampleLimitAlert } from '#src/routes/termdb.DE.ts'
-import { getGeneBodyDeltas } from '#src/routes/termdb.geneBodyMeth.ts'
+import {
+	getDeCacheResult,
+	readDeCacheResult,
+	resolveDE,
+	resolveSampleGroups,
+	deSampleLimitAlert
+} from '#src/routes/termdb.DE.ts'
+import { getGeneBodyDeltas, readGeneBodyDeltas, isoformLoci, isoformRows } from '#src/routes/termdb.geneBodyMeth.ts'
+import { getH5samples } from '#src/utils/h5samples.ts'
 import { scanChromosomes } from '#src/diffMeth/dmrScan.ts'
 import { matchedSamplelst, matchConfounders, eligibleMethylationSamples } from '#src/utils/methylationMatrix.ts'
 import { resolveGroups, samplesOfRequest } from '#src/utils/sampleGroups.ts'
@@ -88,8 +95,6 @@ async function getStarburst(q: MethylationStarburstRequest, genomes: any): Promi
 		filter0: q.filter0,
 		__protected__: q.__protected__
 	} as any
-	if (q.preAnalysis) return await preAnalysis(deReq, ds)
-
 	// major chromosomes less chrM, which has no CpG shard
 	const chromosomes = scanChromosomes({ exclude_sex_chr: q.excludeSexChr } as any, genome)
 	const groupArgs = {
@@ -100,18 +105,35 @@ async function getStarburst(q: MethylationStarburstRequest, genomes: any): Promi
 		chromosomes,
 		__protected__: q.__protected__
 	}
+	if (q.preAnalysis) return await preAnalysis(deReq, groupArgs, genomes)
+
 	const { result } = await getDeCacheResult(deReq, genomes)
 	const rows: any[] = (result as any)?.geneRows || []
-	// the methylation side is keyed by unversioned upper-case id (termdb/geneBodyMeth isoformLoci); the response keeps the
-	// DE run's own id
-	const idOf = (r: any) => stripAccessionVersion(String(r.gene_name)).toUpperCase()
 	// the transcripts the DE run tested; the gene-body cache key includes this list
 	const isoforms = rows.map(idOf)
 	const deltas = (region?: 'promoter') => getGeneBodyDeltas({ ...groupArgs, region, isoforms }, genomes)
 	// one after the other: each is a genome-wide rust run admitted against server memory
 	const body = await deltas()
 	const promoter = await deltas('promoter')
+	const out = joinRows(rows, promoter, body)
+	if (!out.genes.length) throw new Error('No transcript had both a methylation value and a fold change.')
+	mayLog(`methylationStarburst: ${out.genes.length} transcripts,`, formatElapsedTime(Date.now() - t0))
+	return {
+		...out,
+		sampleSize1: (result as any)?.sample_size1,
+		sampleSize2: (result as any)?.sample_size2,
+		deMethod: (result as any)?.method
+	}
+}
 
+/** the methylation side is keyed by unversioned upper-case id (termdb/geneBodyMeth isoformLoci); the response keeps the
+ * DE run's own id */
+function idOf(r: any) {
+	return stripAccessionVersion(String(r.gene_name)).toUpperCase()
+}
+
+/** the points of the plot: each DE row with a fold change and a Δβ in at least one region */
+function joinRows(rows: any[], promoter: Record<string, number>, body: Record<string, number>) {
 	const out = {
 		genes: [] as string[],
 		// the transcript of each point; genes[] holds its gene
@@ -134,27 +156,74 @@ async function getStarburst(q: MethylationStarburstRequest, genomes: any): Promi
 		out.promoter.push(p)
 		out.body.push(b)
 	}
-	if (!out.genes.length) throw new Error('No transcript had both a methylation value and a fold change.')
-	mayLog(`methylationStarburst: ${out.genes.length} transcripts,`, formatElapsedTime(Date.now() - t0))
-	return {
-		...out,
-		sampleSize1: (result as any)?.sample_size1,
-		sampleSize2: (result as any)?.sample_size2,
-		deMethod: (result as any)?.method
-	}
+	return out
 }
 
 /* The samples that the starburst's DE run would compare, those with methylation and expression, and the alert that
 the run would fail with, such as over the DE sample limit: for the groups menu to gray out its button. The methylation
-side needs no check here, since the groups menu has already checked a larger cohort, all samples with methylation. */
-async function preAnalysis(deReq: any, ds: any): Promise<MethylationStarburstResponse> {
+side needs no check here, since the groups menu has already checked a larger cohort, all samples with methylation.
+And how many transcripts each panel has: exact when these groups have run before, else the most it can have. */
+async function preAnalysis(deReq: any, groupArgs: any, genomes: any): Promise<MethylationStarburstResponse> {
+	const genome = genomes[deReq.genome]
+	const ds = genome.datasets[deReq.dslabel]
 	const { allSampleSet, maxSamples } = resolveDE(deReq, ds)
 	const groups = await resolveSampleGroups(deReq, allSampleSet, ds, [], [])
 	const alerts = [...groups.alerts, deSampleLimitAlert(groups, ds, maxSamples)].filter(Boolean)
+	const plotted = await plottedTranscripts(deReq, groupArgs, genomes)
+	const file = ds.queries.isoformExpressionCount.file
 	return {
 		preAnalysis: true,
 		sampleSize1: groups.group1names.length,
 		sampleSize2: groups.group2names.length,
+		transcripts: plotted
+			? { kind: 'plotted', ...plotted }
+			: { kind: 'atMost', ...(await transcriptsByRegion(file, genome, groupArgs.chromosomes)) },
 		...(alerts.length ? { alert: alerts.join(' | ') } : {})
+	}
+}
+
+/* The transcripts of each panel, from the cached results of an earlier run of these groups, the DE run and the deltas
+of both regions, or null when one of them is not cached: a look that reads files and never runs anything. */
+async function plottedTranscripts(deReq: any, groupArgs: any, genomes: any) {
+	const de = await readDeCacheResult(deReq, genomes)
+	if (!de) return null
+	const rows: any[] = (de as any).geneRows || []
+	const isoforms = rows.map(idOf)
+	const body = await readGeneBodyDeltas({ ...groupArgs, isoforms }, genomes)
+	if (!body) return null
+	const promoter = await readGeneBodyDeltas({ ...groupArgs, region: 'promoter', isoforms }, genomes)
+	if (!promoter) return null
+	const out = joinRows(rows, promoter, body)
+	const count = (values: (number | null)[]) => values.filter(v => v != null).length
+	return { promoter: count(out.promoter), body: count(out.body) }
+}
+
+/* The transcripts of the counts file that have a core promoter, and a body (longer than its trimmed ends), on the
+chromosomes: the most that each panel can plot. Fewer are plotted: the DE run drops transcripts with low counts, and a
+region needs 5 CpGs with values. Those take the run itself, while these take a second, and once per server.
+ponytail: kept until the server restarts, as the dataset's other file contents are. */
+const transcriptsCache = new Map<string, Promise<{ promoter: number; body: number }>>()
+function transcriptsByRegion(file: string, genome: any, chromosomes: string[]) {
+	const key = `${file}\t${chromosomes.join(',')}`
+	if (!transcriptsCache.has(key)) {
+		const p = countTranscripts(file, genome, chromosomes)
+		// a failed read is tried again on the next request
+		p.catch(() => transcriptsCache.delete(key))
+		transcriptsCache.set(key, p)
+	}
+	return transcriptsCache.get(key)!
+}
+
+async function countTranscripts(file: string, genome: any, chromosomes: string[]) {
+	const db = genome?.genedb?.db
+	if (!db) throw new Error('This genome has no gene models.')
+	// upper case, as the loci are keyed: the gene db matches ids case-insensitively
+	const ids = (await getH5samples(file, 'item')).map(id => stripAccessionVersion(id).toUpperCase())
+	const rows = isoformRows(db, ids)
+	const chrs = new Set(chromosomes)
+	const keep = new Set(ids)
+	return {
+		promoter: isoformLoci(rows, keep, 'promoter', chrs).size,
+		body: isoformLoci(rows, keep, undefined, chrs).size
 	}
 }
