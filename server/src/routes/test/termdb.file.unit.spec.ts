@@ -2411,11 +2411,13 @@ tape('the path on disk of a track file is checked when it differs from the reque
 			// not loaded, with the name of a folder of the loaded datasets
 			{ name: 'Sessions', jsfile: 'sessions.js' }
 		],
-		whiteListPaths: ['free/'],
+		whiteListPaths: ['free/', '!blocked'],
 		files: {
 			...trackDsFiles('a', 'A'),
 			...trackDsFiles('b', 'B'),
 			'free/t.bw': 'bigwig',
+			'blocked/t.bw': 'bigwig',
+			'blocked/s.json': '{}',
 			'skipped/t.bw': 'bigwig',
 			'skipped/s.json': '{}'
 		},
@@ -2434,7 +2436,11 @@ tape('the path on disk of a track file is checked when it differs from the reque
 			'free/toFree.bw': 't.bw',
 			'a/gbtk/same.gz': '1.gz',
 			'a/gbtk/toSent.gz': '../m.json',
-			'a/gbtk/toFree.gz': '../../free/t.bw'
+			'a/gbtk/toFree.gz': '../../free/t.bw',
+			// to a folder of a negated entry of the path list
+			'free/toBlocked.bw': '../blocked/t.bw',
+			'a/gbtk/toBlocked.gz': '../../blocked/t.bw',
+			'free/toBlocked.json': '../blocked/s.json'
 		}
 	})
 	try {
@@ -2472,6 +2478,21 @@ tape('the path on disk of a track file is checked when it differs from the reque
 			await track(ctx, 'a/gbtk/toSkipped.gz', 'A'),
 			cannotRead,
 			'should not allow a link of a dataset to a folder of a dataset that is not loaded'
+		)
+		test.equal(
+			await track(ctx, 'free/toBlocked.bw'),
+			illegal,
+			'should not allow a link to a folder of a negated entry of the path list'
+		)
+		test.equal(
+			await track(ctx, 'a/gbtk/toBlocked.gz', 'A'),
+			illegal,
+			'should not allow a link of a dataset to a folder of a negated entry of the path list'
+		)
+		test.equal(
+			await answer(ctx, byPath('free/toBlocked.json', 'json')),
+			illegal,
+			'should answer a whole file by such a link in the same way'
 		)
 		test.equal(
 			await answer(ctx, byDsPath('A', 'a/sessions/toSkipped.json')),

@@ -5,6 +5,7 @@ import serverconfig from '../serverconfig.js'
 import { readTpFile, illegalpath } from '../utils.js'
 import { imageSize, type ImageSize } from '../utils/imageSize.ts'
 import { toListEntry } from './pathList.ts'
+import { checkListEntries } from './listedPath.js'
 import { encodings, isTpFileKind } from './kinds.ts'
 import { getDsDeclaration, getDeclaringDatasets, type TpFileDataset, type DsDeclaration } from './registry.ts'
 import { getUnloadedDatasetOfPath } from './unloadedDatasets.ts'
@@ -434,6 +435,8 @@ function isSessionFile(declaration: DsDeclaration): boolean {
 	- when another dataset declares it, for a track file: it must be a track file of that dataset as well
 	A path on disk that no dataset declares is sent, unless it is outside of the data directory, or in a data
 	folder of a dataset that is not loaded. The response is the one for a file that does not exist.
+	Last, the path on disk is compared to the entries of serverconfig.whiteListPaths[], as readTpFile() does
+	for a file that it reads: a negated entry also applies to it, with the response of readTpFile().
 */
 async function checkPathOnDisk(
 	file: string,
@@ -457,6 +460,7 @@ async function checkPathOnDisk(
 		// as for the path of the request: a track file is a track file of every dataset that declares it
 		else if (declaration.as == 'track' && onDiskDeclaration.as != 'track') throw cannotRead()
 	}
+	if (checkListEntries(onDisk) === false) throw fail(400, 'illegal file path')
 }
 
 // true for a path that is a regular file, with links resolved
