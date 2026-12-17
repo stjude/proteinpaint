@@ -70,8 +70,8 @@ export function getUnloadedDatasetOfPath(file: string, serverconfig: any, genome
  - a loaded dataset whose keys were not all read, and the folders from which the route sends no file without
    a dataset
  - a dataDirs value of serverconfig that is not usable
- - a loaded dataset that declares paths and has no dataDirs[]
  - a loaded dataset that declares a path outside of its dataDirs[], which then do not name all of its data
+ - the loaded datasets that declare paths and have no dataDirs[], in one line
 
  The datasets that are not loaded are reported last, in one line that is not a warning: such a dataset was
  skipped or filtered out, which is as intended, or its file did not load, which has its own messages.
@@ -81,6 +81,7 @@ export function getUnloadedDatasetOfPath(file: string, serverconfig: any, genome
 export function reportDsDataDirs(serverconfig: any, genomes: any): string[] {
 	const messages: string[] = []
 	const notLoaded: string[] = []
+	const noDataDirs: string[] = []
 	for (const { genome, entry } of dsEntries(serverconfig)) {
 		const id = `${genome}/${entry.name}`
 		if (hasInvalidDataDirs(entry, serverconfig.tpmasterdir)) {
@@ -105,7 +106,7 @@ export function reportDsDataDirs(serverconfig: any, genomes: any): string[] {
 		const { dirs } = getDsDataDirs(ds)
 		const paths = getDsDeclaredPaths(ds)
 		if (!dirs) {
-			if (paths.length) messages.push(`${id} has no dataDirs: only the paths of its keys are known as its files`)
+			if (paths.length) noDataDirs.push(id)
 			continue
 		}
 		const lower = dirs.map(dir => dir.toLowerCase())
@@ -115,6 +116,12 @@ export function reportDsDataDirs(serverconfig: any, genomes: any): string[] {
 		if (outside.length) {
 			messages.push(`${id}: dataDirs does not have ${outside.length} of its paths, such as "${outside[0]}"`)
 		}
+	}
+	if (noDataDirs.length) {
+		messages.push(
+			`datasets without dataDirs (${noDataDirs.length}): ${noDataDirs.join(', ')}. ` +
+				`Only the paths of their keys are known as their files`
+		)
 	}
 	for (const message of messages) console.warn(`!!! ${message}`)
 	if (notLoaded.length) {

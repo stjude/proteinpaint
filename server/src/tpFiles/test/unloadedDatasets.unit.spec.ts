@@ -153,14 +153,13 @@ tape('reportDsDataDirs() reports the datasets that are not loaded, and dataDirs 
 		test.deepEqual(
 			messages,
 			[
-				'g/A has no dataDirs: only the paths of its keys are known as its files',
 				'g/O: dataDirs does not have 1 of its paths, such as "files/elsewhere/db"',
 				'g/P: dataDirs in serverconfig must be an array of folders under tpmasterdir',
-				'g/E has no dataDirs: only the paths of its keys are known as its files',
 				'g/D: dataDirs in serverconfig must be an array of folders under tpmasterdir',
+				'datasets without dataDirs (2): g/A, g/E. Only the paths of their keys are known as their files',
 				'datasets of serverconfig that are not loaded (3): g/B, g/C, g/D. The termdb/file route sends no file without a dataset from their data folders'
 			],
-			'should report them, with the datasets that are not loaded in one line, and nothing for a loaded dataset with all paths in its dataDirs, or without a path'
+			'should report them, with the datasets without dataDirs in one line and those that are not loaded in another, and nothing for a loaded dataset with all paths in its dataDirs, or without a path'
 		)
 		test.deepEqual(
 			warned,
