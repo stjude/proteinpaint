@@ -276,8 +276,9 @@ function trackDsFiles(dir: string, dslabel: string): { [file: string]: string | 
 }
 
 /** the checks of a track file, for a request with the login check of the tpFile middleware: 'ok', or the
- * status and the error of what is thrown; a required login is followed by its dataset */
-async function track(ctx: Ctx, file: string, dslabel?: string, cookies: any = {}) {
+ * status and the error of what is thrown; a required login is followed by its dataset. ds: a dataset object
+ * to give with the label, instead of the one that is loaded under it. */
+async function track(ctx: Ctx, file: string, dslabel?: string, cookies: any = {}, ds?: any) {
 	const req: any = {
 		query: {},
 		path: '/tkbigwig',
@@ -289,11 +290,11 @@ async function track(ctx: Ctx, file: string, dslabel?: string, cookies: any = {}
 	}
 	ctx.tpFile(req, makeRes(), () => {})
 	const resolved: ResolvedTrackFile = dslabel
-		? { by: 'dsPath', file, dataset: { genome, dslabel, ds: ctx.genomes[genome].datasets[dslabel] } }
+		? { by: 'dsPath', file, dataset: { genome, dslabel, ds: ds || ctx.genomes[genome].datasets[dslabel] } }
 		: { by: 'path', file }
 	try {
 		const checked = await checkTpPath({ use: 'track', resolved }, ctx.genomes, getTpFileLogin(req))
-		return checked.file == file ? 'ok' : `ok with the file ${checked.file}`
+		return checked.from == 'track' && checked.file == file ? 'ok' : `ok with ${JSON.stringify(checked)}`
 	} catch (e: any) {
 		return e?.kind == 'loginRequired' ? `${e.status} ${e.error} (${e.dslabel})` : `${e?.status} ${e?.error}`
 	}
@@ -2242,13 +2243,19 @@ tape('a track file is checked for the dataset that declares it, and is not read'
 			...trackDsFiles('b', 'B'),
 			'a/facet/t.txt': 'track',
 			'free/t.bw': 'bigwig',
+			'free/sub/t.bw': 'bigwig',
+			'a/gbtk/sub/2.gz': 'bedgraph',
+			'shared/t.gz': 'track',
 			'other/t.bw': 'bigwig',
 			'skipped/t.bw': 'bigwig'
 		}
 	})
 	try {
 		// as the init of a dataset does for the tracks of a file that it names
-		addDsTrackFiles(ctx.genomes[genome].datasets.A, [{ file: 'a/facet/t.txt' }])
+		const { A, B } = ctx.genomes[genome].datasets
+		// with a file that the other dataset declares in another way, and a file that both have as a track file
+		addDsTrackFiles(A, [{ file: 'a/facet/t.txt' }, { file: 'b/m.json' }, { file: 'shared/t.gz' }])
+		addDsTrackFiles(B, [{ file: 'shared/t.gz' }])
 		// no file is read with this limit
 		serverconfig.maxTpFileBytes = 0
 		for (const file of ['a/gbtk/1.gz', 'a/ld.gz', 'a/facet/t.txt']) {
@@ -2256,6 +2263,25 @@ tape('a track file is checked for the dataset that declares it, and is not read'
 			test.equal(await track(ctx, file), notAvailable, `should not allow ${file} without a dataset`)
 			test.equal(await track(ctx, file, 'B'), notAvailable, `should not allow ${file} for another dataset`)
 		}
+		test.equal(
+			await track(ctx, 'a/gbtk/1.gz', 'B', {}, A),
+			notAvailable,
+			'should not allow a dataset that is not the one loaded under the label of the request'
+		)
+		test.equal(
+			await track(ctx, 'b/m.json', 'A'),
+			notAvailable,
+			'should not allow a track file that another dataset declares in another way'
+		)
+		for (const dslabel of ['A', 'B']) {
+			test.equal(
+				await track(ctx, 'shared/t.gz', dslabel),
+				'ok',
+				`should allow a track file of both datasets for ${dslabel}`
+			)
+		}
+		test.equal(await track(ctx, 'a/gbtk/sub', 'A'), cannotRead, 'should not allow a folder of track files as a file')
+		test.equal(await track(ctx, 'free/sub'), cannotRead, 'should not allow a folder of no dataset as a file')
 		test.equal(await track(ctx, 'free/t.bw'), 'ok', 'should allow a listed file of no dataset without a dataset')
 		test.equal(await track(ctx, 'free/t.bw', 'A'), notAvailable, 'should not allow it for a dataset')
 		test.equal(
@@ -2377,10 +2403,29 @@ tape('a track file of a dataset with a credential requires a session', async tes
 
 tape('the path on disk of a track file is checked when it differs from the requested path', async test => {
 	const ctx = setup({
-		datasets: { A: makeTrackDs('a') },
+		datasets: { A: makeTrackDs('a'), B: makeTrackDs('b') },
+		dsEntries: [
+			{ name: 'A', jsfile: 'a.js' },
+			{ name: 'B', jsfile: 'b.js' },
+			{ name: 'Skipped', jsfile: 'skipped.js' }
+		],
 		whiteListPaths: ['free/'],
-		files: { ...trackDsFiles('a', 'A'), 'free/t.bw': 'bigwig' },
+		files: {
+			...trackDsFiles('a', 'A'),
+			...trackDsFiles('b', 'B'),
+			'free/t.bw': 'bigwig',
+			'skipped/t.bw': 'bigwig',
+			'skipped/s.json': '{}'
+		},
 		links: {
+			// out of the data directory
+			'free/out.bw': process.execPath,
+			'a/gbtk/out.gz': process.execPath,
+			'a/gbtk/toOtherTrack.gz': '../../b/gbtk/1.gz',
+			'a/gbtk/toOtherSent.gz': '../../b/m.json',
+			'a/gbtk/toSkipped.gz': '../../skipped/t.bw',
+			'a/sessions/toSkipped.json': '../../skipped/s.json',
+			'a/sessions/toTrack.json': '../gbtk/1.gz',
 			'free/toTrack.bw': '../a/gbtk/1.gz',
 			'free/toFree.bw': 't.bw',
 			'a/gbtk/same.gz': '1.gz',
@@ -2403,6 +2448,37 @@ tape('the path on disk of a track file is checked when it differs from the reque
 			'should not allow a link to a file that the dataset declares in another way'
 		)
 		test.equal(await track(ctx, 'a/gbtk/none.gz', 'A'), cannotRead, 'should not allow a file that does not exist')
+		test.equal(await track(ctx, 'free/out.bw'), cannotRead, 'should not allow a link out of the data directory')
+		test.equal(
+			await track(ctx, 'a/gbtk/out.gz', 'A'),
+			cannotRead,
+			'should not allow a link of a dataset out of the data directory'
+		)
+		test.equal(
+			await track(ctx, 'a/gbtk/toOtherTrack.gz', 'A'),
+			'ok',
+			'should allow a link to a track file of another dataset without a credential'
+		)
+		test.equal(
+			await track(ctx, 'a/gbtk/toOtherSent.gz', 'A'),
+			cannotRead,
+			'should not allow a link to a file that another dataset declares in another way'
+		)
+		test.equal(
+			await track(ctx, 'a/gbtk/toSkipped.gz', 'A'),
+			cannotRead,
+			'should not allow a link of a dataset to a folder of a dataset that is not loaded'
+		)
+		test.equal(
+			await answer(ctx, byDsPath('A', 'a/sessions/toSkipped.json')),
+			cannotRead,
+			'should not send a link of a dataset to a folder of a dataset that is not loaded'
+		)
+		test.equal(
+			await answer(ctx, byDsPath('A', 'a/sessions/toTrack.json')),
+			cannotRead,
+			'should not send a link to a track file of the same dataset as a whole file'
+		)
 	} finally {
 		ctx.done()
 	}
