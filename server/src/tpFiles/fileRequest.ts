@@ -15,8 +15,9 @@ under serverconfig.tpmasterdir.
 
 - validTpFileRequest() returns the request with only its own keys
 - resolveTpFileRequest() gives the path of the file, and the dataset of the request when it names one
-- checkTpFileRequest() is the one set of checks for every resolved request, and reads the file. No other
-  function of the route reads a file.
+- checkTpFileRequest() checks a resolved request with checkTpPath(), and reads the file. No other function
+  of the route reads a file.
+- checkTpPath() is the one set of checks for every resolved request
 
 A request is one of
 - by name { genome, dslabel, kind, name }: a file that the dataset declares in an entry with that name
@@ -59,6 +60,13 @@ export type ResolvedTpFile =
 	| { by: 'name'; file: string; dataset: TpFileDataset; kind: TpFileKind; name: string }
 	| { by: 'dsPath'; file: string; dataset: TpFileDataset }
 	| { by: 'path'; file: string; format: TpFileFormat }
+
+/** A request that passed checkTpPath(): from says which of these objects it is */
+export type CheckedTpFile =
+	/** the file, which is still to be read, and the kind as which it is sent */
+	| { from: 'file'; file: string; kind: TpFileKind }
+	/** a saved session that was read to know its dataset: its content */
+	| { from: 'session'; json: any }
 
 // whether a request must have a key that it may have
 type KeyUse = 'required' | 'optional'
@@ -153,11 +161,33 @@ export function resolveTpFileRequest(q: TpFileRequest, genomes: any): ResolvedTp
 }
 
 /**
- The checks of every request of the route, and the read of its file.
+ The checks of a request of the route, see checkTpPath(), and then the read of its file with readTpFile(),
+ which has its own checks of the path, of the path on disk and of the size.
 
  resolved: as returned by resolveTpFileRequest()
  genomes: the genomes of the server, with their datasets
  login: of this request, from the tpFile middleware; without it no file is read
+
+ Returns the content as the object of its kind. Throws a TpFileFailure.
+*/
+export async function checkTpFileRequest(
+	resolved: ResolvedTpFile,
+	genomes: any,
+	login: TpFileLogin | undefined
+): Promise<TpFileContent> {
+	const checked = await checkTpPath(resolved, genomes, login)
+	if (checked.from == 'session') return { kind: 'massSession', json: checked.json }
+	const content = toContent(checked.kind, await read(checked.file, encodings[checked.kind]))
+	return resolved.by == 'name' ? withPlotConfig(content, resolved.dataset, resolved.name) : content
+}
+
+/**
+ The checks of every request for a file. The file is not read here, except a saved session that is
+ requested by its path alone, which names its dataset in its content.
+
+ resolved: as returned by resolveTpFileRequest()
+ genomes: the genomes of the server, with their datasets
+ login: of this request, from the tpFile middleware; without it nothing is checked or read
 
  In this order:
  1. the path rules and the path list of illegalpath(), for every request, also for one by name
@@ -178,15 +208,14 @@ export function resolveTpFileRequest(q: TpFileRequest, genomes: any): ResolvedTp
  3. the login of the dataset; when the dataset declares the path as sent without it, only that the dataset
     allows the embedder of the request
  4. the path as it is on disk, see checkPathOnDisk()
- 5. the read with readTpFile(), which has its own checks of the path, of the path on disk and of the size
 
- Returns the content as the object of its kind. Throws a TpFileFailure.
+ Returns the file and its kind, or the content of the session. Throws a TpFileFailure.
 */
-export async function checkTpFileRequest(
+export async function checkTpPath(
 	resolved: ResolvedTpFile,
 	genomes: any,
 	login: TpFileLogin | undefined
-): Promise<TpFileContent> {
+): Promise<CheckedTpFile> {
 	if (!login || ['require', 'has', 'asks', 'forbids'].some(key => typeof login[key] != 'function')) {
 		throw fail(500, 'cannot read file')
 	}
@@ -246,10 +275,7 @@ export async function checkTpFileRequest(
 
 	await checkPathOnDisk(file, dataset, declaration, login, genomes)
 
-	if (session) return { kind: 'massSession', json: session.json }
-	const data = await read(file, encodings[kind])
-	const content = toContent(kind, data)
-	return resolved.by == 'name' ? withPlotConfig(content, resolved.dataset, resolved.name) : content
+	return session ? { from: 'session', json: session.json } : { from: 'file', file, kind }
 }
 
 /** Returns what was thrown as a TpFileFailure with only its own keys, when it is one; otherwise the failure
