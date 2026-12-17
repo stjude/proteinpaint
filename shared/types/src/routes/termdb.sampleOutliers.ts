@@ -20,15 +20,13 @@ export type TermdbSampleOutliersRequest = {
 	referenceFilter?: any
 	/** most rows returned in each direction (highest and lowest z-scores); default: all */
 	limit?: number
-	/** with kind 'geneExpression': names of genes to return in .queried with their rank, whether or not they are
-	among the rows of .high and .low */
-	genes?: string[]
 	/** with a reference group term, also the sample's closeness to every group of the term, see .groupFit of the
 	response */
 	groupFit?: boolean
-	/** genes, or gene sets of any collection of the file, the user selected, 3 to 500 names: their rows are in
-	.selected of the response, and with .groupFit the sample is compared with the groups by them; default for that:
-	the genes that best characterize each group, or every gene set of the collection */
+	/** genes, or gene sets of any collection of the file, the user selected, 1 to 500 names: they are in .selected
+	of the response with their rank, whether or not they are among the rows of .high and .low, and with .groupFit
+	the sample is compared with the groups by them, when at least 5 have values in every group; default for that: the
+	genes that best characterize each group, or every gene set of the collection */
 	selectedItems?: string[]
 }
 
@@ -62,17 +60,17 @@ export type SampleOutlierRow = {
 	box?: SampleOutlierBox
 }
 
-/** a gene the request asked for by name: its row, and its rank among the rows with a z-score */
-export type SampleOutlierQueriedRow = {
+/** a gene or gene set the request asked for by name: its row, and its rank among the rows with a z-score */
+export type SampleOutlierSelectedRow = {
 	/** the name as in the request */
 	query: string
-	/** the gene's row, its .name as in the data; absent for a gene that is not in the data, or that has no value in
-	the sample or the reference group */
+	/** its row, its .name as in the data; absent for one that is not in the data, or that has no value in the sample
+	or the reference group */
 	row?: SampleOutlierRow
 	/** 1 + the number of the .total rows of a higher z-score: 1 for the highest, and rows of the same z-score share
-	a rank; absent for a gene that is not ranked */
+	a rank; absent for one that is not ranked, and for a gene set of another collection than the .total rows' */
 	rank?: number
-	/** why the gene is not ranked, e.g. its value is low in the sample and the group; absent when it has a rank */
+	/** why it is not ranked, e.g. a gene's value is low in the sample and the group; absent when it has a rank */
 	unranked?: string
 }
 
@@ -134,15 +132,12 @@ type ValidResponse = {
 	low: SampleOutlierRow[]
 	/** number of rows with a z-score */
 	total: number
-	/** the genes of the request's .genes, in its order; absent without it */
-	queried?: SampleOutlierQueriedRow[]
 	/** unit of the values, e.g. FPKM */
 	unit?: string
 	/** ssGSEA: the name of the gene set collection the rows are of, e.g. 'H: hallmark gene sets' */
 	collection?: string
-	/** with request .selectedItems: the rows of those genes or gene sets, in their order, whatever their z-score or
-	value; one without a z-score is left out */
-	selected?: SampleOutlierRow[]
+	/** with request .selectedItems: those genes or gene sets, in their order */
+	selected?: SampleOutlierSelectedRow[]
 	/** with request .groupFit and a reference group term: the sample's closeness to every group of the term, or
 	why it cannot be had */
 	groupFit?: SampleGroupFit | { unavailable: string }

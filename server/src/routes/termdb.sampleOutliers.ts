@@ -22,7 +22,7 @@ import type {
 	SampleGroupFit,
 	SampleGroupFitGroup,
 	SampleOutlierBox,
-	SampleOutlierQueriedRow,
+	SampleOutlierSelectedRow,
 	SampleOutlierRow,
 	SampleOutliersKind,
 	SampleOutliersReference,
@@ -50,8 +50,8 @@ import type {
  they are kept in memory per dataset, data kind and group, so a later sample of the same group only reads its
  own column.
 
- A request may name genes (.genes) to get in .queried, each with its row and its rank among the rows with a z-score,
- for a gene that is not among the highest and lowest returned.
+ A request may name genes or gene sets the user selected (.selectedItems) to get in .selected, each with its row and
+ its rank among the rows with a z-score, or why it has none.
  With request .groupFit and a reference group term, the response also tells how close the sample is to each group
  of the term (src/utils/sampleGroupFit.ts). The marker genes are the ones that best characterize each group, by its
  shrunken centroid score over the whole cohort, the sample included, so that they and every sample's values of them
@@ -97,14 +97,14 @@ const MIN_EXPRESSION_SD = 0.25
 /** most custom groups kept per ds and kind, the least recently used dropped: unlike the configured groups,
  * users can make any number of them */
 const MAX_CUSTOM_GROUPS = 20
-/** most genes of .genes of a request */
-const MAX_QUERIED_GENES = 50
 /** defaults of SampleViewOutliers.groupFit */
 const FIT_MARKERS_PER_GROUP = 50
 const FIT_MAX_MARKERS = 300
 const FIT_NEIGHBORS = 10
-/** least and most genes or gene sets a user can select, to list and to compare the sample with the groups by */
-const FIT_MIN_ITEMS = 3
+/** least genes or gene sets to compare the sample with the groups by: over fewer, a rank correlation takes too few
+ * values to tell the groups apart */
+const FIT_MIN_ITEMS = 5
+/** most genes or gene sets a user can select */
 const FIT_MAX_ITEMS = 500
 
 export function validRequest(input): TermdbSampleOutliersRequest {
@@ -143,8 +143,8 @@ export function validRequest(input): TermdbSampleOutliersRequest {
 		if (!Array.isArray(selectedItems) || selectedItems.some(i => typeof i != 'string' || !i))
 			throw 'selectedItems must be an array of names'
 		selectedItems = [...new Set(selectedItems)]
-		if (selectedItems.length < FIT_MIN_ITEMS || selectedItems.length > FIT_MAX_ITEMS)
-			throw `selectedItems must have ${FIT_MIN_ITEMS} to ${FIT_MAX_ITEMS} names`
+		if (!selectedItems.length || selectedItems.length > FIT_MAX_ITEMS)
+			throw `selectedItems must have 1 to ${FIT_MAX_ITEMS} names`
 	}
 	return {
 		...validGenomeDs(input),
@@ -153,31 +153,10 @@ export function validRequest(input): TermdbSampleOutliersRequest {
 		reference: input.reference,
 		referenceFilter: input.reference == 'custom' ? f : undefined,
 		limit,
-		genes: validGenes(input),
 		// a GET request carries it as a string
 		groupFit: input.groupFit === true || input.groupFit === 'true' || undefined,
 		selectedItems: selectedItems ?? undefined
 	}
-}
-
-/** the gene names of a request, trimmed and without repeats; undefined without .genes */
-function validGenes(input): string[] | undefined {
-	if (input.genes == null) return
-	if (input.kind != 'geneExpression') throw 'genes requires kind=geneExpression'
-	// a GET request carries the names as a JSON string
-	let genes = input.genes
-	if (typeof genes == 'string') {
-		try {
-			genes = JSON.parse(genes)
-		} catch {
-			throw 'genes is not valid JSON'
-		}
-	}
-	if (!Array.isArray(genes) || !genes.length || genes.some(g => typeof g != 'string' || !g.trim()))
-		throw 'genes must be an array of gene names'
-	const names = [...new Set(genes.map(g => g.trim()))]
-	if (names.length > MAX_QUERIED_GENES) throw `genes must have at most ${MAX_QUERIED_GENES} names`
-	return names
 }
 
 function init({ genomes }) {
@@ -338,19 +317,19 @@ async function getSampleOutliers(q: any, ds: any, genome: any): Promise<TermdbSa
 	const [data, s, selectedData] = await Promise.all([file, stats, selectedFile])
 
 	const rows = getRows(data, s, q.kind, so, isMember)
-	// the rows of the genes or gene sets the user selected, in their order; also the genes of a low value, which
-	// are not among the ranked rows
-	const selectedNames: string[] | undefined = q.selectedItems
-	const byName =
-		selectedNames &&
-		new Map(
-			(selectedData
-				? getRows(selectedData, selectedData.group!, q.kind, so, isMember)
-				: getRows(data, s, q.kind, so, isMember, new Set(selectedNames))
-			).map(r => [r.name, r])
-		)
-	const selected = selectedNames?.map(name => byName!.get(name)).filter(r => r) as SampleOutlierRow[] | undefined
 	rows.sort((a, b) => b.z - a.z)
+	const selected =
+		q.selectedItems &&
+		getSelectedRows(
+			q.selectedItems,
+			selectedData || data,
+			selectedData ? selectedData.group! : s,
+			q.kind,
+			so,
+			isMember,
+			rows,
+			dq.unit
+		)
 	const limit = q.limit || rows.length
 	return {
 		reference: publicReference(reference),
@@ -362,7 +341,6 @@ async function getSampleOutliers(q: any, ds: any, genome: any): Promise<TermdbSa
 			.slice(0, limit),
 		total: rows.length,
 		unit: q.kind == 'geneExpression' ? dq.unit : undefined,
-		queried: q.genes ? getQueriedRows(q.genes, data, s, q.kind, so, isMember, rows, dq.unit) : undefined,
 		collection: collection && getCollectionName(collection, genome),
 		selected,
 		groupFit: await groupFit
@@ -435,19 +413,18 @@ function getCollectionName(collection: string, genome: any): string {
 
 /** each row with a z-score of the sample against its reference group, the sample left out of the group when it
  * is a member (always, for all samples and its own term value; maybe, for a custom group), and the group's box
- * when there is one. A gene of a low value is left out, unless it is one of keep */
+ * when there is one. A gene of a low value is left out */
 export function getRows(
 	data: FileData,
 	s: Stats,
 	kind: SampleOutliersKind,
 	so: any,
-	isMember: boolean,
-	keep?: Set<string>
+	isMember: boolean
 ): SampleOutlierRow[] {
 	const rows: SampleOutlierRow[] = []
 	for (const i of data.items.keys()) {
 		const { row, unranked } = getRow(i, data, s, kind, so, isMember)
-		if (row && (!unranked || keep?.has(row.name))) rows.push(row)
+		if (row && !unranked) rows.push(row)
 	}
 	return rows
 }
@@ -493,10 +470,11 @@ function getRow(
 	return { row, unranked }
 }
 
-/** the genes asked for by name, each with its row and its rank among the ranked rows; a name matches a gene of
- * the data by its exact case, else without regard to case */
-export function getQueriedRows(
-	genes: string[],
+/** the genes or gene sets the user selected, each with its row and its rank among the ranked rows; a name matches
+ * a row of the data by its exact case, else without regard to case. A gene set of another collection than the
+ * ranked rows' has its row and no rank */
+export function getSelectedRows(
+	names: string[],
 	data: FileData,
 	s: Stats,
 	kind: SampleOutliersKind,
@@ -505,7 +483,7 @@ export function getQueriedRows(
 	/** the ranked rows, as getRows() gives them */
 	ranked: SampleOutlierRow[],
 	unit?: string
-): SampleOutlierQueriedRow[] {
+): SampleOutlierSelectedRow[] {
 	const byName = new Map<string, number>()
 	const byLowerName = new Map<string, number>()
 	for (const [i, name] of data.items.entries()) {
@@ -513,11 +491,13 @@ export function getQueriedRows(
 		const lower = name.toLowerCase()
 		if (!byLowerName.has(lower)) byLowerName.set(lower, i)
 	}
-	return genes.map(query => {
+	const rankedNames = new Set(ranked.map(r => r.name))
+	return names.map(query => {
 		const i = byName.get(query) ?? byLowerName.get(query.toLowerCase())
 		if (i == undefined) return { query, unranked: 'not in the data' }
 		const { row, unranked } = getRow(i, data, s, kind, so, isMember, unit)
 		if (!row || unranked) return { query, row, unranked }
+		if (!rankedNames.has(row.name)) return { query, row }
 		return { query, row, rank: 1 + ranked.filter(r => r.z > row.z).length }
 	})
 }

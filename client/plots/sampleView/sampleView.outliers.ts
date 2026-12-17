@@ -1,7 +1,13 @@
-import type { SampleGroupFit, SampleOutlierRow, SampleOutliersKind, TermdbSampleOutliersResponse } from '#types'
+import type {
+	SampleGroupFit,
+	SampleOutlierRow,
+	SampleOutlierSelectedRow,
+	SampleOutliersKind,
+	TermdbSampleOutliersResponse
+} from '#types'
 import type { Sample, SampleTool, ToolContext } from './sampleView.tiles.ts'
 import { filterInit } from '#filter'
-import { addGeneSearchbox, axisstyle, GeneSetEditUI, Menu } from '#dom'
+import { axisstyle, GeneSetEditUI, Menu } from '#dom'
 import { ticks as linearTicks } from 'd3-array'
 import { axisBottom, axisTop } from 'd3-axis'
 import { format } from 'd3-format'
@@ -19,10 +25,7 @@ import { scaleLinear } from 'd3-scale'
  * of reference group. Each row shows the sample's value on the group's
  * box, or a bar of the z-score without a box: gene set scores all on one
  * axis, as they are in a narrow range, and genes each on its own log axis,
- * as their values range widely. The expanded gene expression tile also has
- * a search for a gene by name, to show its row and its rank among all the
- * genes, as only the highest and lowest are listed; the box of such a gene
- * has its axis of values over it.
+ * as their values range widely.
  *
  * With a reference group term chosen, the expanded tile also shows how
  * close the sample is to each group of the term (e.g. each molecular
@@ -37,15 +40,11 @@ import { scaleLinear } from 'd3-scale'
  *********************************************************************/
 
 type Outliers = Exclude<TermdbSampleOutliersResponse, { error: any }>
-/** the response of each reference group the tile was shown with, by reference id, or by 'custom:' and the filter */
+/** the response of each reference group the tile was shown with, by reference id, or by 'custom:' and the filter,
+ * and by the custom genes or gene sets when it is of them */
 type OutlierData = {
 	byReference: Map<string, Promise<Outliers>>
 	first: Outliers
-	/** the custom genes or gene sets the user selected; kept when .useSelected is turned off */
-	selectedItems?: string[]
-	/** the tile is of the custom genes or gene sets: they are listed in place of the ranked rows, and the sample is
-	compared with the groups by them */
-	useSelected?: boolean
 }
 
 /** rows per direction requested for gene expression; all gene sets of a collection are requested */
@@ -53,8 +52,6 @@ const EXPRESSION_LIMIT = 100
 /** most custom group responses kept per tile, the least recently used dropped, as on the server: unlike the
  * configured groups, users can make any number of them */
 const MAX_CUSTOM_GROUPS = 20
-/** most genes searched for that are kept, the earliest dropped; the server takes up to 50 in a request */
-const MAX_QUERIED_GENES = 20
 /** rows per direction on the face */
 const FACE_ROWS = 5
 /** groups shown as bars of their correlation with the sample, the closest first; the assigned group is added
@@ -63,9 +60,13 @@ const FIT_BARS = 10
 /** with fewer custom genes or gene sets than this, the most similar samples are not shown: over a few values many
  * samples correlate equally with the sample, and which of them are the nearest is arbitrary */
 const FIT_NEIGHBORS_MIN_ITEMS = 10
-/** least and most genes or gene sets to select for the comparison with the groups, as the route takes */
-const FIT_MIN_ITEMS = 3
-const FIT_MAX_ITEMS = 500
+/** with fewer custom genes or gene sets than this, the sample is not compared with the groups, as the route does not:
+ * over fewer, a rank correlation takes too few values to tell the groups apart */
+const FIT_MIN_ITEMS = 5
+/** in the key of a response kept, before the custom genes or gene sets it is of */
+const ITEMS_KEY = '\titems:'
+/** most custom genes or gene sets, as the route takes */
+const MAX_ITEMS = 500
 /** expanded, a row of a lower absolute z-score is not listed */
 const MIN_ABS_Z = 1
 /** expanded, the rows listed before all are asked for: of the gene sets, and of the genes each way */
@@ -101,24 +102,29 @@ export function getOutlierTool(kind: SampleOutliersKind, title: string): SampleT
 /** the filter of the custom reference group, by app: one group for both tiles and all samples, used by a tile
  * only when its "Custom group" is chosen */
 const customFilters = new WeakMap<object, any>()
-/** destroys the filter UI and the gene search of a drawing's expanded tile, with their body-mounted menus */
+/** destroys the filter UI and the menus of a drawing's expanded tile */
 const filterDestroyers = new WeakMap<object, () => void>()
-/** the genes searched for in the gene expression tile, by app, the latest first: kept for all samples, so that
- * a gene looked up in one sample is shown in the next */
-const queriedGenes = new WeakMap<object, string[]>()
-/** a reference group of a request: its id, and the filter of a custom group */
-type ReferenceChoice = { id: string; filter?: any }
+/** the custom genes or gene sets of each kind of tile, by app: kept for all samples, so that a gene looked up in one
+ * sample is shown in the next */
+type CustomItems = {
+	/** those the user selected; kept when .use is turned off */
+	items?: string[]
+	/** the tile is of the custom genes or gene sets: they are listed in place of the ranked rows, and the sample is
+	compared with the groups by them */
+	use?: boolean
+}
+const customItems = new WeakMap<object, Map<SampleOutliersKind, CustomItems>>()
 
-/** null when the sample has no data; with genes, they are in .queried of the response, the only part then used */
+/** null when the sample has no data */
 async function fetchOutliers(
 	ctx: ToolContext,
 	sample: Sample,
 	kind: SampleOutliersKind,
 	reference?: string,
 	referenceFilter?: any,
-	/** genes: those searched for; groupFit: also the similarity to the groups of the reference term; selectedItems:
-	the custom genes or gene sets */
-	opts: { genes?: string[]; groupFit?: boolean; selectedItems?: string[] } = {}
+	/** groupFit: also the similarity to the groups of the reference term; selectedItems: the custom genes or gene
+	sets */
+	opts: { groupFit?: boolean; selectedItems?: string[] } = {}
 ) {
 	const vocabApi = ctx.app.vocabApi
 	const headers = await vocabApi.mayGetAuthHeaders('termdb')
@@ -127,10 +133,7 @@ async function fetchOutliers(
 	if (referenceFilter) body.referenceFilter = referenceFilter
 	if (opts.groupFit) body.groupFit = true
 	if (opts.selectedItems) body.selectedItems = opts.selectedItems
-	if (opts.genes) {
-		body.genes = opts.genes
-		body.limit = 1
-	} else if (kind == 'geneExpression') body.limit = EXPRESSION_LIMIT
+	if (kind == 'geneExpression') body.limit = EXPRESSION_LIMIT
 	const r = await vocabApi.dofetch3('termdb/sampleOutliers', { headers, body }, vocabApi.opts.fetchOpts)
 	if (r?.status == 404) return null
 	if (r?.error) throw r.error
@@ -212,8 +215,7 @@ function renderExpanded(holder: any, data: OutlierData, sample: Sample, ctx: Too
 		.attr('data-testid', 'sjpp-sampleview-outliers-references')
 		.style('margin', '6px 0 10px')
 		.style('font-size', '.9em')
-	// genes only: every gene set of a collection is among the rows
-	const geneQuery = kind == 'geneExpression' ? renderGeneQuery(holder, sample, ctx) : undefined
+	const custom = getCustomItems(ctx.app, kind)
 	const body = holder.append('div')
 	let current = data.first.reference.id
 	// the latest show() call: an earlier one still loading does not draw
@@ -276,7 +278,7 @@ function renderExpanded(holder: any, data: OutlierData, sample: Sample, ctx: Too
 		}
 	})
 	filter.main(customFilters.get(ctx.app) || { type: 'tvslst', in: true, join: '', lst: [] })
-	// one filter UI and gene search per drawing: reopening the tile replaces those of the previous opening, and
+	// one filter UI per drawing: reopening the tile replaces those of the previous opening, and
 	// discarding the drawing (e.g. closing sample view) destroys them
 	filterDestroyers.get(data)?.()
 	// the menu to select the custom genes or gene sets
@@ -287,7 +289,6 @@ function renderExpanded(holder: any, data: OutlierData, sample: Sample, ctx: Too
 		if (destroyed) return
 		destroyed = true
 		filter.destroy()
-		geneQuery?.destroy()
 		geneSetEdit?.api.destroy()
 		tip.destroy()
 	}
@@ -297,24 +298,21 @@ function renderExpanded(holder: any, data: OutlierData, sample: Sample, ctx: Too
 	const show = async (id: string) => {
 		const call = ++shown
 		body.selectAll('*').remove()
-		// the genes searched for are shown after the rows: by then the server has kept the group's statistics, so
-		// their request does not compute them a second time
-		geneQuery?.setReference()
 		const filter = id == 'custom' ? customFilters.get(ctx.app) : undefined
 		if (id == 'custom' && !filter) {
 			body.append('div').style('color', AXIS_COLOR).text('Add a filter to define the group of samples to compare with.')
 			return
 		}
-		// a custom group is identified by its filter
-		const key = filter ? 'custom:' + JSON.stringify(filter) : id
-		const items = data.useSelected ? data.selectedItems : undefined
-		if (data.useSelected && !items) {
+		const items = custom.use ? custom.items : undefined
+		if (custom.use && !items?.length) {
 			body
 				.append('div')
 				.style('color', AXIS_COLOR)
-				.text(`Select at least ${FIT_MIN_ITEMS} ${kind == 'ssGSEA' ? 'gene sets' : 'genes'} to show.`)
+				.text(`Select the ${kind == 'ssGSEA' ? 'gene sets' : 'genes'} to show.`)
 			return
 		}
+		// a custom group is identified by its filter
+		const key = (filter ? 'custom:' + JSON.stringify(filter) : id) + getItemsKey(items)
 		const wait = body.append('div').style('color', AXIS_COLOR).text('Loading…')
 		let r: Outliers | null
 		try {
@@ -342,22 +340,20 @@ function renderExpanded(holder: any, data: OutlierData, sample: Sample, ctx: Too
 		narrower still scrolls sideways */
 		const layout = body.append('div').style('display', 'flex').style('gap', '28px').style('align-items', 'flex-start')
 		const left = layout.append('div').style('flex', '0 1 auto')
-		if (items) renderSelectedRows(left.append('div'), items, r, kind)
+		if (items) renderSelectedRows(left.append('div'), r, kind, remove)
 		else renderRows(left.append('div'), r, kind)
-		if (id != 'custom' && r.reference.id != 'all') {
+		if (id != 'custom' && r.reference.id != 'all' && (!items || items.length >= FIT_MIN_ITEMS)) {
 			const holder = layout.append('div').attr('data-testid', 'sjpp-sampleview-outliers-groupfit').style('flex', 'none')
 			showGroupFit(holder, r.reference.id, () => call == shown)
 		}
-		// not with custom genes: each has its row, and the ranked lists the rank is of are not shown
-		if (!items) geneQuery?.setReference({ id, filter })
 	}
 
 	/** requested apart from the rows, as it takes a pass over the file for all groups of the term on first use; by
 	 * the genes or gene sets the user selected, when there are some */
 	const showGroupFit = async (holder: any, termId: string, isCurrent: () => boolean) => {
 		const wait = holder.append('div').style('color', AXIS_COLOR).text('Loading the similarity to the groups…')
-		const items = data.useSelected ? data.selectedItems : undefined
-		const key = 'fit:' + termId
+		const items = custom.use ? custom.items : undefined
+		const key = 'fit:' + termId + getItemsKey(items)
 		let p = data.byReference.get(key)
 		if (!p) {
 			p = fetchOutliers(ctx, sample, kind, termId, undefined, {
@@ -377,26 +373,26 @@ function renderExpanded(holder: any, data: OutlierData, sample: Sample, ctx: Too
 		}
 	}
 
-	/** the custom genes or gene sets, or the default ones, apply to every reference group: the responses kept are of
-	 * the choice before */
 	const redraw = () => {
 		tip.hide()
-		data.byReference.clear()
 		renderPicker()
 		show(current)
 	}
 	const select = (lst: string[]) => {
-		data.selectedItems = lst
+		custom.items = lst
+		// the responses of the list before are not kept
+		for (const key of [...data.byReference.keys()]) if (key.includes(ITEMS_KEY)) data.byReference.delete(key)
 		redraw()
 	}
+	const remove = (name: string) => select((custom.items || []).filter(i => i != name))
 	const renderPicker = () => {
-		geneQuery?.setVisible(!data.useSelected)
 		picker.selectAll('*').remove()
 		renderItemPicker(
 			picker,
 			kind,
 			`sjpp-sampleview-outliers-items-${kind}-${sample.sampleName}`,
-			data,
+			custom,
+			data.first.collection,
 			showItemMenu,
 			redraw
 		)
@@ -405,17 +401,16 @@ function renderExpanded(holder: any, data: OutlierData, sample: Sample, ctx: Too
 	/** under the button, the menu to select the custom genes or gene sets */
 	const showItemMenu = (btn: any) => {
 		tip.clear().showunder(btn)
-		if (kind == 'ssGSEA') return renderGeneSetPicker(tip.d, ctx, data.selectedItems, select)
+		if (kind == 'ssGSEA') return renderGeneSetPicker(tip.d, ctx, custom.items, select)
 		// in a div of its own, as destroying the menu of the previous opening removes its holder
 		geneSetEdit?.api.destroy()
 		geneSetEdit = new GeneSetEditUI({
 			holder: tip.d.append('div') as any,
 			genome: ctx.genome,
-			geneList: (data.selectedItems || []).map(gene => ({ gene })),
+			geneList: (custom.items || []).map(gene => ({ gene })),
 			vocabApi: ctx.app.vocabApi,
 			mode: 'geneExpression',
-			minNumGenes: FIT_MIN_ITEMS,
-			maxNumGenes: FIT_MAX_ITEMS,
+			maxNumGenes: MAX_ITEMS,
 			callback: ({ geneList }) => select(geneList.map(g => g.gene))
 		})
 	}
@@ -423,116 +418,17 @@ function renderExpanded(holder: any, data: OutlierData, sample: Sample, ctx: Too
 	return show(current)
 }
 
-/** the search for a gene by name and, under it, the genes searched for, each with its rank against the reference
- * group of the tile, which the tile sets with setReference(): without one, e.g. while the rows of a group load,
- * no gene is shown */
-function renderGeneQuery(holder: any, sample: Sample, ctx: ToolContext) {
-	const wrap = holder
-		.append('div')
-		.attr('data-testid', 'sjpp-sampleview-outliers-query')
-		.style('margin', '0 0 12px')
-		.style('font-size', '.9em')
-	const row = wrap.append('div')
-	row.append('span').style('margin-right', '8px').text('Rank of a gene:')
-	const tip = new Menu({ padding: '0px' })
-	const search = addGeneSearchbox({
-		row,
-		tip,
-		genome: ctx.genome,
-		searchOnly: 'gene',
-		// the tile opens without taking the focus
-		focusOff: true,
-		callback: () => {
-			const gene = search.geneSymbol
-			if (!gene) return
-			const others = (queriedGenes.get(ctx.app) || []).filter(g => g != gene)
-			queriedGenes.set(ctx.app, [gene, ...others].slice(0, MAX_QUERIED_GENES))
-			load()
-		}
-	})
-	const rows = wrap.append('div')
-	let reference: ReferenceChoice | undefined
-	// the latest load() call: an earlier one still loading does not draw
-	let loaded = 0
-
-	const load = async () => {
-		const call = ++loaded
-		rows.selectAll('*').remove()
-		const genes = queriedGenes.get(ctx.app)
-		if (!reference || !genes?.length) return
-		const wait = rows.append('div').style('margin-top', '6px').style('color', '#6b7280').text('Loading…')
-		try {
-			const r = await fetchOutliers(ctx, sample, 'geneExpression', reference.id, reference.filter, { genes })
-			if (call != loaded) return
-			wait.remove()
-			if (r) renderQueriedRows(rows, r, remove)
-		} catch (e: any) {
-			if (call == loaded) wait.text('Error: ' + (e.message || e))
-		}
-	}
-	const remove = (gene: string) => {
-		queriedGenes.set(
-			ctx.app,
-			(queriedGenes.get(ctx.app) || []).filter(g => g != gene)
-		)
-		load()
-	}
-	return {
-		setReference: (r?: ReferenceChoice) => {
-			reference = r
-			return load()
-		},
-		/** hidden with custom genes; the genes searched for are kept, and shown again with the next reference */
-		setVisible: (visible: boolean) => wrap.style('display', visible ? null : 'none'),
-		destroy: () => tip.destroy()
-	}
+/** the custom genes or gene sets of a kind of tile, of the app */
+function getCustomItems(app: object, kind: SampleOutliersKind): CustomItems {
+	if (!customItems.has(app)) customItems.set(app, new Map())
+	const byKind = customItems.get(app)!
+	if (!byKind.has(kind)) byKind.set(kind, {})
+	return byKind.get(kind)!
 }
 
-/** the genes searched for, as r.queried has them: each on its row of value, z-score and box, with its rank among
- * the genes with a z-score or why it has none, and a button that calls onRemove() with the name searched for */
-export function renderQueriedRows(holder: any, r: Outliers, onRemove: (gene: string) => void) {
-	const unit = r.unit || 'Value'
-	const table = holder
-		.append('table')
-		.attr('data-testid', 'sjpp-sampleview-outliers-queried')
-		.style('border-collapse', 'collapse')
-		.style('margin-top', '6px')
-		.style('font-size', '.95em')
-	const head = table.append('tr').style('color', '#6b7280')
-	for (const h of ['Gene', unit, 'z-score', 'Rank by z-score, highest first', `${unit} vs group`, ''])
-		head.append('th').style('text-align', 'left').style('padding', '2px 8px 2px 0').text(h)
-	for (const q of r.queried || []) {
-		const tr = table.append('tr')
-		// at the bottom of the row, with the box: the axis over it makes the row higher
-		const cell = () => tr.append('td').style('padding', '1px 8px 1px 0').style('vertical-align', 'bottom')
-		cell().text(q.row?.name || q.query)
-		const unranked = `Not ranked: ${q.unranked}`
-		if (q.row) {
-			cell().style('text-align', 'right').text(q.row.value.toFixed(2))
-			cell().style('text-align', 'right').text(q.row.z.toFixed(2))
-			if (q.rank) cell().text(`${q.rank.toLocaleString()} of ${r.total.toLocaleString()}`)
-			else cell().style('color', AXIS_COLOR).text(unranked)
-			const box = cell().style('padding-top', '5px')
-			if (q.row.box) {
-				renderOwnAxis(box, q.row, 180, 10)
-				renderBox(box, q.row, r, 'geneExpression', 180, 14)
-			} else box.style('color', AXIS_COLOR).text('Distribution unavailable')
-		} else {
-			cell().attr('colspan', 4).style('color', AXIS_COLOR).text(unranked)
-		}
-		cell()
-			.style('padding-right', '0')
-			.append('button')
-			.attr('aria-label', `Remove ${q.query}`)
-			.attr('title', 'Remove')
-			.style('border', 'none')
-			.style('background', 'none')
-			.style('padding', '0 4px')
-			.style('cursor', 'pointer')
-			.style('color', AXIS_COLOR)
-			.text('×')
-			.on('click', () => onRemove(q.query))
-	}
+/** added to the key of a response kept, when it is of custom genes or gene sets */
+function getItemsKey(items?: string[]): string {
+	return items ? ITEMS_KEY + JSON.stringify(items) : ''
 }
 
 /** the rows ranked by z-score: a gene set collection as one list, genes as their highest and lowest; each row on
@@ -607,26 +503,80 @@ function renderRows(body: any, r: Outliers, kind: SampleOutliersKind) {
 	if (high.concat(low).some(row => row.box)) renderBoxLegend(body, kind, r.unit)
 }
 
-/** the custom genes or gene sets, every one with a row, whatever its z-score, the highest first; those without a
- * row are named */
-function renderSelectedRows(div: any, items: string[], r: Outliers, kind: SampleOutliersKind) {
+/** the custom genes or gene sets, as r.selected has them, the highest z-score first: each on its row of value,
+ * z-score and box, with its rank among the rows with a z-score or why it has none, and a button that calls
+ * onRemove() with the name selected. The box of a gene has its axis of values over it, as each is on its own scale */
+export function renderSelectedRows(
+	holder: any,
+	r: Outliers,
+	kind: SampleOutliersKind,
+	onRemove: (name: string) => void
+) {
 	const what = kind == 'ssGSEA' ? 'gene sets' : 'genes'
-	div.attr('data-testid', 'sjpp-sampleview-outliers-selected')
-	div.append('div').style('font-weight', 600).style('margin-bottom', '4px').text(`Custom ${what}`)
-	const rows = (r.selected || []).slice().sort((a, b) => b.z - a.z)
-	if (rows.length) renderRowTable(div, rows, r, kind)
-	const listed = new Set(rows.map(row => row.name))
-	const missing = items.filter(i => !listed.has(i))
-	if (missing.length)
-		div
-			.append('div')
-			.attr('data-testid', 'sjpp-sampleview-outliers-selected-missing')
-			.style('font-size', '.75em')
+	const unit = kind == 'ssGSEA' ? 'Score' : r.unit || 'Value'
+	holder.attr('data-testid', 'sjpp-sampleview-outliers-selected')
+	holder.append('div').style('font-weight', 600).style('margin-bottom', '4px').text(`Custom ${what}`)
+	// those that are not ranked last, in the order selected
+	const z = (q: SampleOutlierSelectedRow) => (q.row && !q.unranked ? q.row.z : -Infinity)
+	const selected = (r.selected || []).slice().sort((a, b) => z(b) - z(a) || 0)
+	const rows = selected.flatMap(q => (q.row ? [q.row] : []))
+	// box width: wider for gene sets, all on one axis
+	const bw = kind == 'ssGSEA' ? 260 : 180
+	const domain = getSharedDomain(rows, kind)
+	const table = holder.append('table').style('border-collapse', 'collapse').style('font-size', '.85em')
+	const head = table.append('tr').style('color', AXIS_COLOR)
+	for (const h of [
+		kind == 'ssGSEA' ? 'Gene set' : 'Gene',
+		unit,
+		'z-score',
+		'Rank by z-score, highest first',
+		`${unit} vs group`,
+		''
+	])
+		head.append('th').style('text-align', 'left').style('padding', '2px 8px 2px 0').text(h)
+	for (const q of selected) {
+		const tr = table.append('tr')
+		// at the bottom of the row, with the box: the axis over it makes the row higher
+		const cell = () => tr.append('td').style('padding', '1px 8px 1px 0').style('vertical-align', 'bottom')
+		cell().text(q.row?.name || q.query)
+		const unranked = `Not ranked: ${q.unranked}`
+		if (q.row) {
+			cell().style('text-align', 'right').text(q.row.value.toFixed(2))
+			cell().style('text-align', 'right').text(q.row.z.toFixed(2))
+			if (q.rank) cell().text(`${q.rank.toLocaleString()} of ${r.total.toLocaleString()}`)
+			// a gene set of another collection has no reason: the rank is among those of the tile's collection
+			else
+				cell()
+					.style('color', AXIS_COLOR)
+					.text(q.unranked ? unranked : '')
+			const box = cell().style('padding-top', domain ? null : '5px')
+			if (q.row.box) {
+				if (!domain) renderOwnAxis(box, q.row, bw, 10)
+				renderBox(box, q.row, r, kind, bw, 14, domain)
+			} else box.style('color', AXIS_COLOR).text('Distribution unavailable')
+		} else {
+			cell().attr('colspan', 4).style('color', AXIS_COLOR).text(unranked)
+		}
+		cell()
+			.style('padding-right', '0')
+			.append('button')
+			.attr('type', 'button')
+			.attr('aria-label', `Remove ${q.query}`)
+			.attr('title', 'Remove')
+			.style('border', 'none')
+			.style('background', 'none')
+			.style('padding', '0 4px')
+			.style('cursor', 'pointer')
 			.style('color', AXIS_COLOR)
-			.style('margin-bottom', '6px')
-			.style('max-width', '460px')
-			.text(`No value or z-score for: ${missing.join(', ')}`)
-	if (rows.some(row => row.box)) renderBoxLegend(div, kind, r.unit)
+			.text('×')
+			.on('click', () => onRemove(q.query))
+	}
+	if (domain) {
+		const tr = table.append('tr')
+		tr.append('td').attr('colspan', 4)
+		renderAxis(tr.append('td').style('padding-bottom', '12px'), domain, bw, 5, 10)
+	}
+	if (rows.some(row => row.box)) renderBoxLegend(holder, kind, r.unit)
 }
 
 /** a table of rows: the name, the sample's value and z-score, and the value on the group's box when the rows have
@@ -968,7 +918,9 @@ function renderItemPicker(
 	kind: SampleOutliersKind,
 	/** name of the radio buttons */
 	name: string,
-	data: OutlierData,
+	custom: CustomItems,
+	/** ssGSEA: the name of the tile's collection */
+	collection: string | undefined,
 	showMenu: (btn: HTMLElement) => void,
 	redraw: () => void
 ) {
@@ -978,25 +930,25 @@ function renderItemPicker(
 		.style('margin-right', '8px')
 		.text(kind == 'ssGSEA' ? 'Gene sets:' : 'Genes:')
 	const options: [boolean, string][] = [
-		[false, kind == 'ssGSEA' ? data.first.collection || 'Default gene sets' : 'All genes'],
+		[false, kind == 'ssGSEA' ? collection || 'Default gene sets' : 'All genes'],
 		[true, `Custom ${what}`]
 	]
-	for (const [custom, text] of options) {
+	for (const [isCustom, text] of options) {
 		const label = div.append('label').style('margin-right', '14px')
 		label
 			.append('input')
 			.attr('type', 'radio')
 			.attr('name', name)
-			.attr('value', custom ? 'custom' : 'default')
-			.property('checked', !!data.useSelected == custom)
+			.attr('value', isCustom ? 'custom' : 'default')
+			.property('checked', !!custom.use == isCustom)
 			.on('change', () => {
-				data.useSelected = custom
+				custom.use = isCustom
 				redraw()
 			})
 		label.append('span').text(' ' + text)
 	}
-	if (!data.useSelected) return
-	const n = data.selectedItems?.length
+	if (!custom.use) return
+	const n = custom.items?.length
 	if (n) div.append('span').style('margin-right', '6px').text(`${n} selected`)
 	div
 		.append('button')
@@ -1032,10 +984,9 @@ async function renderGeneSetPicker(
 			selectedTerms: (items || []).map(id => ({ id, name: id, type: 'categorical', isleaf: true }))
 		},
 		tree: {
-			minTermsToSubmit: FIT_MIN_ITEMS,
 			submit_lst: (terms: any[]) => {
 				const names = [...new Set(terms.map(t => t.id || t.name))]
-				if (names.length > FIT_MAX_ITEMS) return note.text(`Select at most ${FIT_MAX_ITEMS} gene sets.`)
+				if (names.length > MAX_ITEMS) return note.text(`Select at most ${MAX_ITEMS} gene sets.`)
 				select(names)
 			}
 		}
