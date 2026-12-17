@@ -37,6 +37,8 @@ export type ImpressionConfig = {
 	})[]
 	/** zone background color by module name, then by zone label; a missing entry falls back to the zone's shade */
 	zoneColors?: { [module: string]: { [zoneLabel: string]: string } }
+	/** SC line color of the distribution chart by module name; a missing entry uses the module color */
+	scLineColors?: { [module: string]: string }
 	distribution: ResponseDistributionTexts
 	/** series names: sc also labels the single group of a module with no POC responders */
 	legend: { sc: string; poc: string }

@@ -346,6 +346,8 @@ export class profileForms extends profilePlot {
 		// card attribute and the chart testids are both derived from.
 		if (!texts.legend?.sc) throw `Missing impression.legend.sc for the plot ${this.type} in this dataset`
 		const scColor = this.impressionScColor || '#888'
+		// the distribution chart's SC line may need a color that shows against the module's zone bands
+		const scLineColor = texts.scLineColors?.[this.module] || scColor
 		const data = this.data
 
 		/*
@@ -500,13 +502,13 @@ export class profileForms extends profilePlot {
 					pocDistribution: g.pocDistribution,
 					texts: texts.distribution,
 					zones,
-					colors: { sc: scColor },
+					colors: { sc: scLineColor },
 					attachTip
 				})
 				renderImpressionLegend({
 					holder: dist.panel.append('div'),
 					series: [
-						{ color: scColor, label: texts.legend.sc, symbol: 'line' as const },
+						{ color: scLineColor, label: texts.legend.sc, symbol: 'line' as const },
 						{ color: POC_FILL, label: texts.legend.poc, symbol: 'square' as const }
 					],
 					zones
