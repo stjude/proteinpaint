@@ -115,7 +115,10 @@ tape('getUnloadedDatasetOfPath() finds a path in a data folder of a dataset that
 tape('reportDsDataDirs() reports the datasets that are not loaded, and dataDirs that do not fit', test => {
 	reset()
 	const warn = console.warn
-	console.warn = () => {}
+	const log = console.log
+	const warned: string[] = []
+	const logged: string[] = []
+	console.warn = (m: string) => warned.push(m)
 	try {
 		const genomes = {
 			g: {
@@ -130,6 +133,7 @@ tape('reportDsDataDirs() reports the datasets that are not loaded, and dataDirs 
 			}
 		}
 		setDsTpFiles(genomes.g.datasets.N, walkDsFileKeys(genomes.g.datasets.N))
+		console.log = (m: string) => logged.push(m)
 		const messages = reportDsDataDirs(
 			config([
 				{ name: 'A', jsfile: 'a.js' },
@@ -145,23 +149,28 @@ tape('reportDsDataDirs() reports the datasets that are not loaded, and dataDirs 
 			]),
 			genomes
 		)
+		console.log = log
 		test.deepEqual(
 			messages,
 			[
-				'g/A has no dataDirs: only the paths of its keys are known as its files',
 				'g/O: dataDirs does not have 1 of its paths, such as "files/elsewhere/db"',
 				'g/P: dataDirs in serverconfig must be an array of folders under tpmasterdir',
-				'g/E has no dataDirs: only the paths of its keys are known as its files',
-				'g/B is not loaded: the termdb/file route sends no file without a dataset from a folder named "B", since its serverconfig entry has no dataDirs',
-				'g/C is not loaded: the termdb/file route sends no file without a dataset from "files/c/", "more/c/"',
 				'g/D: dataDirs in serverconfig must be an array of folders under tpmasterdir',
-				'g/D is not loaded: the termdb/file route sends no file without a dataset from a folder named "D", since its serverconfig entry has no dataDirs'
+				'datasets without dataDirs (2): g/A, g/E. Only the paths of their keys are known as their files',
+				'datasets of serverconfig that are not loaded (3): g/B, g/C, g/D. The termdb/file route sends no file without a dataset from their data folders'
 			],
-			'should report them, and nothing for a loaded dataset with all paths in its dataDirs, or without a path'
+			'should report them, with the datasets without dataDirs in one line and those that are not loaded in another, and nothing for a loaded dataset with all paths in its dataDirs, or without a path'
 		)
+		test.deepEqual(
+			warned,
+			messages.slice(0, -1).map(m => `!!! ${m}`),
+			'should warn of each message but the last'
+		)
+		test.deepEqual(logged, messages.slice(-1), 'should log the line of the datasets that are not loaded')
 		test.deepEqual(reportDsDataDirs({}, genomes), [], 'should report nothing without dataset entries')
 	} finally {
 		console.warn = warn
+		console.log = log
 		reset()
 	}
 	test.end()
@@ -267,7 +276,7 @@ tape('a folder of dataDirs may be written with tpmasterdir as it is on disk', te
 			reportDsDataDirs(serverconfig, { g: { datasets: { ABC: abc } } }),
 			[
 				'g/Out: dataDirs in serverconfig must be an array of folders under tpmasterdir',
-				'g/Out is not loaded: the termdb/file route sends no file without a dataset from a folder named "Out", since its serverconfig entry has no dataDirs'
+				'datasets of serverconfig that are not loaded (1): g/Out. The termdb/file route sends no file without a dataset from their data folders'
 			],
 			'should report nothing for the loaded dataset of such a folder'
 		)
