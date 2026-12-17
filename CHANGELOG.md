@@ -2,6 +2,14 @@
 
 All notable changes to this project will be documented in this file.
 
+## Unreleased
+
+Features:
+- Sample view: ssGSEA and gene expression tiles show how similar the sample is to each group of the chosen term, by correlation with each group's average (nearest centroid).
+- Users can select custom genes or gene sets.
+- The Dictionary tile shows the dataset's key terms on its cover, and one sample when expanded.
+
+
 ## 2.236.0
 
 Features:
