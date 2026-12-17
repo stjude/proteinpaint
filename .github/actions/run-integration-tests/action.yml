@@ -88,6 +88,9 @@ runs:
       run: |
         set -e
         cd ./container
+        # run.sh mounts the tp dir as read-only, so the server in the container cannot make the copies
+        # of the test dataset files that the ProtectedTest dataset reads
+        node ../server/genome/copyTestDatasetFiles.js "$(node -p "require('./serverconfig.json').tpmasterdir")"
         ./run.sh ppserver:latest
         sleep 10
         cd ..
