@@ -77,7 +77,7 @@ tape('\n', test => {
 tape('/hicdata', async test => {
 	const straw = standIns.add('straw', `printf '100\\t200\\t5\\n'`)
 	await withConfig('hicstraw', straw, async () => {
-		const handler = (hicdataApi.methods.get as any).init()
+		const handler = (hicdataApi.methods.get as any).init({ genomes: {} })
 		const q = { file: 'files/hg38/x.hic', matrixType: 'log(oe)', nmeth: 'KR', resolution: '5000' }
 		const ok = await send(handler, { ...q, pos1: 'chr1:0:10000', pos2: 'chr2:5:6' })
 		test.equal(ok.items?.length, 1, 'should return the items of a valid request')
@@ -104,7 +104,7 @@ tape('/hicdata', async test => {
 tape('/hicgenome', async test => {
 	const straw = standIns.add('straw', `printf '100\\t200\\t5\\n'`)
 	await withConfig('hicstraw', straw, async () => {
-		const handler = (hicgenomeApi.methods.get as any).init()
+		const handler = (hicgenomeApi.methods.get as any).init({ genomes: {} })
 		const q = { file: 'files/hg38/x.hic', nmeth: 'NONE', resolution: '1000000' }
 		const ok = await send(handler, { ...q, chrlst: ['chr1', 'chr2'], nochr: true })
 		test.equal(ok.data?.length, 3, 'should return the data of each chromosome pair')

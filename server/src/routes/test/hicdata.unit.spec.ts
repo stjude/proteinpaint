@@ -50,7 +50,7 @@ if [ -n "$STRAW_LOG" ]; then sleep 0.05; echo end >> "$STRAW_LOG"; fi
 
 function getHandler() {
 	const payload: any = api.methods.post
-	return payload.init()
+	return payload.init({ genomes: {} })
 }
 
 async function request(query) {
