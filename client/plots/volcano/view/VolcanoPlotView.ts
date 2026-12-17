@@ -132,7 +132,7 @@ export class VolcanoPlotView {
 		)
 		// every transcript's promoter and body methylation change against its expression change, for these groups;
 		// only where the dataset has transcript counts. A DMR scan opens it beside the volcano (Volcano.ts), on click
-		// because a first run takes minutes; any other element type opens it as a plot of its own
+		// because a first run takes up to a minute; any other element type opens it as a plot of its own
 		if (hasIsoformStarburst(this.interactions.app.vocabApi.termdbConfig)) {
 			const label = 'Isoform starburst plot'
 			if (!this.viewData.scan) this.addActionButton(label, 'starburst', () => this.interactions.launchStarburst())

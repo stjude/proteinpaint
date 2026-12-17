@@ -6,7 +6,7 @@ import {
 	resolveSampleGroups,
 	deSampleLimitAlert
 } from '#src/routes/termdb.DE.ts'
-import { getGeneBodyDeltas, readGeneBodyDeltas, isoformLoci, isoformRows } from '#src/routes/termdb.geneBodyMeth.ts'
+import { getIsoformDeltas, readIsoformDeltas, isoformLoci, isoformRows } from '#src/routes/termdb.geneBodyMeth.ts'
 import { getH5samples } from '#src/utils/h5samples.ts'
 import { scanChromosomes } from '#src/diffMeth/dmrScan.ts'
 import { matchedSamplelst, matchConfounders, eligibleMethylationSamples } from '#src/utils/methylationMatrix.ts'
@@ -107,14 +107,13 @@ async function getStarburst(q: MethylationStarburstRequest, genomes: any): Promi
 	}
 	if (q.preAnalysis) return await preAnalysis(deReq, groupArgs, genomes)
 
-	const { result } = await getDeCacheResult(deReq, genomes)
+	// at the same time: the deltas are of every transcript of the counts file, not only those the DE run keeps
+	const isoforms = await countsTranscripts(ds.queries.isoformExpressionCount.file)
+	const [{ result }, { promoter, body }] = await Promise.all([
+		getDeCacheResult(deReq, genomes),
+		getIsoformDeltas({ ...groupArgs, isoforms }, genomes)
+	])
 	const rows: any[] = (result as any)?.geneRows || []
-	// the transcripts the DE run tested; the gene-body cache key includes this list
-	const isoforms = rows.map(idOf)
-	const deltas = (region?: 'promoter') => getGeneBodyDeltas({ ...groupArgs, region, isoforms }, genomes)
-	// one after the other: each is a genome-wide rust run admitted against server memory
-	const body = await deltas()
-	const promoter = await deltas('promoter')
 	const out = joinRows(rows, promoter, body)
 	if (!out.genes.length) throw new Error('No transcript had both a methylation value and a fold change.')
 	mayLog(`methylationStarburst: ${out.genes.length} transcripts,`, formatElapsedTime(Date.now() - t0))
@@ -169,8 +168,8 @@ async function preAnalysis(deReq: any, groupArgs: any, genomes: any): Promise<Me
 	const { allSampleSet, maxSamples } = resolveDE(deReq, ds)
 	const groups = await resolveSampleGroups(deReq, allSampleSet, ds, [], [])
 	const alerts = [...groups.alerts, deSampleLimitAlert(groups, ds, maxSamples)].filter(Boolean)
-	const plotted = await plottedTranscripts(deReq, groupArgs, genomes)
 	const file = ds.queries.isoformExpressionCount.file
+	const plotted = await plottedTranscripts(deReq, groupArgs, genomes, file)
 	return {
 		preAnalysis: true,
 		sampleSize1: groups.group1names.length,
@@ -184,16 +183,14 @@ async function preAnalysis(deReq: any, groupArgs: any, genomes: any): Promise<Me
 
 /* The transcripts of each panel, from the cached results of an earlier run of these groups, the DE run and the deltas
 of both regions, or null when one of them is not cached: a look that reads files and never runs anything. */
-async function plottedTranscripts(deReq: any, groupArgs: any, genomes: any) {
+async function plottedTranscripts(deReq: any, groupArgs: any, genomes: any, file: string) {
 	const de = await readDeCacheResult(deReq, genomes)
 	if (!de) return null
 	const rows: any[] = (de as any).geneRows || []
-	const isoforms = rows.map(idOf)
-	const body = await readGeneBodyDeltas({ ...groupArgs, isoforms }, genomes)
-	if (!body) return null
-	const promoter = await readGeneBodyDeltas({ ...groupArgs, region: 'promoter', isoforms }, genomes)
-	if (!promoter) return null
-	const out = joinRows(rows, promoter, body)
+	const isoforms = await countsTranscripts(file)
+	const deltas = await readIsoformDeltas({ ...groupArgs, isoforms }, genomes)
+	if (!deltas) return null
+	const out = joinRows(rows, deltas.promoter, deltas.body)
 	const count = (values: (number | null)[]) => values.filter(v => v != null).length
 	return { promoter: count(out.promoter), body: count(out.body) }
 }
@@ -217,8 +214,7 @@ function transcriptsByRegion(file: string, genome: any, chromosomes: string[]) {
 async function countTranscripts(file: string, genome: any, chromosomes: string[]) {
 	const db = genome?.genedb?.db
 	if (!db) throw new Error('This genome has no gene models.')
-	// upper case, as the loci are keyed: the gene db matches ids case-insensitively
-	const ids = (await getH5samples(file, 'item')).map(id => stripAccessionVersion(id).toUpperCase())
+	const ids = await countsTranscripts(file)
 	const rows = isoformRows(db, ids)
 	const chrs = new Set(chromosomes)
 	const keep = new Set(ids)
@@ -226,4 +222,16 @@ async function countTranscripts(file: string, genome: any, chromosomes: string[]
 		promoter: isoformLoci(rows, keep, 'promoter', chrs).size,
 		body: isoformLoci(rows, keep, undefined, chrs).size
 	}
+}
+
+/* The transcript ids of the counts file, as the loci are keyed: upper case, since the gene db matches ids
+case-insensitively, and without a version suffix. ponytail: kept until the server restarts, as transcriptsCache is */
+const countsIdsCache = new Map<string, Promise<string[]>>()
+function countsTranscripts(file: string) {
+	if (!countsIdsCache.has(file)) {
+		const p = getH5samples(file, 'item').then(ids => ids.map(id => stripAccessionVersion(id).toUpperCase()))
+		p.catch(() => countsIdsCache.delete(file))
+		countsIdsCache.set(file, p)
+	}
+	return countsIdsCache.get(file)!
 }

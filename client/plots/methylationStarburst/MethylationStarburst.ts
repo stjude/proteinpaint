@@ -192,7 +192,7 @@ class MethylationStarburst extends PlotBase implements RxComponent {
 		if (key != this.dataKey) {
 			this.dom.holder.selectAll('*').remove()
 			if (!this.dom.header) this.dom.holder.append('div').style('font-weight', 'bold').text(title)
-			/* As the volcano waits: a padded, softer line with the time elapsed, so a first run of minutes is seen to be
+			/* As the volcano waits: a padded, softer line with the time elapsed, so a first run of up to a minute is seen to be
 			running. A readable minimum width: beside a scan's volcano the slot is as narrow as its content
 			(min-content), which for text alone is its longest word, one or two words to a line. */
 			const wait = this.dom.holder
@@ -203,7 +203,7 @@ class MethylationStarburst extends PlotBase implements RxComponent {
 				.style('opacity', 0.75)
 			const stopTimer = startElapsedTimer(
 				wait,
-				'Computing promoter and body methylation and expression for every transcript. A first run takes a few minutes.'
+				'Computing promoter and body methylation and expression for every transcript. A first run can take up to a minute.'
 			)
 			let data: MethylationStarburstResponse
 			try {
