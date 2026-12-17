@@ -283,8 +283,18 @@ class MethylationStarburst extends PlotBase implements RxComponent {
 		const pinned: string[] = this.state?.settings.highlightGenes || []
 		const edit = (highlightGenes: string[]) => this.editSettings({ highlightGenes })
 		const row = td.append('div')
-		const searchRow = row.append('span').style('display', 'inline-block')
-		const msg = row.append('span').style('margin-left', '6px').style('color', '#b00')
+		const searchRow = row.append('div')
+		/* The message and the pinned genes take the width that the search box gives the menu and wrap within it
+		(inline-size 0 with a 100% minimum adds no width of its own): on one line each pinned gene widened the burger
+		menu, which squeezed the plot beside it. white-space undoes the sandbox's nowrap; balance where supported. */
+		const underSearch = () =>
+			row.append('div').style('inline-size', 0).style('min-inline-size', '100%').style('white-space', 'normal')
+		const msg = underSearch().style('color', '#b00')
+		const chips = underSearch()
+			.style('display', 'flex')
+			.style('flex-wrap', 'wrap')
+			.style('flex-wrap', 'balance')
+			.style('gap', '4px')
 		const inPlot = new Set(this.data?.genes || [])
 		const search = addGeneSearchbox({
 			tip: this.searchTip,
@@ -327,12 +337,12 @@ class MethylationStarburst extends PlotBase implements RxComponent {
 			},
 			true
 		)
+		if (pinned.length) chips.style('margin-block-start', '4px')
 		for (const gene of pinned)
-			row
+			chips
 				.append('button')
 				.attr('type', 'button')
 				.attr('aria-label', `Remove ${gene}`)
-				.style('margin-left', '4px')
 				.style('font-size', '0.9em')
 				.text(`${gene} ×`)
 				.on('click', () => edit(pinned.filter(gn => gn != gene)))
