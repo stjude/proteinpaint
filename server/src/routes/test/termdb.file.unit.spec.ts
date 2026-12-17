@@ -7,6 +7,7 @@ import serverconfig from '#src/serverconfig.js'
 import { trackDsFileKeys, walkDsFileKeys, addDsTrackFiles } from '#src/tpFiles/dsFileKeys.ts'
 import { startPathList, setDsListEntries, checkListEntriesOfDataDirs } from '#src/tpFiles/initPathList.js'
 import { clearGeneratedPaths } from '#src/tpFiles/pathList.ts'
+import { checkWhiteListPaths } from '#src/tpFiles/listEntries.js'
 import { clearTpFileRegistry } from '#src/tpFiles/registry.ts'
 import {
 	validTpFileRequest,
@@ -14,13 +15,14 @@ import {
 	checkTpFileRequest,
 	checkTpPath,
 	toTpFileError,
-	toTpFileErrorBody
+	toTpFileErrorBody,
+	type ResolvedTrackFile
 } from '#src/tpFiles/fileRequest.ts'
 import type { TpFileRequest, TpFileKind, TpFileFormat } from '#types'
 import { Auth } from '#src/auth/Auth.ts'
 import { getProtectedRouteMiddlewares } from '#src/auth/AuthMiddleWare.ts'
 import { AuthApiOpen } from '#src/auth/AuthApiOpen.ts'
-import { reportSharedTpFiles } from '#src/auth/tpFile.ts'
+import { reportSharedTpFiles, getTpFileLogin } from '#src/auth/tpFile.ts'
 import { api } from '#routes/termdb.file.ts'
 import { copyTestDatasetFiles } from '../../../genome/copyTestDatasetFiles.js'
 import termdbTest from '../../../dataset/termdb.test.ts'
@@ -48,6 +50,9 @@ Tests:
 	toTpFileError()
 	the route reads no file without the login check of the middleware
 	the checks of a request do not read the file, except a session that names its dataset
+	a track file is checked for the dataset that declares it, and is not read
+	a track file of a dataset with a credential requires a session
+	the path on disk of a track file is checked when it differs from the requested path
 	the files of the test datasets are sent
 	the two test datasets declare no path in common
 
@@ -254,6 +259,44 @@ function byPath(file: string, format?: TpFileFormat): TpFileRequest {
 function formatOfName(file: string): TpFileFormat {
 	const ext = path.extname(file).toLowerCase()
 	return ext == '.json' ? 'json' : ['.png', '.jpg', '.jpeg', '.gif', '.svg'].includes(ext) ? 'image' : 'text'
+}
+
+/** a dataset of makeDs() that also has track files: a folder of files by sample and one file, under keys whose
+ * paths the server gives to the client, which requests them by path from a track route */
+function makeTrackDs(dir: string): any {
+	const ds = makeDs(dir)
+	ds.queries.singleSampleGbtk = { m: { folder: `${dir}/gbtk` } }
+	ds.queries.ld = { tracks: [{ name: 'x', file: `${dir}/ld.gz` }] }
+	return ds
+}
+
+/** the files of a dataset of makeTrackDs() */
+function trackDsFiles(dir: string, dslabel: string): { [file: string]: string | Buffer } {
+	return { ...dsFiles(dir, dslabel), [`${dir}/gbtk/1.gz`]: 'bedgraph', [`${dir}/ld.gz`]: 'ld' }
+}
+
+/** the checks of a track file, for a request with the login check of the tpFile middleware: 'ok', or the
+ * status and the error of what is thrown; a required login is followed by its dataset */
+async function track(ctx: Ctx, file: string, dslabel?: string, cookies: any = {}) {
+	const req: any = {
+		query: {},
+		path: '/tkbigwig',
+		method: 'POST',
+		cookies,
+		headers: {},
+		ip,
+		get: (name: string) => (name == 'host' ? 'localhost:3000' : undefined)
+	}
+	ctx.tpFile(req, makeRes(), () => {})
+	const resolved: ResolvedTrackFile = dslabel
+		? { by: 'dsPath', file, dataset: { genome, dslabel, ds: ctx.genomes[genome].datasets[dslabel] } }
+		: { by: 'path', file }
+	try {
+		const checked = await checkTpPath({ use: 'track', resolved }, ctx.genomes, getTpFileLogin(req))
+		return checked.file == file ? 'ok' : `ok with the file ${checked.file}`
+	} catch (e: any) {
+		return e?.kind == 'loginRequired' ? `${e.status} ${e.error} (${e.dslabel})` : `${e?.status} ${e?.error}`
+	}
 }
 
 const notAvailable = '404 file is not available'
@@ -2139,7 +2182,7 @@ tape('the checks of a request do not read the file, except a session that names 
 		for (const [query, expected] of cases) {
 			const resolved = resolveTpFileRequest(query, ctx.genomes)
 			test.deepEqual(
-				await checkTpPath(resolved, ctx.genomes, open),
+				await checkTpPath({ use: 'file', resolved }, ctx.genomes, open),
 				expected,
 				`should return the file and its kind without a read: ${JSON.stringify(query)}`
 			)
@@ -2149,7 +2192,7 @@ tape('the checks of a request do not read the file, except a session that names 
 		}
 		const bySession = resolveTpFileRequest(byPath('a/sessions/s.json', 'json'), ctx.genomes)
 		let error: any
-		await checkTpPath(bySession, ctx.genomes, open).catch(e => (error = e))
+		await checkTpPath({ use: 'file', resolved: bySession }, ctx.genomes, open).catch(e => (error = e))
 		test.deepEqual(
 			error,
 			{ kind: 'error', status: 404, error: 'file is not available' },
@@ -2157,7 +2200,7 @@ tape('the checks of a request do not read the file, except a session that names 
 		)
 		delete serverconfig.maxTpFileBytes
 		test.deepEqual(
-			await checkTpPath(bySession, ctx.genomes, open),
+			await checkTpPath({ use: 'file', resolved: bySession }, ctx.genomes, open),
 			{ from: 'session', json: JSON.parse(session('A')) },
 			'should return the content of such a session'
 		)
@@ -2167,12 +2210,199 @@ tape('the checks of a request do not read the file, except a session that names 
 			'should send that content, without a second read'
 		)
 		let noLogin: any
-		await checkTpPath(resolveTpFileRequest(byName('A'), ctx.genomes), ctx.genomes, undefined).catch(e => (noLogin = e))
+		await checkTpPath(
+			{ use: 'file', resolved: resolveTpFileRequest(byName('A'), ctx.genomes) },
+			ctx.genomes,
+			undefined
+		).catch(e => (noLogin = e))
 		test.deepEqual(
 			noLogin,
 			{ kind: 'error', status: 500, error: 'cannot read file' },
 			'should throw without the login check of the middleware'
 		)
+	} finally {
+		ctx.done()
+	}
+	test.end()
+})
+
+tape('a track file is checked for the dataset that declares it, and is not read', async test => {
+	const ctx = setup({
+		datasets: { A: makeTrackDs('a'), B: makeTrackDs('b') },
+		dsEntries: [
+			{ name: 'A', jsfile: 'a.js' },
+			{ name: 'B', jsfile: 'b.js' },
+			{ name: 'Skipped', jsfile: 'skipped.js' }
+		],
+		// with entries for a file of a dataset that is not a track file, and for a folder of a dataset that is
+		// not loaded
+		whiteListPaths: ['free/', 'a/x.bcf.gz', 'skipped/'],
+		files: {
+			...trackDsFiles('a', 'A'),
+			...trackDsFiles('b', 'B'),
+			'a/facet/t.txt': 'track',
+			'free/t.bw': 'bigwig',
+			'other/t.bw': 'bigwig',
+			'skipped/t.bw': 'bigwig'
+		}
+	})
+	try {
+		// as the init of a dataset does for the tracks of a file that it names
+		addDsTrackFiles(ctx.genomes[genome].datasets.A, [{ file: 'a/facet/t.txt' }])
+		// no file is read with this limit
+		serverconfig.maxTpFileBytes = 0
+		for (const file of ['a/gbtk/1.gz', 'a/ld.gz', 'a/facet/t.txt']) {
+			test.equal(await track(ctx, file, 'A'), 'ok', `should allow ${file} for its dataset, without a read`)
+			test.equal(await track(ctx, file), notAvailable, `should not allow ${file} without a dataset`)
+			test.equal(await track(ctx, file, 'B'), notAvailable, `should not allow ${file} for another dataset`)
+		}
+		test.equal(await track(ctx, 'free/t.bw'), 'ok', 'should allow a listed file of no dataset without a dataset')
+		test.equal(await track(ctx, 'free/t.bw', 'A'), notAvailable, 'should not allow it for a dataset')
+		test.equal(
+			await answer(ctx, byPath('free/t.bw', 'text')),
+			illegal,
+			'should still not send a file with such an extension as a whole file'
+		)
+		for (const [file, why] of [
+			['a/m.json', 'that the route sends'],
+			['a/x.bcf.gz', 'of a key that is not requested by path'],
+			['a/db', 'of a key that is read when the dataset is loaded']
+		]) {
+			test.equal(
+				await track(ctx, file, 'A'),
+				file == 'a/db' ? illegal : notAvailable,
+				`should not allow a file ${why}: ${file}`
+			)
+		}
+		test.equal(await track(ctx, 'other/t.bw'), illegal, 'should not allow a path that the path list does not have')
+		test.equal(await track(ctx, 'a/gbtk/../m.json', 'A'), illegal, 'should not allow a path that the path rules refuse')
+		test.equal(
+			await track(ctx, 'skipped/t.bw'),
+			notAvailable,
+			'should not allow a file in a folder of a dataset that is not loaded'
+		)
+		delete serverconfig.maxTpFileBytes
+		test.equal(
+			await answer(ctx, byDsPath('A', 'a/facet/t.txt')),
+			notAvailable,
+			'should not send a track file as a whole file'
+		)
+
+		// without the check of the path list
+		serverconfig.whiteListPaths = ['ALLOW_ALL_TP_PATHS']
+		checkWhiteListPaths(serverconfig)
+		test.equal(
+			await track(ctx, 'a/gbtk/1.gz', 'A'),
+			'ok',
+			'should allow a track file for its dataset, without the list'
+		)
+		test.equal(await track(ctx, 'a/gbtk/1.gz'), notAvailable, 'should not allow it without a dataset, without the list')
+		test.equal(
+			await track(ctx, 'a/db', 'A'),
+			notAvailable,
+			'should not allow another file of a dataset, without the list'
+		)
+		test.equal(await track(ctx, 'other/t.bw'), 'ok', 'should allow a file of no dataset, without the list')
+		test.equal(
+			await track(ctx, 'skipped/t.bw'),
+			notAvailable,
+			'should not allow a folder that is not loaded, without the list'
+		)
+
+		let error: any
+		const resolved: ResolvedTrackFile = { by: 'path', file: 'free/t.bw' }
+		await checkTpPath({ use: 'track', resolved }, ctx.genomes, undefined).catch(e => (error = e))
+		test.deepEqual(
+			error,
+			{ kind: 'error', status: 500, error: 'cannot read file' },
+			'should throw without the login check of the middleware'
+		)
+	} finally {
+		serverconfig.whiteListPaths = []
+		checkWhiteListPaths(serverconfig)
+		ctx.done()
+	}
+	test.end()
+})
+
+tape('a track file of a dataset with a credential requires a session', async test => {
+	const ctx = setup({
+		datasets: { Open: makeTrackDs('open'), Login: makeTrackDs('login') },
+		creds: { Login: { termdb: { '*': cred('termdb') } } },
+		files: { ...trackDsFiles('open', 'Open'), ...trackDsFiles('login', 'Login') }
+	})
+	try {
+		const { Open, Login } = ctx.genomes[genome].datasets
+		// a track file in a session folder that is sent without the login, and one of both datasets
+		addDsTrackFiles(Login, [{ file: 'login/openSessions/t.txt' }, { file: 'shared/t.bw' }])
+		addDsTrackFiles(Open, [{ file: 'shared/t.bw' }])
+		ctx.write('login/openSessions/t.txt', 'track')
+		ctx.write('shared/t.bw', 'bigwig')
+		const cookies = login(ctx, 'Login', 'termdb')
+		const required = `${noSession} (Login)`
+		test.equal(await track(ctx, 'open/gbtk/1.gz', 'Open'), 'ok', 'should allow a track file of a dataset without one')
+		test.equal(
+			await track(ctx, 'login/gbtk/1.gz', 'Login'),
+			required,
+			'should require the session, and name the dataset'
+		)
+		test.equal(await track(ctx, 'login/gbtk/1.gz', 'Login', cookies), 'ok', 'should allow it with the session')
+		test.equal(
+			await track(ctx, 'login/gbtk/1.gz', undefined, cookies),
+			notAvailable,
+			'should not allow it without a dataset, with the session'
+		)
+		test.equal(
+			await track(ctx, 'login/gbtk/1.gz', 'Open', cookies),
+			notAvailable,
+			'should not allow it for a dataset without a credential'
+		)
+		test.equal(
+			await track(ctx, 'login/openSessions/t.txt', 'Login'),
+			required,
+			'should require the session for a track file in a folder that is sent without it'
+		)
+		for (const dslabel of ['Open', 'Login']) {
+			test.equal(
+				await track(ctx, 'shared/t.bw', dslabel, cookies),
+				notAvailable,
+				`should not allow a track file of both datasets for ${dslabel}`
+			)
+		}
+	} finally {
+		ctx.done()
+	}
+	test.end()
+})
+
+tape('the path on disk of a track file is checked when it differs from the requested path', async test => {
+	const ctx = setup({
+		datasets: { A: makeTrackDs('a') },
+		whiteListPaths: ['free/'],
+		files: { ...trackDsFiles('a', 'A'), 'free/t.bw': 'bigwig' },
+		links: {
+			'free/toTrack.bw': '../a/gbtk/1.gz',
+			'free/toFree.bw': 't.bw',
+			'a/gbtk/same.gz': '1.gz',
+			'a/gbtk/toSent.gz': '../m.json',
+			'a/gbtk/toFree.gz': '../../free/t.bw'
+		}
+	})
+	try {
+		test.equal(await track(ctx, 'free/toFree.bw'), 'ok', 'should allow a link to a file of no dataset')
+		test.equal(await track(ctx, 'free/toTrack.bw'), cannotRead, 'should not allow a link to a track file of a dataset')
+		test.equal(await track(ctx, 'a/gbtk/same.gz', 'A'), 'ok', 'should allow a link to a track file of the same dataset')
+		test.equal(
+			await track(ctx, 'a/gbtk/toFree.gz', 'A'),
+			'ok',
+			'should allow a link of a dataset to a file of no dataset'
+		)
+		test.equal(
+			await track(ctx, 'a/gbtk/toSent.gz', 'A'),
+			cannotRead,
+			'should not allow a link to a file that the dataset declares in another way'
+		)
+		test.equal(await track(ctx, 'a/gbtk/none.gz', 'A'), cannotRead, 'should not allow a file that does not exist')
 	} finally {
 		ctx.done()
 	}

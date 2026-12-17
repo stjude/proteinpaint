@@ -3,7 +3,7 @@ import path from 'path'
 import { toListEntry, getGeneratedPaths, getGeneratedPathsVersion, getListSource } from './pathList.ts'
 import { foldSpelling } from './listEntries.js'
 import { isTpFileKind } from './kinds.ts'
-import type { DsFileKeysResult } from './dsFileKeys.ts'
+import type { DsFileKeysResult, DsFileEntry } from './dsFileKeys.ts'
 import type { TpFileKind } from '#types'
 
 /*
@@ -16,6 +16,11 @@ termdb/file route, see tpFiles/fileRequest.ts. It answers two questions:
 A dataset declares the paths of all of its keys in dsFileKeys.ts, whatever their access, and the paths that
 it adds to the generated path list during its init, see addDsTrackFiles() in dsFileKeys.ts. Of these, the route
 sends the files of the keys with access "download", whose kind is the kind of the file.
+
+A track file of a dataset is a path that the dataset gives to the client, which then requests it by that path
+from a route that reads a part of the file, such as a track route: the path of a key with access "route" and
+pathCheck "client", and a path that the dataset adds during its init. It is declared as "track", and is not
+sent by the termdb/file route.
 
 A dataset also declares its data folders, as ds.dataDirs[], such as ["files/hg38/abc"]: the folders under
 tpmasterdir that hold its files. The dataDirs[] of its entry in serverconfig are added to them. Every file
@@ -49,13 +54,15 @@ export type TpFileDataset = {
 export type DsDeclaration =
 	/** by a key with access "download": the route sends the file, or the files of the folder */
 	| { as: 'download'; kind: TpFileKind; /** true when the dataset sends it without its login */ skipLogin: boolean }
+	/** as a track file of the dataset, or a folder of them: the route does not send it */
+	| { as: 'track' }
 	/** by another key, by a data folder, or by keys that do not agree: the route does not send it */
 	| { as: 'other' }
 	/** the dataset is not registered, or declares neither the path nor a path above it */
 	| { as: 'none' }
 
 /** A path that a dataset declares: as says which of these objects it is */
-type Declared = DownloadPath | DataDir | OtherPath
+type Declared = DownloadPath | TrackPath | DataDir | OtherPath
 
 /** of a key with access "download" */
 type DownloadPath = DeclaredPath & {
@@ -67,10 +74,13 @@ type DownloadPath = DeclaredPath & {
 	skipLogin: boolean
 }
 
+/** of a key with access "route" and pathCheck "client", or added by the dataset during its init */
+type TrackPath = DeclaredPath & { as: 'track'; isDir: boolean }
+
 /** a data folder of the dataset, see ds.dataDirs[] */
 type DataDir = DeclaredPath & { as: 'dataDir' }
 
-/** of another key, or added by the dataset during its init */
+/** of another key */
 type OtherPath = DeclaredPath & { as: 'other'; isDir: boolean }
 
 type DeclaredPath = {
@@ -79,7 +89,11 @@ type DeclaredPath = {
 }
 
 // what add() of setDsTpFiles() is told about a path
-type DeclaredAs = { as: 'download'; kind: TpFileKind; skipLogin: boolean } | { as: 'dataDir' } | { as: 'other' }
+type DeclaredAs =
+	| { as: 'download'; kind: TpFileKind; skipLogin: boolean }
+	| { as: 'track' }
+	| { as: 'dataDir' }
+	| { as: 'other' }
 
 type Registration = TpFileDataset & {
 	tpmasterdir?: string
@@ -142,12 +156,7 @@ export function setDsTpFiles(
 	const chrs = (opts.chrs || []).filter(chr => typeof chr == 'string' && chr && !chr.includes('/'))
 	for (const e of result?.entries || []) {
 		const values = e.isTemplate ? chrs.map(chr => e.value.replaceAll('{chr}', chr)) : [e.value]
-		// also for an entry that was not type checked: a download entry without a kind of file is not sent
-		const how: DeclaredAs =
-			e.access == 'download' && isTpFileKind(e.kind)
-				? { as: 'download', kind: e.kind, skipLogin: e.skipLogin === true }
-				: { as: 'other' }
-		for (const v of values) add(v, !!e.isDir, how)
+		for (const v of values) add(v, !!e.isDir, declaredAs(e))
 	}
 	// read from the dataset and not from the result, so that the data folders are known when the keys are not;
 	// what can be read from a value that is not usable is declared as well
@@ -209,9 +218,10 @@ export function addDsDeclaredPaths(ds: object, entries: string[]) {
  Returns { as: 'none' } when the dataset is not registered or declares neither the path nor a path above it.
  Otherwise the closest declared path decides, which is the longest one that is the path, or is above it.
  { as: 'download' } when the closest one is a file of a "download" key that is the path, or a folder of a
- "download" key that is the path or is above it. { as: 'other' } when the closest declared path is of another
- key or is a data folder of the dataset, or when two keys declare that path and are not the same kind of
- "download": such a path is not sent. skipLogin is true when the dataset declares the path as sent without
+ "download" key that is the path or is above it. { as: 'track' } in the same way for a track file, or a folder
+ of track files. { as: 'other' } when the closest declared path is of another key or is a data folder of the
+ dataset, or when two keys declare that path and are not the same kind of "download", or not both track
+ files: such a path is not sent, and is not read as a track file. skipLogin is true when the dataset declares the path as sent without
  its login; when the dataset declares the closest path more than once, every one of them must say so.
 */
 export function getDsDeclaration(ds: object, file: string): DsDeclaration {
@@ -223,8 +233,11 @@ export function getDsDeclaration(ds: object, file: string): DsDeclaration {
 	let closest = covering.filter(d => d.path.length == length)
 	// a data folder that is also the path of a key: the key decides
 	if (closest.some(d => d.as != 'dataDir')) closest = closest.filter(d => d.as != 'dataDir')
-	// a path under a path that is declared as a file is not sent
-	const sent = closest.filter((d): d is DownloadPath => d.as == 'download' && (d.isDir || file == d.path))
+	// a path under a path that is declared as a file is not sent, and is not a track file
+	const applies = (d: DownloadPath | TrackPath) => d.isDir || file == d.path
+	const tracks = closest.filter((d): d is TrackPath => d.as == 'track' && applies(d))
+	if (tracks.length == closest.length) return { as: 'track' }
+	const sent = closest.filter((d): d is DownloadPath => d.as == 'download' && applies(d))
 	const kinds = new Set(sent.map(d => d.kind))
 	if (sent.length != closest.length || kinds.size != 1) return { as: 'other' }
 	return { as: 'download', kind: sent[0].kind, skipLogin: sent.every(d => d.skipLogin) }
@@ -337,6 +350,15 @@ export function clearTpFileRegistry() {
 	pathsOnDisk.clear()
 }
 
+// how the entry of a key declares its path; also for an entry that was not type checked: a download entry
+// without a kind of file is not sent
+function declaredAs(e: DsFileEntry): DeclaredAs {
+	if (e.access == 'download') {
+		return isTpFileKind(e.kind) ? { as: 'download', kind: e.kind, skipLogin: e.skipLogin === true } : { as: 'other' }
+	}
+	return e.access == 'route' && e.pathCheck == 'client' ? { as: 'track' } : { as: 'other' }
+}
+
 // declares what can be read from a cohort.massSessionDirs that is not usable; returns the message for it
 function declareSessionDirs(
 	ds: any,
@@ -377,7 +399,7 @@ function withAddedPaths(r: Registration): Declared[] {
 		const path = entry.replace(/\/$/, '')
 		if (paths.has(path)) continue
 		paths.add(path)
-		added.push({ as: 'other', path, isDir: entry.endsWith('/') })
+		added.push({ as: 'track', path, isDir: entry.endsWith('/') })
 	}
 	return withPathsOnDisk(r.tpmasterdir, added.length ? [...r.declared, ...added] : r.declared)
 }
