@@ -2407,7 +2407,9 @@ tape('the path on disk of a track file is checked when it differs from the reque
 		dsEntries: [
 			{ name: 'A', jsfile: 'a.js' },
 			{ name: 'B', jsfile: 'b.js' },
-			{ name: 'Skipped', jsfile: 'skipped.js' }
+			{ name: 'Skipped', jsfile: 'skipped.js' },
+			// not loaded, with the name of a folder of the loaded datasets
+			{ name: 'Sessions', jsfile: 'sessions.js' }
 		],
 		whiteListPaths: ['free/'],
 		files: {
@@ -2418,6 +2420,8 @@ tape('the path on disk of a track file is checked when it differs from the reque
 			'skipped/s.json': '{}'
 		},
 		links: {
+			'a/sessions/same.json': 's.json',
+			'a/sessions/toOther.json': '../../b/sessions/s.json',
 			// out of the data directory
 			'free/out.bw': process.execPath,
 			'a/gbtk/out.gz': process.execPath,
@@ -2473,6 +2477,16 @@ tape('the path on disk of a track file is checked when it differs from the reque
 			await answer(ctx, byDsPath('A', 'a/sessions/toSkipped.json')),
 			cannotRead,
 			'should not send a link of a dataset to a folder of a dataset that is not loaded'
+		)
+		test.equal(
+			await answer(ctx, byDsPath('A', 'a/sessions/same.json')),
+			'200 massSession',
+			'should send a link of a dataset to its own file in a folder with the name of a dataset that is not loaded'
+		)
+		test.equal(
+			await answer(ctx, byDsPath('A', 'a/sessions/toOther.json')),
+			cannotRead,
+			'should not send a link to a file of another dataset in a folder with such a name'
 		)
 		test.equal(
 			await answer(ctx, byDsPath('A', 'a/sessions/toTrack.json')),
