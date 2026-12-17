@@ -34,6 +34,7 @@ Tests:
 	a request with a dataset is for a track file of that dataset
 	a request for a dataset with a credential requires a session
 	a session of a dataset is taken from the cookie or from the authorization header
+	a session of a credential for the path of a track route is taken from the authorization header
 	each path of a request is checked, and a value that is not set is skipped
 	the track routes have the tpFile middleware, and answer a request with a dataset by its checks
 
@@ -128,9 +129,9 @@ function makeRes() {
 async function call(
 	ctx: Ctx,
 	query: any,
-	opts: { cookies?: any; headers?: any; tpPathsOf?: (q: any) => unknown[] } = {}
+	opts: { cookies?: any; headers?: any; path?: string; tpPathsOf?: (q: any) => unknown[] } = {}
 ) {
-	const req = makeReq(query, opts.cookies, opts.headers)
+	const req = makeReq(query, opts.cookies, opts.headers, opts.path)
 	const res = makeRes()
 	ctx.tpFile(req, res, () => {})
 	let called = false
@@ -141,11 +142,19 @@ async function call(
 	return called ? 'handler' : `${res.statusCode} ${JSON.stringify(res.body)}`
 }
 
-/** the header of a request with a session jwt, as the login of a dataset responds with it */
-function bearer(dslabel: string, jwtSecret = secret) {
+/** the header of a request with a session jwt, as the login of a dataset responds with it.
+ * more{}: values of the payload and the secret, when they differ from those of a valid session */
+function bearer(dslabel: string, more: { secret?: string; ip?: string; exp?: number } = {}) {
 	const iat = Math.floor(Date.now() / 1000)
-	const payload = { dslabel, iat, exp: iat + 3600, time: Date.now(), ip, route: 'termdb', email: 'user@test.tld' }
-	const jwt = jsonwebtoken.sign(payload, jwtSecret, jwtSignOpts)
+	const payload = {
+		dslabel,
+		iat,
+		exp: more.exp || iat + 3600,
+		time: Date.now(),
+		ip: more.ip || ip,
+		email: 'user@test.tld'
+	}
+	const jwt = jsonwebtoken.sign(payload, more.secret || secret, jwtSignOpts)
 	return { authorization: `Bearer ${Buffer.from(jwt).toString('base64')}` }
 }
 
@@ -266,7 +275,7 @@ tape('a session of a dataset is taken from the cookie or from the authorization 
 			'should call the handler with a session jwt of the dataset in the header'
 		)
 		test.equal(
-			await call(ctx, q, { headers: bearer('B', 'another-secret') }),
+			await call(ctx, q, { headers: bearer('B', { secret: 'another-secret' }) }),
 			loginRequired,
 			'should not call it with a jwt that the credential did not sign'
 		)
@@ -276,14 +285,59 @@ tape('a session of a dataset is taken from the cookie or from the authorization 
 			'should not call it with a session jwt of another dataset'
 		)
 		test.equal(
-			await call(ctx, { ...q, file: 'b/m.json' }, { headers: bearer('B') }),
-			notAvailable,
-			'should not call it with the session for a file that is not a track file'
+			await call(ctx, q, { headers: bearer('B', { exp: Math.floor(Date.now() / 1000) - 60 }) }),
+			loginRequired,
+			'should not call it with a session jwt that expired'
 		)
 		test.equal(
-			await call(ctx, { ...q, file: 'a/gbtk/1.gz' }, { headers: bearer('B') }),
-			notAvailable,
-			'should not call it with the session for a track file of another dataset'
+			await call(ctx, q, { headers: bearer('B', { ip: '10.0.0.1' }) }),
+			'401 {"kind":"loginRequired","error":"Your connection has changed, please refresh your page or sign in again.","dslabel":"B"}',
+			'should not call it with a session jwt of another address'
+		)
+
+		ctx.auth.basepath = '/termdb'
+		test.equal(
+			await call(ctx, q, { headers: bearer('B'), path: '/termdb/tkbigwig' }),
+			'handler',
+			'should call the handler with the header for a server with a basepath'
+		)
+		test.equal(
+			await call(ctx, q, { path: '/termdb/tkbigwig' }),
+			loginRequired,
+			'should not call it without a session for a server with a basepath'
+		)
+	} finally {
+		ctx.done()
+	}
+	test.end()
+})
+
+tape('a session of a credential for the path of a track route is taken from the authorization header', async test => {
+	const secret2 = 'track-route-unit-test-secret-2' // pragma: allowlist secret
+	const cred = {
+		type: 'jwt',
+		secret: secret2,
+		headerKey: 'x-ds-access-token',
+		cookieId: 'cookie-tk',
+		route: '/tkbigwig'
+	}
+	const ctx = setup({ B: { '/tkbigwig': { '*': cred } } })
+	try {
+		const q = { genome, dslabel: 'B', file: 'b/gbtk/1.gz' }
+		test.equal(
+			await call(ctx, q),
+			'401 {"kind":"loginRequired","error":"unestablished or expired browser session","dslabel":"B"}',
+			'should answer that the login of the dataset is required, without a session'
+		)
+		test.equal(
+			await call(ctx, q, { headers: bearer('B', { secret: secret2 }) }),
+			'handler',
+			'should call the handler with a session jwt of that credential in the header'
+		)
+		test.equal(
+			await call(ctx, q, { headers: bearer('B') }),
+			'401 {"kind":"loginRequired","error":"unestablished or expired browser session","dslabel":"B"}',
+			'should not call it with a jwt that the credential did not sign'
 		)
 	} finally {
 		ctx.done()
