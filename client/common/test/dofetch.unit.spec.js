@@ -116,6 +116,7 @@ tape('dofetch3() response that asks for a login', async test => {
 		{ status: 401, body: { error: 'requires a login' } },
 		{ status: 200, body: { ok: 1 } },
 		{ status: 404, body: { error: 'file is not available' } },
+		{ status: 403, body: { error: 'no credentials' } },
 		{ status: 200, body: { ok: 2 } }
 	]
 	let requestCount = 0
@@ -135,6 +136,10 @@ tape('dofetch3() response that asks for a login', async test => {
 		test.deepEqual(await other(), { error: 'file is not available' }, 'should return a response with status 404')
 		test.deepEqual(await other(), { error: 'file is not available' }, 'should reuse a response with another error')
 		test.equal(requestCount, 3, 'should have sent one request for it')
+
+		const forbidden = () => df.dofetch3('dofetchSpecForbidden', { method: 'POST', body: { file: 'c' } })
+		test.deepEqual(await forbidden(), { error: 'no credentials' }, 'should return a response with status 403')
+		test.deepEqual(await forbidden(), { ok: 2 }, 'should send the same request again after a response with status 403')
 	} finally {
 		window.fetch = sendRequest
 	}

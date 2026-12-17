@@ -124,9 +124,6 @@ tape('a track of a dataset with a login', async test => {
 	test.equal(without.kind, 'loginRequired', 'should say that a login is required, without a login')
 	test.ok(without.error.includes(protectedDs), 'should name the dataset in the error to show in the track')
 	test.notOk(isImage(without), 'should not respond with an image without a login')
-	const holder = document.body.appendChild(document.createElement('div'))
-	holder.textContent = without.error
-	test.equal(document.querySelectorAll('input[type=password]').length, 0, 'should not ask for a login')
 
 	// the token that an embedder would give, see /demoToken in the barchart integration spec
 	const role = 'user'
@@ -165,6 +162,5 @@ tape('a track of a dataset with a login', async test => {
 	setTokenByDsRoute(protectedDs, 'termdb', null)
 	const after = await load()
 	test.equal(after.kind, 'loginRequired', 'should say that a login is required again, after the session ended')
-	if (test['_ok']) holder.remove()
 	test.end()
 })

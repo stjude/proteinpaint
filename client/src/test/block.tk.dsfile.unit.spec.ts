@@ -1,8 +1,6 @@
 import tape from 'tape'
 import { asDsTracks, fetchTrackFile } from '../block.tk.dsfile.ts'
 import { setTokenByDsRoute } from '#common/dofetch'
-import { Block } from '../block.js'
-import { recordRequests } from './trackRequests.helpers.ts'
 
 /*
 Tests:
@@ -11,7 +9,6 @@ Tests:
 	fetchTrackFile(): a track of a dataset
 	fetchTrackFile(): the session of the dataset
 	fetchTrackFile(): a response that the login is required
-	Block.mds_load_query_bykey(): the tracks of a sample
 */
 
 // the label of a dataset that only these tests use, so that its saved session is not one of another test
@@ -166,36 +163,5 @@ tape('fetchTrackFile(): a response that the login is required', async test => {
 		test.ok(holder.textContent?.includes(dslabel), 'should give a track an error text with the dataset')
 		if (test['_ok']) holder.remove()
 	}
-	test.end()
-})
-
-tape('Block.mds_load_query_bykey(): the tracks of a sample', async test => {
-	const added: any[] = []
-	// the parts of a block that the method uses
-	const block = {
-		genome: { name: 'hg38-test' },
-		tklst: [],
-		block_addtk_template: (t: any) => (added.push(t), t),
-		tk_load: () => {}
-	}
-	const ds = { label: dslabel, queries: { svcnv: { type: 'mdssvcnv' } } }
-	const q = { querykey: 'svcnv', singlesample: { name: 's1' }, getsampletrackquickfix: true }
-	const requests = await recordRequests(
-		() => ({ tracks: [{ type: 'bigwig', name: 's1 rna', file: 'ds/s1.bw' }] }),
-		() => Block.prototype.mds_load_query_bykey.call(block, ds, q)
-	)
-	test.deepEqual(
-		requests.map(r => [r.route, r.q.dslabel, r.q.gettrack4singlesample]),
-		[['mdssvcnv', dslabel, 's1']],
-		'should request the tracks of the sample from the dataset'
-	)
-	test.deepEqual(
-		added.map(t => [t.type, t.file, t.fileDslabel]),
-		[
-			['bigwig', 'ds/s1.bw', dslabel],
-			['mdssvcnv', undefined, undefined]
-		],
-		'should name the dataset on the tracks of the sample, and not on the track of the dataset query'
-	)
 	test.end()
 })

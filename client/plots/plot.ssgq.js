@@ -129,7 +129,7 @@ export async function renderSingleSampleGenomeQuantification(
 	// !!
 
 	let bb // so as to only load block once, later clicks all update existing block
-	let errorDiv // of a click that could not load the block
+	let errorDiv // of the last try to load the block, when it failed
 	if (geneName) {
 		const geneData = await dofetch3('genelookup', {
 			body: { genome: genomeObj.name, input: geneName, deep: 1 }
@@ -142,8 +142,7 @@ export async function renderSingleSampleGenomeQuantification(
 			const chrLen = data.chrLst.filter(c => c.chr == chr)[0].chrLen
 			const stop = Math.min(chrLen, locs[0].stop + (locs[0].stop - locs[0].start))
 
-			// block is not present yet. load block
-			bb = await plotSingleSampleGbtk(dslabel, sample, holder, genomeObj, q, q2, chr, start, stop)
+			await loadBlock(chr, start, stop)
 		}
 	}
 
@@ -171,15 +170,19 @@ export async function renderSingleSampleGenomeQuantification(
 			return
 		}
 
-		// block is not present yet. load block
+		await loadBlock(chr, start, stop)
+	})
+
+	// block is not present yet. load block; an error is shown under the image, which can still be clicked
+	async function loadBlock(chr, start, stop) {
+		errorDiv?.remove()
+		errorDiv = undefined
 		try {
 			bb = await plotSingleSampleGbtk(dslabel, sample, holder, genomeObj, q, q2, chr, start, stop)
-			errorDiv?.remove()
 		} catch (e) {
-			errorDiv ||= holder.append('div')
-			errorDiv.text('Error: ' + (e.message || e))
+			errorDiv = holder.append('div').text('Error: ' + (e.message || e))
 		}
-	})
+	}
 }
 
 async function plotSingleSampleGbtk(dslabel, sample, holder, genomeObj, q, q2, chr, start, stop) {
