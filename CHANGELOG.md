@@ -2,7 +2,7 @@
 
 All notable changes to this project will be documented in this file.
 
-## Unreleased
+## 2.236.0
 
 Features:
 - GSEA: search box over the gene set table, to filter its rows by gene set name
