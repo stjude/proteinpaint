@@ -1,4 +1,5 @@
 import { bplen } from '#shared/common.js'
+import { fetchTrackFile } from './block.tk.dsfile.ts'
 import * as client from './client'
 import { rgb as d3rgb } from 'd3-color'
 import { hicparsestat, hicparsefragdata } from '../tracks/hic/data/parseData.ts'
@@ -71,7 +72,8 @@ export function loadTk(tk: any, block: any) {
 		hic file is always custom, need to stat the file
 		*/
 
-			return client.dofetch2('hicstat?' + (tk.file ? 'file=' + tk.file : 'url=' + tk.url)).then(data => {
+			const body = tk.file ? { file: tk.file } : { url: tk.url }
+			return fetchTrackFile(tk, block.genome.name, 'hicstat', { body }, client.dofetch2).then(data => {
 				if (data.error) throw data.error
 				const err = hicparsestat(tk.hic, data.out)
 				if (err) throw err
@@ -83,7 +85,7 @@ export function loadTk(tk: any, block: any) {
 		})
 
 		.then(() => {
-			return mayLoadDomainoverlay(tk)
+			return mayLoadDomainoverlay(tk, block)
 		})
 
 		.then((): any => {
@@ -203,6 +205,7 @@ function setResolution(tk: any, block: any) {
 					rglst: [{ chr: r.chr, start: r.start, stop: r.stop }],
 					genome: block.genome.name
 				}
+				// the enzyme fragment file is a file of the genome, not of the track
 				tasks.push(
 					client.dofetch2('tkbedj', { method: 'POST', body: JSON.stringify(arg) }).then(data => {
 						if (data.error) throw data.error
@@ -246,7 +249,7 @@ function setResolution(tk: any, block: any) {
 		})
 }
 
-function mayLoadDomainoverlay(tk: any) {
+function mayLoadDomainoverlay(tk: any, block: any) {
 	// must already have tk.regions[]
 
 	if (!tk.domainoverlay || !tk.domainoverlay.inuse) return
@@ -261,8 +264,10 @@ function mayLoadDomainoverlay(tk: any) {
 			} else {
 				arg.url = tk.domainoverlay.url
 			}
+			// the file of the domains is named by the track, as the file of the track is
+			const init = { method: 'POST', body: JSON.stringify(arg) }
 			tasks.push(
-				client.dofetch2('tkbedj', { method: 'POST', body: JSON.stringify(arg) }).then(data => {
+				fetchTrackFile(tk, block.genome.name, 'tkbedj', init, client.dofetch2).then(data => {
 					if (data.error) throw data.error
 					if (!data.items || data.items.length == 0) return
 					r.domainlst = data.items
@@ -346,7 +351,8 @@ function bedfile_load(tk: any, block: any) {
 		if (tk.bedindexURL) arg.indexURL = tk.bedindexURL
 	}
 
-	return client.dofetch2('tkbedj', { method: 'POST', body: JSON.stringify(arg) }).then(data => {
+	const init = { method: 'POST', body: JSON.stringify(arg) }
+	return fetchTrackFile(tk, block.genome.name, 'tkbedj', init, client.dofetch2).then(data => {
 		if (data.error) throw data.error
 		tk.data = []
 		if (!data.items) {
@@ -459,10 +465,11 @@ async function loadStrawdata(tk: any, block: any): Promise<string | undefined> {
 	const fetchBatch = async () => {
 		while (queue.length) {
 			const batch = queue.splice(0, PAIRS_PER_REQUEST)
-			const data = await client.dofetch2('hicdata', {
+			const init = {
 				method: 'POST',
 				body: JSON.stringify({ ...par, pairs: batch.map(({ t }) => [t.pos1, t.pos2]) })
-			})
+			}
+			const data = await fetchTrackFile(tk, block.genome.name, 'hicdata', init, client.dofetch2)
 			if (data.error) throw { message: data.error }
 			if (!Array.isArray(data.pairs) || data.pairs.length != batch.length) throw { message: 'invalid hicdata response' }
 			for (const [k, result] of data.pairs.entries()) {

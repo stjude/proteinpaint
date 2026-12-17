@@ -2,13 +2,13 @@ import { schemeCategory10 } from 'd3-scale-chromatic'
 import { scaleLinear, scaleOrdinal } from 'd3-scale'
 import { axisLeft, axisTop } from 'd3-axis'
 import * as client from './client'
+import { fetchTrackFile } from './block.tk.dsfile.ts'
 import { legend_newrow } from './block.legend'
 import { select as d3select } from 'd3-selection'
 import { color as d3color } from 'd3-color'
 import { bigwigconfigpanel } from './block.tk.bigwig'
 import { format as d3format } from 'd3-format'
 import { bigwigfromtemplate } from './block.tk.bigwig'
-import { dofetch3 } from '../common/dofetch'
 import { Menu } from '../dom/menu'
 import { make_table_2col } from '../dom/table2col'
 
@@ -408,7 +408,8 @@ export async function loadTk(tk, block) {
 			if (tk.categories) {
 				arg.categories = tk.categories
 			}
-			const task = dofetch3('tkbedj', { method: 'POST', body: JSON.stringify(arg) })
+			const init = { method: 'POST', body: JSON.stringify(arg) }
+			const task = fetchTrackFile(tk, block.genome.name, 'tkbedj', init)
 				.then(data => {
 					if (data.error) throw data.error
 					t.height = t.toppad + data.height + t.bottompad
@@ -422,7 +423,7 @@ export async function loadTk(tk, block) {
 			tasks.push(task)
 		} else if (t.type == client.tkt.bigwig) {
 			const arg = block.tkarg_q(t)
-			const task = dofetch3('tkbigwig', {
+			const task = fetchTrackFile(tk, block.genome.name, 'tkbigwig', {
 				method: 'POST',
 				body: JSON.stringify(arg)
 			})
@@ -462,7 +463,8 @@ export async function loadTk(tk, block) {
 		for (const gvtk of tk.genevaluetklst) {
 			const arg = block.tkarg_bedj(gvtk)
 			arg.getdata = 1
-			const task = dofetch3('tkbedj', { method: 'POST', body: JSON.stringify(arg) }).then(data => {
+			const init = { method: 'POST', body: JSON.stringify(arg) }
+			const task = fetchTrackFile(tk, block.genome.name, 'tkbedj', init).then(data => {
 				if (data.error) throw data.error
 				if (data.items && data.items.length > 0) {
 					for (const i of data.items) {

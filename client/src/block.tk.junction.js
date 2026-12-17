@@ -1,9 +1,9 @@
 import { scaleLinear, scaleOrdinal } from 'd3-scale'
+import { fetchTrackFile } from './block.tk.dsfile.ts'
 import { schemeCategory10 } from 'd3-scale-chromatic'
 import { select as d3select } from 'd3-selection'
 import { transition } from 'd3-transition'
 import * as client from './client'
-import { dofetch3 } from '#common/dofetch'
 import * as common from '#shared/common.js'
 import { legend_newrow } from './block.legend'
 //import {tkhandleclick} from './block.tk.menu'
@@ -188,7 +188,7 @@ export function junctionload(tk, block) {
 				par.url = t.url
 				if (t.indexURL) par.indexURL = t.indexURL
 			}
-			dofetch3('tabixheader', { body: par }).then(data => {
+			fetchTrackFile(tk, block.genome.name, 'tabixheader', { body: par }).then(data => {
 				if (data.error) return reject('cannot load header for member track ' + t.name + ': ' + data.error)
 				t.checkedheader = true
 				const str = data.lines.join('')
@@ -263,7 +263,7 @@ export function junctionload(tk, block) {
 					if (t.rnapegfile) {
 						par.isrnapeg = 1
 					}
-					dofetch3('termdb/junction/onesampletk', { body: par }).then(data => {
+					fetchTrackFile(tk, block.genome.name, 'termdb/junction/onesampletk', { body: par }).then(data => {
 						donenum++
 						if (tk.tracks.length > 1) {
 							block.tkprogress(tk, donenum / tk.tracks.length)

@@ -1,6 +1,7 @@
 import { scaleLinear } from 'd3-scale'
 import * as d3axis from 'd3-axis'
 import * as client from './client'
+import { fetchTrackFile } from './block.tk.dsfile.ts'
 import { defaultcolor } from '#shared/common.js'
 import { format as d3format } from 'd3-format'
 import { bigwigconfigpanel } from './block.tk.bigwig'
@@ -134,8 +135,7 @@ export function bigwigstrandedload(tk, block) {
 	const par1 = block.tkarg_q(tk.strand1)
 	par1.name = tk.name + ' forward strand'
 
-	client
-		.dofetch('tkbigwig', par1)
+	fetchTrackFile(tk, block.genome.name, 'tkbigwig', { method: 'POST', body: par1 }, client.dofetch2)
 		.then(data => {
 			if (data.error) throw 'forward strand error: ' + data.error
 
@@ -157,7 +157,8 @@ export function bigwigstrandedload(tk, block) {
 			const par2 = block.tkarg_q(tk.strand2)
 			par2.name = tk.name + ' reverse strand'
 
-			return client.dofetch('tkbigwig', par2).then(data => {
+			const init2 = { method: 'POST', body: par2 }
+			return fetchTrackFile(tk, block.genome.name, 'tkbigwig', init2, client.dofetch2).then(data => {
 				if (data.error) throw 'reverse strand error: ' + data.error
 				tk.strand2.img.attr('xlink:href', data.src)
 				if (data.minv != undefined) {
@@ -233,8 +234,7 @@ export function bigwigstrandedloadsubpanel(tk, block, panel) {
 	delete par1.autoscale
 	delete par1.percentile
 
-	client
-		.dofetch('tkbigwig', par1)
+	fetchTrackFile(tk, block.genome.name, 'tkbigwig', { method: 'POST', body: par1 }, client.dofetch2)
 		.then(data => {
 			if (data.error) throw data.error
 			panel.strand1.img.attr('xlink:href', data.src)
@@ -254,7 +254,8 @@ export function bigwigstrandedloadsubpanel(tk, block, panel) {
 			delete par2.autoscale
 			delete par2.percentile
 
-			return client.dofetch('tkbigwig', par2).then(data => {
+			const init2 = { method: 'POST', body: par2 }
+			return fetchTrackFile(tk, block.genome.name, 'tkbigwig', init2, client.dofetch2).then(data => {
 				if (data.error) throw data.error
 				panel.strand2.img.attr('xlink:href', data.src)
 			})

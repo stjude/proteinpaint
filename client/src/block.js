@@ -1,4 +1,5 @@
 import { scaleLinear } from 'd3-scale'
+import { asDsTracks } from './block.tk.dsfile.ts'
 import { select as d3select, selectAll as d3selectAll, pointer } from 'd3-selection'
 import { format as d3format } from 'd3-format'
 import { axisTop, axisLeft } from 'd3-axis'
@@ -4853,7 +4854,7 @@ seekrange(chr,start,stop) {
 			})
 			if (data.error) throw data.error
 			if (data.tracks) {
-				for (const t of data.tracks) {
+				for (const t of asDsTracks(data.tracks, ds.label)) {
 					const tk = this.block_addtk_template(t)
 					this.tk_load(tk)
 				}

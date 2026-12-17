@@ -1,4 +1,5 @@
 import { select as d3select } from 'd3-selection'
+import { fetchTrackFile } from './block.tk.dsfile.ts'
 import { pointer } from 'd3-selection'
 import { axisRight, axisTop } from 'd3-axis'
 import { scaleLinear } from 'd3-scale'
@@ -292,7 +293,7 @@ async function getData(tk, block, additional = {}) {
 	if (tk.drop_supplementary_alignments) body.drop_supplementary_alignments = 1
 	if (window.devicePixelRatio > 1) body.devicePixelRatio = window.devicePixelRatio
 
-	const data = await dofetch3('tkbam', { headers: getHeaders(tk), body })
+	const data = await fetchTrackFile(tk, block.genome.name, 'tkbam', { headers: getHeaders(tk), body })
 
 	if (tk.variants && !tk.alleleAlreadyUpdated) {
 		tk.variants.refseqs = data.refseqs
@@ -1573,7 +1574,7 @@ async function align_reads_to_allele(tk, group, block) {
 		body.stackstop = group.partstack.stop
 		body.grouptype = group.data.type
 	}
-	return await dofetch3('tkbam', { headers: getHeaders(tk), body })
+	return await fetchTrackFile(tk, block.genome.name, 'tkbam', { headers: getHeaders(tk), body })
 }
 
 function getHeaders(tk) {
@@ -2296,7 +2297,7 @@ async function getReadInfo(tk, block, box, ridx) {
 			  }
 			: { start: box.start, stop: box.stop, paired: tk.asPaired }
 	)
-	const data = await dofetch3('tkbam', param)
+	const data = await fetchTrackFile(tk, block.genome.name, 'tkbam', param)
 	if (data.error) {
 		sayerror(wait, data.error)
 		return
@@ -2362,7 +2363,7 @@ async function getReadInfo(tk, block, box, ridx) {
 				.on('click', async () => {
 					mate_button.property('disabled', true) // disable this button
 					const wait = tk.readMenu.d.append('div').text('Loading...')
-					const data2 = await dofetch3('tkbam', getparam({ show_unmapped: 1 }))
+					const data2 = await fetchTrackFile(tk, block.genome.name, 'tkbam', getparam({ show_unmapped: 1 }))
 					if (data2.error) {
 						wait.text('')
 						sayerror(wait, data2.error)
@@ -2670,7 +2671,8 @@ async function getReadInfo(tk, block, box, ridx) {
 	}
 }
 
-async function get_gene_models_refalt(block, tk, segstart, segstop, local_alignment_width) {
+// the gene models are a file of the genome, not of the bam track: requested without the dataset of the track
+export async function get_gene_models_refalt(block, tk, segstart, segstop, local_alignment_width) {
 	const genetk = block.genome.tracks.find(i => i.__isgene)
 	const args = {
 		name: genetk.name,
@@ -2707,7 +2709,8 @@ async function get_gene_models_refalt(block, tk, segstart, segstop, local_alignm
 }
 
 // FIXME may combine with get_gene_models_refalt?
-async function get_gene_models_reads(block, ridx, segstart, segstop, local_alignment_width) {
+// the gene models are a file of the genome, as for get_gene_models_refalt()
+export async function get_gene_models_reads(block, ridx, segstart, segstop, local_alignment_width) {
 	const genetk = block.genome.tracks.find(i => i.__isgene)
 	const args = {
 		name: genetk.name,

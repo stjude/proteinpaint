@@ -30,7 +30,7 @@ export class DataFetcher {
 			})
 			if (data.error) {
 				//Fix for error message displaying [Object object] instead of error message
-				throw Error(`${obj.lead} - ${obj.follow}: ${data.error.error}`)
+				throw Error(`${obj.lead} - ${obj.follow}: ${data.error.error || data.error}`)
 			}
 			if (!data.items || data.items.length == 0) return
 			return data

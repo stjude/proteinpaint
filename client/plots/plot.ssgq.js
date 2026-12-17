@@ -1,4 +1,5 @@
 import { first_genetrack_tolist } from '#common/1stGenetk'
+import { asDsTracks } from '../src/block.tk.dsfile.ts'
 import { dofetch3 } from '#common/dofetch'
 import { gmlst2loci } from '#src/client'
 
@@ -128,6 +129,7 @@ export async function renderSingleSampleGenomeQuantification(
 	// !!
 
 	let bb // so as to only load block once, later clicks all update existing block
+	let errorDiv // of a click that could not load the block
 	if (geneName) {
 		const geneData = await dofetch3('genelookup', {
 			body: { genome: genomeObj.name, input: geneName, deep: 1 }
@@ -170,7 +172,13 @@ export async function renderSingleSampleGenomeQuantification(
 		}
 
 		// block is not present yet. load block
-		bb = await plotSingleSampleGbtk(dslabel, sample, holder, genomeObj, q, q2, chr, start, stop)
+		try {
+			bb = await plotSingleSampleGbtk(dslabel, sample, holder, genomeObj, q, q2, chr, start, stop)
+			errorDiv?.remove()
+		} catch (e) {
+			errorDiv ||= holder.append('div')
+			errorDiv.text('Error: ' + (e.message || e))
+		}
 	})
 }
 
@@ -181,21 +189,11 @@ async function plotSingleSampleGbtk(dslabel, sample, holder, genomeObj, q, q2, c
 		singleSampleGbtk: { dataType: q.singleSampleGbtk, sample: sample[q2.sample_id_key] }
 	}
 	const d2 = await dofetch3('termdb/mds3', { body })
+	if (d2.error) throw d2.error
 	// d2={path:str}
 	if (!d2.path) return // no file
 	// has bedgraph file, load block
-	const tklst = [
-		{
-			type: 'bigwig',
-			name: sample[q2.sample_id_key],
-			file: d2.path,
-			height: 100,
-			scale: { min: q2.min, max: q2.max },
-			pcolor: q.positiveColor,
-			ncolor: q.negativeColor
-		}
-	]
-	first_genetrack_tolist(genomeObj, tklst)
+	const tklst = getSingleSampleGbtkTracks(dslabel, sample, genomeObj, q, q2, d2.path)
 
 	const bb = new (await import('#src/block')).Block({
 		genome: genomeObj,
@@ -207,4 +205,27 @@ async function plotSingleSampleGbtk(dslabel, sample, holder, genomeObj, q, q2, c
 		stop
 	})
 	return bb
+}
+
+/** the tracks of the block of plotSingleSampleGbtk(): the track of the file of the sample, which is a file of the
+dataset, and the gene track of the genome
+
+path: of the file of the sample, as termdb/mds3 returns it for singleSampleGbtk */
+export function getSingleSampleGbtkTracks(dslabel, sample, genomeObj, q, q2, path) {
+	const tklst = asDsTracks(
+		[
+			{
+				type: 'bigwig',
+				name: sample[q2.sample_id_key],
+				file: path,
+				height: 100,
+				scale: { min: q2.min, max: q2.max },
+				pcolor: q.positiveColor,
+				ncolor: q.negativeColor
+			}
+		],
+		dslabel
+	)
+	first_genetrack_tolist(genomeObj, tklst)
+	return tklst
 }
