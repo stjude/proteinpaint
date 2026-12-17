@@ -4,6 +4,7 @@ import { mayLog } from '#src/helpers.ts'
 import type { MsgToUser } from './scaffoldTypes.ts'
 import { isMsgToUser } from './scaffoldTypes.ts'
 
+const llmResponseCache = new Map<string, string>()
 /**
  * Approximate the number of tokens in a prompt and report whether it
  * exceeds the maximum allowed prompt length.
@@ -53,6 +54,12 @@ export async function route_to_appropriate_llm_provider(
 			text: `Prompt exceeds maximum token length for the selected model. Token count for the prompt: ${tokenLengthResult.tokenCount}. Max token limit for ${model} is ${tokenLengthResult.maxTokens}.`
 		} as MsgToUser
 	}
+	const cacheKey = `${llm.provider}:${model}:${prompt}`
+	const cached = llmResponseCache.get(cacheKey)
+	if (cached !== undefined) {
+		mayLog('LLM response cache hit')
+		return cached
+	}
 	let response: string | MsgToUser
 	if (llm.provider === 'SJ') {
 		// Local SJ server
@@ -67,6 +74,7 @@ export async function route_to_appropriate_llm_provider(
 	} else {
 		throw 'Unknown LLM provider'
 	}
+	if (!isMsgToUser(response)) llmResponseCache.set(cacheKey, response)
 	return response
 }
 
