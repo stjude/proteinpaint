@@ -143,13 +143,15 @@ export async function downloadSVGsAsPdf(chartImages, filename, orientation, filt
 		const svgWidth = svg.getAttribute('width')
 		const svgHeight = svg.getAttribute('height')
 		const footnoteHeight = chartImage.footnote ? 15 : 0
-		const scale = getPdfScale(pageWidth, pageHeight, svgWidth, svgHeight, top + footnoteHeight + bottomMargin)
+		// the name wrapped to the page, above the chart: the lines after the first push the chart down, so the chart
+		// is scaled to the height they leave
+		const nameLines: string[] = name.trim() ? doc.splitTextToSize(name, pageWidth - 2 * x - 10) : []
+		const nameExtra = Math.max(0, nameLines.length - 1) * doc.getLineHeight()
+		const reserved = top + nameExtra + footnoteHeight + bottomMargin
+		const scale = getPdfScale(pageWidth, pageHeight, svgWidth, svgHeight, reserved)
 		const width = svgWidth * scale //convert to pt and fit to page size
 		const height = svgHeight * scale //convert to pt and fit to page size
 
-		// the name wrapped to the page, above the chart: the lines after the first push the chart down
-		const nameLines: string[] = name.trim() ? doc.splitTextToSize(name, pageWidth - 2 * x - 10) : []
-		const nameExtra = Math.max(0, nameLines.length - 1) * doc.getLineHeight()
 		if (y != top && y + nameExtra + height + footnoteHeight > pageHeight - bottomMargin) {
 			doc.addPage()
 			y = top
@@ -260,7 +262,8 @@ export function preferPdfFont(svg: SVGSVGElement) {
 svg2pdf.js ignores paint-order, so a label with a halo (a white stroke painted first, under the fill) comes out as
 the stroke over the fill: white text that cannot be seen, such as the counts of a starburst. So each such element is
 drawn as two, a copy with the stroke only behind it and the element itself with the fill only. The svg must be in the
-document, for the computed style.
+document, for the computed style. Both the attribute and the inline style are set, since an inline style, as
+d3's .style() writes, takes precedence over the attribute.
 */
 export function splitStrokeFirstPaint(svg: SVGSVGElement) {
 	for (const el of svg.querySelectorAll<SVGElement>('*')) {
@@ -268,10 +271,12 @@ export function splitStrokeFirstPaint(svg: SVGSVGElement) {
 		if (!style.paintOrder?.startsWith('stroke') || !style.stroke || style.stroke == 'none') continue
 		const halo = el.cloneNode(true) as SVGElement
 		halo.setAttribute('fill', 'none')
+		halo.style.fill = 'none'
 		halo.removeAttribute('paint-order')
 		halo.style.paintOrder = 'normal'
 		el.parentNode!.insertBefore(halo, el)
 		el.setAttribute('stroke', 'none')
+		el.style.stroke = 'none'
 		el.removeAttribute('paint-order')
 		el.style.paintOrder = 'normal'
 	}

@@ -113,6 +113,25 @@ tape('splitStrokeFirstPaint()', function (test) {
 	test.end()
 })
 
+tape('splitStrokeFirstPaint() with paint set as inline styles', function (test) {
+	const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg')
+	// as d3's .style() writes a label's halo, such as the geomap's country names
+	svg.innerHTML = '<text style="fill: rgb(51, 51, 51); stroke: rgb(255, 255, 255); paint-order: stroke">halo</text>'
+	document.body.appendChild(svg)
+	splitStrokeFirstPaint(svg)
+	const texts = [...svg.querySelectorAll('text')]
+	test.deepEqual(
+		texts.map(t => [getComputedStyle(t).fill, getComputedStyle(t).stroke]),
+		[
+			['none', 'rgb(255, 255, 255)'],
+			['rgb(51, 51, 51)', 'none']
+		],
+		'should split the paint over an inline style, which takes precedence over the attributes'
+	)
+	svg.remove()
+	test.end()
+})
+
 tape('preferPdfFont()', function (test) {
 	const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg')
 	svg.style.fontFamily = 'Arial, sans-serif'

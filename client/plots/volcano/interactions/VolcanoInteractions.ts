@@ -89,27 +89,27 @@ export class VolcanoInteractions {
 
 	download(termType: string) {
 		this.dom.actionsTip.clear().showunder(this.dom.controls.select('div').node())
-		// a DMR scan draws the isoform starburst beside the volcano; it saves on its own, only while shown: a closed one
-		// keeps its svg but no longer follows the groups
-		const starburst = this.dom.holder
-			.select('[data-testid="sjpp-volcano-starburst"]:not([hidden]) svg')
-			.node() as Node | null
+		/* a DMR scan draws the isoform starburst beside the volcano, an svg per panel; each saves on its own, only while
+		shown: a closed one keeps its svgs but no longer follows the groups */
+		const starbursts = this.dom.holder
+			.selectAll('[data-testid="sjpp-volcano-starburst"]:not([hidden]) [data-testid="sjpp-methylationStarburst-svg"]')
+			.nodes() as SVGSVGElement[]
 		const opts = [
 			{
-				text: starburst ? 'Download volcano plot' : 'Download plot',
+				text: starbursts.length ? 'Download volcano plot' : 'Download plot',
 				callback: () => {
 					const svg = this.dom.holder.select('#sjpp-volcano-svg').node() as Node
 					to_svg(svg, `Differential ${termType} analysis volcano`, { apply_dom_styles: true })
 				}
 			},
-			...(starburst
-				? [
-						{
-							text: 'Download starburst plot',
-							callback: () => to_svg(starburst, 'Methylation and expression by isoform', { apply_dom_styles: true })
-						}
-				  ]
-				: []),
+			// the panel's name, such as Transcript body, from its aria-label
+			...starbursts.map(svg => {
+				const name = `Methylation and expression by isoform, ${svg.getAttribute('aria-label')}`
+				return {
+					text: `Download starburst plot, ${svg.getAttribute('aria-label')}`,
+					callback: () => to_svg(svg, name, { apply_dom_styles: true })
+				}
+			}),
 			{
 				// DAP volcanoes report a single FDR rather than a p-value.
 				text: findVolcanoHandler(termType)?.fdrOnly ? 'Download FDR table' : 'Download p-value table',

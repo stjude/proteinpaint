@@ -149,6 +149,8 @@ export function drawStarburst(
 		const svg = figure
 			.append('svg')
 			.attr('data-testid', 'sjpp-methylationStarburst-svg')
+			// names the panel, also for the volcano's download of it
+			.attr('aria-label', regionLabels[region])
 			.attr('width', m.left + W + m.right)
 		panels.push({ region, svg })
 		const g = svg
@@ -386,7 +388,8 @@ const LEGEND_ROW = 16
  * them. A title that does not fit ends in an ellipsis, and its full wording is the tooltip, so nothing is lost. */
 export function axisTitleLines(text: any, title: string, width: number, maxLines = 2): string[] {
 	const probe = text.append('tspan')
-	const fits = (str: string) => (probe.text(str).node()?.getComputedTextLength?.() ?? str.length * 8) <= width
+	// 0 under a hidden ancestor, as in a closed starburst: measured as by the legend, with an estimate
+	const fits = (str: string) => (probe.text(str).node()?.getComputedTextLength?.() || str.length * 8) <= width
 	const lines: string[] = []
 	const words = title.split(' ')
 	while (words.length && lines.length < maxLines) {

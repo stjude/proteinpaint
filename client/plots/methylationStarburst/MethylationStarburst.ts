@@ -38,6 +38,8 @@ class MethylationStarburst extends PlotBase implements RxComponent {
 	dataKey?: string
 	/** each panel's svg, as the downloads and the app's PDF of all plots take it */
 	chartImages: { name: string; svg: any }[] = []
+	/** one menu for the panels' download buttons, given the panel's image as it opens */
+	downloadMenu = new DownloadMenu([], 'methylation_starburst')
 	destroyInteractions?: () => void
 
 	constructor(opts: any, api: ComponentApi) {
@@ -133,6 +135,8 @@ class MethylationStarburst extends PlotBase implements RxComponent {
 				stopTimer()
 			}
 			if ('error' in data) throw new Error(data.error)
+			// only a request with preAnalysis gets the sample counts alone
+			if ('preAnalysis' in data) throw new Error('unexpected pre-analysis response')
 			this.data = data
 			this.dataKey = key
 		}
@@ -156,9 +160,10 @@ class MethylationStarburst extends PlotBase implements RxComponent {
 			name: `Methylation and expression by isoform, ${regionLabels[p.region]}: ${names[1]} vs ${names[0]}`,
 			svg: p.svg
 		}))
-		this.alignWithVolcano(drawn.figure, drawn.panels[0].svg, drawn.plotTop)
 		this.destroyInteractions = drawn.destroy
+		// before the alignment is measured: the buttons may wrap the controls onto another line
 		this.renderDownloads(controls, drawn.panels)
+		this.alignWithVolcano(drawn.figure, drawn.panels[0].svg, drawn.plotTop)
 		this.dom.holder
 			.append('div')
 			.style('font-size', '0.8em')
@@ -196,13 +201,11 @@ class MethylationStarburst extends PlotBase implements RxComponent {
 				.attr('data-testid', `sjpp-methylationStarburst-download-${p.region}`)
 				.style('margin-right', '8px')
 				.text(`Download ${short[p.region]}`)
-				.on('click', (event: any) =>
-					new DownloadMenu([this.chartImages[i]], `methylation_starburst_${p.region}`).show(
-						event.clientX,
-						event.clientY,
-						event.target
-					)
-				)
+				.on('click', (event: any) => {
+					this.downloadMenu.chartImages = [this.chartImages[i]]
+					this.downloadMenu.filename = `methylation_starburst_${p.region}`
+					this.downloadMenu.show(event.clientX, event.clientY, event.target)
+				})
 		)
 	}
 
@@ -342,15 +345,17 @@ class MethylationStarburst extends PlotBase implements RxComponent {
 		)
 	}
 
-	/** remove the body-mounted menus: the click menus of the plot's points and the tooltip */
+	/** remove the body-mounted menus: the click menus of the plot's points, the tooltip and the download menu */
 	destroy() {
 		this.destroyInteractions?.()
 		this.tip.destroy()
 		this.searchTip.destroy()
+		this.downloadMenu.menu.destroy()
 	}
 
+	/* copies: the app's PDF of all plots and its report number the names of what they are given */
 	getChartImages() {
-		return this.chartImages
+		return this.chartImages.map(c => ({ ...c }))
 	}
 }
 

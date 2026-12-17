@@ -276,7 +276,23 @@ tape('emptyScanMessage: names the step that left no row', t => {
 	const view = dmrScanToRows(payload([]), { chromosomes: ['chr1'], runChromosomes: ['chr1', 'chr2'] }).scan
 	const viewMsg = emptyScanMessage(view, 5, 5)
 	t.ok(viewMsg.startsWith('The scan called no DMRs on chr1.'), 'a chromosome view names its chromosome')
-	t.notOk(viewMsg.includes('Genome-wide'), 'no CpG count when the run reported no constants')
+	t.notOk(viewMsg.includes('passed the per-CpG FDR'), 'no CpG count when the run reported no constants')
+	const viewOfRun = dmrScanToRows(payload([], { constants, totalProbesAnalyzed: 1000 }), {
+		chromosomes: ['chr1'],
+		runChromosomes: ['chr1', 'chr2']
+	}).scan
+	t.notOk(
+		emptyScanMessage(viewOfRun, 5, 5).includes('passed the per-CpG FDR'),
+		"no whole-run CpG count over a chromosome's CpGs"
+	)
+
+	const regionMask = { sources: ['blacklist'], overlapFrac: 0.5, dmrsDropped: 2 }
+	const masked = dmrScanToRows(payload([], { constants, regionMask }), opts).scan
+	t.equal(
+		emptyScanMessage(masked, 5, 5),
+		'The scan called 2 DMRs, but the region masks (blacklist) excluded all of them.',
+		'all called DMRs masked is not reported as none called'
+	)
 
 	const small = dmrScanToRows(payload([dmr({ no_cpgs: 2 })]), { ...opts, minCpgs: 3 }).scan
 	t.equal(

@@ -833,6 +833,28 @@ function renderCountsFileInfo(holder, preview, sampleLabel) {
 	for (const l of lines) div.append('div').text(l)
 }
 
+/* The starburst also runs a DE of the samples with methylation and expression, which has limits of its own, such as a
+lower sample limit than methylation's: the button is disabled, with the reason as its tooltip, when the server says that
+the run would fail. A failed check leaves it enabled, since the run reports its own error. */
+async function mayDisableStarburst(btn, self, groups) {
+	try {
+		const { genome, dslabel } = self.app.vocabApi.vocab
+		const body = {
+			genome,
+			dslabel,
+			samplelst: { groups },
+			filter: self.state.termfilter?.filter,
+			filter0: self.state.termfilter?.filter0,
+			preAnalysis: true
+		}
+		const res = await dofetch3('termdb/methylationStarburst', { body })
+		const reason = res?.error || res?.alert
+		if (reason) btn.property('disabled', true).attr('title', reason)
+	} catch (e) {
+		console.log(e)
+	}
+}
+
 /** Counts and available methods for the expression pre-analysis panel used by group pickers. */
 /* termType: TermTypes.ISOFORM_EXPRESSION counts the samples with transcript counts. Genes when left out */
 export async function getGeneExpressionPreAnalysis(app, samplelstTW, termfilter = {}, termType = undefined) {
@@ -1085,7 +1107,7 @@ export function renderPreAnalysisData(arg) {
 		/* Promoter and gene-body methylation against expression, per transcript, for the same groups. Offered here and
 		not only on the volcano: a scan that calls no DMR draws no volcano, and so no button to open it from. */
 		if (pre.offersStarburst?.(termdbConfig)) {
-			launchDEDiv
+			const starburstBtn = launchDEDiv
 				.append('button')
 				.style('border', 'none')
 				.style('border-radius', '20px')
@@ -1098,6 +1120,7 @@ export function renderPreAnalysisData(arg) {
 					if (self.tip) self.tip.hide()
 					launchPlot(self, { chartType: 'methylationStarburst', tw: samplelstTW })
 				})
+			mayDisableStarburst(starburstBtn, self, groups)
 		}
 	}
 }

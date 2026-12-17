@@ -1,5 +1,5 @@
 import type { RoutePayload, RouteApi, MethylationStarburstRequest, MethylationStarburstResponse } from '#types'
-import { getDeCacheResult } from '#src/routes/termdb.DE.ts'
+import { getDeCacheResult, resolveDE, resolveSampleGroups, deSampleLimitAlert } from '#src/routes/termdb.DE.ts'
 import { getGeneBodyDeltas } from '#src/routes/termdb.geneBodyMeth.ts'
 import { scanChromosomes } from '#src/diffMeth/dmrScan.ts'
 import { matchedSamplelst, matchConfounders, eligibleMethylationSamples } from '#src/utils/methylationMatrix.ts'
@@ -74,6 +74,22 @@ async function getStarburst(q: MethylationStarburstRequest, genomes: any): Promi
 		await matchConfounders(q, genomes)
 	)
 
+	const deReq = {
+		genome: q.genome,
+		dslabel: q.dslabel,
+		samplelst,
+		min_count: q.min_count ?? 10,
+		min_total_count: q.min_total_count ?? 15,
+		cpm_cutoff: q.cpm_cutoff,
+		method: q.method,
+		termType: ISOFORM_EXPRESSION,
+		// part of the DE cache key: sent so this run and the volcano's are one entry
+		filter: q.filter,
+		filter0: q.filter0,
+		__protected__: q.__protected__
+	} as any
+	if (q.preAnalysis) return await preAnalysis(deReq, ds)
+
 	// major chromosomes less chrM, which has no CpG shard
 	const chromosomes = scanChromosomes({ exclude_sex_chr: q.excludeSexChr } as any, genome)
 	const groupArgs = {
@@ -84,23 +100,7 @@ async function getStarburst(q: MethylationStarburstRequest, genomes: any): Promi
 		chromosomes,
 		__protected__: q.__protected__
 	}
-	const { result } = await getDeCacheResult(
-		{
-			genome: q.genome,
-			dslabel: q.dslabel,
-			samplelst,
-			min_count: q.min_count ?? 10,
-			min_total_count: q.min_total_count ?? 15,
-			cpm_cutoff: q.cpm_cutoff,
-			method: q.method,
-			termType: ISOFORM_EXPRESSION,
-			// part of the DE cache key: sent so this run and the volcano's are one entry
-			filter: q.filter,
-			filter0: q.filter0,
-			__protected__: q.__protected__
-		} as any,
-		genomes
-	)
+	const { result } = await getDeCacheResult(deReq, genomes)
 	const rows: any[] = (result as any)?.geneRows || []
 	// the methylation side is keyed by unversioned upper-case id (termdb/geneBodyMeth isoformLoci); the response keeps the
 	// DE run's own id
@@ -141,5 +141,20 @@ async function getStarburst(q: MethylationStarburstRequest, genomes: any): Promi
 		sampleSize1: (result as any)?.sample_size1,
 		sampleSize2: (result as any)?.sample_size2,
 		deMethod: (result as any)?.method
+	}
+}
+
+/* The samples that the starburst's DE run would compare, those with methylation and expression, and the alert that
+the run would fail with, such as over the DE sample limit: for the groups menu to gray out its button. The methylation
+side needs no check here, since the groups menu has already checked a larger cohort, all samples with methylation. */
+async function preAnalysis(deReq: any, ds: any): Promise<MethylationStarburstResponse> {
+	const { allSampleSet, maxSamples } = resolveDE(deReq, ds)
+	const groups = await resolveSampleGroups(deReq, allSampleSet, ds, [], [])
+	const alerts = [...groups.alerts, deSampleLimitAlert(groups, ds, maxSamples)].filter(Boolean)
+	return {
+		preAnalysis: true,
+		sampleSize1: groups.group1names.length,
+		sampleSize2: groups.group2names.length,
+		...(alerts.length ? { alert: alerts.join(' | ') } : {})
 	}
 }

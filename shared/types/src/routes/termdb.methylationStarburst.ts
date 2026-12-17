@@ -15,6 +15,8 @@ export type MethylationStarburstRequest = {
 	cpm_cutoff?: number
 	filter?: any
 	filter0?: any
+	/** only the sample counts of the run and the alert it would fail with, without running it */
+	preAnalysis?: boolean
 	__protected__?: any
 }
 
@@ -36,5 +38,12 @@ export type MethylationStarburstResponse =
 			sampleSize1: number
 			sampleSize2: number
 			deMethod?: string
+	  }
+	| {
+			preAnalysis: true
+			sampleSize1: number
+			sampleSize2: number
+			/** why the run would fail, such as a cohort over the DE sample limit */
+			alert?: string
 	  }
 	| { error: string }

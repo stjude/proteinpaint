@@ -171,13 +171,22 @@ export function downloadAggregatedSVG(chartImages, svgName) {
 		svgParent.appendChild(g)
 		y += bbox.height + 70 //30 from the shift for the label, 40 to add space for new plot
 		if (chart.footnote) y += 15
-		width = Math.max(width, 2 * x + bbox.width) // g and svg are each shifted by x
+		// g and svg are each shifted by x; a title wider than its chart, such as one naming two long groups, widens it too
+		width = Math.max(width, 2 * x + bbox.width, x + textWidth(chart.name, svgStyles))
 	}
 	svgParent.setAttribute('height', `${y + 20}`)
 	// without a width, renderers that do not size to content (e.g. rsvg, image editors) cut the charts off
 	svgParent.setAttribute('width', `${width + 20}`)
 
 	to_svg(svgParent, svgName, { apply_dom_styles: true })
+}
+
+/* the width in px of text in a font, the computed style of an element: measured with a canvas, since the svg being
+assembled is not in the page */
+function textWidth(text, style) {
+	const ctx = document.createElement('canvas').getContext('2d')
+	ctx.font = `${style.fontStyle} ${style.fontWeight} ${style.fontSize} ${style.fontFamily}`
+	return ctx.measureText(text || '').width
 }
 
 /* draws text right-aligned at (x, y), so that its end sits at the chart's right edge */
