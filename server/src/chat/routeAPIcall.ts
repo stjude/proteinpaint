@@ -54,7 +54,7 @@ export async function route_to_appropriate_llm_provider(
 			text: `Prompt exceeds maximum token length for the selected model. Token count for the prompt: ${tokenLengthResult.tokenCount}. Max token limit for ${model} is ${tokenLengthResult.maxTokens}.`
 		} as MsgToUser
 	}
-	const cacheKey = `${llm.provider}:${model}:${prompt}`
+	const cacheKey = `${llm.provider}:${model}:${prompt.toLowerCase().replace(/\s+/g, ' ').trim()}`
 	const cached = llmResponseCache.get(cacheKey)
 	if (cached !== undefined) {
 		mayLog('LLM response cache hit')
