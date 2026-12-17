@@ -7,17 +7,20 @@ optionally the group's boxplot values of each row, to show the sample's value ag
 
 input (stdin JSON):
 	hdf5_file: path
-	sample: sample name, a column
+	sample?: sample name, a column; without it only the statistics of the groups are computed
 	items?: row names to read; all rows when absent
 	log2?: true to use log2(value+1), e.g. for FPKM
 	group?: sample names of the group to compute row statistics for
 	box?: true to add the group's boxplot values of each row, as shared/utils/src/boxplot.ts computes them
+	groups?: {key: [sample names]}, several groups to compute row statistics for in the same pass, e.g. every
+		group of a term, without boxes
 output (stdout JSON):
 	items: row names, in the order of the arrays below
-	value: the sample's value of each row (log2(value+1) with log2), null when missing
+	value: the sample's value of each row (log2(value+1) with log2), null when missing; absent without input sample
 	group: {n: [], mean: [], sd: []}, per row over the group's non-missing values; absent without input group;
 		with box, also .box: {min: [], w1: [], p25: [], p50: [], p75: [], w2: [], max: []}, on the scale of
 		value (log2(value+1) with log2), null for a row of fewer than 5 values
+	groups: {key: {n: [], mean: [], sd: []}}, as group, for each of the input groups; absent without them
 	or {status: 'error', message}
 
 Rows are read in blocks so that the statistics of a whole-transcriptome matrix need not be in memory
@@ -75,7 +78,8 @@ def main() -> int:
 			matrix = f["matrix"]
 			samples = _decode(f["samples"][...])
 			col = {s: i for i, s in enumerate(samples)}
-			if q["sample"] not in col:
+			sample = q.get("sample")
+			if sample is not None and sample not in col:
 				raise ValueError("sample not in file")
 			names = _decode(f["item"][...])
 			if q.get("items"):
@@ -83,17 +87,23 @@ def main() -> int:
 				rows = [i for i, n in enumerate(names) if n in wanted]
 			else:
 				rows = list(range(len(names)))
-			j = col[q["sample"]]
+			j = None if sample is None else col[sample]
 			group = None if q.get("group") is None else [col[s] for s in q["group"] if s in col]
+			groups = {k: [col[s] for s in v if s in col] for k, v in (q.get("groups") or {}).items()}
 
 			value = np.empty(len(rows))
 			stats = None if group is None else {"n": np.empty(len(rows)), "mean": np.empty(len(rows)), "sd": np.empty(len(rows))}
 			box = {k: np.empty(len(rows)) for k in BOX_KEYS} if stats and q.get("box") else None
+			gstats = {k: {"n": np.empty(len(rows)), "mean": np.empty(len(rows)), "sd": np.empty(len(rows))} for k in groups}
+			# every column is read for the statistics of a group
+			whole = stats is not None or bool(groups)
+			if j is None and not whole:
+				raise ValueError("no sample and no group")
 			for start in range(0, len(rows), BLOCK_ROWS):
 				# all rows are read by a slice: h5py reads a list of indices much slower than a range
 				block_rows = rows[start : start + BLOCK_ROWS] if q.get("items") else slice(start, min(start + BLOCK_ROWS, len(rows)))
 				# every column of the block's rows for the group statistics, else only the sample's
-				block = matrix[block_rows, :] if stats else matrix[block_rows, j]
+				block = matrix[block_rows, :] if whole else matrix[block_rows, j]
 				block = block.astype(np.float32, copy=False)
 				end = start + block.shape[0]
 				# a value of -1 or below would have no log2(value+1), and a row missing in every sample of the
@@ -103,20 +113,24 @@ def main() -> int:
 					warnings.simplefilter("ignore", RuntimeWarning)
 					if q.get("log2"):
 						block = np.log2(block + 1)
-					if not stats:
+					if not whole:
 						value[start:end] = block
 						continue
-					value[start:end] = block[:, j]
-					sub = block[:, group]
-					sub = np.where(np.isfinite(sub), sub, np.nan)
-					stats["n"][start:end] = np.sum(~np.isnan(sub), axis=1)
-					stats["mean"][start:end] = np.nanmean(sub, axis=1)
-					stats["sd"][start:end] = np.nanstd(sub, axis=1)
-					if box:
-						for k, v in _box(sub, stats["n"][start:end]).items():
-							box[k][start:end] = v
+					if j is not None:
+						value[start:end] = block[:, j]
+					for cols, st in ([(group, stats)] if stats else []) + [(groups[k], gstats[k]) for k in groups]:
+						sub = block[:, cols]
+						sub = np.where(np.isfinite(sub), sub, np.nan)
+						st["n"][start:end] = np.sum(~np.isnan(sub), axis=1)
+						st["mean"][start:end] = np.nanmean(sub, axis=1)
+						st["sd"][start:end] = np.nanstd(sub, axis=1)
+						if box and st is stats:
+							for k, v in _box(sub, stats["n"][start:end]).items():
+								box[k][start:end] = v
 
-			out = {"items": [names[i] for i in rows], "value": _round_list(value, 5)}
+			out = {"items": [names[i] for i in rows]}
+			if j is not None:
+				out["value"] = _round_list(value, 5)
 			if stats:
 				out["group"] = {
 					"n": [int(x) for x in stats["n"]],
@@ -125,6 +139,11 @@ def main() -> int:
 				}
 				if box:
 					out["group"]["box"] = {k: _round_list(v, 5) for k, v in box.items()}
+			if groups:
+				out["groups"] = {
+					k: {"n": [int(x) for x in st["n"]], "mean": _round_list(st["mean"], 7), "sd": _round_list(st["sd"], 7)}
+					for k, st in gstats.items()
+				}
 		sys.stdout.write(json.dumps(out))
 		return 0
 	except Exception as e:

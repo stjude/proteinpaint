@@ -1,13 +1,13 @@
 import tape from 'tape'
 import { select } from 'd3-selection'
-import { getOwnAxisLabel, getOwnAxisTicks, renderQueriedRows } from '../sampleView.outliers.ts'
+import { getOwnAxisLabel, getOwnAxisTicks, renderSelectedRows } from '../sampleView.outliers.ts'
 
 /*
 Tests:
-	renderQueriedRows(): a ranked gene, a gene of low value, and a gene that is not in the data
-	renderQueriedRows(): the button of a row removes the gene by the name searched for
-	renderQueriedRows(): the axis of values over the box of a gene
-	renderQueriedRows(): the axis of a gene with values below 0
+	renderSelectedRows(): a ranked gene, a gene of low value, and a gene that is not in the data
+	renderSelectedRows(): the button of a row removes the gene by the name selected
+	renderSelectedRows(): the axis of values over the box of a gene
+	renderSelectedRows(): the axis of a gene with values below 0
 	getOwnAxisTicks(): round values with room on the log scale, else linear ticks
 	getOwnAxisTicks(): a range of values below 0
 	getOwnAxisLabel()
@@ -21,8 +21,8 @@ const response = {
 	low: [],
 	total: 12345,
 	unit: 'FPKM',
-	queried: [
-		// searched for in lower case, named as in the data
+	selected: [
+		// selected in lower case, named as in the data
 		{ query: 'tp53', row: { name: 'TP53', value: 60.5, z: 1.234, box }, rank: 1234 },
 		{
 			query: 'MYOD1',
@@ -49,9 +49,9 @@ tape('\n', test => {
 	test.end()
 })
 
-tape('renderQueriedRows(): a ranked gene, a gene of low value, and a gene that is not in the data', test => {
+tape('renderSelectedRows(): a ranked gene, a gene of low value, and a gene that is not in the data', test => {
 	const holder = getHolder()
-	renderQueriedRows(holder, response, () => {})
+	renderSelectedRows(holder, response, 'geneExpression', () => {})
 	const header = [...holder.selectAll('th').nodes()].map((th: any) => th.textContent)
 	test.deepEqual(
 		header.slice(0, 5),
@@ -77,29 +77,29 @@ tape('renderQueriedRows(): a ranked gene, a gene of low value, and a gene that i
 	test.deepEqual(
 		rows[2].slice(0, 2),
 		['NOSUCHGENE', 'Not ranked: not in the data'],
-		'Should show a gene that is not in the data by the name searched for.'
+		'Should show a gene that is not in the data by the name selected.'
 	)
 	if (test['_ok']) holder.remove()
 	test.end()
 })
 
-tape('renderQueriedRows(): the button of a row removes the gene by the name searched for', test => {
+tape('renderSelectedRows(): the button of a row removes the gene by the name selected', test => {
 	const holder = getHolder()
 	const removed: string[] = []
-	renderQueriedRows(holder, response, gene => removed.push(gene))
+	renderSelectedRows(holder, response, 'geneExpression', gene => removed.push(gene))
 	const buttons = holder.selectAll('button').nodes() as HTMLButtonElement[]
 	test.equal(buttons.length, 3, 'Should give each row a button.')
 	test.equal(buttons[0].getAttribute('aria-label'), 'Remove tp53', 'Should label a button with its gene.')
 	buttons[0].click()
 	buttons[2].click()
-	test.deepEqual(removed, ['tp53', 'NOSUCHGENE'], 'Should call back with the name searched for of the row clicked.')
+	test.deepEqual(removed, ['tp53', 'NOSUCHGENE'], 'Should call back with the name selected of the row clicked.')
 	if (test['_ok']) holder.remove()
 	test.end()
 })
 
-tape('renderQueriedRows(): the axis of values over the box of a gene', test => {
+tape('renderSelectedRows(): the axis of values over the box of a gene', test => {
 	const holder = getHolder()
-	renderQueriedRows(holder, response, () => {})
+	renderSelectedRows(holder, response, 'geneExpression', () => {})
 	const axes = holder.selectAll('[data-testid="sjpp-sampleview-outliers-ownaxis"]').nodes() as SVGElement[]
 	test.equal(axes.length, 1, 'Should give an axis to the gene with a box, and none to a gene without one.')
 	const boxCell = axes[0].parentNode as HTMLElement
@@ -125,7 +125,7 @@ tape('renderQueriedRows(): the axis of values over the box of a gene', test => {
 	test.end()
 })
 
-tape('renderQueriedRows(): the axis of a gene with values below 0', test => {
+tape('renderSelectedRows(): the axis of a gene with values below 0', test => {
 	const holder = getHolder()
 	// a file with values below 0: on log2(value+1), 0 is halfway from -0.5 to 1
 	const row = {
@@ -134,7 +134,7 @@ tape('renderQueriedRows(): the axis of a gene with values below 0', test => {
 		z: 0.5,
 		box: { min: -0.5, w1: -0.5, p25: -0.2, p50: 0, p75: 0.4, w2: 1, max: 1 }
 	}
-	renderQueriedRows(holder, { ...response, queried: [{ query: 'G1', row, rank: 5 }] }, () => {})
+	renderSelectedRows(holder, { ...response, selected: [{ query: 'G1', row, rank: 5 }] }, 'geneExpression', () => {})
 	const axis = holder.select('[data-testid="sjpp-sampleview-outliers-ownaxis"]').node() as SVGElement
 	const zero = [...axis.querySelectorAll('.tick')].find(t => t.textContent == '0')
 	const left = (e: Element) => e.getBoundingClientRect().left

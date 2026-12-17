@@ -7,11 +7,22 @@ import { getFilterSampleIdSet } from '#src/termdb.sql.js'
 import { samplesOfRequest } from '#src/utils/sampleGroups.ts'
 import { genomes } from '#src/initGenomesDs.js'
 import { validGenomeDs } from '#routes/common.ts'
+import {
+	getCenter,
+	getComparableRows,
+	getMarkersPerGroup,
+	getNeighborCounts,
+	getRanks,
+	pearson,
+	type GroupStats
+} from '#src/utils/sampleGroupFit.ts'
 import type {
 	RouteApi,
 	RoutePayload,
+	SampleGroupFit,
+	SampleGroupFitGroup,
 	SampleOutlierBox,
-	SampleOutlierQueriedRow,
+	SampleOutlierSelectedRow,
 	SampleOutlierRow,
 	SampleOutliersKind,
 	SampleOutliersReference,
@@ -39,8 +50,13 @@ import type {
  they are kept in memory per dataset, data kind and group, so a later sample of the same group only reads its
  own column.
 
- A request may name genes (.genes) to get in .queried, each with its row and its rank among the rows with a z-score,
- for a gene that is not among the highest and lowest returned.
+ A request may name genes or gene sets the user selected (.selectedItems) to get in .selected, each with its row and
+ its rank among the rows with a z-score, or why it has none.
+ With request .groupFit and a reference group term, the response also tells how close the sample is to each group
+ of the term (src/utils/sampleGroupFit.ts). The marker genes are the ones that best characterize each group, by its
+ shrunken centroid score over the whole cohort, the sample included, so that they and every sample's values of them
+ are computed once per term and kept: one sample hardly changes which genes they are. The sample is left out of its
+ own group's centroid.
 */
 
 export const payload: RoutePayload = {
@@ -81,8 +97,15 @@ const MIN_EXPRESSION_SD = 0.25
 /** most custom groups kept per ds and kind, the least recently used dropped: unlike the configured groups,
  * users can make any number of them */
 const MAX_CUSTOM_GROUPS = 20
-/** most genes of .genes of a request */
-const MAX_QUERIED_GENES = 50
+/** defaults of SampleViewOutliers.groupFit */
+const FIT_MARKERS_PER_GROUP = 50
+const FIT_MAX_MARKERS = 300
+const FIT_NEIGHBORS = 10
+/** least genes or gene sets to compare the sample with the groups by: over fewer, a rank correlation takes too few
+ * values to tell the groups apart */
+const FIT_MIN_ITEMS = 5
+/** most genes or gene sets a user can select */
+const FIT_MAX_ITEMS = 500
 
 export function validRequest(input): TermdbSampleOutliersRequest {
 	const vt = typeof input.sample
@@ -107,6 +130,22 @@ export function validRequest(input): TermdbSampleOutliersRequest {
 		limit = Number(input.limit)
 		if (!Number.isInteger(limit) || limit < 1) throw 'limit must be a positive integer'
 	}
+	// a GET request carries the list as a JSON string
+	let selectedItems = input.selectedItems
+	if (typeof selectedItems == 'string') {
+		try {
+			selectedItems = JSON.parse(selectedItems)
+		} catch {
+			throw 'selectedItems is not valid JSON'
+		}
+	}
+	if (selectedItems != null) {
+		if (!Array.isArray(selectedItems) || selectedItems.some(i => typeof i != 'string' || !i))
+			throw 'selectedItems must be an array of names'
+		selectedItems = [...new Set(selectedItems)]
+		if (!selectedItems.length || selectedItems.length > FIT_MAX_ITEMS)
+			throw `selectedItems must have 1 to ${FIT_MAX_ITEMS} names`
+	}
 	return {
 		...validGenomeDs(input),
 		sample,
@@ -114,28 +153,10 @@ export function validRequest(input): TermdbSampleOutliersRequest {
 		reference: input.reference,
 		referenceFilter: input.reference == 'custom' ? f : undefined,
 		limit,
-		genes: validGenes(input)
+		// a GET request carries it as a string
+		groupFit: input.groupFit === true || input.groupFit === 'true' || undefined,
+		selectedItems: selectedItems ?? undefined
 	}
-}
-
-/** the gene names of a request, trimmed and without repeats; undefined without .genes */
-function validGenes(input): string[] | undefined {
-	if (input.genes == null) return
-	if (input.kind != 'geneExpression') throw 'genes requires kind=geneExpression'
-	// a GET request carries the names as a JSON string
-	let genes = input.genes
-	if (typeof genes == 'string') {
-		try {
-			genes = JSON.parse(genes)
-		} catch {
-			throw 'genes is not valid JSON'
-		}
-	}
-	if (!Array.isArray(genes) || !genes.length || genes.some(g => typeof g != 'string' || !g.trim()))
-		throw 'genes must be an array of gene names'
-	const names = [...new Set(genes.map(g => g.trim()))]
-	if (names.length > MAX_QUERIED_GENES) throw `genes must have at most ${MAX_QUERIED_GENES} names`
-	return names
 }
 
 function init({ genomes }) {
@@ -229,8 +250,16 @@ async function getSampleOutliers(q: any, ds: any, genome: any): Promise<TermdbSa
 	if (reference.unavailable) throw `reference group unavailable: ${reference.unavailable}`
 	// a custom group may not contain the sample; the other groups always do
 	const isMember = members.includes(sampleId)
-	const items =
-		q.kind == 'ssGSEA' ? getGeneSets(so.ssGSEA?.geneSetCollection || GENE_SET_COLLECTION, genome, q) : undefined
+	const collection = q.kind == 'ssGSEA' ? so.ssGSEA?.geneSetCollection || GENE_SET_COLLECTION : undefined
+	const items = collection ? getGeneSets(collection, genome, q) : undefined
+	// meanwhile, the sample's closeness to each group of the reference term
+	const groupFit =
+		q.groupFit && reference.values && so.groupFit !== false
+			? getGroupFit(q, ds, so, dq, reference, samples, sampleId, items, !allowed).catch((e: any) => {
+					if (e.stack) console.log(e.stack)
+					return { unavailable: String(e.message || e) }
+			  })
+			: undefined
 
 	// statistics of a restricted sample set are not kept, as they are of that user's samples only
 	const cacheKey = q.kind + (q.reference == 'custom' ? '\tcustom' : '')
@@ -272,10 +301,35 @@ async function getSampleOutliers(q: any, ds: any, genome: any): Promise<TermdbSa
 			throw e
 		})
 	}
-	const [data, s] = await Promise.all([file, stats])
+	// gene sets the user selected can be of any collection: read apart from those of the tile's, whose kept
+	// statistics are by its rows
+	const selectedFile: Promise<FileData> | undefined =
+		q.kind == 'ssGSEA' && q.selectedItems
+			? run_python(
+					'sampleOutliers.py',
+					JSON.stringify({ ...input, items: q.selectedItems, group: members.map(id => tdbq.id2sampleName(id)) })
+			  ).then(out => {
+					const data = JSON.parse(out as string)
+					if (data.status == 'error') throw data.message
+					return data
+			  })
+			: undefined
+	const [data, s, selectedData] = await Promise.all([file, stats, selectedFile])
 
 	const rows = getRows(data, s, q.kind, so, isMember)
 	rows.sort((a, b) => b.z - a.z)
+	const selected =
+		q.selectedItems &&
+		getSelectedRows(
+			q.selectedItems,
+			selectedData || data,
+			selectedData ? selectedData.group! : s,
+			q.kind,
+			so,
+			isMember,
+			rows,
+			dq.unit
+		)
 	const limit = q.limit || rows.length
 	return {
 		reference: publicReference(reference),
@@ -287,7 +341,9 @@ async function getSampleOutliers(q: any, ds: any, genome: any): Promise<TermdbSa
 			.slice(0, limit),
 		total: rows.length,
 		unit: q.kind == 'geneExpression' ? dq.unit : undefined,
-		queried: q.genes ? getQueriedRows(q.genes, data, s, q.kind, so, isMember, rows, dq.unit) : undefined
+		collection: collection && getCollectionName(collection, genome),
+		selected,
+		groupFit: await groupFit
 	}
 }
 
@@ -346,9 +402,18 @@ function getGeneSets(collection: string, genome: any, req: any): string[] {
 	throw `gene set collection not found: ${collection}`
 }
 
+/** the name of a collection term of the genome gene set db, else its id */
+function getCollectionName(collection: string, genome: any): string {
+	for (const tdb of Object.values(genome.termdbs || {}) as any[]) {
+		const name = tdb.cohort?.termdb?.q?.termjsonByOneid?.(collection)?.name
+		if (name) return name
+	}
+	return collection
+}
+
 /** each row with a z-score of the sample against its reference group, the sample left out of the group when it
  * is a member (always, for all samples and its own term value; maybe, for a custom group), and the group's box
- * when there is one */
+ * when there is one. A gene of a low value is left out */
 export function getRows(
 	data: FileData,
 	s: Stats,
@@ -405,10 +470,11 @@ function getRow(
 	return { row, unranked }
 }
 
-/** the genes asked for by name, each with its row and its rank among the ranked rows; a name matches a gene of
- * the data by its exact case, else without regard to case */
-export function getQueriedRows(
-	genes: string[],
+/** the genes or gene sets the user selected, each with its row and its rank among the ranked rows; a name matches
+ * a row of the data by its exact case, else without regard to case. A gene set of another collection than the
+ * ranked rows' has its row and no rank */
+export function getSelectedRows(
+	names: string[],
 	data: FileData,
 	s: Stats,
 	kind: SampleOutliersKind,
@@ -417,7 +483,7 @@ export function getQueriedRows(
 	/** the ranked rows, as getRows() gives them */
 	ranked: SampleOutlierRow[],
 	unit?: string
-): SampleOutlierQueriedRow[] {
+): SampleOutlierSelectedRow[] {
 	const byName = new Map<string, number>()
 	const byLowerName = new Map<string, number>()
 	for (const [i, name] of data.items.entries()) {
@@ -425,11 +491,13 @@ export function getQueriedRows(
 		const lower = name.toLowerCase()
 		if (!byLowerName.has(lower)) byLowerName.set(lower, i)
 	}
-	return genes.map(query => {
+	const rankedNames = new Set(ranked.map(r => r.name))
+	return names.map(query => {
 		const i = byName.get(query) ?? byLowerName.get(query.toLowerCase())
 		if (i == undefined) return { query, unranked: 'not in the data' }
 		const { row, unranked } = getRow(i, data, s, kind, so, isMember, unit)
 		if (!row || unranked) return { query, row, unranked }
+		if (!rankedNames.has(row.name)) return { query, row }
 		return { query, row, rank: 1 + ranked.filter(r => r.z > row.z).length }
 	})
 }
@@ -452,4 +520,213 @@ function compactBox(s: Stats): Stats {
 	const box: any = {}
 	for (const [k, values] of Object.entries(s.box)) box[k] = Float32Array.from(values, v => v ?? NaN)
 	return { ...s, box }
+}
+
+/** the groups of a reference term, their statistics and marker genes, and every sample's values of the markers,
+ * centered and scaled by getCenter(): what the closeness of any sample to the groups needs; or why there are none */
+type Cohort =
+	| {
+			markers: string[]
+			/** expression: the number of genes chosen for each group */
+			markersPerGroup?: number
+			center: { mean: number[]; scale: number[] }
+			/** the groups of enough samples */
+			groups: { value: string; stats: GroupStats; markerRows: number[]; members: Set<number> }[]
+			/** the groups of too few samples, with their counts */
+			small: { value: string; n: number }[]
+			/** by sample id, the centered values and their ranks, and the markers it has no value of, if any */
+			profiles: Map<number, { centered: Float64Array; ranks: Float64Array; missing?: Set<number> }>
+	  }
+	| string
+
+/** per ds, by data kind and term: the cohort of a reference term, as promises so that concurrent requests share it */
+const cohortCaches = new WeakMap<object, Map<string, Promise<Cohort>>>()
+
+async function getGroupFit(
+	q: any,
+	ds: any,
+	so: any,
+	dq: any,
+	reference: Reference,
+	samples: number[],
+	sampleId: number,
+	items: string[] | undefined,
+	canCache: boolean
+): Promise<SampleGroupFit | { unavailable: string }> {
+	// the genes, or the gene sets of any collection, the user selected; their cohort is not kept, as there can be any
+	// number of selections
+	const selected: string[] | undefined = q.selectedItems
+	if (selected) canCache = false
+	const key = q.kind + '\t' + reference.id
+	let cohort = canCache ? cohortCaches.get(ds)?.get(key) : undefined
+	if (!cohort) {
+		cohort = getCohort(q, ds, so, dq, reference, samples, selected || items, !!selected)
+		if (canCache) {
+			if (!cohortCaches.has(ds)) cohortCaches.set(ds, new Map())
+			const cache = cohortCaches.get(ds)!
+			cache.set(key, cohort)
+			// a failed computation is made again on the next request
+			cohort.catch(() => {
+				if (cache.get(key) === cohort) cache.delete(key)
+			})
+		}
+	}
+	const c = await cohort
+	if (typeof c == 'string') return { unavailable: c }
+	const profile = c.profiles.get(sampleId)
+	if (!profile) return { unavailable: 'the sample has no value of the marker genes' }
+	// its correlation with any group would not be a number
+	if (profile.ranks.every(r => r == profile.ranks[0]))
+		return { unavailable: `the sample has the same value of every ${q.kind == 'ssGSEA' ? 'gene set' : 'gene'}` }
+	const used = new Set(c.markers)
+	const assigned = reference.rawValue!
+	const termjson = ds.cohort.termdb.q.termjsonByOneid(reference.id)
+	const label = (v: string) => termjson?.values?.[v]?.label || v
+
+	// the correlation with each group's centroid, centered as the sample's profile; the sample left out of its own
+	const groups: SampleGroupFitGroup[] = []
+	// the groups without a correlation, listed after those with one
+	const unavailable: SampleGroupFitGroup[] = []
+	const what = q.kind == 'ssGSEA' ? 'gene set' : 'gene'
+	for (const g of c.groups) {
+		const own = g.members.has(sampleId)
+		const centroid = g.markerRows.map((i, j) => {
+			const N = g.stats.n[i],
+				m = g.stats.mean[i]!
+			const x = profile.centered[j] * c.center.scale[j] + c.center.mean[j]
+			// a missing value is not in the group's mean
+			const leftOut = own && N > 1 && !profile.missing?.has(j)
+			return ((leftOut ? (N * m - x) / (N - 1) : m) - c.center.mean[j]) / c.center.scale[j]
+		})
+		const rho = pearson(profile.ranks, getRanks(centroid))
+		const group: SampleGroupFitGroup = { value: g.value, label: label(g.value), n: g.members.size - (own ? 1 : 0) }
+		if (termjson?.values?.[g.value]?.color) group.color = termjson.values[g.value].color
+		// not a number when the group's centroid is the same at every marker
+		if (Number.isFinite(rho)) {
+			group.rho = Math.round(rho * 1000) / 1000
+			groups.push(group)
+		} else {
+			group.unavailable = `its average is the same for every ${what}`
+			unavailable.push(group)
+		}
+	}
+	groups.sort((a, b) => b.rho! - a.rho!)
+	groups.push(...unavailable)
+	for (const s of c.small)
+		groups.push({ value: s.value, label: label(s.value), n: s.n, unavailable: `only ${s.n} samples` })
+
+	// the groups of the most similar samples
+	const others: { value: string; ranks: Float64Array }[] = []
+	for (const g of c.groups)
+		for (const id of g.members) if (id != sampleId) others.push({ value: g.value, ranks: c.profiles.get(id)!.ranks })
+	const k = so.groupFit?.neighbors ?? FIT_NEIGHBORS
+
+	return {
+		termId: reference.id,
+		termName: termjson?.name || reference.id,
+		groups,
+		assigned,
+		neighbors: { k, counts: getNeighborCounts(profile.ranks, others, k) },
+		markersPerGroup: c.markersPerGroup,
+		notUsed: q.selectedItems?.filter(i => !used.has(i)),
+		markers: c.markers.length
+	}
+}
+
+/** the cohort of a reference term, see Cohort: the statistics of every group in one pass over the file, its marker
+ * genes, and every sample's values of them, read with readHDF5.py. With selected, the items are the genes or gene
+ * sets the user selected: they are the markers, those with values in every group */
+async function getCohort(
+	q: any,
+	ds: any,
+	so: any,
+	dq: any,
+	reference: Reference,
+	samples: number[],
+	items: string[] | undefined,
+	selected = false
+): Promise<Cohort> {
+	const tdbq = ds.cohort.termdb.q
+	const minSize = so.minGroupSize ?? MIN_GROUP_SIZE
+	const byValue = new Map<string, number[]>()
+	for (const id of samples) {
+		const v = getValue(reference.values!, id, tdbq)
+		if (v == null) continue
+		if (!byValue.has(v)) byValue.set(v, [])
+		byValue.get(v)!.push(id)
+	}
+	// a group's sample is compared with at least minSize others of it
+	const enough = [...byValue].filter(([, ids]) => ids.length > minSize)
+	const small = [...byValue]
+		.filter(([, ids]) => ids.length <= minSize)
+		.map(([value, ids]) => ({ value, n: ids.length }))
+	if (enough.length < 2) return 'fewer than 2 groups of the term have enough samples'
+
+	const log2 = q.kind == 'geneExpression'
+	const out = JSON.parse(
+		(await run_python(
+			'sampleOutliers.py',
+			JSON.stringify({
+				hdf5_file: dq.file,
+				items,
+				log2,
+				groups: Object.fromEntries(enough.map(([value, ids]) => [value, ids.map(id => tdbq.id2sampleName(id))]))
+			})
+		)) as string
+	)
+	if (out.status == 'error') throw out.message
+	const stats: GroupStats[] = enough.map(([value]) => out.groups[value])
+
+	// expression: the genes that best characterize each group, of those of a mean of at least the minValue in a group;
+	// ssGSEA: every gene set of the collection
+	const minLog = Math.log2((so.geneExpression?.minValue ?? MIN_EXPRESSION) + 1)
+	const perGroup = so.groupFit?.markersPerGroup ?? FIT_MARKERS_PER_GROUP
+	const markerRows =
+		log2 && !selected
+			? getMarkersPerGroup(
+					stats,
+					getComparableRows(stats, i => stats.some(s => (s.mean[i] ?? -Infinity) >= minLog)),
+					perGroup,
+					so.groupFit?.maxMarkers ?? FIT_MAX_MARKERS
+			  )
+			: getComparableRows(stats)
+	if (markerRows.length < FIT_MIN_ITEMS)
+		return selected
+			? `fewer than ${FIT_MIN_ITEMS} of the selected ${log2 ? 'genes' : 'gene sets'} have values in every group`
+			: 'too few genes differ between the groups'
+	const markers = markerRows.map(i => out.items[i])
+	const center = getCenter(stats, markerRows)
+
+	const h: { query_output: Record<string, any> } = { query_output: {} }
+	for (let start = 0; start < markers.length; start += 1000) {
+		const part = JSON.parse(
+			(await run_python(
+				'readHDF5.py',
+				JSON.stringify({ hdf5_file: dq.file, query: markers.slice(start, start + 1000) })
+			)) as string
+		)
+		if (part.status == 'error') throw part.message
+		Object.assign(h.query_output, part.query_output)
+	}
+	const profiles: Exclude<Cohort, string>['profiles'] = new Map()
+	for (const id of samples) {
+		const name = tdbq.id2sampleName(id)
+		const centered = new Float64Array(markers.length)
+		let missing: Set<number> | undefined
+		markers.forEach((m, j) => {
+			const v = h.query_output?.[m]?.samples?.[name]
+			// a missing value is at the center
+			if (v == null) (missing ??= new Set()).add(j)
+			else centered[j] = ((log2 ? Math.log2(v + 1) : v) - center.mean[j]) / center.scale[j]
+		})
+		profiles.set(id, { centered, ranks: getRanks(centered), missing })
+	}
+	return {
+		markers,
+		markersPerGroup: log2 && !selected ? perGroup : undefined,
+		center,
+		groups: enough.map(([value, ids], g) => ({ value, stats: stats[g], markerRows, members: new Set(ids) })),
+		small,
+		profiles
+	}
 }
