@@ -104,6 +104,14 @@ jobs:
             mkdir cache
           fi
 
+      - name: Copy the test dataset files
+        if: contains(env.HAS_INTEGRATION_TESTS, 'true')
+        run: |
+          # the tp dir is mounted as read-only, so the server in the container cannot make the copies
+          # of the test dataset files that the ProtectedTest dataset reads
+          TPDIR=$(node -p "require('./container/serverconfig.json').tpmasterdir")
+          node server/genome/copyTestDatasetFiles.js "$TPDIR"
+
       - name: Pack tarballs for the server image
         if: contains(env.HAS_INTEGRATION_TESTS, 'true')
         run: |

@@ -36,6 +36,14 @@ runs:
       run: |
         cp container/ci/serverconfig.json container/
 
+    - name: Copy the test dataset files
+      shell: bash
+      run: |
+        # the tp dir is mounted as read-only, so the server in the container cannot make the copies
+        # of the test dataset files that the ProtectedTest dataset reads
+        TPDIR=$(node -p "require('./container/serverconfig.json').tpmasterdir")
+        node server/genome/copyTestDatasetFiles.js "$TPDIR"
+
     - name: Create cache folder
       shell: bash
       run: mkdir cache
