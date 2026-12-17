@@ -1,4 +1,12 @@
-import { dofetch3, isInSession, getRequiredAuth, getSavedToken, setTokenByDsRoute } from '#common/dofetch'
+import {
+	dofetch3,
+	isInSession,
+	getRequiredAuth,
+	getSavedToken,
+	setTokenByDsRoute,
+	setSessionIdByDsRoute,
+	getSessionIdOf
+} from '#common/dofetch'
 import { isDictionaryType, trimGvTermCopy, getGvQCacheKey } from '#shared/terms.js'
 
 export class Vocab {
@@ -130,8 +138,9 @@ export class Vocab {
 					throw data.error
 				} else {
 					// TODO: remove the need for legacy support of hardcoded session names
-					this.sessionId =
-						(auth.headerKey && data[auth.headerKey]) || data['x-sjppds-sessionid'] || data['x-ds-access-token']
+					this.sessionId = getSessionIdOf(data, auth)
+					// also for the requests of code that has no vocab api, see getDsLoginHeaders()
+					setSessionIdByDsRoute(dslabel, route, this.sessionId)
 					delete this.tokenVerificationMessage
 					delete this.tokenVerificationPayload
 					if (data.jwt) {

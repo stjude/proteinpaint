@@ -1,4 +1,4 @@
-import { dofetch3, getSavedToken } from '#common/dofetch'
+import { dofetch3, getDsLoginHeaders } from '#common/dofetch'
 
 /*
 The requests of a block track for its files, to a track route such as tkbigwig.
@@ -38,9 +38,11 @@ export function asDsTracks(tracks: any[], dslabel: string): any[] {
  path, init: as for dofetch2(); the body is an object, or a JSON string
  fetch: the function that sends the request, dofetch2() or dofetch3()
 
- For a track of a dataset, the body gets genome and dslabel, and the request gets the saved session of the
- dataset as its authorization header. A response that the login of the dataset is required has the label of
- the dataset in its .error, which a track shows as for any other response with .error.
+ For a track of a dataset, the body gets genome and dslabel, and the request gets the headers of the login of
+ the dataset, see getDsLoginHeaders(), which are those of a saved session: the embedder is not asked for a
+ token. A header that the request already has is kept. A response that the
+ login of the dataset is required has the label of the dataset in its .error, which a track shows as for any
+ other response with .error.
 */
 export async function fetchTrackFile(tk: any, genome: string, path: string, init: any = {}, fetch: Fetch = dofetch3) {
 	const dslabel = tk?.fileDslabel
@@ -52,14 +54,12 @@ export async function fetchTrackFile(tk: any, genome: string, path: string, init
 function toDsRequest(init: any, genome: string, dslabel: string) {
 	const body = typeof init.body == 'string' ? JSON.parse(init.body) : init.body
 	const headers = { ...init.headers }
-	const token = getSavedToken(dslabel, loginRoute)
-	if (token && !hasAuthorization(headers)) headers.authorization = `Bearer ${btoa(token)}`
+	// header names are case-insensitive
+	const names = new Set(Object.keys(headers).map(name => name.toLowerCase()))
+	for (const [name, value] of Object.entries(getDsLoginHeaders(dslabel, loginRoute))) {
+		if (!names.has(name.toLowerCase())) headers[name] = value
+	}
 	return { ...init, body: { ...body, genome, dslabel }, headers }
-}
-
-// header names are case-insensitive
-function hasAuthorization(headers: { [name: string]: string }) {
-	return Object.keys(headers).some(name => name.toLowerCase() == 'authorization')
 }
 
 // the response as the senders read it: .error is the text to show

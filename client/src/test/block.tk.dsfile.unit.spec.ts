@@ -1,6 +1,6 @@
 import tape from 'tape'
 import { asDsTracks, fetchTrackFile } from '../block.tk.dsfile.ts'
-import { setTokenByDsRoute } from '#common/dofetch'
+import { setTokenByDsRoute, setSessionIdByDsRoute, setAuth } from '#common/dofetch'
 
 /*
 Tests:
@@ -8,6 +8,7 @@ Tests:
 	fetchTrackFile(): a track without a dataset
 	fetchTrackFile(): a track of a dataset
 	fetchTrackFile(): the session of the dataset
+	fetchTrackFile(): the login headers of a dataset that requires a login
 	fetchTrackFile(): a response that the login is required
 */
 
@@ -138,6 +139,54 @@ tape('fetchTrackFile(): the session of the dataset', async test => {
 	)
 	setTokenByDsRoute(dslabel, '/**')
 	test.deepEqual(await send(), {}, 'should add no header after the session is removed')
+	test.end()
+})
+
+tape('fetchTrackFile(): the login headers of a dataset that requires a login', async test => {
+	const tk = { type: 'bigwig', file: 'ds/a.bw', fileDslabel: dslabel }
+	const send = async (tk: any) => {
+		const { sent, fetch } = getFetch()
+		await fetchTrackFile(tk, 'hg38-test', 'tkbigwig', { body: {} }, fetch)
+		return sent[0].init.headers
+	}
+	// the routes that the embedder is asked for a token of
+	const asked: string[] = []
+	const getDatasetAccessToken = (route: string) => (asked.push(route), 'embedder-jwt')
+	const dsAuth = [{ dslabel, route: 'termdb', type: 'jwt', headerKey: 'x-ds-access-token' }]
+	setAuth({ dsAuth, getDatasetAccessToken })
+	try {
+		test.deepEqual(await send(tk), {}, 'should send no header for a dataset that the user is not logged in to')
+		test.deepEqual(asked, [], 'should not ask the embedder for its token, without a saved session of the dataset')
+		test.equal(
+			await send({ type: 'bigwig', file: 'custom/a.bw' }),
+			undefined,
+			'should add no header for a track without a dataset'
+		)
+
+		setSessionIdByDsRoute(dslabel, 'termdb', 'session-id')
+		test.deepEqual(
+			await send(tk),
+			{ 'x-sjppds-sessionid': 'session-id' },
+			'should send the session id of the login of the dataset'
+		)
+		setTokenByDsRoute(dslabel, 'termdb', 'session-jwt')
+		test.deepEqual(
+			await send(tk),
+			{
+				authorization: `Bearer ${btoa('session-jwt')}`,
+				'x-ds-access-token': 'session-jwt',
+				'x-sjppds-sessionid': 'session-id'
+			},
+			'should send the saved session of the dataset, also as the header of its credential'
+		)
+		setSessionIdByDsRoute(dslabel, 'termdb', undefined)
+		test.notOk('x-sjppds-sessionid' in (await send(tk)), 'should send no session id after it is removed')
+		test.deepEqual(asked, [], 'should not ask the embedder for its token with a saved session either')
+	} finally {
+		setTokenByDsRoute(dslabel, 'termdb')
+		setSessionIdByDsRoute(dslabel, 'termdb', undefined)
+		setAuth({ dsAuth: [] })
+	}
 	test.end()
 })
 
