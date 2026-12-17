@@ -66,26 +66,34 @@ export function getUnloadedDatasetOfPath(file: string, serverconfig: any, genome
 }
 
 /**
- To be called when the server starts, after the datasets are loaded. Reports
- - each dataset that is not loaded, and the folders from which the route sends no file without a dataset
+ To be called when the server starts, after the datasets are loaded. Reports, each as a warning
+ - a loaded dataset whose keys were not all read, and the folders from which the route sends no file without
+   a dataset
  - a dataDirs value of serverconfig that is not usable
  - a loaded dataset that declares paths and has no dataDirs[]
  - a loaded dataset that declares a path outside of its dataDirs[], which then do not name all of its data
+
+ The datasets that are not loaded are reported last, in one line that is not a warning: such a dataset was
+ skipped or filtered out, which is as intended, or its file did not load, which has its own messages.
 
  Returns the messages.
 */
 export function reportDsDataDirs(serverconfig: any, genomes: any): string[] {
 	const messages: string[] = []
+	const notLoaded: string[] = []
 	for (const { genome, entry } of dsEntries(serverconfig)) {
 		const id = `${genome}/${entry.name}`
 		if (hasInvalidDataDirs(entry, serverconfig.tpmasterdir)) {
 			messages.push(`${id}: dataDirs in serverconfig must be an array of folders under tpmasterdir`)
 		}
+		if (!getLoaded(genomes, genome, entry.name)) {
+			notLoaded.push(id)
+			continue
+		}
 		if (!isLoaded(genomes, genome, entry.name)) {
 			const dirs = getDataDirs(entry, serverconfig.tpmasterdir)
 			messages.push(
-				`${id} ${getLoaded(genomes, genome, entry.name) ? 'has paths that are not known' : 'is not loaded'}: ` +
-					`the termdb/file route sends no file without a dataset from ` +
+				`${id} has paths that are not known: the termdb/file route sends no file without a dataset from ` +
 					(dirs
 						? dirs.map(dir => `"${dir}/"`).join(', ')
 						: `a folder named "${entry.name}", since its serverconfig entry has no dataDirs`)
@@ -109,6 +117,13 @@ export function reportDsDataDirs(serverconfig: any, genomes: any): string[] {
 		}
 	}
 	for (const message of messages) console.warn(`!!! ${message}`)
+	if (notLoaded.length) {
+		const message =
+			`datasets of serverconfig that are not loaded (${notLoaded.length}): ${notLoaded.join(', ')}. ` +
+			`The termdb/file route sends no file without a dataset from their data folders`
+		console.log(message)
+		messages.push(message)
+	}
 	return messages
 }
 
