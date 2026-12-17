@@ -7,7 +7,11 @@ import type { ClientGenome } from '../../types/clientGenome'
 import { type GeneArgumentEntry, TermTypes } from '#types'
 import { GenesMenu } from './GenesMenu'
 import { addButton } from './addButton.ts'
-import { getTopMutatedGenesParams, type TopMutatedGenesArgs } from './topMutatedGenesArgs.ts'
+import {
+	getTopMutatedGenesParams,
+	getUndeclaredTopMutatedGenesArgs,
+	type TopMutatedGenesArgs
+} from './topMutatedGenesArgs.ts'
 
 export type API = {
 	dom: {
@@ -151,6 +155,9 @@ export class GeneSetEditUI {
 	msigClickTerm?: (term: any) => void
 	/** the arguments of the request of the top mutated genes that was made in this menu, if one was made */
 	topMutatedGenesRequest?: TopMutatedGenesArgs
+	/** the arguments of GeneSetEditArg.topMutatedGenesArgs that the dataset does not declare, so that the menu of the
+	 * top mutated genes has no input for them: a request of this menu has them as they are */
+	undeclaredTopMutatedGenesArgs: TopMutatedGenesArgs = {}
 
 	constructor(opts: GeneSetEditArg) {
 		this.holder = opts.holder
@@ -297,12 +304,12 @@ export class GeneSetEditUI {
 	}
 
 	getParams(topMutatedGenesArgs?: TopMutatedGenesArgs) {
-		if (this.mode == TermTypes.GENE_VARIANT && this.vocabApi.termdbConfig?.queries?.topMutatedGenes) {
-			if (this.vocabApi.termdbConfig.queries.topMutatedGenes.arguments) {
-				const params = this.vocabApi.termdbConfig.queries.topMutatedGenes.arguments
-				for (const param of getTopMutatedGenesParams(params, topMutatedGenesArgs))
-					this.api.topMutatedGenesParams.push({ param })
-			}
+		if (this.mode == TermTypes.GENE_VARIANT) {
+			// a dataset may declare no argument, or not each argument of a request that was already made
+			const params = this.vocabApi.termdbConfig?.queries?.topMutatedGenes?.arguments || []
+			for (const param of getTopMutatedGenesParams(params, topMutatedGenesArgs))
+				this.api.topMutatedGenesParams.push({ param })
+			this.undeclaredTopMutatedGenesArgs = getUndeclaredTopMutatedGenesArgs(params, topMutatedGenesArgs)
 		}
 		if (this.mode == TermTypes.GENE_EXPRESSION && this.vocabApi.termdbConfig?.queries?.topVariablyExpressedGenes) {
 			if (this.vocabApi.termdbConfig.queries.topVariablyExpressedGenes.arguments) {
@@ -347,7 +354,7 @@ export class GeneSetEditUI {
 				callback: async (event: Event) => {
 					this.tip2.clear().showunder(event.target)
 					const callback = async () => {
-						const args = {}
+						const args = { ...this.undeclaredTopMutatedGenesArgs }
 						this.getInputs(this.api.topMutatedGenesParams, args)
 						// a copy for the caller, as the vocab api adds the dataset and the filters of the app to the args
 						this.topMutatedGenesRequest = { ...args }

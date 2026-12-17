@@ -1,12 +1,17 @@
 import tape from 'tape'
 import type { GeneArgumentEntry } from '#types'
-import { getDefaultTopMutatedGenesArgs, getTopMutatedGenesParams } from '../topMutatedGenesArgs.ts'
+import {
+	getDefaultTopMutatedGenesArgs,
+	getTopMutatedGenesParams,
+	getUndeclaredTopMutatedGenesArgs
+} from '../topMutatedGenesArgs.ts'
 
 /*
 Tests:
 	getDefaultTopMutatedGenesArgs()
 	getTopMutatedGenesParams(): without a request
 	getTopMutatedGenesParams(): with a request
+	getUndeclaredTopMutatedGenesArgs()
 */
 
 /*************************
@@ -107,5 +112,38 @@ tape('getTopMutatedGenesParams(): with a request', test => {
 		test.equal(params[2], booleans[2], 'should give a set of radio buttons as it is')
 	}
 	test.deepEqual(dsParams, original, 'should not change the arguments of the dataset')
+	test.end()
+})
+
+tape('getUndeclaredTopMutatedGenesArgs()', test => {
+	const request = { maxGenes: 7, geneFilter: 'CGC' }
+	test.deepEqual(getUndeclaredTopMutatedGenesArgs(getDsParams()), {}, 'should give no argument without a request')
+	test.deepEqual(
+		getUndeclaredTopMutatedGenesArgs(getDsParams(), request),
+		{},
+		'should give no argument when the dataset declares each argument of the request'
+	)
+	test.deepEqual(
+		getUndeclaredTopMutatedGenesArgs([], request),
+		request,
+		'should give each argument of the request for a dataset that declares none'
+	)
+	test.deepEqual(
+		getUndeclaredTopMutatedGenesArgs([{ id: 'maxGenes', label: 'Gene Count', type: 'number', value: 30 }], request),
+		{ geneFilter: 'CGC' },
+		'should give the argument of the request that the dataset does not declare'
+	)
+	const submenu: GeneArgumentEntry = {
+		id: 'submenu',
+		label: 'Submenu',
+		type: 'boolean',
+		options: [{ id: 'sub', label: 'Sub', type: 'number', value: 1 } as any]
+	}
+	test.deepEqual(
+		getUndeclaredTopMutatedGenesArgs([submenu], { submenu: 1, sub: 2, other: 3 }),
+		{ other: 3 },
+		'should not give an argument that is an option of a submenu of the dataset'
+	)
+	test.deepEqual(request, { maxGenes: 7, geneFilter: 'CGC' }, 'should not change the request')
 	test.end()
 })

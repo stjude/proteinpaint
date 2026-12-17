@@ -21,7 +21,8 @@ export class GeneSetEditUIwithTabs extends GeneSetEditUI {
 	/** this corresponds to GeneSetEditUI.api.dom.defaultMenu */
 	customMenu!: Div
 	/** the arguments of the request of the top mutated genes when the menu opens: those of the request that was
-	already made for the gene list, if the caller gave one, and otherwise the default values of the dataset */
+	already made for the gene list, if the caller gave one, and otherwise the default values of the dataset. An
+	argument of that request that the dataset does not declare is kept as it is */
 	topMutatedGenesArgs: TopMutatedGenesArgs
 	/** the checkboxes of the quick menu, one per argument of the top mutated genes that is a checkbox */
 	topMutatedGenesCheckboxes: { param: GeneArgumentEntry; input: Input }[] = []
@@ -33,7 +34,10 @@ export class GeneSetEditUIwithTabs extends GeneSetEditUI {
 	constructor(opts: GeneSetEditArg) {
 		super({ ...opts, hideDefaultMenu: true })
 		this.opts = opts
-		this.topMutatedGenesArgs = getDefaultTopMutatedGenesArgs(this.api.topMutatedGenesParams.map(p => p.param))
+		this.topMutatedGenesArgs = {
+			...this.undeclaredTopMutatedGenesArgs,
+			...getDefaultTopMutatedGenesArgs(this.api.topMutatedGenesParams.map(p => p.param))
+		}
 		this.api.dom.defaultMenu.style('display', 'none')
 		this.tabRadioName = `sjpp-geneset-tab-radio-${tabRadioIndex++}-${tabRadioSuffix}`
 		const tabsDiv = this.api.dom.holder.insert('div', '.sja_genesetinput')

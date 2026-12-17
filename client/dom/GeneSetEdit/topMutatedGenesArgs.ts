@@ -15,6 +15,25 @@ export function getTopMutatedGenesParams(
 	return params.map(param => getParamOfRequest(param, request))
 }
 
+/** the arguments of a request that was already made that the dataset does not declare, among its arguments or their
+options: no input of a menu has them. A menu sends them as they are, so that its request differs from that request
+only in what its inputs say. A dataset may declare no argument at all, and still have a premade plot with a gene count
+and a gene filter. */
+export function getUndeclaredTopMutatedGenesArgs(
+	params: GeneArgumentEntry[],
+	request?: TopMutatedGenesArgs
+): TopMutatedGenesArgs {
+	if (!request) return {}
+	const declared = new Set<string>()
+	for (const param of params) {
+		declared.add(param.id)
+		// the options of a submenu are arguments, with an id
+		for (const option of param.options || [])
+			if ('id' in option && typeof option.id == 'string') declared.add(option.id)
+	}
+	return Object.fromEntries(Object.entries(request).filter(([id]) => !declared.has(id)))
+}
+
 /** the values that the arguments have when a menu opens: what it sends when its inputs are left as they are. An
 argument that is a submenu or a set of radio buttons is left out, as its value comes from its own menu. */
 export function getDefaultTopMutatedGenesArgs(params: GeneArgumentEntry[]): TopMutatedGenesArgs {

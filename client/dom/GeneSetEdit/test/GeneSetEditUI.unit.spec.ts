@@ -324,3 +324,52 @@ tape('Menu of the top mutated genes', async function (test) {
 	)
 	test.end()
 })
+
+tape(
+	'Menu of the top mutated genes, with a request that has an argument that the dataset does not declare',
+	async function (test) {
+		test.timeoutAfter(1000)
+		const requests: any[] = []
+		// the dataset declares the gene count, and not the gene filter of the request
+		const vocabApi = {
+			termdbConfig: {
+				queries: {
+					topMutatedGenes: { arguments: [{ id: 'maxGenes', label: 'Gene Count', type: 'number', value: 30 }] }
+				}
+			},
+			getTopMutatedGenes: (arg: any) => {
+				requests.push({ ...arg })
+				return { genes: [{ gene: 'aaa' }] }
+			}
+		}
+		const holder: any = getHolder()
+		const results: any[] = []
+		const ui = new GeneSetEditUI({
+			holder,
+			genome: hg38,
+			mode: 'geneVariant',
+			callback: result => results.push(result),
+			vocabApi,
+			geneList: [{ gene: 'KRAS' }],
+			topMutatedGenesArgs: { maxGenes: 7, geneFilter: 'CGC' }
+		})
+		const menu = await openTopMutatedGenesMenu(ui, holder)
+		test.equal(menu.maxGenes.value, '7', 'should offer the gene count of the request')
+		test.equal(menu.geneFilter, null, 'should show no checkbox for the filter that the dataset does not declare')
+		menu.maxGenes.value = '9'
+		menu.calculate.click()
+		await new Promise(resolve => setTimeout(resolve, 0))
+		test.deepEqual(requests, [{ geneFilter: 'CGC', maxGenes: 9 }], 'should keep the filter of the request')
+		ui.api.dom.submitBtn.node()!.click()
+		test.deepEqual(
+			results,
+			[{ geneList: [{ gene: 'aaa' }], topMutatedGenesArgs: { geneFilter: 'CGC', maxGenes: 9 } }],
+			'should give the genes with the arguments of the request that the menu made'
+		)
+		if (test['_ok']) {
+			ui.api.destroy()
+			holder.remove()
+		}
+		test.end()
+	}
+)

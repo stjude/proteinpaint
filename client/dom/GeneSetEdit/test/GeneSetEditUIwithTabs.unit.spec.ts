@@ -356,3 +356,64 @@ tape('top mutated genes of the quick menu, with a request that was already made'
 	)
 	test.end()
 })
+
+tape(
+	'top mutated genes of the quick menu, with a request that has arguments that the dataset does not declare',
+	async test => {
+		test.timeoutAfter(1000)
+		// such as a premade plot of the top 7 genes with a gene filter
+		const request = { maxGenes: 7, geneFilter: 'CGC' }
+		{
+			// a dataset that declares no argument
+			const holder: any = getHolder()
+			const { vocabApi, requests } = getVocabApi({})
+			const ui = getUi(holder, vocabApi, 'geneVariant', request)
+			const { input, submit } = getQuickMenu(holder)
+			test.equal(input.value, '7', 'should offer the gene count of the request, for a dataset without arguments')
+			test.equal(getArgCheckbox(holder, 'geneFilter'), null, 'should show no checkbox for an undeclared filter')
+			const result = getNextCallback(ui)
+			submit.click()
+			test.deepEqual(
+				await result,
+				{ geneList: [{ gene: 'aaa' }], topMutatedGenesArgs: request },
+				'should give the genes with the arguments of the request'
+			)
+			test.deepEqual(requests.mutated[0], request, 'should request the genes with the gene count and the filter')
+
+			await new Promise(resolve => setTimeout(resolve, 0))
+			input.value = '9'
+			const result2 = getNextCallback(ui)
+			submit.click()
+			await result2
+			test.deepEqual(
+				requests.mutated[1],
+				{ maxGenes: 9, geneFilter: 'CGC' },
+				'should keep the filter in a request of another gene count'
+			)
+			if (test['_ok']) {
+				holder.remove()
+				ui.api.destroy()
+			}
+		}
+		{
+			// a dataset that declares the gene count, and not the gene filter
+			const holder: any = getHolder()
+			const { vocabApi, requests } = getVocabApi({
+				arguments: [{ id: 'maxGenes', label: 'Gene Count', type: 'number', value: 30 }]
+			})
+			const ui = getUi(holder, vocabApi, 'geneVariant', request)
+			const { input, submit } = getQuickMenu(holder)
+			test.equal(input.value, '7', 'should offer the gene count of the request, for a dataset that declares it')
+			const result = getNextCallback(ui)
+			submit.click()
+			await result
+			test.deepEqual(requests.mutated[0], request, 'should keep the filter that the dataset does not declare')
+			if (test['_ok']) {
+				holder.remove()
+				ui.api.destroy()
+			}
+		}
+		test.deepEqual(request, { maxGenes: 7, geneFilter: 'CGC' }, 'should not change the request')
+		test.end()
+	}
+)
