@@ -1,6 +1,6 @@
 /*
 	Request-based tests for which files of the TermdbTest dataset and of its genome a request may name by
-	their path, see DsFileKey.pathCheck in src/dsFileKeys.ts and the generated path list in src/tpFiles/.
+	their path, see DsFileKey.pathCheck in src/tpFiles/dsFileKeys.ts and the generated path list in src/tpFiles/.
 
 	- a file that only the code of its dataset reads, by the value in the dataset, is not in the path list:
 	  a route that takes a file path does not read it, and the dataset still does

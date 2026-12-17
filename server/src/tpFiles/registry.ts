@@ -3,7 +3,7 @@ import path from 'path'
 import { toListEntry, getGeneratedPaths, getGeneratedPathsVersion, getListSource } from './pathList.ts'
 import { foldSpelling } from './listEntries.js'
 import { isTpFileKind } from './kinds.ts'
-import type { DsFileKeysResult } from '../dsFileKeys.ts'
+import type { DsFileKeysResult } from './dsFileKeys.ts'
 import type { TpFileKind } from '#types'
 
 /*

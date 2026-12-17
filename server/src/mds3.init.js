@@ -74,7 +74,7 @@ import { isNumeric } from '#shared/helpers.js'
 import { validate_query_junction } from './j2/validate.ts'
 import { runToolOutput } from './tools/index.ts'
 import { setHostpathOptions } from './xfetch.hostpath.ts'
-import { addDsTrackFiles } from './dsFileKeys.ts'
+import { addDsTrackFiles } from './tpFiles/dsFileKeys.ts'
 
 /*
 init

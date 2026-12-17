@@ -9,7 +9,7 @@ import { server_init_db_queries, setSupportedChartTypes, listDbTables } from './
 import { sql } from './sql.ts'
 import { mds_init } from './mds.init.js'
 import * as mds3_init from './mds3.init.js'
-import { trackDsFileKeys } from './dsFileKeys.ts'
+import { trackDsFileKeys } from './tpFiles/dsFileKeys.ts'
 import { removeGeneratedPaths, getListSource } from './tpFiles/pathList.ts'
 import {
 	startPathList,
