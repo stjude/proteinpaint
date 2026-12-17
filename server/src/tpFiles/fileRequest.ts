@@ -74,8 +74,8 @@ export type TpPathCheck =
 	/** a file that a route reads a part of, such as a track route */
 	| { use: 'track'; resolved: ResolvedTrackFile }
 
-/** A track file that passed checkTpPath() */
-export type CheckedTrackFile = { file: string }
+/** A track file that passed checkTpPath(): from is as in CheckedTpFile, for a result of either use */
+export type CheckedTrackFile = { from: 'track'; file: string }
 
 /** A request of the termdb/file route that passed checkTpPath(): from says which of these objects it is */
 export type CheckedTpFile =
@@ -220,13 +220,14 @@ export async function checkTpFileRequest(
       the format json: the file is read, and the dataset that the session names is taken as the dataset of
       the request, which must declare the path as a session folder like any other dataset of a request
     - a request without a dataset for any other path that a dataset declares is not answered
+    A track file that another dataset declares, but not as a track file, is not read.
     A path that the dataset of the request sends only with its login, and that another dataset declares
     without such a login, or the reverse, is not sent. A path that both send without a login is not sent for
     an embedder that the other dataset does not allow. A path that both send only with a login is not sent
     for an embedder for which only the other dataset has a credential.
  3. the login of the dataset; when the dataset declares the path as sent without it, only that the dataset
     allows the embedder of the request
- 4. the path as it is on disk, see checkPathOnDisk()
+ 4. the path as it is on disk, see checkPathOnDisk(); a track file is a regular file
 
  Returns the file, for the termdb/file route with its kind, or the content of the session. Throws a
  TpFileFailure.
@@ -245,16 +246,31 @@ export async function checkTpPath(
 	check: TpPathCheck,
 	genomes: any,
 	login: TpFileLogin | undefined
+): Promise<CheckedTpFile | CheckedTrackFile>
+export async function checkTpPath(
+	check: TpPathCheck,
+	genomes: any,
+	login: TpFileLogin | undefined
 ): Promise<CheckedTpFile | CheckedTrackFile> {
 	if (!login || ['require', 'has', 'asks', 'forbids'].some(key => typeof login[key] != 'function')) {
 		throw fail(500, 'cannot read file')
 	}
-	const { file } = check.resolved
-	let dataset = check.resolved.by == 'path' ? undefined : check.resolved.dataset
+	// the dataset of a request is the one that is loaded under its genome and label, which the login is for
+	if (check.resolved.by != 'path' && !isLoadedDataset(genomes, check.resolved.dataset)) throw notAvailable()
+	switch (check.use) {
+		case 'file':
+			return await checkFilePath(check.resolved, genomes, login)
+		case 'track':
+			return await checkTrackPath(check.resolved, genomes, login)
+	}
+}
 
-	// the extensions that are not sent as a whole file are those of track files
-	if (illegalpath(file, true, check.use == 'file')) throw fail(400, 'illegal file path')
+// the checks of checkTpPath() for a file that the termdb/file route sends
+async function checkFilePath(resolved: ResolvedTpFile, genomes: any, login: TpFileLogin): Promise<CheckedTpFile> {
+	const { file } = resolved
+	if (illegalpath(file, true, true)) throw fail(400, 'illegal file path')
 
+	let dataset = resolved.by == 'path' ? undefined : resolved.dataset
 	let kind: TpFileKind | undefined
 	let declaration: DsDeclaration = { as: 'none' }
 	// a session file that was read to know its dataset
@@ -264,13 +280,11 @@ export async function checkTpPath(
 		if (!declaring.length) {
 			// a dataset that is not loaded declares nothing: its data folders are not sent from
 			if (getUnloadedDatasetOfPath(file, serverconfig, genomes)) throw notAvailable()
-			if (check.use == 'file') kind = formatOfRequest(check.resolved)
+			kind = formatOfRequest(resolved)
 		} else {
-			// only the termdb/file route finds the dataset of a path, and only for a session
-			if (check.use != 'file') throw notAvailable()
 			if (!declaring.some(d => isSessionFile(getDsDeclaration(d.ds, file)))) throw notAvailable()
 			// a session is JSON
-			if (check.resolved.by == 'path' && check.resolved.format != 'json') throw notAvailable()
+			if (resolved.by == 'path' && resolved.format != 'json') throw notAvailable()
 			session = await readSession(file, genomes)
 			dataset = session.dataset
 		}
@@ -278,45 +292,75 @@ export async function checkTpPath(
 
 	if (dataset) {
 		declaration = getDsDeclaration(dataset.ds, file)
-		if (check.use == 'file') {
-			if (declaration.as != 'download') throw notAvailable()
-			kind = declaration.kind
-			if (check.resolved.by == 'name' && kind != check.resolved.kind) throw notAvailable()
-			if (session && kind != 'massSession') throw notAvailable()
-		} else if (declaration.as != 'track') throw notAvailable()
-		const withLogin = needsLogin(dataset, file, login)
-		for (const other of getDeclaringDatasets(file)) {
-			if (other.ds === dataset.ds) continue
-			if (needsLogin(other, file, login) != withLogin) throw notAvailable()
-			// a path that both send with a login: not when only the other dataset has a credential for the
-			// embedder of the request, since the login of the dataset of the request then asks for nothing
-			if (withLogin && !login.asks(dataset) && login.asks(other)) throw notAvailable()
-			// a path that both send without a login: not for an embedder that the other dataset does not allow;
-			// an embedder that the dataset of the request does not allow gets the answer of that dataset, below
-			if (!withLogin && !login.forbids(dataset) && login.forbids(other)) throw notAvailable()
-		}
-		if (declaration.as == 'download' && declaration.skipLogin) {
-			// without the login of the dataset, but not for an embedder that the dataset does not allow; as
-			// the 401 below, this answer says that the file is a file of the dataset
-			if (login.forbids(dataset)) throw fail(403, 'no credentials set up for this embedder')
-		} else {
-			const result = login.require(dataset)
-			if (!result.ok) {
-				throw result.status == 401 ? loginRequired(result.error, dataset.dslabel) : fail(result.status, result.error)
-			}
-		}
+		if (declaration.as != 'download') throw notAvailable()
+		kind = declaration.kind
+		if (resolved.by == 'name' && kind != resolved.kind) throw notAvailable()
+		if (session && kind != 'massSession') throw notAvailable()
+		checkLogin(dataset, file, declaration, login)
 	}
-
-	let checked: CheckedTpFile | CheckedTrackFile
-	if (check.use == 'track') checked = { file }
-	else {
-		if (!isTpFileKind(kind)) throw notAvailable()
-		checked = session ? { from: 'session', json: session.json } : { from: 'file', file, kind }
-	}
+	if (!isTpFileKind(kind)) throw notAvailable()
 
 	await checkPathOnDisk(file, dataset, declaration, login, genomes)
 
-	return checked
+	return session ? { from: 'session', json: session.json } : { from: 'file', file, kind }
+}
+
+// the checks of checkTpPath() for a track file, which may have an extension that is not sent as a whole file
+async function checkTrackPath(
+	resolved: ResolvedTrackFile,
+	genomes: any,
+	login: TpFileLogin
+): Promise<CheckedTrackFile> {
+	const { file } = resolved
+	if (illegalpath(file, true, false)) throw fail(400, 'illegal file path')
+
+	let dataset: TpFileDataset | undefined
+	let declaration: DsDeclaration = { as: 'none' }
+	if (resolved.by == 'path') {
+		// the dataset of a path is not looked for: a path that a dataset declares is requested with it
+		if (getDeclaringDatasets(file).length) throw notAvailable()
+		if (getUnloadedDatasetOfPath(file, serverconfig, genomes)) throw notAvailable()
+	} else {
+		dataset = resolved.dataset
+		declaration = getDsDeclaration(dataset.ds, file)
+		if (declaration.as != 'track') throw notAvailable()
+		// a path that another dataset declares is a track file of that dataset as well
+		for (const other of getDeclaringDatasets(file)) {
+			if (other.ds !== dataset.ds && getDsDeclaration(other.ds, file).as != 'track') throw notAvailable()
+		}
+		checkLogin(dataset, file, declaration, login)
+	}
+
+	await checkPathOnDisk(file, dataset, declaration, login, genomes)
+	if (!(await isRegularFile(file))) throw cannotRead()
+
+	return { from: 'track', file }
+}
+
+// For a path that the dataset of a request declares: the other datasets that declare the path, and then
+// the login of the dataset. Throws a TpFileFailure.
+function checkLogin(dataset: TpFileDataset, file: string, declaration: DsDeclaration, login: TpFileLogin) {
+	const withLogin = needsLogin(dataset, file, login)
+	for (const other of getDeclaringDatasets(file)) {
+		if (other.ds === dataset.ds) continue
+		if (needsLogin(other, file, login) != withLogin) throw notAvailable()
+		// a path that both send with a login: not when only the other dataset has a credential for the
+		// embedder of the request, since the login of the dataset of the request then asks for nothing
+		if (withLogin && !login.asks(dataset) && login.asks(other)) throw notAvailable()
+		// a path that both send without a login: not for an embedder that the other dataset does not allow;
+		// an embedder that the dataset of the request does not allow gets the answer of that dataset, below
+		if (!withLogin && !login.forbids(dataset) && login.forbids(other)) throw notAvailable()
+	}
+	if (declaration.as == 'download' && declaration.skipLogin) {
+		// without the login of the dataset, but not for an embedder that the dataset does not allow; as
+		// the 401 below, this answer says that the file is a file of the dataset
+		if (login.forbids(dataset)) throw fail(403, 'no credentials set up for this embedder')
+		return
+	}
+	const result = login.require(dataset)
+	if (!result.ok) {
+		throw result.status == 401 ? loginRequired(result.error, dataset.dslabel) : fail(result.status, result.error)
+	}
 }
 
 /** Returns what was thrown as a TpFileFailure with only its own keys, when it is one; otherwise the failure
@@ -352,6 +396,12 @@ function getDataset(genomes: any, genome: unknown, dslabel: unknown): TpFileData
 	return { genome, dslabel, ds }
 }
 
+// true for the dataset object that is loaded under its genome and label
+function isLoadedDataset(genomes: any, dataset: TpFileDataset | undefined): boolean {
+	const loaded = getDataset(genomes, dataset?.genome, dataset?.dslabel)
+	return !!loaded && loaded.ds === dataset?.ds
+}
+
 // the kind of a file that no dataset declares: the format that the request states. A file with the
 // extension of an image is sent only as an image, and no other file is.
 function formatOfRequest(resolved: ResolvedTpFile): TpFileFormat {
@@ -381,7 +431,9 @@ function isSessionFile(declaration: DsDeclaration): boolean {
 	  as a file that the route sends or as a track file
 	- when another dataset declares it, the file is not sent for a request without a dataset, or when that
 	  dataset sends it only with its login, or does not allow the embedder of the request
-	A path on disk that no dataset declares is sent. The response is the one for a file that does not exist.
+	- when another dataset declares it, for a track file: it must be a track file of that dataset as well
+	A path on disk that no dataset declares is sent, unless it is outside of the data directory, or in a data
+	folder of a dataset that is not loaded. The response is the one for a file that does not exist.
 */
 async function checkPathOnDisk(
 	file: string,
@@ -393,11 +445,23 @@ async function checkPathOnDisk(
 	const onDisk = await getPathOnDisk(file)
 	if (onDisk == file) return
 	// as for the path of the request: not from a data folder of a dataset that is not loaded
-	if (!dataset && getUnloadedDatasetOfPath(onDisk, serverconfig, genomes)) throw cannotRead()
+	if (getUnloadedDatasetOfPath(onDisk, serverconfig, genomes)) throw cannotRead()
 	for (const d of getDeclaringDatasets(onDisk)) {
+		const onDiskDeclaration = getDsDeclaration(d.ds, onDisk)
 		if (dataset && d.ds === dataset.ds) {
-			if (!isSameDeclaration(getDsDeclaration(d.ds, onDisk), declaration)) throw cannotRead()
+			if (!isSameDeclaration(onDiskDeclaration, declaration)) throw cannotRead()
 		} else if (!dataset || needsLogin(d, onDisk, login) || login.forbids(d)) throw cannotRead()
+		// as for the path of the request: a track file is a track file of every dataset that declares it
+		else if (declaration.as == 'track' && onDiskDeclaration.as != 'track') throw cannotRead()
+	}
+}
+
+// true for a path that is a regular file, with links resolved
+async function isRegularFile(file: string): Promise<boolean> {
+	try {
+		return (await fs.promises.stat(path.resolve(serverconfig.tpmasterdir, file))).isFile()
+	} catch (_) {
+		return false
 	}
 }
 
@@ -413,6 +477,8 @@ async function getPathOnDisk(file: string): Promise<string> {
 	try {
 		const tp = await fs.promises.realpath(serverconfig.tpmasterdir)
 		const resolved = await fs.promises.realpath(path.resolve(tp, file))
+		// a link that leads out of the data directory is not followed
+		if (!resolved.startsWith(tp + path.sep)) throw cannotRead()
 		return path.relative(tp, resolved).split(path.sep).join('/')
 	} catch (_) {
 		throw cannotRead()
