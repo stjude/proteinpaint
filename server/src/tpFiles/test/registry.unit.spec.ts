@@ -28,6 +28,7 @@ Tests:
 	a session folder is sent without the login only when every entry of that folder says so
 	getDeclaringDatasets() lists the datasets that declare a path under any key
 	a path that a dataset adds to the path list during its init is declared, without a kind
+	a path that the client requests from a track route is declared as a track file
 	a registration is by dataset object, and is kept until the registry is cleared
 	cohort.massSessionDirs must be an array of objects with a dir
 	a data folder of a dataset is declared without a kind
@@ -288,11 +289,11 @@ tape('a path that a dataset adds to the path list during its init is declared, w
 	)
 	addDsTrackFiles(ds, [{ file: 'a/tracks/t.bw' }, { file: 'a/sessions/t.json' }])
 	test.deepEqual(labels('a/tracks/t.bw'), ['A'], 'should list the dataset for an added path')
-	test.deepEqual(getDsDeclaration(ds, 'a/tracks/t.bw'), { as: 'other' }, 'should give no kind for an added path')
+	test.deepEqual(getDsDeclaration(ds, 'a/tracks/t.bw'), { as: 'track' }, 'should declare an added path as a track file')
 	test.deepEqual(
 		getDsDeclaration(ds, 'a/sessions/t.json'),
-		{ as: 'other' },
-		'should give no kind for an added path in a session folder'
+		{ as: 'track' },
+		'should declare an added path in a session folder as a track file'
 	)
 	test.deepEqual(
 		getDsDeclaration(ds, 'a/sessions/x.json'),
@@ -306,7 +307,7 @@ tape('a path that a dataset adds to the path list during its init is declared, w
 		['A'],
 		'should keep an added path when the entries of the dataset are removed'
 	)
-	test.deepEqual(getDsDeclaration(ds, 'a/sessions/t.json'), { as: 'other' }, 'should keep it without a kind')
+	test.deepEqual(getDsDeclaration(ds, 'a/sessions/t.json'), { as: 'track' }, 'should keep it as a track file')
 	const failed = register('B', {})
 	setGeneratedPaths(getListSource(failed, 'g/B'), [])
 	addDsTrackFiles(failed, [{ file: 'b/tracks/t.bw' }])
@@ -316,6 +317,62 @@ tape('a path that a dataset adds to the path list during its init is declared, w
 	addDsTrackFiles(failed, [{ file: 'b/tracks/late.bw' }])
 	test.deepEqual(labels('b/tracks/late.bw'), ['B'], 'should declare one that is added after the init failed')
 	test.notOk(isGeneratedPath('b/tracks/late.bw'), 'should not list it')
+	reset()
+	test.end()
+})
+
+tape('a path that the client requests from a track route is declared as a track file', test => {
+	reset()
+	const ds = register('A', {
+		dataDirs: ['a'],
+		cohort: {
+			db: { file: 'a/db' },
+			matrixplots: { plots: [{ name: 'm', file: 'a/m.json' }] },
+			massSessionDirs: [{ dir: 'a/both' }]
+		},
+		queries: {
+			// keys whose path the server gives to the client
+			singleSampleGbtk: { m: { folder: 'a/gbtk' }, n: { folder: 'a/both' } },
+			ld: {
+				tracks: [
+					{ name: 'x', file: 'a/ld.gz' },
+					{ name: 'y', file: 'a/x.bcf.gz' }
+				]
+			},
+			// a key whose file only the code of the dataset reads
+			snvindel: { byrange: { bcffile: 'a/x.bcf.gz' } }
+		}
+	})
+	setGeneratedPaths(getListSource(ds, 'g/A'), ['a/gbtk/', 'a/ld.gz'])
+	addDsTrackFiles(ds, [{ file: 'a/facet/t.bw' }])
+	for (const file of ['a/gbtk', 'a/gbtk/1.gz', 'a/gbtk/sub/1.gz', 'a/ld.gz', 'a/facet/t.bw']) {
+		test.deepEqual(getDsDeclaration(ds, file), { as: 'track' }, `should declare ${file} as a track file`)
+	}
+	for (const file of [
+		// under a track file, and next to one
+		'a/ld.gz/x',
+		'a/ld.gz.tbi',
+		'a/facet/other.bw',
+		// of a key that is not requested by path, of a data folder
+		'a/db',
+		'a/other.bw',
+		// declared as a track file and by another key
+		'a/x.bcf.gz',
+		'a/both/1.gz'
+	]) {
+		test.deepEqual(getDsDeclaration(ds, file), { as: 'other' }, `should not declare ${file} as a track file`)
+	}
+	test.deepEqual(
+		getDsDeclaration(ds, 'a/m.json'),
+		{ as: 'download', kind: 'matrixPlot', skipLogin: false },
+		'should keep the kind of a file that the route sends'
+	)
+	test.deepEqual(getDsDeclaration(ds, 'b/gbtk/1.gz'), { as: 'none' }, 'should not declare a path of no key')
+	test.deepEqual(
+		getSharedTpFiles().map(f => f.path),
+		[],
+		'should not list a track file as a file that the route sends'
+	)
 	reset()
 	test.end()
 })
