@@ -10,8 +10,7 @@ import type {
 import { mayLog } from '#src/helpers.ts'
 import { formatElapsedTime } from '#shared'
 import { readJSONFile, parse_geneset_db, getChatRelatedPlotTypes } from './utils.ts'
-import { classifyQuery } from './classify1.ts'
-import { classifyPlotType } from './plot.ts'
+import { classifyQueryAndPlotType } from './classify1.ts'
 import { classifyNotPlot } from './classify2.ts'
 import { inferScaffold } from './scaffold.ts'
 import serverconfig from '#src/serverconfig.js'
@@ -168,7 +167,7 @@ export async function run_chat_pipeline(
 
 	// Plot vs Not-plot classification
 	const time1 = new Date().valueOf()
-	const class_response: QueryClassification | MsgToUser = await classifyQuery(userPrompt, llm)
+	const class_response: QueryClassification | MsgToUser = await classifyQueryAndPlotType(userPrompt, llm)
 	mayLog('Time taken for classification:', formatElapsedTime(Date.now() - time1))
 	if (isMsgToUser(class_response)) return class_response
 
@@ -194,10 +193,8 @@ export async function run_chat_pipeline(
 		mayLog('Data Binary Query: ', answer)
 		ai_output_json = answer
 	} else if (class_response.type === 'plot') {
+		const plotType = class_response.plotType
 		let time = new Date().valueOf()
-		const plotType = await classifyPlotType(userPrompt, llm)
-		mayLog('Time taken to classify plot type:', formatElapsedTime(Date.now() - time))
-		if (isMsgToUser(plotType)) return plotType
 		// Check if the classified plot type is supported by this dataset
 		if (!supportedPlotTypes.map(s => s.toLowerCase()).includes(plotType.toLowerCase())) {
 			const log = 'Plot type: "' + plotType + '" is not supported.'

@@ -216,10 +216,10 @@ export type none_type = {
 	type: 'none'
 }
 
-/** Top-level classification returned by classifyQuery: plot or notplot (subtype determined separately by plot.ts) */
-export type QueryClassification = { type: 'plot' } | { type: 'notplot' } | { type: 'binaryQuery' }
+/** Top-level classification returned by classifyQueryAndPlotType: plot (with its plot type already resolved), notplot, or binaryQuery */
+export type QueryClassification = { type: 'plot'; plotType: PlotType } | { type: 'notplot' } | { type: 'binaryQuery' }
 
-/** Specific plot type returned by classifyPlotType in plot.ts */
+/** Specific plot type, now resolved together with QueryClassification in classify1.ts */
 export type PlotType =
 	| 'summary'
 	| 'dge'
