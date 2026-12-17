@@ -393,19 +393,26 @@ export function covariateColumns(values: (string | number)[], tw: any): number[]
 	return categories.slice(1).map(c => values.map(v => (v == c ? 1 : 0)))
 }
 
+/** Threads of a dmrcate run's compute pool; one more thread reads the matrix files. Measured 2026-12-17 on an MMRF
+ * genome scan (16.4M CpGs, 12 cores): 1 thread 44 s, 2 32 s, 3 31 s, 4 to 12 30 s, against 69 s before the reads
+ * and the compute overlapped; past 3 the disk is the limit. A deployment may set serverconfig.dmrcateThreads, as it
+ * sets dmrBatchConcurrency: the runs of one request take up to dmrBatchConcurrency x (this + 1) threads. */
+export const DMRCATE_THREADS = Math.max(1, Math.round(Number(serverconfig.dmrcateThreads)) || 3)
+
 /** Peak memory of one rust dmrcate run (the DMR scan, termdb/dmr, geneBodyMeth), by the rows of the matrix files it
- * reads and the columns of its read buffer. dmrcate streams the values in 2,000-row chunks, holding each chunk's every
- * column as f32 beta and u16 depth (6 bytes a cell; ~114 MB at 10,000 columns), one chunk at a time; beyond that the
- * selected samples do not count. The rest is a few numbers per row kept for the genome-wide steps. Measured 2026-10-28
- * on one-, two- and all-chromosome scans of DISCOVER (26.6M CpGs, 125 selected) and MMRF (16.4M CpGs, 200 of 415
- * selected), as max RSS, and set at or above every run. */
+ * reads and the columns of its read buffers. dmrcate streams the values in 2,000-row blocks, holding each block's every
+ * column as f32 beta and u16 depth (6 bytes a cell; ~114 MB at 10,000 columns): up to 2 x DMRCATE_THREADS + 1 blocks
+ * at once, a batch being computed, the next batch queued and one being read. Beyond that the selected samples do not
+ * count. The rest is a few numbers per row kept for the genome-wide steps. Measured 2026-10-28 on one-, two- and
+ * all-chromosome scans of DISCOVER (26.6M CpGs, 125 selected) and MMRF (16.4M CpGs, 200 of 415 selected), as max RSS,
+ * and set at or above every run; on 2026-12-17 the MMRF scan with 3 threads peaked at 1,279 MB (1,212 with one). */
 export const DMRCATE_MEMORY: MemoryCost = {
 	baseMB: 60,
-	perUnitMB: { rows: 0.00008, cols: (2000 * 6) / 1048576 }
+	perUnitMB: { rows: 0.00008, cols: ((2000 * 6) / 1048576) * (2 * DMRCATE_THREADS + 1) }
 }
 
 /** The longest one request's dmrcate runs may take, in ms: 5 minutes, since an analysis any longer does not fit an
- * interactive portal. A genome-wide scan takes about a minute on MMRF (16.4M CpGs) and DISCOVER (26.6M). A deployment
+ * interactive portal. A genome-wide scan takes about half a minute on MMRF (16.4M CpGs) with DMRCATE_THREADS 3. A deployment
  * may set serverconfig.dmrcateTimeoutMs, as it sets dmrBatchConcurrency. */
 export const DMRCATE_TIMEOUT_MS = Number(serverconfig.dmrcateTimeoutMs) || 5 * 60_000
 
@@ -420,7 +427,7 @@ export function dmrcateDeadline(): AbortSignal {
  * left running, since the run holds a slot of the DMR compute pool and its memory reservation until it ends. */
 export async function runDmrcate(input: object, hint: string, deadline = dmrcateDeadline()): Promise<string> {
 	try {
-		return await run_rust('dmrcate', JSON.stringify(input), [], { signal: deadline })
+		return await run_rust('dmrcate', JSON.stringify({ threads: DMRCATE_THREADS, ...input }), [], { signal: deadline })
 	} catch (e) {
 		if (!deadline.aborted) throw e
 		const minutes = Math.round(DMRCATE_TIMEOUT_MS / 60_000)

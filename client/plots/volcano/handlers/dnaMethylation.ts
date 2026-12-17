@@ -280,7 +280,7 @@ export const dnaMethylationHandler: VolcanoHandler = {
 					...chromosomes.filter(c => c != 'chrM' && c != 'chrMT').map(c => ({ value: c, label: c }))
 				],
 				title:
-					'Show the DMRs called de novo across the whole genome, or only those on one chromosome. DMRs are always called over the whole genome, because DMRcate calibrates its cutoff over every CpG tested: one chromosome run alone calls different DMRs. The first scan of a comparison can take a minute or more on a large cohort; it is cached, so switching chromosomes after that is quick.'
+					'Show the DMRs called de novo across the whole genome, or only those on one chromosome. DMRs are always called over the whole genome, because DMRcate calibrates its cutoff over every CpG tested: one chromosome run alone calls different DMRs. The first scan of a comparison can take up to a minute on a large cohort; it is cached, so switching chromosomes after that is quick.'
 			},
 			{
 				label: 'Y axis',

@@ -160,14 +160,14 @@ export class Volcano extends PlotBase implements RxComponent {
 		const settings = config.settings.volcano
 		let showWait, stopTimer
 		try {
-			/* A genome scan is about a minute of server work with nothing on the wire until it finishes;
+			/* A genome scan is about half a minute of server work with nothing on the wire until it finishes;
 			a bare "Loading..." is indistinguishable from a hung request. */
 			const isScan = settings.elementType == DMR_SCAN_ELEMENT_TYPE
 			//every scan runs the whole genome, a chromosome choice only picks what is shown, so the wait is the same
 			const waitText = !isScan
 				? 'Loading...'
 				: `Scanning the genome for DMRs${settings.scanChromosome ? ` to show ${settings.scanChromosome}` : ''}... ` +
-				  'the first scan of a comparison can take a minute or more, and is cached after that.'
+				  'the first scan of a comparison can take up to a minute, and is cached after that.'
 			this.dom.wait.text(waitText)
 			//Only show Loading for data requests that take longer than 500ms
 			showWait = setTimeout(() => {
