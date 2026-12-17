@@ -12,6 +12,7 @@ import {
 	validTpFileRequest,
 	resolveTpFileRequest,
 	checkTpFileRequest,
+	checkTpPath,
 	toTpFileError,
 	toTpFileErrorBody
 } from '#src/tpFiles/fileRequest.ts'
@@ -46,6 +47,7 @@ Tests:
 	a file over the size limit, or outside of the data directory, is not sent
 	toTpFileError()
 	the route reads no file without the login check of the middleware
+	the checks of a request do not read the file, except a session that names its dataset
 	the files of the test datasets are sent
 	the two test datasets declare no path in common
 
@@ -2115,6 +2117,61 @@ tape('the route reads no file without the login check of the middleware', async 
 			[asked, error],
 			[[], { kind: 'error', status: 404, error: 'file is not available' }],
 			'should not ask before the registry'
+		)
+	} finally {
+		ctx.done()
+	}
+	test.end()
+})
+
+tape('the checks of a request do not read the file, except a session that names its dataset', async test => {
+	const ctx = twoOpen({ whiteListPaths: ['free/'], files: { 'free/x.txt': 'free' } })
+	const open = { require: () => ({ ok: true as const }), has: () => false, asks: () => false, forbids: () => false }
+	try {
+		// no file is read with this limit, so a result is one of the checks alone
+		serverconfig.maxTpFileBytes = 0
+		const tooLarge = { kind: 'error', status: 413, error: 'file is too large' }
+		const cases: [TpFileRequest, any][] = [
+			[byName('A'), { from: 'file', file: 'a/m.json', kind: 'matrixPlot' }],
+			[byDsPath('A', 'a/sessions/s.json'), { from: 'file', file: 'a/sessions/s.json', kind: 'massSession' }],
+			[byPath('free/x.txt', 'text'), { from: 'file', file: 'free/x.txt', kind: 'text' }]
+		]
+		for (const [query, expected] of cases) {
+			const resolved = resolveTpFileRequest(query, ctx.genomes)
+			test.deepEqual(
+				await checkTpPath(resolved, ctx.genomes, open),
+				expected,
+				`should return the file and its kind without a read: ${JSON.stringify(query)}`
+			)
+			let error: any
+			await checkTpFileRequest(resolved, ctx.genomes, open).catch(e => (error = e))
+			test.deepEqual(error, tooLarge, `should read the file after the checks: ${JSON.stringify(query)}`)
+		}
+		const bySession = resolveTpFileRequest(byPath('a/sessions/s.json', 'json'), ctx.genomes)
+		let error: any
+		await checkTpPath(bySession, ctx.genomes, open).catch(e => (error = e))
+		test.deepEqual(
+			error,
+			{ kind: 'error', status: 404, error: 'file is not available' },
+			'should read a session that is requested by its path alone, to know its dataset'
+		)
+		delete serverconfig.maxTpFileBytes
+		test.deepEqual(
+			await checkTpPath(bySession, ctx.genomes, open),
+			{ from: 'session', json: JSON.parse(session('A')) },
+			'should return the content of such a session'
+		)
+		test.deepEqual(
+			await checkTpFileRequest(bySession, ctx.genomes, open),
+			{ kind: 'massSession', json: JSON.parse(session('A')) },
+			'should send that content, without a second read'
+		)
+		let noLogin: any
+		await checkTpPath(resolveTpFileRequest(byName('A'), ctx.genomes), ctx.genomes, undefined).catch(e => (noLogin = e))
+		test.deepEqual(
+			noLogin,
+			{ kind: 'error', status: 500, error: 'cannot read file' },
+			'should throw without the login check of the middleware'
 		)
 	} finally {
 		ctx.done()
