@@ -4,19 +4,21 @@ import { getSharedTpFiles, getDsDeclaration, type TpFileDataset, type DsDeclarat
 import type { TpFileLogin, TpFileLoginResult } from '../tpFiles/fileRequest.ts'
 
 /*
-The tpFile middleware, for the termdb/file route that sends a file of a dataset, see routes/termdb.file.ts.
+The tpFile middleware, for a route that sends or reads a file of a dataset: the termdb/file route, see
+routes/termdb.file.ts, and the track routes, see tpFiles/trackRoute.ts.
 
 The dataset of a file is not always known before the route handler runs: a saved session that is requested
 by its path names its dataset in its content. So this middleware does not decide by itself. It gives the
-request the login check of a dataset, which checkTpFileRequest() in tpFiles/fileRequest.ts calls for the
-dataset that the registry confirmed, before it sends a file. Without this middleware the request has no
-login check, and checkTpFileRequest() reads no file.
+request the login check of a dataset, which checkTpPath() in tpFiles/fileRequest.ts calls for the dataset
+that the registry confirmed, before a file is sent or read. Without this middleware the request has no
+login check, and no file is read.
 
-The login of a dataset for this route: a valid session for each credential that the dataset has for the
+The login of a dataset for such a route: a valid session for each credential that the dataset has for the
 request's embedder and that applies to the route, see getDsCreds().
 */
 
-// the path of the route, for the checks that are not for a request
+// the path of the termdb/file route, without the basepath: for the checks that are not for a request, and
+// for the session check of the termdb credential, see getSessionPath()
 const routePath = '/termdb/file'
 
 // the login check of a request; only the middleware sets it
@@ -98,7 +100,10 @@ function requireDsLogin(auth, req, dataset: TpFileDataset, checkSession): TpFile
 		// the query of the request, with the confirmed dataset; the request is not changed
 		const query = getDsQuery(req, dataset)
 		for (const cred of getDsCreds(auth, query, req.path)) {
-			const dsReq = Object.create(req, { query: { value: query }, path: { value: getSessionPath(cred, req.path) } })
+			const dsReq = Object.create(req, {
+				query: { value: query },
+				path: { value: getSessionPath(auth, cred, req.path) }
+			})
 			let passed = false
 			let status = 0
 			let error: any
@@ -132,11 +137,11 @@ function requireDsLogin(auth, req, dataset: TpFileDataset, checkSession): TpFile
 	authorization header is taken only when the path of the request is of the route of the credential, see
 	Auth.mayAddSessionFromJwt(). The credential of the termdb key applies to every route that has this
 	middleware, see routeKeyApplies(), also to one whose path is not under termdb, such as a track route: its
-	session is checked with the path of the termdb/file route, so that it is taken from the header or from
-	the cookie on each of these routes.
+	session is checked with the path of the termdb/file route, under the basepath of the server as the path
+	of a request is, so that it is taken from the header or from the cookie on each of these routes.
 */
-function getSessionPath(cred, reqPath: string): string {
-	return cred.route == 'termdb' ? routePath : reqPath
+function getSessionPath(auth, cred, reqPath: string): string {
+	return cred.route == 'termdb' ? (auth.basepath || '') + routePath : reqPath
 }
 
 /*
