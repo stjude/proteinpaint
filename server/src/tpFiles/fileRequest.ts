@@ -444,9 +444,12 @@ async function checkPathOnDisk(
 ) {
 	const onDisk = await getPathOnDisk(file)
 	if (onDisk == file) return
-	// as for the path of the request: not from a data folder of a dataset that is not loaded
-	if (getUnloadedDatasetOfPath(onDisk, serverconfig, genomes)) throw cannotRead()
-	for (const d of getDeclaringDatasets(onDisk)) {
+	const declaring = getDeclaringDatasets(onDisk)
+	// not from a data folder of a dataset that is not loaded, which may be known only by the name of the
+	// dataset as a folder: a path that the dataset of the request declares is its own
+	const isOwn = !!dataset && declaring.some(d => d.ds === dataset.ds)
+	if (!isOwn && getUnloadedDatasetOfPath(onDisk, serverconfig, genomes)) throw cannotRead()
+	for (const d of declaring) {
 		const onDiskDeclaration = getDsDeclaration(d.ds, onDisk)
 		if (dataset && d.ds === dataset.ds) {
 			if (!isSameDeclaration(onDiskDeclaration, declaration)) throw cannotRead()
