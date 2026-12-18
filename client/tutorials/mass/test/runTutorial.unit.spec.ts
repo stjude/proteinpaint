@@ -1,9 +1,14 @@
 import tape from 'tape'
 import { select } from 'd3-selection'
-import type { TutorialEntry } from '#types'
-import { runTutorial } from '../tutorial/runTutorial.ts'
-import { Menu } from '../../dom/menu.js'
-import { appInit } from '../../rx/test/testInit.ts'
+import { runTutorial as run } from '../runTutorial.ts'
+import { Menu } from '../../../dom/menu.js'
+import { appInit } from '../../../rx/test/testInit.ts'
+
+/** the engine does not use the ids that a tour has for the overrides of a dataset, so a test writes its tours without them */
+type TestTour = { title: string; steps: any[] }
+function runTutorial(tour: TestTour, opts?: Parameters<typeof run>[1]) {
+	return run({ id: 'test', ...tour, steps: tour.steps.map((s, i) => ({ id: `step${i}`, ...s })) }, opts)
+}
 
 /* Tests
 
@@ -67,7 +72,7 @@ const clickNext = async (title: string) => {
 ***************/
 
 tape('\n', test => {
-	test.comment('-***- mass/tutorial/runTutorial -***-')
+	test.comment('-***- tutorials/mass/runTutorial -***-')
 	test.end()
 })
 
@@ -75,7 +80,7 @@ tape('info and highlight steps run to the end', async test => {
 	test.timeoutAfter(5000)
 	const holder = getHolder()
 	addTargets(holder, 'a')
-	const tutorial: TutorialEntry = {
+	const tutorial: TestTour = {
 		title: 't',
 		steps: [
 			{ type: 'info', title: 'Welcome', text: 'first' },
@@ -277,7 +282,7 @@ tape('dispatch steps run a copy of the action, and later plot_ actions get the i
 	test.timeoutAfter(5000)
 	const app = await getApp()
 	const createAction = { type: 'plot_create', config: { chartType: 'summary' } }
-	const tutorial: TutorialEntry = {
+	const tutorial: TestTour = {
 		title: 't',
 		steps: [
 			{ type: 'dispatch', action: { type: 'app_refresh', state: { appWait: 7 } } },
@@ -540,7 +545,7 @@ tape('aborting the signal ends the tour at the running step and removes what it 
 		{ type: 'waitFor', target: 'never', timeoutMs: 60000 },
 		{ type: 'waitFor', chartType: 'summary', timeoutMs: 60000 },
 		{ type: 'highlight', target: 'never', title: 'x', text: 'x' }
-	] as TutorialEntry['steps']) {
+	] as any[]) {
 		abort = new AbortController()
 		const start = Date.now()
 		result = runTutorial({ title: 't', steps: [step] }, { app, signal: abort.signal })

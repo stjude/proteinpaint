@@ -1,72 +1,77 @@
 import tape from 'tape'
-import { getTutorialErrors, mayValidateTutorials } from '../validateTutorials.ts'
+import { getTutorialConfigErrors, mayValidateTutorials } from '../validateTutorials.ts'
 
-const info = { type: 'info', title: 'Hi', text: 'x' }
-const wrap = (...steps: any[]) => ({ items: [{ title: 'T', steps }] })
-const dsWith = (tutorials: any) => ({ cohort: { massNav: { tabs: { about: { tutorials } } } } })
+const dsWith = (tutorials: any) => ({ label: 'T', cohort: { massNav: { tabs: { about: { tutorials } } } } })
 
-tape('getTutorialErrors()', test => {
-	test.deepEqual(getTutorialErrors(wrap(info)), [], 'Should find no problem in a valid tour')
+tape('getTutorialConfigErrors()', test => {
+	test.deepEqual(getTutorialConfigErrors({ tours: [{ id: 'summary' }] }), [], 'Should accept a tour without overrides')
 	test.deepEqual(
-		getTutorialErrors(
-			wrap(
-				info,
-				{ type: 'highlight', target: 'a', title: 't', text: 'x', advanceOn: { chartType: 'summary' } },
-				{ type: 'highlight', target: 'a', title: 't', text: 'x', advanceOn: { chartType: ['summary', 'survival'] } },
-				{ type: 'dispatch', action: { type: 'plot_create' } },
-				{ type: 'waitFor', chartType: 'summary', timeoutMs: 100 }
-			)
-		),
+		getTutorialConfigErrors({
+			title: 'Tutorials',
+			tours: [
+				{
+					id: 'summary',
+					overrides: {
+						title: 'T',
+						subtitle: 's',
+						editSteps: { plot: { text: 'x' }, intro: null },
+						insertSteps: [{ after: 'intro', steps: [] }]
+					}
+				},
+				{ id: 'other', overrides: { steps: [] } }
+			]
+		}),
 		[],
-		'Should accept every step type'
+		'Should accept every kind of override'
 	)
-	test.deepEqual(getTutorialErrors({}), ['items is not an array'], 'Should require items')
-	test.deepEqual(getTutorialErrors({ items: [{ steps: [info] }] }), ['items[0] has no title'], 'Should require a title')
-	test.deepEqual(getTutorialErrors(wrap()), ['items[0] has no steps'], 'Should require steps')
+
+	test.deepEqual(getTutorialConfigErrors(undefined), ['is not an object'], 'Should require an object')
+	test.deepEqual(getTutorialConfigErrors({}), ['has no list of tours'], 'Should require a list of tours')
 	test.deepEqual(
-		getTutorialErrors(wrap(info, { type: 'highlight', title: 't', text: 'x' })),
-		['items[0] steps[1]: target is not a testid, or a list of testids'],
-		'Should locate the step with a missing field'
-	)
-	test.deepEqual(
-		getTutorialErrors(wrap({ type: 'constructor' })),
-		["items[0] steps[0]: has an unsupported type 'constructor'"],
-		'Should not treat an inherited key as a step type'
-	)
-	test.equal(
-		getTutorialErrors(wrap({ type: 'highlight', target: 'a', title: 't', text: 'x', advanceOn: 'later' })).length,
-		1,
-		'Should reject an unknown advanceOn'
+		getTutorialConfigErrors({ tours: ['summary', { id: '' }, {}] }),
+		['tours[0]: is not an object', 'tours[1]: has no id', 'tours[2]: has no id'],
+		'Should require an object with an id for each tour'
 	)
 	test.deepEqual(
-		getTutorialErrors(wrap({ type: 'highlight', target: ['a', 'b'], title: 't', text: 'x' })),
-		[],
-		'Should accept a list of targets'
+		getTutorialConfigErrors({
+			tours: [
+				{
+					id: 'a',
+					overrides: { step: {}, title: 4, steps: {}, editSteps: { x: 'text' }, insertSteps: [{ after: 'a' }] }
+				},
+				{ id: 'b', overrides: [] }
+			]
+		}),
+		[
+			"tours[0].overrides: has the key 'step', not one of title, subtitle, steps, editSteps, insertSteps",
+			'tours[0].overrides: title is not a string',
+			'tours[0].overrides: steps is not a list',
+			"tours[0].overrides: editSteps 'x' is not an object or null",
+			'tours[0].overrides: insertSteps[0] is not {after, steps}',
+			'tours[1].overrides: is not an object'
+		],
+		'Should say where each problem of the overrides is'
 	)
-	for (const target of [[], [''], ['a', 3], 5, undefined]) {
-		test.deepEqual(
-			getTutorialErrors(wrap({ type: 'highlight', target, title: 't', text: 'x' })),
-			['items[0] steps[0]: target is not a testid, or a list of testids'],
-			`Should reject the target ${JSON.stringify(target)}`
-		)
-	}
-	test.equal(getTutorialErrors(wrap({ type: 'waitFor' })).length, 1, 'Should require a target or chartType in waitFor')
-	test.equal(
-		getTutorialErrors(wrap({ type: 'waitFor', target: 'a', timeoutMs: -1 })).length,
-		1,
-		'Should reject a bad timeoutMs'
-	)
-	test.equal(getTutorialErrors(wrap({ type: 'dispatch' })).length, 1, 'Should require an action in dispatch')
 	test.end()
 })
 
 tape('mayValidateTutorials()', test => {
-	test.doesNotThrow(() => mayValidateTutorials({}), 'Should accept a dataset without tutorials')
-	test.doesNotThrow(() => mayValidateTutorials(dsWith(wrap(info))), 'Should accept valid tutorials')
-	test.throws(
-		() => mayValidateTutorials(dsWith(wrap({ type: 'info' }))),
-		/massNav\.tabs\.about\.tutorials is not valid: .*steps\[0\]: has no title; .*has no text/,
-		'Should throw one message with all problems'
-	)
+	const warn = console.warn
+	const logged: string[] = []
+	console.warn = (m: string) => void logged.push(m)
+	try {
+		mayValidateTutorials({ cohort: {} })
+		mayValidateTutorials(dsWith({ tours: [{ id: 'summary' }] }))
+		test.deepEqual(logged, [], 'Should say nothing for a dataset without tutorials, or with valid ones')
+
+		test.doesNotThrow(() => mayValidateTutorials(dsWith({ tours: [{}] })), 'Should not stop the server for a mistake')
+		test.deepEqual(
+			logged,
+			['T: massNav.tabs.about.tutorials tours[0]: has no id'],
+			'Should log the mistake with the dataset and where it is'
+		)
+	} finally {
+		console.warn = warn
+	}
 	test.end()
 })

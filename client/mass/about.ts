@@ -5,6 +5,7 @@ import type { MassNavAboutTabEntry, SelectCohortEntry, TutorialEntry } from '#ty
 import { renderTable, type TableRow, Menu, sayerror } from '#dom'
 import { importPlot } from '#plots/importPlot.js'
 import { select } from 'd3-selection'
+import { prepareTours } from '../tutorials/mass/prepare.ts'
 
 /* 
 "about" tab will display following contents inside this.subheader:
@@ -500,13 +501,13 @@ export class MassAbout {
 		return holder
 	}
 
-	// a section of cards that each start a guided tour. a tour that is not valid is left out and reported
-	// to the console, so that the dataset developer can fix it, and the others still show
+	// a section of cards that each start a guided tour. The tours are the ones that the dataset chose, from
+	// client/tutorials/mass/tours, with its overrides. They are checked here, when the tab loads, and a tour that is
+	// not valid has no card and a message under the cards, so that the dataset developer finds the mistake
 	initTutorials = () => {
 		const config = this.aboutOverrides?.tutorials
-		// the server validated the config at startup
-		const tutorials = config?.items
-		if (!config || !tutorials?.length) return
+		if (!config?.tours?.length) return
+		const { tours, errors } = prepareTours(config.tours)
 		const section = this.subheader.append('div').attr('data-testid', 'sjpp-about-tutorials')
 		// the section is left aligned, with the text of the tab, unlike the centered sections of the examples and the sunburst
 		section.style('margin-left', '10px')
@@ -515,10 +516,14 @@ export class MassAbout {
 			align: 'left',
 			holderTestId: 'sjpp-about-tutorial-cards',
 			cardTestId: 'sjpp-about-tutorial-card',
-			items: tutorials,
+			items: tours,
 			onActivate: tutorial => this.launchTutorial(tutorial)
 		})
 		this.dom.tutorialMsg = section.append('div').attr('data-testid', 'sjpp-about-tutorial-msg')
+		for (const e of errors) {
+			console.error(e)
+			sayerror(this.dom.tutorialMsg, e)
+		}
 	}
 
 	// starts a tour, one at a time. the code of the tour, and of the library that draws it, loads on the first start
@@ -528,7 +533,7 @@ export class MassAbout {
 		const msg = this.dom.tutorialMsg!
 		msg.selectAll('*').remove()
 		try {
-			const { runTutorial } = await import('./tutorial/runTutorial.ts')
+			const { runTutorial } = await import('../tutorials/mass/runTutorial.ts')
 			const result = await runTutorial(tutorial, { app: this.app, signal: this.tutorialAbort.signal })
 			if (result.status == 'error') {
 				sayerror(msg, `The tutorial stopped at step ${result.stepIndex + 1}: ${result.message}`)
