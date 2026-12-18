@@ -113,7 +113,17 @@ const routeCases = [
 			querykey2tracks: { k: { type, file } },
 			features: [{ querykey: 'k', issvcnv: true, chr: 'chr1', start: 1, stop: 100 }]
 		})
-	}))
+	})),
+	{
+		name: 'samplematrix tracks[]',
+		route: '/samplematrix',
+		query: file => ({
+			genome: 'hg38',
+			iscustom: 1,
+			querykey2tracks: { k: { type: common.tkt.mdssvcnv, tracks: [{ file: legalFile }, { file }] } },
+			features: [{ querykey: 'k', isvcf: true, chr: 'chr1', start: 1, stop: 100 }]
+		})
+	}
 ]
 
 // the files that this spec requests, which no loaded genome or dataset declares
