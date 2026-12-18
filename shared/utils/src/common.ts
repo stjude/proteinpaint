@@ -13,6 +13,7 @@ import * as d3scale from 'd3-scale'
 import * as d3 from 'd3'
 import { DTCNV, DTFUSION, DTITD, DTSNVINDEL, DTSV } from '#types'
 import { HYPER_COLOR, HYPO_COLOR } from './dmrColors.js'
+import { contrastColors, type ContrastColorsOpts } from './color.js'
 
 // moved from `#shared/terms` to here, so that this can be passed as
 // part of 'common' argument to exported dataset js function, at server runtime
@@ -1317,8 +1318,15 @@ export const schemeCategory20 = [
 ]
 export const schemeCategory2 = ['#e75480', 'blue']
 
-export function getColorScheme(number) {
+export type ColorSchemeOpts = {
+	/** for more than 20 colors, use colors that contrast with each other instead of the rainbow, which has
+	 * similar neighbors; the object has the options of contrastColors(), and may be empty for its defaults */
+	contrast?: ContrastColorsOpts
+}
+
+export function getColorScheme(number: number, opts: ColorSchemeOpts = {}) {
 	if (number > 20) {
+		if (opts.contrast) return contrastColors(number, opts.contrast)
 		const scheme: string[] = []
 		for (let i = 0; i < number; i++) scheme.push(d3.interpolateRainbow(i / number))
 		return scheme
@@ -1328,8 +1336,8 @@ export function getColorScheme(number) {
 	else if (number > 2) return d3.schemeDark2
 	else return schemeCategory2
 }
-export function getColors(number) {
-	const scheme = getColorScheme(number)
+export function getColors(number: number, opts: ColorSchemeOpts = {}) {
+	const scheme = getColorScheme(number, opts)
 	return d3scale.scaleOrdinal(scheme)
 }
 
