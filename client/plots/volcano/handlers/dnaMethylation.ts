@@ -280,7 +280,7 @@ export const dnaMethylationHandler: VolcanoHandler = {
 					...chromosomes.filter(c => c != 'chrM' && c != 'chrMT').map(c => ({ value: c, label: c }))
 				],
 				title:
-					'Show the DMRs called de novo across the whole genome, or only those on one chromosome. DMRs are always called over the whole genome, because DMRcate calibrates its cutoff over every CpG tested: one chromosome run alone calls different DMRs. The first scan of a comparison can take a minute or more on a large cohort; it is cached, so switching chromosomes after that is quick.'
+					'Show the DMRs called de novo across the whole genome, or only those on one chromosome. DMRs are always called over the whole genome, because DMRcate calibrates its cutoff over every CpG tested: one chromosome run alone calls different DMRs. The first scan of a comparison can take up to a minute on a large cohort; it is cached, so switching chromosomes after that is quick.'
 			},
 			{
 				label: 'Y axis',
@@ -339,7 +339,7 @@ export const dnaMethylationHandler: VolcanoHandler = {
 				max: 0.5,
 				step: 0.01,
 				title:
-					"The FDR a CpG's smoothed statistic must pass to take part in a DMR. Raising it lets weaker CpGs join, which extends DMRs and bridges gaps between them; lowering it keeps only the strongest CpGs, giving shorter, fewer DMRs. DMRcate's default is 0.05. This is not the volcano's significance threshold, which is applied afterwards to each DMR. Changing it refits the scan."
+					"The FDR that a CpG's own test, before smoothing, must pass for the CpG to count as significant. DMRcate then smooths the statistics along the genome and keeps as many CpGs, ranked by smoothed FDR, as passed here, and a DMR is a run of those CpGs. So when no CpG passes, the scan calls no DMR. Raising it counts more CpGs, which gives more and longer DMRs that bridge gaps; lowering it gives fewer, shorter DMRs. DMRcate's default is 0.05. This is not the volcano's significance threshold, which is applied afterwards to each DMR. Changing it refits the scan."
 			},
 			{
 				label: 'Min samples per group',
@@ -460,6 +460,14 @@ export const dnaMethylationHandler: VolcanoHandler = {
 		getElementClasses(termdbConfig) {
 			const dm = termdbConfig?.queries?.dnaMethylation
 			return { elementTypes: dm?.elementTypes || [], defaultElementType: dm?.defaultElementType }
-		}
+		},
+		offersStarburst: hasIsoformStarburst
 	}
+}
+
+/** the isoform starburst needs the dataset's transcript counts, and per-CpG methylation for its promoters and bodies */
+export function hasIsoformStarburst(termdbConfig: any): boolean {
+	return !!(
+		termdbConfig?.queries?.isoformExpressionCount && termdbConfig?.queries?.dnaMethylation?.regionAnalysis == 'cpg'
+	)
 }

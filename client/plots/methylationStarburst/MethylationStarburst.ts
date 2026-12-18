@@ -1,19 +1,21 @@
 import { getCompInit, copyMerge, type RxComponent, type ComponentApi } from '#rx'
 import { PlotBase } from '../PlotBase'
-import { Menu, addGeneSearchbox, startElapsedTimer } from '#dom'
+import { controlsInit } from '../controls'
+import { Menu, CustomDownloadMenu, downloadSVGsAsPdf, addGeneSearchbox, startElapsedTimer } from '#dom'
 import { dofetch3 } from '#common/dofetch'
 import { launchMethylationBrowser } from '../../dnameth/launch'
 import { withOthersGroup } from '#mass/groups'
 import { getCombinedTermFilter } from '#filter'
-import { getDefaultVolcanoSettings } from '../volcano/settings/defaults'
+import { getStarburstDeSettings, starburstCutoffDefaults } from '../volcano/settings/defaults'
 import type { MethylationStarburstResponse } from '#types'
 import { stripAccessionVersion } from '#shared'
 import { getIsoformTerm, sampleLevelGroups } from '../volcano/handlers/isoformExpression'
 import { sendsConfounders } from '../volcano/handlers/dnaMethylation'
 import { DMR_SCAN_ELEMENT_TYPE } from '#types'
-import { drawStarburst, type Cutoffs, type StarburstData } from './view'
+import { drawStarburst, regionLabels, type Cutoffs, type StarburstData } from './view'
+import type { ControlInputEntry } from '#mass/types/mass'
 
-const defaultSettings: Cutoffs = { minDeltaBeta: 0.05, maxQ: 0.05 }
+const defaultSettings: Cutoffs = starburstCutoffDefaults
 
 /* Methylation change against expression change per transcript, its own core promoter and body side by side, for the
 two groups of a volcano. Only for a dataset with transcript counts (queries.isoformExpressionCount): there is no
@@ -36,14 +38,104 @@ class MethylationStarburst extends PlotBase implements RxComponent {
 	searchTip = new Menu({ padding: '0px' })
 	data?: StarburstData
 	dataKey?: string
+	/** each panel's svg, as the downloads and the app's PDF of all plots take it */
+	chartImages: { name: string; svg: any }[] = []
+	/** the region of each of chartImages */
+	regions: (keyof typeof regionLabels)[] = []
+	/** the menu of the download button, made for the panels of the drawing when it opens */
+	downloadMenu?: CustomDownloadMenu
 	destroyInteractions?: () => void
+	declare components: { controls: any }
 
 	constructor(opts: any, api: ComponentApi) {
 		super(opts, api)
+		/* a row: the plot takes the width the controls leave, so that its note wraps and its panels stack in a narrow
+		slot, as beside a scan's volcano */
+		const root = opts.holder
+			.append('div')
+			.attr('data-testid', 'sjpp-methylationStarburst')
+			.style('padding', '10px')
+			.style('display', 'flex')
+			.style('align-items', 'flex-start')
 		this.dom = {
 			header: opts.header,
-			holder: opts.holder.append('div').attr('data-testid', 'sjpp-methylationStarburst').style('padding', '10px')
+			root,
+			// the burger menu of the settings and the download button, as other plots have, beside the plot
+			controls: root.append('div').style('flex', 'none'),
+			// what each drawing replaces
+			holder: root.append('div').style('flex', '1 1 auto').style('min-width', 0)
 		}
+	}
+
+	async init() {
+		this.components = {
+			controls: await controlsInit({
+				app: this.app,
+				id: this.id,
+				holder: this.dom.controls,
+				inputs: this.getControlInputs()
+			})
+		}
+		this.components.controls.on('downloadClick.methylationStarburst', (event: MouseEvent) => this.download(event))
+		this.components.controls.on('helpClick.methylationStarburst', () =>
+			window.open('https://github.com/stjude/proteinpaint/wiki/Isoform-starburst-plot')
+		)
+	}
+
+	/* The settings in the burger menu. Embedded, they are under the volcano's plot config, in settings.methylationStarburst,
+	which the volcano's state leaves out, so a change never re-runs the volcano. */
+	getControlInputs(): ControlInputEntry[] {
+		return [
+			{
+				label: '|Δβ| cutoff',
+				type: 'number',
+				chartType: 'methylationStarburst',
+				settingsKey: 'minDeltaBeta',
+				title: 'A transcript region passes when its |Δβ| is greater than this',
+				min: 0,
+				max: 1,
+				step: 0.01
+			},
+			{
+				label: 'DE q-value cutoff',
+				type: 'number',
+				chartType: 'methylationStarburst',
+				settingsKey: 'maxQ',
+				title: "A transcript passes when its expression change's q-value is less than this",
+				min: 0,
+				max: 1,
+				step: 0.01
+			},
+			{
+				label: 'Highlight genes',
+				type: 'custom',
+				chartType: 'methylationStarburst',
+				settingsKey: 'highlightGenes',
+				title: 'Genes or transcripts to ring and name in the plot',
+				// redrawn on each update, from the pinned genes and the transcripts of the drawing
+				init: (input: any) => ({ main: () => this.renderGeneFinder(input.dom.inputTd) })
+			}
+		] as ControlInputEntry[]
+	}
+
+	/* the menu of the download button: both panels as a PDF or an SVG, each panel as an SVG of its own, and each as a
+	PDF of its own */
+	download(event: MouseEvent) {
+		const images = this.getChartImages()
+		// none while a comparison is pending or after it failed
+		if (!images.length) return
+		const short = { promoter: 'core promoter', body: 'transcript body' }
+		this.downloadMenu?.menu.destroy()
+		this.downloadMenu = new CustomDownloadMenu({
+			chartImages: images,
+			filename: 'methylation_starburst',
+			extraOptions: this.regions.map((region, i) => ({
+				label: `PDF, ${short[region]}`,
+				testid: `sjpp-methylationStarburst-download-${region}`,
+				callback: () => void downloadSVGsAsPdf([images[i]], `methylation_starburst_${region}`, 'portrait')
+			}))
+		})
+		this.downloadMenu.show(event.clientX, event.clientY, event.target as any)
 	}
 
 	getState(appState: any) {
@@ -74,7 +166,7 @@ class MethylationStarburst extends PlotBase implements RxComponent {
 	async main() {
 		const state = this.state
 		// embedded, the volcano's slot is hidden with it
-		;(state.embedded ? this.opts.holder : this.dom.holder).property('hidden', !state.show)
+		;(state.embedded ? this.opts.holder : this.dom.root).property('hidden', !state.show)
 		if (!state.show) {
 			// the volcano drops back to where it was before the starburst lined it up
 			this.opts.volcanoPlot?.()?.svg.style('margin-top', null)
@@ -83,14 +175,8 @@ class MethylationStarburst extends PlotBase implements RxComponent {
 		// an in:false "others" placeholder becomes the group it stands for, as the volcano sends it
 		const groups = withOthersGroup(state.groups, state.termfilter)
 		const names = groups.map(g => g.name) as [string, string]
-		const title = `Methylation and expression by isoform: ${names[1]} vs ${names[0]}`
+		const title = `Isoform Starburst Plot: ${names[1]} vs ${names[0]}`
 		if (this.dom.header) this.dom.header.text(title)
-		/* The isoform volcano's count filters, and the Wilcoxon test: the methylation groups are large, where edgeR is the
-		slower of the two. A dataset's preferred method for transcripts wins, as the isoform volcano takes it
-		(volcano/handlers/isoformExpression.ts getPreferredMethod). The server runs edgeR in place of Wilcoxon when
-		neither group has more than 8 samples. */
-		const de = getDefaultVolcanoSettings({}, { termType: 'isoformExpression' }) as any
-		de.method = this.app.vocabApi.termdbConfig?.queries?.isoformExpressionCount?.defaultMethod || 'wilcoxon'
 		const { genome, dslabel } = this.app.vocabApi.vocab
 		const body = {
 			genome,
@@ -99,10 +185,7 @@ class MethylationStarburst extends PlotBase implements RxComponent {
 			samplelst: { groups, ...(state.matchConfounders?.length ? { matchConfounders: state.matchConfounders } : {}) },
 			excludeSexChr: state.excludeSexChr,
 			// an isoform volcano run with this method and these filters is the same cached run
-			method: de.method,
-			min_count: de.minCount,
-			min_total_count: de.minTotalCount,
-			cpm_cutoff: de.cpmCutoff,
+			...getStarburstDeSettings(this.app.vocabApi.termdbConfig),
 			filter: state.termfilter?.filter,
 			filter0: state.termfilter?.filter0
 		}
@@ -110,8 +193,14 @@ class MethylationStarburst extends PlotBase implements RxComponent {
 		const key = JSON.stringify(body)
 		if (key != this.dataKey) {
 			this.dom.holder.selectAll('*').remove()
+			/* nothing of the previous comparison to download while this one is pending, or after it fails: the images are
+			set again once the new one is drawn */
+			this.chartImages = []
+			this.regions = []
+			this.downloadMenu?.menu.destroy()
+			this.downloadMenu = undefined
 			if (!this.dom.header) this.dom.holder.append('div').style('font-weight', 'bold').text(title)
-			/* As the volcano waits: a padded, softer line with the time elapsed, so a first run of minutes is seen to be
+			/* As the volcano waits: a padded, softer line with the time elapsed, so a first run of up to a minute is seen to be
 			running. A readable minimum width: beside a scan's volcano the slot is as narrow as its content
 			(min-content), which for text alone is its longest word, one or two words to a line. */
 			const wait = this.dom.holder
@@ -122,7 +211,7 @@ class MethylationStarburst extends PlotBase implements RxComponent {
 				.style('opacity', 0.75)
 			const stopTimer = startElapsedTimer(
 				wait,
-				'Computing promoter and body methylation and expression for every transcript. A first run takes a few minutes.'
+				'Computing promoter and body methylation and expression for every transcript. A first run can take up to a minute.'
 			)
 			let data: MethylationStarburstResponse
 			try {
@@ -131,13 +220,14 @@ class MethylationStarburst extends PlotBase implements RxComponent {
 				stopTimer()
 			}
 			if ('error' in data) throw new Error(data.error)
+			// only a request with preAnalysis gets the sample counts alone
+			if ('preAnalysis' in data) throw new Error('unexpected pre-analysis response')
 			this.data = data
 			this.dataKey = key
 		}
 		this.dom.holder.selectAll('*').remove()
 		if (!this.dom.header) this.dom.holder.append('div').style('font-weight', 'bold').text(title)
 		const s = state.settings
-		this.renderControls(s)
 		// the click menus of the previous drawing live on <body>: dispose of them before drawing again
 		this.destroyInteractions?.()
 		const drawn = drawStarburst(
@@ -150,13 +240,22 @@ class MethylationStarburst extends PlotBase implements RxComponent {
 			s.highlightGenes,
 			this.opts.volcanoPlot?.()?.plot.height
 		)
-		this.dom.svg = drawn.svg
-		this.alignWithVolcano(drawn.svg, drawn.plotTop)
+		this.regions = drawn.panels.map(p => p.region)
+		this.chartImages = drawn.panels.map(p => ({
+			name: `Isoform Starburst Plot, ${regionLabels[p.region]}: ${names[1]} vs ${names[0]}`,
+			svg: p.svg
+		}))
 		this.destroyInteractions = drawn.destroy
+		this.alignWithVolcano(drawn.figure, drawn.panels[0].svg, drawn.plotTop)
 		this.dom.holder
 			.append('div')
 			.style('font-size', '0.8em')
 			.style('opacity', 0.7)
+			/* wrapped to the width of the panels, rather than widening the plot to its length on one line: the mass
+			sandbox does not wrap its text (nowrap) */
+			.style('white-space', 'normal')
+			.style('inline-size', 0)
+			.style('min-inline-size', '100%')
 			.text(
 				`${this.data!.sampleSize1} vs ${this.data!.sampleSize2} samples with methylation and expression; ` +
 					`isoform DE by ${this.data!.deMethod || 'the volcano default'}. ` +
@@ -166,18 +265,18 @@ class MethylationStarburst extends PlotBase implements RxComponent {
 	}
 
 	/* Embedded, the starburst's plots and the volcano's start at the same height: whichever is higher on the page is
-	pushed down by the difference. Measured, because the starburst's title and controls above its plots wrap with
-	the width. */
-	alignWithVolcano(svg: any, plotTop: number) {
+	pushed down by the difference. Measured, because the starburst's title above its plots wraps with the
+	width. */
+	alignWithVolcano(figure: any, svg: any, plotTop: number) {
 		const v = this.opts.volcanoPlot?.()
 		if (!v) return
 		v.svg.style('margin-top', null)
-		svg.style('margin-top', null)
+		figure.style('margin-top', null)
 		const volcanoTop = v.svg.node().getBoundingClientRect().top + v.plot.y
 		const starburstTop = svg.node().getBoundingClientRect().top + plotTop
 		const d = Math.round(starburstTop - volcanoTop)
 		if (d > 0) v.svg.style('margin-top', `${d}px`)
-		else if (d < 0) svg.style('margin-top', `${-d}px`)
+		else if (d < 0) figure.style('margin-top', `${-d}px`)
 	}
 
 	/** this plot's settings, which embedded are the volcano's config too */
@@ -185,39 +284,25 @@ class MethylationStarburst extends PlotBase implements RxComponent {
 		return this.app.dispatch({ type: 'plot_edit', id: this.id, config: { settings: { methylationStarburst: s } } })
 	}
 
-	renderControls(s: Cutoffs) {
-		const div = this.dom.holder.append('div').style('margin-bottom', '8px').style('font-size', '0.9em')
-		const num = (label: string, key: keyof Cutoffs, step: number) => {
-			const l = div
-				.append('label')
-				.style('margin-right', '15px')
-				.text(label + ' ')
-			l.append('input')
-				.attr('type', 'number')
-				.attr('data-testid', `sjpp-methylationStarburst-${key}`)
-				.attr('step', step)
-				.attr('min', 0)
-				.style('width', '60px')
-				.property('value', s[key])
-				.on('change', (event: any) => {
-					const v = Number(event.target.value)
-					if (Number.isFinite(v) && v >= 0) this.editSettings({ [key]: v })
-				})
-		}
-		num('|Δβ| >', 'minDeltaBeta', 0.01)
-		num('DE q <', 'maxQ', 0.01)
-		this.renderGeneFinder(div)
-	}
-
 	/* Genes to ring and name, found with the portal's gene search and kept in the plot settings, each removable. A
 	gene's transcripts are many points, which this is the way to find among tens of thousands. */
-	renderGeneFinder(div: any) {
-		const pinned: string[] = this.state.settings.highlightGenes || []
+	renderGeneFinder(td: any) {
+		td.selectAll('*').remove()
+		const pinned: string[] = this.state?.settings.highlightGenes || []
 		const edit = (highlightGenes: string[]) => this.editSettings({ highlightGenes })
-		const row = div.append('span').style('margin-right', '15px').style('display', 'inline-block')
-		row.append('span').text('Highlight gene or transcript ')
-		const searchRow = row.append('span').style('display', 'inline-block')
-		const msg = row.append('span').style('margin-left', '6px').style('color', '#b00')
+		const row = td.append('div')
+		const searchRow = row.append('div')
+		/* The message and the pinned genes take the width that the search box gives the menu and wrap within it
+		(inline-size 0 with a 100% minimum adds no width of its own): on one line each pinned gene widened the burger
+		menu, which squeezed the plot beside it. white-space undoes the sandbox's nowrap; balance where supported. */
+		const underSearch = () =>
+			row.append('div').style('inline-size', 0).style('min-inline-size', '100%').style('white-space', 'normal')
+		const msg = underSearch().style('color', '#b00')
+		const chips = underSearch()
+			.style('display', 'flex')
+			.style('flex-wrap', 'wrap')
+			.style('flex-wrap', 'balance')
+			.style('gap', '4px')
 		const inPlot = new Set(this.data?.genes || [])
 		const search = addGeneSearchbox({
 			tip: this.searchTip,
@@ -260,12 +345,12 @@ class MethylationStarburst extends PlotBase implements RxComponent {
 			},
 			true
 		)
+		if (pinned.length) chips.style('margin-block-start', '4px')
 		for (const gene of pinned)
-			row
+			chips
 				.append('button')
 				.attr('type', 'button')
 				.attr('aria-label', `Remove ${gene}`)
-				.style('margin-left', '4px')
 				.style('font-size', '0.9em')
 				.text(`${gene} ×`)
 				.on('click', () => edit(pinned.filter(gn => gn != gene)))
@@ -315,18 +400,17 @@ class MethylationStarburst extends PlotBase implements RxComponent {
 		)
 	}
 
-	/** remove the body-mounted menus: the click menus of the plot's points and the tooltip */
+	/** remove the body-mounted menus: the click menus of the plot's points, the tooltip and the download menu */
 	destroy() {
 		this.destroyInteractions?.()
 		this.tip.destroy()
 		this.searchTip.destroy()
+		this.downloadMenu?.menu.destroy()
 	}
 
+	/* copies: the app's PDF of all plots and its report number the names of what they are given */
 	getChartImages() {
-		const out: { name: string; svg: any }[] = []
-		if (this.dom.svg && !this.dom.svg.empty())
-			out.push({ name: 'Methylation and expression by isoform', svg: this.dom.svg })
-		return out
+		return this.chartImages.map(c => ({ ...c }))
 	}
 }
 

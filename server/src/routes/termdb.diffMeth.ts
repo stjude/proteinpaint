@@ -1,7 +1,7 @@
 import type { RoutePayload, RouteApi, DiffMethEntry, DiffMethFullResponse, DiffMethRequest } from '#types'
 import { genomes } from '#src/initGenomesDs.js'
 import { renderVolcano } from '#src/renderVolcano.ts'
-import { summarizeProfile } from '#src/utils/dmrScanRows.ts'
+import { summarizeProfile, emptyScanMessage } from '#src/utils/dmrScanRows.ts'
 import { resolveDaContext } from '#src/utils/sampleGroups.ts'
 import { hasDnaMethylationDs } from '#src/diffMeth/elementQuery.ts'
 import { getDmCacheResult } from '#src/diffMeth/dmCache.ts'
@@ -62,15 +62,7 @@ export function init({ genomes }) {
 				throw new Error(
 					!result.scan
 						? 'No promoters passed filtering. Try relaxing group criteria or selecting more samples.'
-						: result.scan.withoutStatistic
-						? // a y-axis statistic the run could not compute for any of them
-						  `None of the ${result.scan.kept.toLocaleString()} DMRs meeting the CpG floor has a ${
-								result.scan.yAxis
-						  } value. Choose another Y axis to see them.`
-						: result.scan.kept
-						? // every kept DMR lacked a Δβ (a group with no covered cell), so none can be plotted
-						  `None of the ${result.scan.kept.toLocaleString()} DMRs meeting the CpG floor has a measurable Δβ.`
-						: 'The scan called no DMRs that met the CpG floor.'
+						: emptyScanMessage(result.scan, result.sample_size1, result.sample_size2)
 				)
 
 			const output: DiffMethFullResponse = {

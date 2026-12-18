@@ -135,6 +135,7 @@ export function dmrScanToRows(
 			: {}),
 		totalProbesAnalyzed: payload.totalProbesAnalyzed,
 		called: called.length,
+		...(payload.constants ? { sigCpgs: payload.constants.nsig } : {}),
 		minCpgs,
 		kept: kept.length,
 		minDeltaBeta,
@@ -151,6 +152,31 @@ export function dmrScanToRows(
 		...(payload.binMethylation ? { binMethylation: payload.binMethylation } : {})
 	}
 	return { rows, scan }
+}
+
+/** Why a scan left the volcano with no row, in the order the steps drop DMRs: none called, none at the CpG floor,
+ * none with a Δβ, none with the chosen y statistic. A scan that calls nothing is the common case on small groups:
+ * DMRcate marks as many CpGs by their smoothed statistic as pass the per-CpG FDR, and with a few samples a genome-wide
+ * FDR over millions of CpGs lets almost none through. */
+export function emptyScanMessage(scan: DmrScanSummary, sampleSize1: number, sampleSize2: number): string {
+	if (!scan.called) return noDmrCalledMessage(scan, sampleSize1, sampleSize2)
+	if (!scan.kept)
+		return `The scan called ${scan.called.toLocaleString()} DMR${
+			scan.called == 1 ? '' : 's'
+		}, but none has the minimum of ${scan.minCpgs} CpGs. Lower "Min CpGs per DMR" to see ${
+			scan.called == 1 ? 'it' : 'them'
+		}.`
+	// some kept DMRs may lack a Δβ and the rest the statistic: another Y axis recovers only the latter
+	if (scan.withoutStatistic && scan.withoutDeltaBeta)
+		return `Of the ${scan.kept.toLocaleString()} DMRs meeting the CpG floor, ${scan.withoutDeltaBeta.toLocaleString()} have no measurable Δβ and the other ${scan.withoutStatistic.toLocaleString()} have no ${
+			scan.yAxis
+		} value. Choose another Y axis to see those ${scan.withoutStatistic.toLocaleString()}.`
+	if (scan.withoutStatistic)
+		return `None of the ${scan.kept.toLocaleString()} DMRs meeting the CpG floor has a ${
+			scan.yAxis
+		} value. Choose another Y axis to see them.`
+	// every kept DMR lacked a Δβ (a group with no covered cell), so none can be plotted
+	return `None of the ${scan.kept.toLocaleString()} DMRs meeting the CpG floor has a measurable Δβ.`
 }
 
 /* How much of the measured methylome moved, and by how much. Reported beside the DMR counts
@@ -195,4 +221,30 @@ export function dmrBedjLines(payload: TermdbDmrBatchSuccessResponse, minCpgs: nu
 		return `${d.chr}\t${d.start}\t${d.stop}\t${JSON.stringify(item)}`
 	})
 	return lines.length ? lines.join('\n') + '\n' : ''
+}
+
+function noDmrCalledMessage(scan: DmrScanSummary, sampleSize1: number, sampleSize2: number): string {
+	// a one-chromosome view of a run that called DMRs elsewhere
+	const where = scan.chromosomes.length < scan.runChromosomes.length ? ` on ${scan.chromosomes.join(', ')}` : ''
+	// the masks drop DMRs after the scan calls them, so none left may be none called or all masked
+	const masked = scan.regionMask?.dmrsDropped
+	if (masked) {
+		const [dmrs, them] = masked == 1 ? ['DMR', 'it'] : ['DMRs', 'all of them']
+		const sources = scan.regionMask!.sources.join(', ')
+		return `The scan called ${masked.toLocaleString()} ${dmrs}${where}, but the region masks (${sources}) excluded ${them}.`
+	}
+	const fdr = scan.dmrcate?.fdr_cutoff
+	/* sigCpgs is of the whole run, while a chromosome view counts only its chromosome's CpGs in totalProbesAnalyzed:
+	so said only of a whole-run view */
+	const sig =
+		scan.sigCpgs == null || where
+			? ''
+			: ` ${scan.sigCpgs.toLocaleString()} of ${scan.totalProbesAnalyzed.toLocaleString()} CpGs` +
+			  ` passed the per-CpG FDR cutoff${fdr == null ? '' : ` of ${fdr}`}; DMRcate marks as many CpGs by their` +
+			  ` smoothed statistic to join into DMRs.`
+	return (
+		`The scan called no DMRs${where}.${sig}` +
+		` With ${sampleSize1} vs ${sampleSize2} samples, the groups may be too small or too alike for a genome-wide scan;` +
+		` a higher "Per-CpG FDR cutoff" lets more CpGs through.`
+	)
 }

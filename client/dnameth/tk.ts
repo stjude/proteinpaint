@@ -103,6 +103,11 @@ export async function loadTk(tk: any, block: any) {
 		if ('error' in data) throw new Error(data.error)
 		if (!data.bins.length) throw new Error('No CpG in view range')
 		tk.data = data
+		// a gene without expression data: methylation only, said where the eye starts, the full reason in the legend
+		if (tk.gene && !data.gene) {
+			tk.tklabel.text(`${tk.gene} methylation (no expression data)`)
+			tk.leftLabelMaxwidth = tk.tklabel.node().getBBox().width
+		}
 		const dmrs = await loadDmrs(tk, block, data)
 		if (loadId != tk.loadId) return
 		tk.dmrs = dmrs
@@ -210,7 +215,7 @@ function configMenu(tk: any, block: any) {
 			.property('selected', o.key == tk.sortBy)
 			.text(o.label)
 	// a variable that annotates the rows, from the dictionary; read with the gene's expression, so with a gene only
-	if (!tk.massApp || !tk.gene) return
+	if (!tk.massApp || !tk.data?.gene) return
 	const row3 = div.append('div').style('margin-top', '10px')
 	row3.append('span').text('Annotate rows by ')
 	const pick = row3.append('div')
@@ -831,6 +836,7 @@ function renderLegend(
 		if (signs.includes(1))
 			item(`width:60px;height:8px;background:linear-gradient(to right,${stops(1)})`, 'hypermethylated')
 	}
+	if (data.note) item('', data.note)
 	if (data.gene) item('width:12px;height:12px;background:#333;opacity:.3', 'ρ faded if q ≥ 0.05')
 	if (data.gene) item('width:16px;height:6px;background:#555', `log2(${data.unit}+1)`)
 	if (data.gene && data.groups?.length)

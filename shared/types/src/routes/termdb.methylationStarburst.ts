@@ -15,6 +15,8 @@ export type MethylationStarburstRequest = {
 	cpm_cutoff?: number
 	filter?: any
 	filter0?: any
+	/** only the sample counts of the run and the alert it would fail with, without running it */
+	preAnalysis?: boolean
 	__protected__?: any
 }
 
@@ -36,5 +38,18 @@ export type MethylationStarburstResponse =
 			sampleSize1: number
 			sampleSize2: number
 			deMethod?: string
+	  }
+	| {
+			preAnalysis: true
+			sampleSize1: number
+			sampleSize2: number
+			/** the transcripts of each panel. plotted: exact, from the cached results of an earlier run of these groups.
+			 * atMost: the transcripts of the counts file with a core promoter, and a body, on the chromosomes of the run, the
+			 * most that each panel can plot, before the DE count filters and the 5-CpG minimum of a region */
+			transcripts:
+				| { kind: 'plotted'; promoter: number; body: number }
+				| { kind: 'atMost'; promoter: number; body: number }
+			/** why the run would fail, such as a cohort over the DE sample limit */
+			alert?: string
 	  }
 	| { error: string }

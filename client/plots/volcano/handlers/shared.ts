@@ -32,16 +32,19 @@ export function countGroupSamples(groups: any[] = []): number {
 	return groups.reduce((sum: number, g: any) => sum + (g.values?.length ?? g.sampleCount ?? 0), 0)
 }
 
-/** Per-sample methylation along a gene, next to its expression, on a dataset with both. geneName may
- * list several genes, as a methylation element does: the first is the one it is named for */
+/** Per-sample methylation along a gene, next to its expression, on a dataset with both: one item per gene that geneName
+ * lists, as a methylation element or a DMR lists every gene it overlaps, such as an antisense gene and its sense gene */
 export function methylationLocusAction(geneName: string | undefined, ctx: RowActionContext): ActionMenuItem[] {
-	const gene = geneName?.split(',')[0]?.trim()
 	const q = ctx.queries
-	if (!gene || q?.dnaMethylation?.regionAnalysis != 'cpg' || !q?.geneExpression) return []
-	return [
-		{
-			label: `Methylation & expression at ${gene}`,
-			onClick: async () => ctx.interactions.launchMethylationLocus({ gene }, ctx.scan?.bedjFile)
-		}
-	]
+	if (q?.dnaMethylation?.regionAnalysis != 'cpg' || !q?.geneExpression) return []
+	return listedGenes(geneName).map(gene => ({
+		label: `Methylation & expression at ${gene}`,
+		onClick: async () => ctx.interactions.launchMethylationLocus({ gene }, ctx.scan?.bedjFile)
+	}))
+}
+
+/** the genes of a comma-separated list, without the "+N more" that ends a DMR's truncated list (dmrScanRows.ts) */
+function listedGenes(geneName: string | undefined): string[] {
+	const list = (geneName || '').replace(/\s*\+\d+ more$/, '')
+	return [...new Set(list.split(',').map(g => g.trim()))].filter(Boolean)
 }

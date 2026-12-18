@@ -14,7 +14,8 @@ import {
 	getAvailabilityGroups,
 	renderPreAnalysisData,
 	getDiffAnalyses,
-	isGroupsDisabled
+	isGroupsDisabled,
+	starburstNoteText
 } from '../groups'
 import { TermTypes } from '#types'
 
@@ -679,6 +680,8 @@ tape('groups renderPreAnalysisData() by data type', test => {
 		])
 		const run = holder.select('[data-testid=sjpp-da-run-btn]')
 		if (!run.empty()) (run.node() as HTMLElement).click()
+		const sb = holder.select('[data-testid=sjpp-da-starburst-btn]')
+		if (!sb.empty()) (sb.node() as HTMLElement).click()
 		const note = holder.select('[data-testid=sjpp-da-note-counts]')
 		return {
 			radios,
@@ -686,7 +689,9 @@ tape('groups renderPreAnalysisData() by data type', test => {
 			note: note.empty() ? null : note.text(),
 			checkbox: !holder.select('[data-testid=sjpp-da-background-checkbox]').empty(),
 			runText: run.empty() ? null : run.text(),
-			config: dispatched[0]?.config
+			config: dispatched[0]?.config,
+			// what the starburst button dispatches, after the run button's
+			starburst: sb.empty() ? null : dispatched[dispatched.length - 1]?.config
 		}
 	}
 
@@ -705,7 +710,8 @@ tape('groups renderPreAnalysisData() by data type', test => {
 		'and says why wilcoxon cannot run'
 	)
 	test.ok(ge.radios[2].title?.includes('Server memory is too low to run Limma on 10 samples'), 'and why limma cannot')
-	test.equal(ge.runText, 'Run Differential Gene Expression Analysis', 'expression run button')
+	test.equal(ge.runText, 'Differential Gene Expression Analysis', 'expression run button')
+	test.equal(ge.starburst, null, 'expression offers no starburst')
 	test.deepEqual(
 		[ge.config?.chartType, ge.config?.termType, ge.config?.settings],
 		['differentialAnalysis', TermTypes.GENE_EXPRESSION, { volcano: { method: 'edgeR' } }],
@@ -758,13 +764,36 @@ tape('groups renderPreAnalysisData() by data type', test => {
 		'the scan offers the genome and its chromosomes'
 	)
 	test.notOk(scan.checkbox, 'and no background correction')
-	test.equal(scan.runText, 'Run Differential DNA Methylation Analysis', 'methylation run button')
+	test.equal(scan.runText, 'Differential DNA Methylation Analysis', 'methylation run button')
 	test.deepEqual(scan.config?.settings, { volcano: { elementType: 'dmr_scan' } }, 'and launches the whole-genome scan')
 	const noChoice = render(TermTypes.DNA_METHYLATION, { g1: 20, g2: 20 }, {}, dmQueries)
 	test.deepEqual(
 		[noChoice.selects, noChoice.config?.settings],
 		[[], undefined],
 		'methylation offers no class without a caller to refetch the counts'
+	)
+	test.equal(scan.starburst, null, 'no starburst without per-CpG methylation and transcript counts')
+	const withIsoforms = render(
+		TermTypes.DNA_METHYLATION,
+		{ g1: 20, g2: 20 },
+		{},
+		{ isoformExpressionCount: {}, dnaMethylation: { regionAnalysis: 'cpg' } }
+	)
+	test.deepEqual(
+		withIsoforms.starburst,
+		{ chartType: 'methylationStarburst', tw: samplelstTW },
+		'methylation offers the starburst on the groups when the dataset has what it needs'
+	)
+	const overLimit = render(
+		TermTypes.DNA_METHYLATION,
+		{ g1: 3000, g2: 3000 },
+		{ alert: 'over the methylation sample limit' },
+		{ isoformExpressionCount: {}, dnaMethylation: { regionAnalysis: 'cpg' } }
+	)
+	test.deepEqual(
+		[overLimit.runText, overLimit.starburst],
+		[null, { chartType: 'methylationStarburst', tw: samplelstTW }],
+		'a methylation alert hides the run button but not the starburst, which checks its own samples'
 	)
 
 	const ds = render(TermTypes.JUNCTION, { g1: 600, g2: 400 })
@@ -779,7 +808,7 @@ tape('groups renderPreAnalysisData() by data type', test => {
 	const lr = render(TermTypes.LIGAND_RECEPTOR, { g1: 20, g2: 20 }, { note })
 	test.deepEqual(lr.radios, [], 'cell-cell communication offers no method')
 	test.equal(lr.note, note, 'and shows the note of its counts')
-	test.equal(lr.runText, 'Run Differential Cell-Cell Communication Analysis', 'cell-cell communication run button')
+	test.equal(lr.runText, 'Differential Cell-Cell Communication Analysis', 'cell-cell communication run button')
 	test.deepEqual(
 		[lr.config?.chartType, lr.config?.termType, lr.config?.settings],
 		['differentialAnalysis', TermTypes.LIGAND_RECEPTOR, undefined],
@@ -839,6 +868,26 @@ tape('isGroupsDisabled()', test => {
 		isGroupsDisabled({ massNav: { tabs: { groups: { hide: true } } } }),
 		true,
 		'Should return true when the groups tab is hidden'
+	)
+	test.end()
+})
+
+tape('starburstNoteText()', test => {
+	const res = (kind: string) => ({
+		sampleSize1: 140,
+		sampleSize2: 225,
+		transcripts: { kind, promoter: 33036, body: 29232 }
+	})
+	const atMost = starburstNoteText(res('atMost'))
+	test.ok(atMost.includes('140 vs 225 samples'), 'should give the samples with methylation and expression')
+	test.ok(
+		atMost.includes('up to 33,036 transcripts by core promoter and 29,232 by body'),
+		'should give the most transcripts of each panel as upper bounds, without a cached run'
+	)
+	const plotted = starburstNoteText(res('plotted'))
+	test.ok(
+		plotted.includes('on 33,036 transcripts by core promoter and 29,232 by body (from an earlier run'),
+		'should give the exact transcripts of each panel, from a cached run'
 	)
 	test.end()
 })

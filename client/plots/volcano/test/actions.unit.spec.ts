@@ -91,9 +91,29 @@ tape('click actions of a dot by data type', async test => {
 		[
 			['Violin plot', 'launchDNAMethViolin', element],
 			['Genome browser', 'launchMethylationGenomeBrowser', element, undefined],
-			['Methylation & expression at A', 'launchMethylationLocus', { gene: 'A' }, undefined]
+			['Methylation & expression at A', 'launchMethylationLocus', { gene: 'A' }, undefined],
+			['Methylation & expression at B', 'launchMethylationLocus', { gene: 'B' }, undefined]
 		],
-		'an element opens its violin, the browser, and its first gene'
+		'an element opens its violin, the browser, and each of its genes'
+	)
+	// a DMR over an antisense gene and its sense gene, and one whose list the server cut short
+	const twoGenes = { promoter_id: 'chr7:1-2', gene_name: 'NPSR1-AS1, NPSR1', chr: 'chr7', start: 1, stop: 2 }
+	const cutShort = { promoter_id: 'chr7:3-4', gene_name: 'A, B +4 more', chr: 'chr7', start: 3, stop: 4 }
+	const scanWithGenes = { bedjFile: 'scan.bedj' }
+	const locusItems = async (row: any) =>
+		(await getActions(tt.DNA_METHYLATION, row, cpg, scanWithGenes)).filter(a => a[1] == 'launchMethylationLocus')
+	test.deepEqual(
+		await locusItems(twoGenes),
+		[
+			['Methylation & expression at NPSR1-AS1', 'launchMethylationLocus', { gene: 'NPSR1-AS1' }, 'scan.bedj'],
+			['Methylation & expression at NPSR1', 'launchMethylationLocus', { gene: 'NPSR1' }, 'scan.bedj']
+		],
+		'a DMR with two genes opens either gene'
+	)
+	test.deepEqual(
+		(await locusItems(cutShort)).map(a => a[2]),
+		[{ gene: 'A' }, { gene: 'B' }],
+		'a cut-short gene list opens its named genes, not the "+N more"'
 	)
 	const dmr = { promoter_id: 'chr1:10-20', gene_name: '', chr: 'chr1', start: 10, stop: 20 }
 	const scan = { bedjFile: 'scan.bedj' }

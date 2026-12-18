@@ -141,7 +141,10 @@ tape('DM routes (dmrcate)', test => {
 		[896179, 151, 96] /* DISCOVER chr21+chr22 scan, 125 selected */,
 		[1110433, 151, 129] /* DISCOVER chr17 scan, 125 selected */,
 		[16374220, 415, 1216] /* MMRF genome scan, 200 of 415 selected */,
-		[26591958, 151, 2075] /* DISCOVER genome scan, 125 selected, 214,978 DMRs */
+		[26591958, 151, 2075] /* DISCOVER genome scan, 125 selected, 214,978 DMRs */,
+		/* 2026-12-17, 3 compute threads (DMRCATE_THREADS), which hold up to 7 read blocks at once */
+		[16374220, 415, 1279] /* MMRF genome scan, 156 + 259 selected */,
+		[26591958, 155, 2051] /* DISCOVER genome scan, 125 of 155 selected */
 	])
 		covers(test, `${rows} rows`, estimatePeakMB(DMRCATE_MEMORY, { rows, cols }), peak)
 	// the chunk buffer alone, 2,000 rows of f32 beta and u16 depth, at 10,000 columns

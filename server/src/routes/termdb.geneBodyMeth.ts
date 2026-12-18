@@ -19,7 +19,7 @@ import {
 import { getDeCacheResult } from '#src/routes/termdb.DE.ts'
 import { median } from '#src/utils/dmrStats.ts'
 import { GENE_BODY_PAD } from '#src/utils/dmrGenes.ts'
-import { cacheOrRecompute } from '#src/utils/cacheOrRecompute.ts'
+import { cacheOrRecompute, readCached } from '#src/utils/cacheOrRecompute.ts'
 import { sampleFilterScope, resolveGroups, resolveGroupPair } from '#src/utils/sampleGroups.ts'
 import { fingerprint } from '#src/routes/termdb.dmrBatch.ts'
 import { genomes } from '#src/initGenomesDs.js'
@@ -182,6 +182,73 @@ type GeneBodyQuery = {
 }
 
 async function getCachedGeneBodies(q: GeneBodyQuery, genomes: any): Promise<Record<string, number>> {
+	const { genome, ds, chromosomes, computeArgument, cacheScope } = await geneBodyCacheKey(q, genomes)
+	const { result } = await cacheOrRecompute({
+		computeArgument,
+		cacheScope,
+		cacheSubdir: 'geneBodyMeth',
+		// the validated list, so the compute cannot see the raw one
+		computeFresh: async () => computeGeneBodyDeltas({ ...q, chromosomes }, genome, ds)
+	})
+	return result
+}
+
+/** The core promoter and body deltas of the transcripts q.isoforms, from one read of each matrix file instead of one
+ * per region. The starburst asks for every transcript of the counts file, so that the entry does not depend on the
+ * DE run: a change of its count filters or its method reuses it, and the two can run at the same time. */
+export async function getIsoformDeltas(
+	q: GeneBodyQuery & { isoforms: string[] },
+	genomes: any
+): Promise<IsoformDeltas> {
+	const { genome, ds, chromosomes, computeArgument, cacheScope } = await isoformDeltasKey(q, genomes)
+	const { result } = await cacheOrRecompute({
+		computeArgument,
+		cacheScope,
+		cacheSubdir: 'geneBodyMeth',
+		computeFresh: async () =>
+			computeRegionDeltas({ ...q, chromosomes }, genome, ds, {
+				promoter: lociByChr(genome, 'promoter', q.isoforms),
+				body: lociByChr(genome, undefined, q.isoforms)
+			})
+	})
+	return result
+}
+
+type IsoformDeltas = { promoter: Record<string, number>; body: Record<string, number> }
+
+/** The cached deltas of getIsoformDeltas(), or null when they have not been computed: it never computes them */
+export async function readIsoformDeltas(
+	q: GeneBodyQuery & { isoforms: string[] },
+	genomes: any
+): Promise<IsoformDeltas | null> {
+	const { computeArgument, cacheScope } = await isoformDeltasKey(q, genomes)
+	return await readCached<typeof computeArgument, IsoformDeltas>({
+		computeArgument,
+		cacheScope,
+		cacheSubdir: 'geneBodyMeth'
+	})
+}
+
+/** a gene-body key, with a region that no one-region entry has. Resolves q's groups in place, as the compute reads them */
+async function isoformDeltasKey(q: GeneBodyQuery, genomes: any) {
+	if (q.region) throw new Error('both regions are measured')
+	const key = await geneBodyCacheKey(q, genomes)
+	return { ...key, computeArgument: { ...key.computeArgument, region: 'promoter+body' } }
+}
+
+/** The cached deltas of this query, or null when they have not been computed: it never computes them */
+export async function readGeneBodyDeltas(q: GeneBodyQuery, genomes: any): Promise<Record<string, number> | null> {
+	const { computeArgument, cacheScope } = await geneBodyCacheKey(q, genomes)
+	return await readCached<typeof computeArgument, Record<string, number>>({
+		computeArgument,
+		cacheScope,
+		cacheSubdir: 'geneBodyMeth'
+	})
+}
+
+/** the validated chromosomes and the cache key inputs of a query, which one computation and a look at its cache must
+ * share. Resolves q.group1 and q.group2 in place. */
+async function geneBodyCacheKey(q: GeneBodyQuery, genomes: any) {
 	const genome = genomes[q.genome]
 	if (!genome) throw new Error('unknown genome')
 	const ds = genome.datasets?.[q.dslabel]
@@ -203,7 +270,11 @@ async function getCachedGeneBodies(q: GeneBodyQuery, genomes: any): Promise<Reco
 	const matrixFiles = (chromosomes || validateChromosomes(genome, undefined, true)).map(
 		c => resolveMethylationMatrix(ds, c, q.element_type).matrixFile
 	)
-	const { result } = await cacheOrRecompute({
+	return {
+		genome,
+		ds,
+		chromosomes,
+		cacheScope: sampleFilterScope(q, ds),
 		computeArgument: {
 			v: CACHE_VERSION,
 			genome: q.genome,
@@ -217,13 +288,8 @@ async function getCachedGeneBodies(q: GeneBodyQuery, genomes: any): Promise<Reco
 			// undefined for genes; sorted, so that the same transcripts in another order share an entry
 			isoforms: q.isoforms ? [...new Set(q.isoforms)].sort() : undefined,
 			files: fingerprint([...new Set<string>(matrixFiles)].concat(genome?.genedb?.dbfile))
-		},
-		cacheScope: sampleFilterScope(q, ds),
-		cacheSubdir: 'geneBodyMeth',
-		// the validated list, so the compute cannot see the raw one
-		computeFresh: async () => computeGeneBodyDeltas({ ...q, chromosomes }, genome, ds)
-	})
-	return result
+		}
+	}
 }
 
 /** Core promoter: the default isoform's TSS from PROMOTER_UP bp upstream to PROMOTER_DOWN bp downstream. It ends
@@ -362,7 +428,22 @@ function setLocus(out: Record<string, any>, locus: Locus, v: any) {
 }
 
 async function computeGeneBodyDeltas(q: any, genome: any, ds: any): Promise<Record<string, number>> {
-	const byChr = lociByChr(genome, q.region, q.isoforms)
+	return (await computeRegionDeltas(q, genome, ds, { deltas: lociByChr(genome, q.region, q.isoforms) })).deltas
+}
+
+/* The delta of each locus of each set, keyed as the sets are: every set's loci go into the same rust run of a matrix
+file, so each file is read once whatever the number of sets. */
+async function computeRegionDeltas<K extends string>(
+	q: any,
+	genome: any,
+	ds: any,
+	sets: Record<K, Map<string, Locus[]>>
+): Promise<Record<K, Record<string, number>>> {
+	const names = Object.keys(sets) as K[]
+	// a chromosome's loci of every set, each tagged with its set
+	const byChr = new Map<string, (Locus & { set: K })[]>()
+	for (const set of names)
+		for (const [chr, loci] of sets[set]) byChr.set(chr, [...(byChr.get(chr) || []), ...loci.map(l => ({ ...l, set }))])
 
 	/* The validated list the cache key was built from, and with none requested the genome's major
 	chromosomes -- not every contig gene2coord names, which fanned out unkeyed fits over alternate and
@@ -381,7 +462,7 @@ async function computeGeneBodyDeltas(q: any, genome: any, ds: any): Promise<Reco
 		q.__protected__
 	)
 	if (group1.length < 3 || group2.length < 3) throw new Error('Each group needs at least 3 samples.')
-	const deltaOf: Record<string, number> = {}
+	const deltaOf = Object.fromEntries(names.map(n => [n, {}])) as Record<K, Record<string, number>>
 	const CONCURRENCY = Math.max(1, Number(serverconfig.dmrBatchConcurrency) || 2)
 	/* One rust invocation per MATRIX FILE. Every invocation reads its whole file: with per-chromosome
 	shards a job is one chromosome, but a dataset backed by one genome-wide matrix would otherwise
@@ -424,7 +505,7 @@ async function computeGeneBodyDeltas(q: any, genome: any, ds: any): Promise<Reco
 			;(out.background || []).forEach((b: any, j: number) => {
 				/* A gene body with too few probes has an unstable mean; 5 matches the scan's own
 				minimum CpG count so the two analyses agree on what is measurable. */
-				if (b?.delta != null && b.n_probes >= 5) setLocus(deltaOf, bodies[j], b.delta)
+				if (b?.delta != null && b.n_probes >= 5) setLocus(deltaOf[bodies[j].set], bodies[j], b.delta)
 			})
 		})
 	} finally {

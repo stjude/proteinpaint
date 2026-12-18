@@ -4,12 +4,13 @@ import { PlotBase } from '../PlotBase'
 import { fillTermWrapper } from '#termsetting'
 import { Menu, sayerror, startElapsedTimer } from '#dom'
 import { controlsInit } from '../controls'
-import { getDefaultVolcanoSettings, validateVolcanoSettings } from './settings/defaults'
+import { getDefaultVolcanoSettings, validateVolcanoSettings, getEmbeddedStarburstSettings } from './settings/defaults'
 import type { VolcanoOpts, VolcanoDom } from './VolcanoTypes'
 import { VolcanoModel } from './model/VolcanoModel'
 import { VolcanoViewModel } from './viewModel/VolcanoViewModel'
 import { VolcanoInteractions } from './interactions/VolcanoInteractions'
-import { VolcanoPlotView, hasIsoformStarburst } from './view/VolcanoPlotView'
+import { VolcanoPlotView } from './view/VolcanoPlotView'
+import { hasIsoformStarburst } from './handlers/dnaMethylation'
 import { VolcanoControlInputs } from './VolcanoControlInputs'
 import { getCombinedTermFilter } from '#filter'
 import { DMR_SCAN_ELEMENT_TYPE, DNA_METHYLATION } from '#types'
@@ -159,14 +160,14 @@ export class Volcano extends PlotBase implements RxComponent {
 		const settings = config.settings.volcano
 		let showWait, stopTimer
 		try {
-			/* A genome scan is about a minute of server work with nothing on the wire until it finishes;
+			/* A genome scan is about half a minute of server work with nothing on the wire until it finishes;
 			a bare "Loading..." is indistinguishable from a hung request. */
 			const isScan = settings.elementType == DMR_SCAN_ELEMENT_TYPE
 			//every scan runs the whole genome, a chromosome choice only picks what is shown, so the wait is the same
 			const waitText = !isScan
 				? 'Loading...'
 				: `Scanning the genome for DMRs${settings.scanChromosome ? ` to show ${settings.scanChromosome}` : ''}... ` +
-				  'the first scan of a comparison can take a minute or more, and is cached after that.'
+				  'the first scan of a comparison can take up to a minute, and is cached after that.'
 			this.dom.wait.text(waitText)
 			//Only show Loading for data requests that take longer than 500ms
 			showWait = setTimeout(() => {
@@ -264,6 +265,9 @@ export async function getPlotConfig(opts: any, app: AppApi) {
 		highlightedData: opts.highlightedData || [],
 		termType: opts.termType
 	}
+	/* the cutoffs of the starburst embedded beside a DMR scan: its controls read them from this config from their first
+	update, before the starburst is opened */
+	Object.assign(config.settings, getEmbeddedStarburstSettings(opts.termType, app.vocabApi.termdbConfig))
 
 	const handler = findVolcanoHandler(opts.termType)
 	//A data type that adjusts for confounders runs a two-group analysis off a samplelst, so its

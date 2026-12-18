@@ -100,7 +100,7 @@ tape('renderUserActions(): dna methylation', test => {
 			'Confounding factors',
 			'Highlight genes',
 			'Statistics',
-			'Methylation vs expression by isoform',
+			'Isoform starburst plot',
 			{ caption: '7 DM promoters (4 hyper / 3 hypo), centered on median Δβ +0.012:' },
 			'Show p-value table'
 		],
@@ -129,7 +129,7 @@ tape('renderUserActions(): dna methylation', test => {
 		[
 			'Highlight genes',
 			'Statistics',
-			'Methylation vs expression by isoform',
+			'Isoform starburst plot',
 			{ caption: '9 DMRs (9 hyper / 0 hypo):' },
 			'Show p-value table'
 		],

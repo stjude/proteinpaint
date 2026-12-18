@@ -1,1 +1,9 @@
+Features:
+- The DNA methylation menu of a groups variable opens the isoform starburst plot, also when a DMR scan calls no DMR
+- Each starburst panel downloads on its own, with its own legend, and its axis titles wrap to fit long group names
+- A DMR scan and the isoform starburst run faster the first time, with the same results; serverconfig.dmrcateThreads sets the compute threads of a run (1 by default; 3 is about twice as fast as before)
 
+Fixes:
+- PDF downloads draw Greek letters, math symbols, subscripts and outlined labels as on screen, and wrap a long chart name
+- A DMR scan with no DMR to plot says whether no CpG passed the FDR cutoff or no DMR met the CpG floor
+- A DMR or methylation element over several genes offers methylation and expression at each of them, not only the first

@@ -7,7 +7,11 @@ import { Menu, formatHeaderText } from '#dom'
 import { termType2label } from '#shared/terms.js'
 import type { DiffAnalysisDom, /*DiffAnalysisOpts,*/ DiffAnalysisPlotConfig } from './DiffAnalysisTypes'
 import { DiffAnalysisView } from './view/DiffAnalysisView'
-import { getDefaultVolcanoSettings, validateVolcanoSettings } from '../volcano/settings/defaults.ts'
+import {
+	getDefaultVolcanoSettings,
+	validateVolcanoSettings,
+	getEmbeddedStarburstSettings
+} from '../volcano/settings/defaults.ts'
 import { getDefaultGseaSettings } from '#plots/gsea/settings/defaults.ts'
 import { DATermTypes, enabledTermTypes } from './enabledTermTypes'
 
@@ -178,6 +182,9 @@ export function getPlotConfig(opts: any, app?: any) {
 		...opts,
 		elementType: opts.settings?.volcano?.elementType || config.settings.volcano.elementType
 	})
+
+	// the cutoffs of the starburst beside a DMR scan's volcano, whose controls read them before it opens
+	Object.assign(config.settings, getEmbeddedStarburstSettings(opts.termType, (opts.app || app)?.vocabApi?.termdbConfig))
 
 	validateVolcanoSettings(config, opts)
 

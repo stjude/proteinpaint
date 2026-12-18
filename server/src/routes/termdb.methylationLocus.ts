@@ -110,6 +110,8 @@ async function getLocus(q: MethylationLocusRequest, ds: any, genome: any): Promi
 		samples.push({ name, ...(value === undefined ? {} : { value }), ...(group === undefined ? {} : { group }) })
 	}
 	let expressed: string[] | undefined
+	// set when a gene was requested but no sample has its expression
+	let note: string | undefined
 	if (q.gene) {
 		const exprTw = {
 			$id: 'expression',
@@ -136,18 +138,25 @@ async function getLocus(q: MethylationLocusRequest, ds: any, genome: any): Promi
 			add(name, value)
 			name2id.set(name, sid)
 		}
-		if (q.annotationTw) await annotateSamples(q, ds, samples, name2id)
-		const isoforms = await getIsoformValues(ds, models, gm.chr, new Set(samples.map(s => name2id.get(s.name)!)))
-		if (isoforms) {
-			expressed = isoforms.ids
-			for (const s of samples) s.isoformValues = isoforms.values(name2id.get(s.name)!)
+		/* no sample of the request has a value: mostly a gene that the expression file does not list, such as an
+		antisense or other non-coding RNA next to a DMR, or one expressed only in samples without methylation or outside
+		the requested groups and sample types; the locus is then shown with methylation only. Counted on the samples that
+		add() kept, not on name2id, which holds every sample with a value. */
+		if (!samples.length) note = `No expression data for ${q.gene} in these samples: methylation only`
+		else {
+			if (q.annotationTw) await annotateSamples(q, ds, samples, name2id)
+			const isoforms = await getIsoformValues(ds, models, gm.chr, new Set(samples.map(s => name2id.get(s.name)!)))
+			if (isoforms) {
+				expressed = isoforms.ids
+				for (const s of samples) s.isoformValues = isoforms.values(name2id.get(s.name)!)
+			}
+			samples.sort((a, b) => a.value! - b.value!)
 		}
-		samples.sort((a, b) => a.value! - b.value!)
-	} else {
-		// no gene: every eligible sample that the request may read and that its filter leaves
-		for (const n of await samplesOfRequest(q, ds, m.eligible)) add(n)
 	}
-	const what = `methylation${q.gene ? ' and expression' : ''} data`
+	// no gene, or no expression of it: every eligible sample that the request may read and that its filter leaves
+	const withExpression = q.gene && !note
+	if (!withExpression) for (const n of await samplesOfRequest(q, ds, m.eligible)) add(n)
+	const what = `methylation${withExpression ? ' and expression' : ''} data`
 	if (samples.length < minArrayLength) throw new Error(`Too few samples with ${what}`)
 	// a comparison of groups needs every group asked for
 	const empty = groupOrder(q)?.find(g => !samples.some(s => s.group === g))
@@ -174,7 +183,9 @@ async function getLocus(q: MethylationLocusRequest, ds: any, genome: any): Promi
 		bins = []
 	}
 
-	if (!q.gene) return { region, samples, ...groupsOf(q), bins }
+	/* without a gene field the view has no expression rows; no isoforms either, which the track draws only with their
+	expression (the browser's gene track shows the gene's models) */
+	if (!withExpression) return { region, ...(note ? { note } : {}), samples, ...groupsOf(q), bins }
 	const withValue = samples as { value: number; group?: string }[]
 
 	for (const [i, r] of (await correlateBins(bins, withValue, () => true)).entries()) {

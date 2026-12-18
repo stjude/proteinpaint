@@ -13,6 +13,7 @@ import {
 	type VolcanoAction,
 	type VolcanoHandler
 } from '../handlers'
+import { hasIsoformStarburst } from '../handlers/dnaMethylation'
 
 export class VolcanoPlotView {
 	dom: VolcanoDom
@@ -131,9 +132,9 @@ export class VolcanoPlotView {
 		)
 		// every transcript's promoter and body methylation change against its expression change, for these groups;
 		// only where the dataset has transcript counts. A DMR scan opens it beside the volcano (Volcano.ts), on click
-		// because a first run takes minutes; any other element type opens it as a plot of its own
+		// because a first run takes up to a minute; any other element type opens it as a plot of its own
 		if (hasIsoformStarburst(this.interactions.app.vocabApi.termdbConfig)) {
-			const label = 'Methylation vs expression by isoform'
+			const label = 'Isoform starburst plot'
 			if (!this.viewData.scan) this.addActionButton(label, 'starburst', () => this.interactions.launchStarburst())
 			else {
 				/* A toggle, as the p-value table's button. The open state is the starburst's own setting, which the
@@ -671,11 +672,4 @@ function renderDataPoints(self: any) {
 		.attr('cy', (d: DataPointEntry) => d.y)
 		.attr('r', (d: DataPointEntry) => d.radius)
 		.style('pointer-events', 'none')
-}
-
-/** the isoform starburst needs the dataset's transcript counts, and per-CpG methylation for its promoters and bodies */
-export function hasIsoformStarburst(termdbConfig: any): boolean {
-	return !!(
-		termdbConfig?.queries?.isoformExpressionCount && termdbConfig?.queries?.dnaMethylation?.regionAnalysis == 'cpg'
-	)
 }

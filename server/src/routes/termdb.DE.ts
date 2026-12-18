@@ -6,7 +6,7 @@ import { run_R } from '@sjcrh/proteinpaint-r'
 import { run_rust } from '@sjcrh/proteinpaint-rust'
 import { formatElapsedTime, maxDESampleCutoff, sampleLimitAlert, stripAccessionVersion } from '#shared'
 import { renderVolcano } from '#src/renderVolcano.ts'
-import { cacheOrRecompute } from '#src/utils/cacheOrRecompute.ts'
+import { cacheOrRecompute, readCached } from '#src/utils/cacheOrRecompute.ts'
 import {
 	getAvailableMemoryMB,
 	runFitsInMemory,
@@ -212,26 +212,12 @@ export async function getDeCacheResult(
 	req: DERequest,
 	genomes: any
 ): Promise<{ result: DeCacheResult; cacheId: string }> {
-	const ds = genomes?.[req.genome]?.datasets?.[req.dslabel]
-	// the cache key holds the samples of the groups, also for a group that is defined by a filter
-	req = await withResolvedGroups(req, ds)
-	/* a contrast that follows a methylation analysis keeps to the samples that have methylation data, and that have a
-	value of each of its confounding factors (samplelst.matchConfounders): these only select samples, and are not the
-	request's own tw and tw2 */
-	if (ds && req.samplelst?.matchMethylation) {
-		const samplelst = await matchedSamplelst(
-			req.samplelst,
-			eligibleMethylationSamples(ds, undefined),
-			ds,
-			req.__protected__,
-			await matchConfounders(req, genomes)
-		)
-		req = { ...req, samplelst }
-	}
+	const key = await deCacheKey(req, genomes)
+	req = key.req
 	// ─── cache lookup or recompute ─── //
 	const { result, cacheId } = await cacheOrRecompute<ReturnType<typeof deKeyInputs>, DeCacheResult>({
-		computeArgument: deKeyInputs(req),
-		cacheScope: sampleFilterScope(req, ds),
+		computeArgument: key.computeArgument,
+		cacheScope: key.cacheScope,
 		cacheSubdir: 'de',
 		computeFresh: async () => {
 			const { ds, term_results, term_results2 } = await resolveDaContext(req, genomes)
@@ -251,6 +237,37 @@ export async function getDeCacheResult(
 		}
 	})
 	return { result, cacheId }
+}
+
+/** The cached result of this DE run, or null when it has not run: it never runs it */
+export async function readDeCacheResult(req: DERequest, genomes: any): Promise<DeCacheResult | null> {
+	const { computeArgument, cacheScope } = await deCacheKey(req, genomes)
+	return await readCached<ReturnType<typeof deKeyInputs>, DeCacheResult>({
+		computeArgument,
+		cacheScope,
+		cacheSubdir: 'de'
+	})
+}
+
+/** the request as the run takes it, and its cache key inputs, which one run and a look at its cache must share */
+async function deCacheKey(req: DERequest, genomes: any) {
+	const ds = genomes?.[req.genome]?.datasets?.[req.dslabel]
+	// the cache key holds the samples of the groups, also for a group that is defined by a filter
+	req = await withResolvedGroups(req, ds)
+	/* a contrast that follows a methylation analysis keeps to the samples that have methylation data, and that have a
+	value of each of its confounding factors (samplelst.matchConfounders): these only select samples, and are not the
+	request's own tw and tw2 */
+	if (ds && req.samplelst?.matchMethylation) {
+		const samplelst = await matchedSamplelst(
+			req.samplelst,
+			eligibleMethylationSamples(ds, undefined),
+			ds,
+			req.__protected__,
+			await matchConfounders(req, genomes)
+		)
+		req = { ...req, samplelst }
+	}
+	return { req, computeArgument: deKeyInputs(req), cacheScope: sampleFilterScope(req, ds) }
 }
 
 /** a counts file built on demand: its path, its samples in file order, and its gene count, without which the memory

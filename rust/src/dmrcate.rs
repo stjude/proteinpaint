@@ -36,6 +36,7 @@ use tiny_skia::{FillRule, Paint, PathBuilder, Pixmap, Stroke, StrokeDash, Transf
 mod peak_rss;
 mod stats_functions;
 use peak_rss::peak_rss_mb;
+use rayon::prelude::*;
 use stats_functions::{bh_adjust, bh_adjust_ordered};
 
 /// User + system CPU seconds consumed so far, from getrusage. Compared with wall time this says
@@ -317,10 +318,12 @@ fn kernel_smooth_log(pos: &[i64], t: &[f64], lambda: f64, c: f64) -> Vec<f64> {
     out
 }
 
-/// Single-threaded. Reading two matrix files at once saved under a tenth of the wall time -- HDF5
-/// serialises its calls behind one lock -- and cost a second copy of the genome while the two were
-/// joined. Reported so a deployment reading the diagnostic knows a run costs one core.
-const THREADS: usize = 1;
+/* Threads of the compute pool, from the input's "threads", else this. One more thread reads the matrices: HDF5
+serialises its calls behind one lock, so reading two files at once saved under a tenth of the wall time and cost a
+second copy of the genome while the two were joined. The pool computes the blocks already read, and the per-row
+moderation and the per-chromosome smoothing. Reported so a deployment reading the diagnostic knows what a run costs.
+1, as the server's DMRCATE_THREADS default, so a caller that sends none stays within the compute pools' budget. */
+const DEFAULT_THREADS: usize = 1;
 
 /// trigamma to double precision: recurrence up to 10, then the asymptotic series through x^-11,
 /// whose next term is below 3e-14 there. limma's prior df rests on it, through trigammaInverse.
@@ -1041,8 +1044,6 @@ fn read_rows(
             return Err("A requested sample is not in this matrix, which a run with covariates needs".into());
         }
     }
-    // with a design, a row's betas (NaN where not covered) and its d, cases then controls
-    let (mut bv, mut dv): (Vec<f64>, Vec<f64>) = (Vec::new(), Vec::new());
     let ds = file.dataset("beta/values").map_err(|e| format!("beta/values: {}", e))?;
     let dds = if values != Values::Counts {
         None
@@ -1052,91 +1053,120 @@ fn read_rows(
                 .to_string()
         })?)
     };
+    let blocks: Vec<(usize, usize)> = (lo..hi).step_by(BLOCK).map(|cs| (cs, (cs + BLOCK).min(hi))).collect();
+    /* One thread reads, since HDF5 serializes its calls behind one lock; the pool computes the blocks already read,
+    a batch of one block per thread at a time, while the reader goes on. The batches are appended in block order, so
+    the rows and every value come out as a one-thread read gives them. The global sums add per block, so their last
+    digits can differ from a cell-by-cell sum; they are only reported. */
+    let batch = rayon::current_num_threads().max(1);
+    let (ds, dds) = (&ds, dds.as_ref());
+    std::thread::scope(|scope| -> Result<(), String> {
+        let (tx, rx) = std::sync::mpsc::sync_channel::<Result<Block, String>>(batch);
+        let blocks = &blocks;
+        scope.spawn(move || {
+            for &(cs, ce) in blocks {
+                let block = read_block(ds, dds, cs, ce);
+                let failed = block.is_err();
+                // a closed channel is a reader that stopped on an error
+                if tx.send(block).is_err() || failed {
+                    break;
+                }
+            }
+        });
+        let mut pending: Vec<Block> = Vec::with_capacity(batch);
+        loop {
+            pending.clear();
+            for block in rx.iter().take(batch) {
+                pending.push(block?);
+            }
+            if pending.is_empty() {
+                return Ok(());
+            }
+            let done: Vec<(Vec<Cpg>, GlobalBeta)> = pending
+                .par_iter()
+                .map(|b| compute_block(b, starts, case_idx, ctrl_idx, values, model, design, lr))
+                .collect();
+            for (cpgs, block_gb) in done {
+                out.extend(cpgs);
+                gb.add(&block_gb);
+            }
+        }
+    })?;
+    Ok(gb)
+}
+
+/// Rows per HDF5 read, and per unit of parallel work.
+const BLOCK: usize = 2000;
+
+/// A block of rows as read: betas, the read depth of a read-count matrix, and the first row's index.
+struct Block {
+    cs: usize,
+    beta: ndarray::Array2<f32>,
+    depth: Option<ndarray::Array2<u16>>,
+}
+
+fn read_block(ds: &hdf5::Dataset, dds: Option<&hdf5::Dataset>, cs: usize, ce: usize) -> Result<Block, String> {
+    let beta = ds
+        .read_slice_2d::<f32, _>(hdf5::Selection::from((cs..ce, ..)))
+        .map_err(|e| format!("HDF5 read: {}", e))?;
+    let depth = match dds {
+        Some(d) => Some(
+            d.read_slice_2d::<u16, _>(hdf5::Selection::from((cs..ce, ..)))
+                .map_err(|e| format!("HDF5 depth read: {}", e))?,
+        ),
+        None => None,
+    };
+    Ok(Block { cs, beta, depth })
+}
+
+/// The rows of one block that enter the model, and the block's share of the global sums: read_rows' per-row work.
+#[allow(clippy::too_many_arguments)]
+fn compute_block(
+    b: &Block,
+    starts: &[i64],
+    case_idx: &[usize],
+    ctrl_idx: &[usize],
+    values: Values,
+    model: bool,
+    design: Option<&Design>,
+    lr: &LogRatio,
+) -> (Vec<Cpg>, GlobalBeta) {
+    let (cs, beta, depth) = (b.cs, &b.beta, &b.depth);
+    let mut gb = GlobalBeta::default();
+    let mut out: Vec<Cpg> = Vec::with_capacity(beta.nrows());
+    // with a design, a row's betas (NaN where not covered) and its d, cases then controls
+    let (mut bv, mut dv): (Vec<f64>, Vec<f64>) = (Vec::new(), Vec::new());
     let (mut dc, mut dk): (Vec<f64>, Vec<f64>) =
         (Vec::with_capacity(case_idx.len()), Vec::with_capacity(ctrl_idx.len()));
-    const CHUNK: usize = 2000;
-    let mut cs = lo;
-    while cs < hi {
-        let ce = (cs + CHUNK).min(hi);
-        let beta = ds
-            .read_slice_2d::<f32, _>(hdf5::Selection::from((cs..ce, ..)))
-            .map_err(|e| format!("HDF5 read: {}", e))?;
-        let depth = match &dds {
-            Some(d) => Some(
-                d.read_slice_2d::<u16, _>(hdf5::Selection::from((cs..ce, ..)))
-                    .map_err(|e| format!("HDF5 depth read: {}", e))?,
-            ),
-            None => None,
-        };
-        for r in 0..(ce - cs) {
-            let brow = beta.row(r);
-            dc.clear();
-            dk.clear();
-            bv.clear();
-            let (mut bc, mut nbc, mut bk, mut nbk) = (0.0f64, 0u32, 0.0f64, 0u32);
-            if let Some(dep) = &depth {
-                let drow = dep.row(r);
-                if case_idx.iter().chain(ctrl_idx).all(|&s| drow[s] == 0) {
-                    continue;
-                }
-                for (idx, d, bsum, bn, is_case) in [
-                    (case_idx, &mut dc, &mut bc, &mut nbc, true),
-                    (ctrl_idx, &mut dk, &mut bk, &mut nbk, false),
-                ] {
-                    for &s in idx {
-                        let n = drow[s] as f64;
-                        let b = brow[s] as f64;
-                        if is_case {
-                            gb.case_depth += n;
-                            gb.case_cells += 1;
-                        } else {
-                            gb.ctrl_depth += n;
-                            gb.ctrl_cells += 1;
-                        }
-                        if design.is_some() {
-                            bv.push(if n > 0.0 { b } else { f64::NAN });
-                        }
-                        let (m, u) = if n > 0.0 && b.is_finite() {
-                            *bsum += b;
-                            *bn += 1;
-                            if is_case {
-                                gb.case_sum += b;
-                                gb.case_n += 1;
-                            } else {
-                                gb.ctrl_sum += b;
-                                gb.ctrl_n += 1;
-                            }
-                            let m = (b * n).round();
-                            (m, n - m)
-                        } else {
-                            (0.0, 0.0)
-                        };
-                        if model {
-                            d.push(lr.get(m, u));
-                        }
+    for r in 0..beta.nrows() {
+        let brow = beta.row(r);
+        dc.clear();
+        dk.clear();
+        bv.clear();
+        let (mut bc, mut nbc, mut bk, mut nbk) = (0.0f64, 0u32, 0.0f64, 0u32);
+        if let Some(dep) = &depth {
+            let drow = dep.row(r);
+            if case_idx.iter().chain(ctrl_idx).all(|&s| drow[s] == 0) {
+                continue;
+            }
+            for (idx, d, bsum, bn, is_case) in [
+                (case_idx, &mut dc, &mut bc, &mut nbc, true),
+                (ctrl_idx, &mut dk, &mut bk, &mut nbk, false),
+            ] {
+                for &s in idx {
+                    let n = drow[s] as f64;
+                    let b = brow[s] as f64;
+                    if is_case {
+                        gb.case_depth += n;
+                        gb.case_cells += 1;
+                    } else {
+                        gb.ctrl_depth += n;
+                        gb.ctrl_cells += 1;
                     }
-                }
-                if !model {
-                    dc.resize(case_idx.len(), 0.0);
-                    dk.resize(ctrl_idx.len(), 0.0);
-                }
-            } else {
-                for (idx, d, bsum, bn, is_case) in [
-                    (case_idx, &mut dc, &mut bc, &mut nbc, true),
-                    (ctrl_idx, &mut dk, &mut bk, &mut nbk, false),
-                ] {
-                    for &s in idx {
-                        let v = brow[s] as f64;
-                        if !v.is_finite() {
-                            continue;
-                        }
-                        let (v, b) = if values == Values::Betas {
-                            let c = v.clamp(0.001, 0.999);
-                            ((c / (1.0 - c)).log2(), v)
-                        } else {
-                            let e = v.exp2();
-                            (v, e / (1.0 + e))
-                        };
+                    if design.is_some() {
+                        bv.push(if n > 0.0 { b } else { f64::NAN });
+                    }
+                    let (m, u) = if n > 0.0 && b.is_finite() {
                         *bsum += b;
                         *bn += 1;
                         if is_case {
@@ -1146,47 +1176,85 @@ fn read_rows(
                             gb.ctrl_sum += b;
                             gb.ctrl_n += 1;
                         }
-                        d.push(v);
+                        let m = (b * n).round();
+                        (m, n - m)
+                    } else {
+                        (0.0, 0.0)
+                    };
+                    if model {
+                        d.push(lr.get(m, u));
                     }
                 }
-                /* lmFit cannot estimate the group effect of a row that lacks a whole group, so it is
-                left out. (limma would still count that row's intercept-only variance, on n - 1 df,
-                toward the prior; it is not counted here.) A row with one value per group has no
-                residual df, and limma keeps it: squeezeVar zeroes its variance, so it takes the
-                prior's, with df.total = df0. moderate() does the same. */
-                if dc.is_empty() || dk.is_empty() {
-                    continue;
+            }
+            if !model {
+                dc.resize(case_idx.len(), 0.0);
+                dk.resize(ctrl_idx.len(), 0.0);
+            }
+        } else {
+            for (idx, d, bsum, bn, is_case) in [
+                (case_idx, &mut dc, &mut bc, &mut nbc, true),
+                (ctrl_idx, &mut dk, &mut bk, &mut nbk, false),
+            ] {
+                for &s in idx {
+                    let v = brow[s] as f64;
+                    if !v.is_finite() {
+                        continue;
+                    }
+                    let (v, b) = if values == Values::Betas {
+                        let c = v.clamp(0.001, 0.999);
+                        ((c / (1.0 - c)).log2(), v)
+                    } else {
+                        let e = v.exp2();
+                        (v, e / (1.0 + e))
+                    };
+                    *bsum += b;
+                    *bn += 1;
+                    if is_case {
+                        gb.case_sum += b;
+                        gb.case_n += 1;
+                    } else {
+                        gb.ctrl_sum += b;
+                        gb.ctrl_n += 1;
+                    }
+                    d.push(v);
                 }
             }
-            let (log_fc, s2) = match design {
-                _ if !model => (f64::NAN, f64::NAN),
-                None => two_group(&dc, &dk),
-                Some(dz) => {
-                    dv.clear();
-                    dv.extend(dc.iter().chain(&dk));
-                    dz.fit(&mut dv)
-                }
-            };
-            let mean = |s: f64, n: u32| if n > 0 { (s / n as f64) as f32 } else { f32::NAN };
-            let beta_ctrl = mean(bk, nbk);
-            out.push(Cpg {
-                pos: starts[cs + r] as u32,
-                n_case: dc.len() as u16,
-                n_ctrl: dk.len() as u16,
-                log_fc,
-                s2,
-                beta_ctrl,
-                // with covariates, the level the cases would have at the controls' covariate values
-                beta_case: match design {
-                    // the adjusted difference can carry it past 0 or 1; displays clamp it (shown_case)
-                    Some(dz) => beta_ctrl + dz.delta_beta(&mut bv) as f32,
-                    None => mean(bc, nbc),
-                },
-            });
+            /* lmFit cannot estimate the group effect of a row that lacks a whole group, so it is
+            left out. (limma would still count that row's intercept-only variance, on n - 1 df,
+            toward the prior; it is not counted here.) A row with one value per group has no
+            residual df, and limma keeps it: squeezeVar zeroes its variance, so it takes the
+            prior's, with df.total = df0. moderate() does the same. */
+            if dc.is_empty() || dk.is_empty() {
+                continue;
+            }
         }
-        cs = ce;
+        let (log_fc, s2) = match design {
+            _ if !model => (f64::NAN, f64::NAN),
+            None => two_group(&dc, &dk),
+            Some(dz) => {
+                dv.clear();
+                dv.extend(dc.iter().chain(&dk));
+                dz.fit(&mut dv)
+            }
+        };
+        let mean = |s: f64, n: u32| if n > 0 { (s / n as f64) as f32 } else { f32::NAN };
+        let beta_ctrl = mean(bk, nbk);
+        out.push(Cpg {
+            pos: starts[cs + r] as u32,
+            n_case: dc.len() as u16,
+            n_ctrl: dk.len() as u16,
+            log_fc,
+            s2,
+            beta_ctrl,
+            // with covariates, the level the cases would have at the controls' covariate values
+            beta_case: match design {
+                // the adjusted difference can carry it past 0 or 1; displays clamp it (shown_case)
+                Some(dz) => beta_ctrl + dz.delta_beta(&mut bv) as f32,
+                None => mean(bc, nbc),
+            },
+        });
     }
-    Ok(gb)
+    (out, gb)
 }
 
 /// The two-group linear model: (case mean - control mean, pooled residual variance). With no
@@ -1455,11 +1523,12 @@ fn call_dmrs(
     check_kernel_work(work, g.cpgs.len(), lambda, c_param)?;
     let prior = ebayes(&g.cpgs, design)?;
     let mut p = vec![0.0f64; g.cpgs.len()];
-    for (i, c) in g.cpgs.iter_mut().enumerate() {
-        let (t, pv) = moderate(c, &prior, design);
+    // row by row, so the pool's split does not change a value
+    g.cpgs.par_iter_mut().zip(p.par_iter_mut()).for_each(|(c, pv)| {
+        let (t, v) = moderate(c, &prior, design);
         c.s2 = t;
-        p[i] = pv;
-    }
+        *pv = v;
+    });
     let ind_sig: Vec<bool> = bh_adjust(&p).into_iter().map(|a| a < fdr_cut).collect();
     let ind_p_cut = p
         .iter()
@@ -1474,14 +1543,29 @@ fn call_dmrs(
     let mut raw = vec![f64::NAN; g.cpgs.len()];
     let mut chrom_of = vec![0u16; g.cpgs.len()];
     let mut nsig = 0usize;
+    /* Each chromosome smoothed on its own, in parallel, straight into its own slice of raw: the chromosomes are
+    contiguous blocks in order, so raw splits into one slice each, and no chromosome's result is held twice. */
+    let mut slices: Vec<(&Chrom, &mut [f64])> = Vec::with_capacity(g.chroms.len());
+    let (mut rest, mut at) = (&mut raw[..], 0usize);
+    for ch in &g.chroms {
+        let (_, tail) = rest.split_at_mut(ch.lo - at);
+        let (mine, tail) = tail.split_at_mut(ch.hi - ch.lo);
+        slices.push((ch, mine));
+        (rest, at) = (tail, ch.hi);
+    }
+    let cpgs = &g.cpgs;
+    slices
+        .into_par_iter()
+        .filter(|(ch, _)| ch.hi - ch.lo >= 2)
+        .for_each(|(ch, out)| {
+            let t: Vec<f64> = cpgs[ch.lo..ch.hi].iter().map(|c| c.s2).collect();
+            out.copy_from_slice(&smooth(&cpgs[ch.lo..ch.hi], &t, lambda, c_param));
+        });
     for (k, ch) in g.chroms.iter().enumerate() {
         chrom_of[ch.lo..ch.hi].iter_mut().for_each(|x| *x = k as u16);
-        if ch.hi - ch.lo < 2 {
-            continue;
+        if ch.hi - ch.lo >= 2 {
+            nsig += ind_sig[ch.lo..ch.hi].iter().filter(|&&s| s).count();
         }
-        let t: Vec<f64> = g.cpgs[ch.lo..ch.hi].iter().map(|c| c.s2).collect();
-        raw[ch.lo..ch.hi].copy_from_slice(&smooth(&g.cpgs[ch.lo..ch.hi], &t, lambda, c_param));
-        nsig += ind_sig[ch.lo..ch.hi].iter().filter(|&&s| s).count();
     }
     let (fdr, order) = bh_adjust_ordered(&raw);
     let mut cons = Constants {
@@ -2001,6 +2085,12 @@ fn main() {
         Ok(v) => v,
         Err(e) => bail!("Invalid JSON: {}", e),
     };
+    let threads = p["threads"]
+        .as_u64()
+        .map_or(DEFAULT_THREADS, |n| n.clamp(1, 64) as usize);
+    if let Err(e) = rayon::ThreadPoolBuilder::new().num_threads(threads).build_global() {
+        bail!("Could not start {} threads: {}", threads, e);
+    }
     let jobs: Vec<MatrixJob> = p["matrices"]
         .as_array()
         .map(|a| {
@@ -2065,7 +2155,7 @@ fn main() {
             "peak_memory_mb": (peak_rss_mb() * 10.0).round() / 10.0,
             "start_memory_mb": (rss_start * 10.0).round() / 10.0,
             "cpu_seconds": (get_cpu_seconds() * 100.0).round() / 100.0,
-            "threads": THREADS,
+            "threads": threads,
             "elapsed_ms": t0.elapsed().as_millis()
         })
     };

@@ -1,5 +1,11 @@
 import tape from 'tape'
-import { dmrScanToRows, restrictScanPayload, summarizeProfile, dmrBedjLines } from '#src/utils/dmrScanRows.ts'
+import {
+	dmrScanToRows,
+	restrictScanPayload,
+	summarizeProfile,
+	dmrBedjLines,
+	emptyScanMessage
+} from '#src/utils/dmrScanRows.ts'
 
 /*
 test sections:
@@ -10,6 +16,7 @@ dmrBedjLines: the plain text bedj file of the kept DMRs
 y follows the requested region statistic, the smoothed FDR by default
 restrictScanPayload: a chromosome view keeps the run calls and counts only its own
 restrictScanPayload keeps the facts of the whole run, which the client labels as such
+emptyScanMessage: names the step that left no row
 */
 
 /** The scan reaches the volcano only through this mapping, so a mistake here is a wrong figure
@@ -254,5 +261,54 @@ tape('a DMR with no Δβ is left out of the rows, counts and track, and counted 
 	t.deepEqual([scan.kept, scan.shown, scan.withoutDeltaBeta], [2, 1, 1], 'kept, but not shown, at no floor either')
 	t.deepEqual([scan.hyper, scan.hypo], [1, 0], 'and not counted by its fallback direction')
 	t.equal(dmrBedjLines(p, 5).trim().split('\n').length, 1, 'nor on the browser track')
+	t.end()
+})
+
+tape('emptyScanMessage: names the step that left no row', t => {
+	const constants = { nsig: 1, fdr_cutoff: 0.05 }
+	const none = dmrScanToRows(payload([], { constants, totalProbesAnalyzed: 16374220 }), opts).scan
+	t.equal(none.sigCpgs, 1, 'the significant CpG count is carried into the summary')
+	const msg = emptyScanMessage(none, 260, 14)
+	t.ok(msg.startsWith('The scan called no DMRs.'), 'nothing called is not blamed on the CpG floor')
+	t.ok(msg.includes('1 of 16,374,220 CpGs passed the per-CpG FDR cutoff of 0.05'), 'gives the significant CpGs')
+	t.ok(msg.includes('260 vs 14 samples'), 'gives the group sizes')
+
+	const view = dmrScanToRows(payload([]), { chromosomes: ['chr1'], runChromosomes: ['chr1', 'chr2'] }).scan
+	const viewMsg = emptyScanMessage(view, 5, 5)
+	t.ok(viewMsg.startsWith('The scan called no DMRs on chr1.'), 'a chromosome view names its chromosome')
+	t.notOk(viewMsg.includes('passed the per-CpG FDR'), 'no CpG count when the run reported no constants')
+	const viewOfRun = dmrScanToRows(payload([], { constants, totalProbesAnalyzed: 1000 }), {
+		chromosomes: ['chr1'],
+		runChromosomes: ['chr1', 'chr2']
+	}).scan
+	t.notOk(
+		emptyScanMessage(viewOfRun, 5, 5).includes('passed the per-CpG FDR'),
+		"no whole-run CpG count over a chromosome's CpGs"
+	)
+
+	const regionMask = { sources: ['blacklist'], overlapFrac: 0.5, dmrsDropped: 2 }
+	const masked = dmrScanToRows(payload([], { constants, regionMask }), opts).scan
+	t.equal(
+		emptyScanMessage(masked, 5, 5),
+		'The scan called 2 DMRs, but the region masks (blacklist) excluded all of them.',
+		'all called DMRs masked is not reported as none called'
+	)
+
+	const small = dmrScanToRows(payload([dmr({ no_cpgs: 2 })]), { ...opts, minCpgs: 3 }).scan
+	t.equal(
+		emptyScanMessage(small, 5, 5),
+		'The scan called 1 DMR, but none has the minimum of 3 CpGs. Lower "Min CpGs per DMR" to see it.',
+		'called but under the floor'
+	)
+
+	const noDelta = dmrScanToRows(payload([dmr({ delta_beta_mean: null })]), opts).scan
+	t.ok(emptyScanMessage(noDelta, 5, 5).includes('has a measurable Δβ'), 'kept but no Δβ')
+
+	const mixed = { ...noDelta, kept: 5, withoutDeltaBeta: 2, withoutStatistic: 3 }
+	t.equal(
+		emptyScanMessage(mixed, 5, 5),
+		`Of the 5 DMRs meeting the CpG floor, 2 have no measurable Δβ and the other 3 have no ${mixed.yAxis} value. Choose another Y axis to see those 3.`,
+		'some without Δβ and the rest without the statistic are counted apart'
+	)
 	t.end()
 })
