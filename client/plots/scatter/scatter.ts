@@ -390,7 +390,8 @@ export const scatterInit = getCompInit(Scatter)
 export const componentInit = scatterInit
 
 export function makeChartBtnMenu(holder, chartsInstance) {
-	const menuDiv = holder.append('div')
+	// the buttons of the pre-built plots, which have different names in each dataset. A guided tour points at them
+	const menuDiv = holder.append('div').attr('data-testid', 'sjpp-scatter-plots')
 	if (chartsInstance.state.termdbConfig.scatterplots)
 		if (chartsInstance.state.termdbConfig.scatterplotsBySample) {
 			makeBySampleScatterMenu(menuDiv, chartsInstance)

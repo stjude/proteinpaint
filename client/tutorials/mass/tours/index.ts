@@ -2,6 +2,7 @@ import type { TutorialEntry } from '#types'
 import { coxTour } from './cox.ts'
 import { customVariableTour } from './customVariable.ts'
 import { matrixTour } from './matrix.ts'
+import { scatterTour } from './scatter.ts'
 import { summaryTour } from './summary.ts'
 
 /** Every tour, by id. A dataset chooses from these in massNav.tabs.about.tutorials.tours. To add a tour, write it in
@@ -10,5 +11,6 @@ export const tours: { [id: string]: TutorialEntry } = {
 	[summaryTour.id]: summaryTour,
 	[matrixTour.id]: matrixTour,
 	[coxTour.id]: coxTour,
-	[customVariableTour.id]: customVariableTour
+	[customVariableTour.id]: customVariableTour,
+	[scatterTour.id]: scatterTour
 }
