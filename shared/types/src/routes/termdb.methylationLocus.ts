@@ -87,6 +87,8 @@ export type MethylationLocusResponse =
 			isoformUnit?: string
 			/** ascending by the gene's expression (value) when a gene was requested */
 			samples: MethylationLocusSample[]
+			/** why a requested gene has no expression rows, e.g. the expression data does not list it; gene is then absent */
+			note?: string
 			/** the requested groups that have samples here, in request order; with two, the difference is the second minus the first */
 			groups?: string[]
 			bins: MethylationLocusBin[]
