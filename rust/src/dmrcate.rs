@@ -321,8 +321,9 @@ fn kernel_smooth_log(pos: &[i64], t: &[f64], lambda: f64, c: f64) -> Vec<f64> {
 /* Threads of the compute pool, from the input's "threads", else this. One more thread reads the matrices: HDF5
 serialises its calls behind one lock, so reading two files at once saved under a tenth of the wall time and cost a
 second copy of the genome while the two were joined. The pool computes the blocks already read, and the per-row
-moderation and the per-chromosome smoothing. Reported so a deployment reading the diagnostic knows what a run costs. */
-const DEFAULT_THREADS: usize = 3;
+moderation and the per-chromosome smoothing. Reported so a deployment reading the diagnostic knows what a run costs.
+1, as the server's DMRCATE_THREADS default, so a caller that sends none stays within the compute pools' budget. */
+const DEFAULT_THREADS: usize = 1;
 
 /// trigamma to double precision: recurrence up to 10, then the asymptotic series through x^-11,
 /// whose next term is below 3e-14 there. limma's prior df rests on it, through trigammaInverse.
