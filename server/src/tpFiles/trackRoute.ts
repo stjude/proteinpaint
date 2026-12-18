@@ -133,11 +133,21 @@ export async function checkCustomTrackRequest(req: any, genomes: any, tpPathsOf:
 	const q = req.query
 	if (!q || typeof q != 'object') return
 	const files = tpPathsOf(q).filter(file => file !== undefined && file !== null && file !== '')
-	for (const file of files) {
-		// a value that is not a string is answered as a path that is not legal
-		const resolved = { by: 'path' as const, file: file as string }
-		await checkTpPath({ use: 'track', resolved }, genomes, getTpFileLogin(req))
-	}
+	for (const file of files) await checkRequestPath(req, genomes, file)
+}
+
+/**
+ The checks of one path of a request, as a path of a custom track, see checkCustomTrackRequest(): for a path
+ that the handler of a route reads only when the file is available, so that the path is not one of
+ tpPathsOf().
+
+ req: with the login check of the tpFile middleware
+ Throws a TpFileFailure.
+*/
+export async function checkRequestPath(req: any, genomes: any, file: unknown): Promise<void> {
+	// a value that is not a string is answered as a path that is not legal
+	const resolved = { by: 'path' as const, file: file as string }
+	await checkTpPath({ use: 'track', resolved }, genomes, getTpFileLogin(req))
 }
 
 /**

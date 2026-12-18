@@ -35,7 +35,7 @@ import serverconfig from '#src/serverconfig.js' // tpmasterdir, cachedir, featur
 import { parseJsonParam } from './common.ts'
 import { illegalpath } from '#src/utils.js' // path rules and the path list
 import { protectedRoutes } from '#src/auth/protectedRoutes.ts'
-import { checkedPathRoute } from '#src/tpFiles/trackRoute.ts'
+import { checkedPathRoute, checkRequestPath } from '#src/tpFiles/trackRoute.ts'
 
 // a module-local copy, since serverconfig.cachedir is deleted before the server starts listening
 const cachedir = serverconfig.cachedir
@@ -59,8 +59,9 @@ export const api: RouteApi = {
 
 // the values of a request that are paths of files under tpmasterdir, see checkedPathRoute()
 // only a request with a direct slide path has them: the slide, and its companion file of an action
+// the file of cell annotations of a meta request is optional, see cellAnnotationsFile()
 function tpPathsOf(q) {
-	return q.slide ? [q.slide, q.file, q.cellAnnotations] : []
+	return q.slide ? [q.slide, q.file] : []
 }
 
 // promise-flavored existence check (stat resolves = exists)
@@ -84,6 +85,18 @@ function tileCachePath(slide: string, mtime: number, plane: string, z: string, x
 function isCompanionPath(q: any, file: string, full: string, companionBase: string): boolean {
 	if (!full.startsWith(companionBase + path.sep)) return false
 	return !q.slide || !illegalpath(file, true, false)
+}
+
+/** the absolute path of the file of cell annotations of a meta request, which is optional: throws when the
+ file is not one that the request may read, and the request is then answered without the cell types */
+export async function cellAnnotationsFile(req: any, genomes: any, companionBase: string): Promise<string> {
+	const q = req.query
+	const src = String(q.cellAnnotations)
+	const full = path.resolve(serverconfig.tpmasterdir, src)
+	if (!src.toLowerCase().endsWith('.h5ad')) throw new Error('not a .h5ad')
+	if (!isCompanionPath(q, src, full, companionBase)) throw new Error('path escapes the slide folder')
+	if (q.slide) await checkRequestPath(req, genomes, src)
+	return full
 }
 
 // Same path resolution the old wsimages.ts used, kept inside node.
@@ -729,10 +742,7 @@ function getHandler({ genomes }) {
 				// no types = no cellTypes field, meta still works.
 				if (q.cellAnnotations) {
 					try {
-						const src = String(q.cellAnnotations) // the consolidated h5ad
-						const full = path.resolve(serverconfig.tpmasterdir, src)
-						if (!src.toLowerCase().endsWith('.h5ad')) throw new Error('not a .h5ad')
-						if (!isCompanionPath(q, src, full, companionBase)) throw new Error('path escapes the slide folder')
+						const full = await cellAnnotationsFile(req, genomes, companionBase) // the consolidated h5ad
 						// scan the file only when its mtime changed; else answer from cache
 						const mtime = (await stat(full)).mtimeMs
 						// the client puts this in boundaries/annotations URLs (they're

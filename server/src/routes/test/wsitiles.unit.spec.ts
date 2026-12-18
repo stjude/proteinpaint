@@ -3,7 +3,7 @@ import fs from 'fs'
 import os from 'os'
 import path from 'path'
 import serverconfig from '#src/serverconfig.js'
-import { api, fileWritingActions } from '../wsitiles.ts'
+import { api, fileWritingActions, cellAnnotationsFile } from '../wsitiles.ts'
 import { setGeneratedPaths, removeGeneratedPaths } from '#src/tpFiles/pathList.ts'
 import { withTpFileLogin } from '#src/test/testRoutes.js'
 
@@ -86,11 +86,38 @@ tape('direct path mode with the path list', async function (test) {
 				},
 				res
 			)
-			test.deepEqual(
+			// the files of this test are not slides: the handler of the route answers, with its own error
+			test.notDeepEqual(
 				[res.statusCode, res.body],
 				illegal,
-				'should reject a file of cell annotations that is not in the path list'
+				'should not reject a request for its file of cell annotations, which is optional'
 			)
+		}
+		// the file of cell annotations of a meta request, which the handler reads only when it is available
+		for (const [cellAnnotations, expected, message] of [
+			[
+				'wsitilesSpec/other/a.h5ad',
+				'path escapes the slide folder',
+				'should not read a file that is not in the path list'
+			],
+			['wsitilesSpec/listed/none.h5ad', 'cannot read file', 'should not read a file that is missing'],
+			['wsitilesSpec/listed/a.svs', 'not a .h5ad', 'should not read a file of another type'],
+			[
+				'wsitilesSpec/listed/a.h5ad',
+				path.join(tp, 'wsitilesSpec/listed/a.h5ad'),
+				'should give the path of a listed file'
+			]
+		]) {
+			let result
+			const read = withTpFileLogin(async req => {
+				try {
+					result = await cellAnnotationsFile(req, {}, tp)
+				} catch (e: any) {
+					result = e?.error || e?.message || e
+				}
+			})
+			await read({ query: { slide: 'wsitilesSpec/listed/a.svs', cellAnnotations } }, fakeRes())
+			test.equal(result, expected, message)
 		}
 		// each action that takes a companion file
 		for (const action of [
