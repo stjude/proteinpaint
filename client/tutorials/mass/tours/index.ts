@@ -1,5 +1,6 @@
 import type { TutorialEntry } from '#types'
 import { coxTour } from './cox.ts'
+import { customVariableTour } from './customVariable.ts'
 import { matrixTour } from './matrix.ts'
 import { summaryTour } from './summary.ts'
 
@@ -8,5 +9,6 @@ import { summaryTour } from './summary.ts'
 export const tours: { [id: string]: TutorialEntry } = {
 	[summaryTour.id]: summaryTour,
 	[matrixTour.id]: matrixTour,
-	[coxTour.id]: coxTour
+	[coxTour.id]: coxTour,
+	[customVariableTour.id]: customVariableTour
 }

@@ -1158,13 +1158,19 @@ export function renderPreAnalysisData(arg) {
 }
 
 function initUI(self) {
-	self.dom.filterTableDiv = self.dom.holder.append('div').style('margin-bottom', '10px')
+	self.dom.filterTableDiv = self.dom.holder
+		.append('div')
+		.attr('data-testid', 'sjpp-groups-table')
+		.style('margin-bottom', '10px')
 
 	// row of buttons
 	const btnRow = self.dom.holder.append('div')
 
 	// btn 1: prompt to add new group
-	self.dom.addNewGroupBtnHolder = btnRow.append('span').style('margin-right', '20px')
+	self.dom.addNewGroupBtnHolder = btnRow
+		.append('span')
+		.attr('data-testid', 'sjpp-add-group')
+		.style('margin-right', '20px')
 
 	// btn 2: patch of controls to create new term
 	self.dom.newTermSpan = btnRow.append('span') // contains "create button" and <input>, so they can toggle on/off together
@@ -1172,6 +1178,7 @@ function initUI(self) {
 	self.dom.newTermNameInput = self.dom.newTermSpan
 		.append('input')
 		.attr('type', 'text')
+		.attr('data-testid', 'sjpp-new-variable-name')
 		.on('input', () => self.dom.newTermError.text(''))
 
 	self.dom.launchButton = self.dom.newTermSpan
@@ -1193,6 +1200,7 @@ function initUI(self) {
 	// bottom box to list custom terms
 	self.dom.customTermDiv = self.dom.holder
 		.append('div')
+		.attr('data-testid', 'sjpp-custom-terms')
 		.style('margin', '20px')
 		.style('border-left', 'solid 1px black')
 		.style('padding', '10px')
@@ -1453,7 +1461,7 @@ export async function showTree(
 	const state = { activeCohort, ...treeState }
 	tip.clear().showunderoffset(div.node())
 	appInit({
-		holder: tip.d,
+		holder: tip.d.append('div').attr('data-testid', 'sjpp-term-picker'),
 		vocabApi: app.vocabApi,
 		state,
 		tree: {

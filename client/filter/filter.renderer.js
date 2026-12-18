@@ -110,7 +110,10 @@ export function setRenderers(self) {
 			.html(d => d)
 
 		self.dom.treeHead = self.dom.treeTip.d.append('div').attr('class', 'sja_tree_tip_head').style('padding', '3px')
-		self.dom.termSrcDiv = self.dom.treeTip.d.append('div').attr('class', 'sja_term_src_body')
+		self.dom.termSrcDiv = self.dom.treeTip.d
+			.append('div')
+			.attr('class', 'sja_term_src_body')
+			.attr('data-testid', 'sjpp-filter-menu')
 
 		self.dom.treeHeadTitle = self.dom.treeHead.append('div')
 
