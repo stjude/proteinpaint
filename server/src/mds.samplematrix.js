@@ -46,6 +46,7 @@ function handle_samplematrix(req, res) {
 
 					if (!tk.type) throw 'missing "type" for a data track'
 					utils.checkTrackFile(tk.file)
+					if (Array.isArray(tk.tracks)) for (const sub of tk.tracks) utils.checkTrackFile(sub?.file)
 
 					if (tk.type == common.tkt.mdsvcf) {
 						// special treatment for vcf
