@@ -183,8 +183,9 @@ async function getLocus(q: MethylationLocusRequest, ds: any, genome: any): Promi
 		bins = []
 	}
 
-	// the gene's isoforms still mark their TSSs; without a gene field the view has no expression rows
-	if (!withExpression) return { region, ...(note ? { isoforms: models, note } : {}), samples, ...groupsOf(q), bins }
+	/* without a gene field the view has no expression rows; no isoforms either, which the track draws only with their
+	expression (the browser's gene track shows the gene's models) */
+	if (!withExpression) return { region, ...(note ? { note } : {}), samples, ...groupsOf(q), bins }
 	const withValue = samples as { value: number; group?: string }[]
 
 	for (const [i, r] of (await correlateBins(bins, withValue, () => true)).entries()) {

@@ -2,6 +2,7 @@ import tape from 'tape'
 import { getDefaultVolcanoSettings, validateVolcanoSettings, getSampleNum } from '../settings/defaults'
 import { VolcanoControlInputs } from '../VolcanoControlInputs'
 import { getPlotConfig } from '../Volcano'
+import { getPlotConfig as getDaPlotConfig } from '../../diffAnalysis/DifferentialAnalysis'
 import { DATermTypes as tt } from '../../diffAnalysis/enabledTermTypes'
 import { DEFAULT_MIN_CPGS } from '#types'
 import { maxSampleCutoff } from '#shared'
@@ -366,5 +367,26 @@ tape('getPlotConfig() by data type', async test => {
 	)
 	const dap: any = await getPlotConfig({ termType: tt.PROTEOME_DAP }, app)
 	test.deepEqual([dap.sample, dap.confounderTws], [undefined, undefined], 'a proteome has neither')
+
+	/* the starburst beside a DMR scan reads its cutoffs from the volcano's config before it opens, whichever builds the
+	config: the volcano, or the differential analysis that the groups menu opens */
+	const withStarburst: any = {
+		vocabApi: { termdbConfig: { queries: { isoformExpressionCount: {}, dnaMethylation: { regionAnalysis: 'cpg' } } } }
+	}
+	const cutoffs = { minDeltaBeta: 0.05, maxQ: 0.05 }
+	const volcano: any = await getPlotConfig({ termType: tt.DNA_METHYLATION, samplelst }, withStarburst)
+	const da: any = getDaPlotConfig({ termType: tt.DNA_METHYLATION, samplelst }, withStarburst)
+	test.deepEqual(
+		[volcano.settings.methylationStarburst, da.settings.methylationStarburst],
+		[cutoffs, cutoffs],
+		'a methylation config of a dataset with the starburst starts with its cutoffs'
+	)
+	const saved: any = getDaPlotConfig(
+		{ termType: tt.DNA_METHYLATION, samplelst, settings: { methylationStarburst: { maxQ: 0.01 } } },
+		withStarburst
+	)
+	test.deepEqual(saved.settings.methylationStarburst, { ...cutoffs, maxQ: 0.01 }, 'a saved cutoff wins')
+	const without: any = await getPlotConfig({ termType: tt.DNA_METHYLATION, samplelst }, app)
+	test.equal(without.settings.methylationStarburst, undefined, 'none without the starburst')
 	test.end()
 })
