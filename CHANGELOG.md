@@ -2,7 +2,7 @@
 
 All notable changes to this project will be documented in this file.
 
-## Unreleased
+## 2.237.0
 
 Features:
 - Sample view: ssGSEA and gene expression tiles show how similar the sample is to each group of the chosen term, by correlation with each group's average (nearest centroid).
