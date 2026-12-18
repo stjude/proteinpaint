@@ -32,9 +32,13 @@ function prepareTour(choice: TutorialChoice) {
 	if (!Object.prototype.hasOwnProperty.call(tours, choice.id)) {
 		return { kind: 'error' as const, errors: [`is not a tour, the ids are ${Object.keys(tours).join(', ')}`] }
 	}
-	const merged = mergeTour(tours[choice.id], choice.overrides)
-	if (merged.kind == 'error') return merged
-	const errors = getTourErrors(merged.tour)
-	if (errors.length) return { kind: 'error' as const, errors }
-	return { kind: 'ready' as const, tour: merged.tour }
+	try {
+		const merged = mergeTour(tours[choice.id], choice.overrides)
+		if (merged.kind == 'error') return merged
+		const errors = getTourErrors(merged.tour)
+		if (errors.length) return { kind: 'error' as const, errors }
+		return { kind: 'ready' as const, tour: merged.tour }
+	} catch (e) {
+		return { kind: 'error' as const, errors: [e instanceof Error ? e.message : String(e)] }
+	}
 }
