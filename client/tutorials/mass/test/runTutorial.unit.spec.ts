@@ -14,6 +14,7 @@ function runTutorial(tour: TestTour, opts?: Parameters<typeof run>[1]) {
 
 	info and highlight steps run to the end
 	a highlight step with advanceOn 'click' moves on when the element is clicked
+	a highlight step with advanceOn visible moves on when that element shows, and has no next button
 	a highlight step with several targets covers all of them, and a click on any of them moves on
 	closing the tour ends it at that step
 	a highlight target that appears after the step starts is found
@@ -117,6 +118,29 @@ tape("a highlight step with advanceOn 'click' moves on when the element is click
 	;(holder.select('[data-testid=a]').node() as HTMLElement).click()
 
 	test.deepEqual(await result, { status: 'done' }, 'Should end with status done after the click')
+	if (test['_ok']) holder.remove()
+	test.end()
+})
+
+tape('a highlight step with advanceOn visible moves on when that element shows, and has no next button', async test => {
+	test.timeoutAfter(5000)
+	const holder = getHolder()
+	addTargets(holder, 'a', 'later')
+	const later = holder.select('[data-testid=later]').style('display', 'none')
+	const result = runTutorial({
+		title: 't',
+		steps: [{ type: 'highlight', target: 'a', title: 'Fill it', text: 'x', advanceOn: { visible: 'later' } }]
+	})
+
+	await until(() => popoverTitle() == 'Fill it', 'the highlight step')
+	test.equal(
+		getComputedStyle(document.querySelector('.driver-popover-next-btn') as HTMLElement).display,
+		'none',
+		'Should not show the next button'
+	)
+	later.style('display', '')
+
+	test.deepEqual(await result, { status: 'done' }, 'Should end with status done once the element shows')
 	if (test['_ok']) holder.remove()
 	test.end()
 })

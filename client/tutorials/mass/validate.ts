@@ -56,7 +56,7 @@ const stepValidators: { [type in StepType]: (step: any) => string[] } = {
 /** the fields that each step type has */
 const stepFields: { [type in StepType]: string[] } = {
 	info: ['id', 'type', 'title', 'text'],
-	highlight: ['id', 'type', 'title', 'text', 'target', 'advanceOn'],
+	highlight: ['id', 'type', 'title', 'text', 'target', 'advanceOn', 'side'],
 	dispatch: ['id', 'type', 'action'],
 	waitFor: ['id', 'type', 'target', 'chartType', 'timeoutMs']
 }
@@ -69,10 +69,14 @@ function validateHighlightStep(step: any) {
 	const errors = requireStrings(step, ['title', 'text'])
 	const t = step.target
 	if (!isNonEmptyString(t) && !isNonEmptyStringList(t)) errors.push('target is not a testid, or a list of testids')
+	if (step.side !== undefined && !['top', 'right', 'bottom', 'left'].includes(step.side)) {
+		errors.push(`side is ${JSON.stringify(step.side)}, not 'top', 'right', 'bottom' or 'left'`)
+	}
 	const a = step.advanceOn
 	const isPlot = isObject(a) && (isNonEmptyString(a.chartType) || isNonEmptyStringList(a.chartType))
-	if (a !== undefined && a != 'next' && a != 'click' && !isPlot) {
-		errors.push(`advanceOn is ${JSON.stringify(a)}, not 'next', 'click' or {chartType}`)
+	const isVisible = isObject(a) && isNonEmptyString(a.visible)
+	if (a !== undefined && a != 'next' && a != 'click' && !isPlot && !isVisible) {
+		errors.push(`advanceOn is ${JSON.stringify(a)}, not 'next', 'click', {chartType} or {visible}`)
 	}
 	return errors
 }

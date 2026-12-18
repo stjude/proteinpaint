@@ -1,4 +1,5 @@
 import type { TutorialEntry } from '#types'
+import { coxTour } from './cox.ts'
 import { matrixTour } from './matrix.ts'
 import { summaryTour } from './summary.ts'
 
@@ -6,5 +7,6 @@ import { summaryTour } from './summary.ts'
  * its own file of this dir, and list it here */
 export const tours: { [id: string]: TutorialEntry } = {
 	[summaryTour.id]: summaryTour,
-	[matrixTour.id]: matrixTour
+	[matrixTour.id]: matrixTour,
+	[coxTour.id]: coxTour
 }

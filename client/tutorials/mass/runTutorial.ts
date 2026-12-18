@@ -113,7 +113,10 @@ async function runHighlightStep(step: Extract<TutorialStep, { type: 'highlight' 
 	const elements = await Promise.all(testIds.map(id => findTarget(id, ctx.targetTimeoutMs, ctx.signal)))
 	if (ctx.signal.aborted) throw new Error('the tutorial was aborted')
 	const advanceOnClick = step.advanceOn == 'click'
-	const advanceOnPlot = typeof step.advanceOn == 'object' ? [step.advanceOn.chartType].flat() : undefined
+	const advanceOnPlot =
+		typeof step.advanceOn == 'object' && 'chartType' in step.advanceOn ? [step.advanceOn.chartType].flat() : undefined
+	const advanceOnVisible =
+		typeof step.advanceOn == 'object' && 'visible' in step.advanceOn ? step.advanceOn.visible : undefined
 	// a plot that is already there does not count, only the one that the user makes during this step
 	const app = advanceOnPlot ? getApp(ctx, 'advanceOn chartType') : undefined
 	const plotsBefore = new Set(app ? getPlots(app).map(p => p.id) : [])
@@ -142,11 +145,18 @@ async function runHighlightStep(step: Extract<TutorialStep, { type: 'highlight' 
 				finish('next')
 			})
 		}
+		if (advanceOnVisible) {
+			void waitUntil(() => findVisible(advanceOnVisible), Infinity, '', listener.signal).then(
+				() => finish('next'),
+				() => {} // the step ended first
+			)
+		}
 		ctx.driver.show({
 			element: region || elements[0],
 			title: step.title,
 			text: step.text,
-			showNext: !advanceOnClick && !advanceOnPlot,
+			side: step.side,
+			showNext: !advanceOnClick && !advanceOnPlot && !advanceOnVisible,
 			isLast: ctx.isLast,
 			onNext: () => finish('next'),
 			onClose: () => finish('closed')

@@ -3279,6 +3279,7 @@ export type TutorialStepEdit = Partial<{
 	text: string
 	target: string | string[]
 	advanceOn: TutorialAdvanceOn
+	side: TutorialPopoverSide
 	action: { type: string; [key: string]: any }
 	chartType: string
 	timeoutMs: number
@@ -3296,11 +3297,14 @@ export type TutorialEntry = {
 	steps: TutorialStep[]
 }
 
+export type TutorialPopoverSide = 'top' | 'right' | 'bottom' | 'left'
+
 /** how a highlight step moves on: 'next' (default) when the user clicks the popover's next button,
- * 'click' when the user clicks the highlighted element, or {chartType} when the user makes a plot of that
- * chartType, or of any of a list of them, during this step, such as by picking a variable. The popover has no next
- * button for the last two. The plot becomes the tour's plot */
-export type TutorialAdvanceOn = 'next' | 'click' | { chartType: string | string[] }
+ * 'click' when the user clicks the highlighted element, {chartType} when the user makes a plot of that
+ * chartType, or of any of a list of them, during this step, such as by picking a variable, or {visible} when the
+ * element with that data-testid shows, such as the next part of a form after the user filled in the first. The
+ * popover has no next button for the last three. The plot of {chartType} becomes the tour's plot */
+export type TutorialAdvanceOn = 'next' | 'click' | { chartType: string | string[] } | { visible: string }
 
 /** a step is one of the following, told apart by .type. Each has an id that is unique in its tour, which an override
  * uses to find the step */
@@ -3324,6 +3328,9 @@ export type TutorialStep =
 			title: string
 			text: string
 			advanceOn?: TutorialAdvanceOn
+			/** where the popover is, relative to the element. The default is the side with the most room. Set it when the
+			 * user opens a menu from the element, so that the popover does not cover the menu */
+			side?: TutorialPopoverSide
 	  }
 	| {
 			id: string

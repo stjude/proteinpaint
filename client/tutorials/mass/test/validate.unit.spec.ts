@@ -83,7 +83,7 @@ tape('getTourErrors() checks the fields of each step type', test => {
 	const highlight = { id: 'h', type: 'highlight', title: 't', text: 'x' }
 	test.deepEqual(
 		getTourErrors(tour({ ...highlight, target: 'a', advanceOn: 'later' })),
-		["steps[0] (h): advanceOn is \"later\", not 'next', 'click' or {chartType}"],
+		["steps[0] (h): advanceOn is \"later\", not 'next', 'click', {chartType} or {visible}"],
 		'Should reject an unknown advanceOn'
 	)
 	test.equal(getTourErrors(tour({ ...highlight })).length, 1, 'Should require a target of a highlight step')
@@ -93,6 +93,22 @@ tape('getTourErrors() checks the fields of each step type', test => {
 		1,
 		'Should reject an empty list of chart types'
 	)
+	test.equal(
+		getTourErrors(tour({ ...highlight, target: 'a', advanceOn: { visible: '' } })).length,
+		1,
+		'Should reject an empty testid to wait for'
+	)
+	test.deepEqual(
+		getTourErrors(tour({ ...highlight, target: 'a', advanceOn: { visible: 'b' } })),
+		[],
+		'Should accept an advanceOn that waits for an element'
+	)
+	test.deepEqual(
+		getTourErrors(tour({ ...highlight, target: 'a', side: 'middle' })),
+		["steps[0] (h): side is \"middle\", not 'top', 'right', 'bottom' or 'left'"],
+		'Should reject an unknown side'
+	)
+	test.deepEqual(getTourErrors(tour({ ...highlight, target: 'a', side: 'top' })), [], 'Should accept a side')
 	test.deepEqual(
 		getTourErrors(tour({ id: 'd', type: 'dispatch' })),
 		['steps[0] (d): has no action with a type'],
