@@ -15,6 +15,7 @@ function runTutorial(tour: TestTour, opts?: Parameters<typeof run>[1]) {
 	info and highlight steps run to the end
 	a highlight step with advanceOn 'click' moves on when the element is clicked
 	a highlight step with advanceOn visible moves on when that element shows, and has no next button
+	an element in a plot that was open before the tour started is not found, but one in a new plot or a menu is
 	a highlight step with several targets covers all of them, and a click on any of them moves on
 	closing the tour ends it at that step
 	a highlight target that appears after the step starts is found
@@ -144,6 +145,52 @@ tape('a highlight step with advanceOn visible moves on when that element shows, 
 	if (test['_ok']) holder.remove()
 	test.end()
 })
+
+tape(
+	'an element in a plot that was open before the tour started is not found, but one in a new plot or a menu is',
+	async test => {
+		test.timeoutAfter(5000)
+		const holder = getHolder()
+		// the plot of an earlier analysis has the testids that the tour looks for
+		const old = holder.append('div').attr('class', 'sjpp-sandbox')
+		addTargets(old, 'form', 'later')
+		addTargets(holder, 'menu')
+		const result = runTutorial({
+			title: 't',
+			steps: [
+				{ type: 'waitFor', target: 'form', timeoutMs: 3000 },
+				{ type: 'highlight', target: 'form', title: 'Fill it', text: 'x', advanceOn: { visible: 'later' } },
+				{ type: 'highlight', target: 'menu', title: 'Menu', text: 'x' }
+			]
+		})
+
+		await new Promise(r => setTimeout(r, 300))
+		test.notOk(
+			popoverTitle(),
+			'Should not take the element of the old plot for the form of the tour, in a waitFor step'
+		)
+		const fresh = holder.append('div').attr('class', 'sjpp-sandbox')
+		addTargets(fresh, 'form', 'later')
+		fresh.select('[data-testid=later]').style('display', 'none')
+		await until(() => popoverTitle() == 'Fill it', 'the step of the new plot')
+		await new Promise(r => setTimeout(r, 300))
+		test.equal(
+			popoverTitle(),
+			'Fill it',
+			'Should not move on for the element of the old plot that is shown, in a visible condition'
+		)
+		fresh.select('[data-testid=later]').style('display', '')
+		await clickNext('Menu')
+
+		test.deepEqual(
+			await result,
+			{ status: 'done' },
+			'Should find the element of the new plot, and a target outside of a plot'
+		)
+		if (test['_ok']) holder.remove()
+		test.end()
+	}
+)
 
 tape('a highlight step with several targets covers all of them, and a click on any of them moves on', async test => {
 	test.timeoutAfter(5000)

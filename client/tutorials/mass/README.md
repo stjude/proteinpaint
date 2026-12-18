@@ -82,6 +82,11 @@ made for the tour, so that tests and tours share it. When the element is made of
 no common parent, such as a nav tab that is a cell in each row of a table, give each its own testid and list
 them in `target`.
 
+An element inside a plot (`.sjpp-sandbox`) that was open when the tour started is never a target or a wait
+condition, so that the form or chart that the tour makes is not taken for one that is already there, such as a
+second analysis next to the first. An element outside of a plot, such as a tab or a menu, is found wherever it is.
+A step cannot point at a plot that the user opened before the tour.
+
 ## Adding a step type
 
 1. Add it to the `TutorialStep` type in `shared/types/src/dataset.ts`, with a comment for each field.
