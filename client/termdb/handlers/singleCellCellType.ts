@@ -1,9 +1,10 @@
 import type { AppApi } from '#rx'
 import { TermTypeGroups } from '#shared/terms.js'
 import { sayerror } from '#dom'
+import type { SearchHandlerCallback } from '../TermTypeSearch.ts'
 
 export class SearchHandler {
-	callback?: (f?: any) => void
+	callback?: SearchHandlerCallback
 	app?: AppApi
 
 	async init(opts) {
@@ -33,10 +34,10 @@ export class SearchHandler {
 			? scctTerms.filter(t => t.plot === usecaseConfig.name)
 			: scctTerms
 
-		const getLabel = t => ((isMeta || plots?.length == 1) ? t.name : `${t.name} (${t.plot})`)
+		const getLabel = t => (isMeta || plots?.length == 1 ? t.name : `${t.name} (${t.plot})`)
 
 		const filteredTerms: Set<any> = new Set(
-			plots || !usecaseConfig?.name ? filtered.map(t => ({ ...t, label: getLabel(t)})) : filtered
+			plots || !usecaseConfig?.name ? filtered.map(t => ({ ...t, label: getLabel(t) })) : filtered
 		)
 
 		for (const t of Array.from(filteredTerms)) {
@@ -56,7 +57,7 @@ export class SearchHandler {
 				.text(t.label || t.name)
 				.on('click', () => {
 					const term = this.makeTerm(t, usecaseConfig)
-					this.callback!(term)
+					this.callback!({ term, q: {} })
 				})
 		}
 	}

@@ -1,9 +1,10 @@
 import type { AppApi } from '#rx'
 import { TermTypeGroups } from '#shared/terms.js'
 import { sayerror } from '#dom'
+import type { SearchHandlerCallback } from '../TermTypeSearch.ts'
 
 export class SearchHandler {
-	callback?: (f?: any) => void
+	callback?: SearchHandlerCallback
 	app?: AppApi
 
 	async init(opts) {
@@ -59,7 +60,7 @@ export class SearchHandler {
 				.text(t.label || t.name)
 				.on('click', () => {
 					const term = this.makeTerm(t, usecaseConfig)
-					this.callback!(term)
+					this.callback!({ term, q: {} })
 				})
 		}
 	}

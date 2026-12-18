@@ -2,10 +2,10 @@ import { Menu, addGeneSearchbox } from '#dom'
 import type { AppApi } from '#rx'
 import { SINGLECELL_GENE_EXPRESSION } from '#types'
 import { getSCGEunit, getSampleAssayInfo } from '#tw/singleCellGeneExpression'
-import type { SearchHandlerOpts } from '../TermTypeSearch.js'
+import type { SearchHandlerOpts, SearchHandlerCallback } from '../TermTypeSearch.js'
 
 export class SearchHandler {
-	callback?: (arg0: { gene: string; name: string; type: string; sample: object }) => void
+	callback?: SearchHandlerCallback
 	app?: AppApi
 
 	async init(opts: SearchHandlerOpts) {
@@ -34,7 +34,7 @@ export class SearchHandler {
 		if (!gene) throw new Error('No gene selected')
 		const unit = getSCGEunit(this.app!.vocabApi)
 		const name = `${gene} ${unit}`
-		this.callback!({ gene, name, type: SINGLECELL_GENE_EXPRESSION, sample })
+		this.callback!({ term: { gene, name, type: SINGLECELL_GENE_EXPRESSION, sample }, q: {} })
 	}
 
 	validateOpts(opts) {

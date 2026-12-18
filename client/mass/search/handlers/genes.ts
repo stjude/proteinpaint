@@ -401,9 +401,9 @@ export class SearchResultHandler implements OmnisearchHandler<GeneRow> {
 				tree: { usecase: { target: 'barchart', detail: 'term' } }
 			},
 			tree: {
-				click_term: (term: any) => {
+				click_term: (tw: any) => {
 					popup.tip.hide()
-					deps.launcher.launchPlot(summaryWithTerm2Config(term, term2))
+					deps.launcher.launchPlot(summaryWithTerm2Config(tw, term2))
 				}
 			}
 		})
@@ -442,8 +442,8 @@ export class SearchResultHandler implements OmnisearchHandler<GeneRow> {
 			holder: popup.tip.d.append('div'),
 			state: { nav: { header_mode: 'search_only' }, tree: { usecase: { target: 'survival', detail: 'term' } } },
 			tree: {
-				click_term: (term: any) => {
-					action.config.term = term.term ? term : { term }
+				click_term: (tw: any) => {
+					action.config.term = tw
 					popup.tip.hide()
 					app.dispatch(action)
 				}
@@ -485,10 +485,10 @@ export function getDatasetFlags(termdbConfig: any): DatasetFlags {
 	}
 }
 
-/** Plot config of the compare flow: the term picked in the tree (a bare term or a term wrapper) is term1, the
- * gene's term wrapper is term2, the overlay. */
-export function summaryWithTerm2Config(picked: any, term2: any) {
-	return { chartType: 'summary', term: picked.term ? picked : { term: picked }, term2 }
+/** Plot config of the compare flow: the term wrapper of the term picked in the tree is term1, the gene's term
+ * wrapper is term2, the overlay. */
+export function summaryWithTerm2Config(tw: any, term2: any) {
+	return { chartType: 'summary', term: tw, term2 }
 }
 
 /** Row label for the variant category, e.g. "SNV/indel/CNV/SV/fusion" or just "CNV" when that is all this

@@ -1,5 +1,6 @@
 import { junctionCustomTermSource, withSampleTypes, type JunctionCustomTerm } from './junction.customTerm.ts'
 import { mayRenderFractionSelection } from './termCollectionFractionSelection.ts'
+import type { SelectedTw } from '../TermTypeSearch.ts'
 import { Menu, addGeneSearchbox, mayRenderSampleTypeRow, getTermSampleTypes, getChosenSampleTypes } from '#dom'
 
 export class SearchHandler {
@@ -35,9 +36,9 @@ function render(opts, entries: JunctionCustomTerm[]) {
 	/* the sample types to read the picked junction for, as for gene expression and methylation terms.
 	Drawn once: a delete redraws only the list below, so the choice stays */
 	const sampleTypeSelect = mayRenderSampleTypeRow(div.append('div'), query, termdbConfig)
-	/* a junction or event term, or the term wrapper of an event's fraction from the fraction chooser, with
+	/* the term wrapper of a junction or event term, or of an event's fraction from the fraction chooser, with
 	the chosen sample types, see withSampleTypes() */
-	const pick = (termOrTw: any) => {
+	const pick = (tw: SelectedTw) => {
 		const termSampleTypes = getTermSampleTypes(sampleTypeSelect, query, termdbConfig)
 		// nothing selectable, which getTermSampleTypes() has alerted
 		if (!termSampleTypes) return
@@ -46,7 +47,7 @@ function render(opts, entries: JunctionCustomTerm[]) {
 		selected from a genome browser track that reads some sample types keeps them, unless others are chosen here */
 		const all = !getChosenSampleTypes(query, termSampleTypes.sampleTypes)
 		const apply = (term: any) => (all ? term : withSampleTypes(term, termSampleTypes))
-		return opts.callback(termOrTw.term ? { ...termOrTw, term: apply(termOrTw.term) } : apply(termOrTw))
+		return opts.callback({ ...tw, term: apply(tw.term) })
 	}
 
 	const listHolder = div.append('div')
@@ -129,7 +130,7 @@ function renderJunction(holder, entry: JunctionCustomTerm, opts) {
 		.style('border-radius', '6px')
 		.style('margin', '1px 0')
 		.text(entry.tw.term.name)
-		.on('click', () => opts.callback(entry.tw.term))
+		.on('click', () => opts.callback(makeTw(entry)))
 	addDeleteButton(choice, entry, opts)
 }
 
@@ -165,7 +166,13 @@ function selectJunctionEvent(listDiv, fractionDiv, entry: JunctionCustomTerm, op
 		fractionDiv,
 		callback: tw => opts.callback(tw)
 	})
-	if (!isStaged) opts.callback(entry.tw.term)
+	if (!isStaged) opts.callback(makeTw(entry))
+}
+
+/* The term of an entry, without the q that the entry is saved with: the consumer fills in the q for its use,
+as for a term of another search handler */
+function makeTw(entry: JunctionCustomTerm): SelectedTw {
+	return { term: entry.tw.term, q: {} }
 }
 
 function addDeleteButton(holder, entry: JunctionCustomTerm, opts) {

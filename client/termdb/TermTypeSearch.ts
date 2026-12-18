@@ -286,7 +286,7 @@ export class TermTypeSearch {
 	}
 	activeHandler?: { type: string; holder: any; details: any }
 	refreshActiveHandler = false
-	click_term: (term: Term) => void
+	click_term?: (selected: SelectedTw | SelectedTw[]) => void
 	submit_lst?: (terms: Array<Term>) => void
 	termCollectionSelectionMode?: 'fraction'
 	useCasesExcluded: {
@@ -525,7 +525,7 @@ export class TermTypeSearch {
 			holder,
 			app: this.app,
 			genomeObj: this.genomeObj,
-			callback: term => this.selectTerm(term),
+			callback: selected => this.selectTerm(selected),
 			details,
 			usecase,
 			termCollectionSelectionMode: this.termCollectionSelectionMode,
@@ -536,36 +536,32 @@ export class TermTypeSearch {
 			keepsQ: !!this.click_term
 		})
 	}
-	//This callback will be called by the handlers when a term is selected
-	selectTerm(term) {
-		if (this.click_term) this.click_term(term)
-		else if (this.submit_lst) {
-			const t = term.term || term
-			if (term.type == TermTypes.TERM_COLLECTION) {
-				this.app.dispatch({
-					type: 'app_refresh',
-					state: {
-						selectedTerms: [t]
-					}
-				})
-			} else {
-				this.app.dispatch({
-					type: 'app_refresh',
-					state: {
-						selectedTerms: [...this.state.selectedTerms, t]
-					}
-				})
+	/** Called by the handlers when a term is selected, and routes the selection to the consumer */
+	selectTerm(selected: SelectedTw | SelectedTw[]) {
+		if (this.click_term) return this.click_term(selected)
+		// several terms at once are only selected for a click_term consumer, see multiSelect in handlers/pseudobulk.ts
+		if (Array.isArray(selected)) throw new Error('multiple terms are selected without a click_term callback')
+		if (this.submit_lst) return this.addSelectedTerm(selected)
+		this.selectTvsTerm(selected)
+	}
+
+	/** submit_lst keeps the term of the selection, without its q */
+	addSelectedTerm(tw: SelectedTw) {
+		// a term collection replaces what is selected
+		const selectedTerms = tw.term.type == TermTypes.TERM_COLLECTION ? [tw.term] : [...this.state.selectedTerms, tw.term]
+		this.app.dispatch({ type: 'app_refresh', state: { selectedTerms } })
+	}
+
+	selectTvsTerm(tw: SelectedTw) {
+		const isGeneVariant = tw.term.type == 'geneVariant'
+		this.app.dispatch({
+			type: 'submenu_set',
+			submenu: {
+				type: 'tvs',
+				term: isGeneVariant ? this.getDtTerm(tw) : tw.term,
+				origins: isGeneVariant ? tw.q.origins : undefined
 			}
-		} else {
-			this.app.dispatch({
-				type: 'submenu_set',
-				submenu: {
-					type: 'tvs',
-					term: term.term?.type == 'geneVariant' ? this.getDtTerm(term) : term,
-					origins: term.term?.type == 'geneVariant' ? term.q.origins : undefined
-				}
-			})
-		}
+		})
 	}
 
 	// get child dt term from geneVariant term to use for tvs
@@ -580,11 +576,24 @@ export class TermTypeSearch {
 
 export const TermTypeSearchInit = getCompInit(TermTypeSearch)
 
+/** What a search handler gives its callback: the selected term in a term wrapper. Its q{} has only what the
+user chose in the handler, such as the groupset of a geneVariant term or the members of a fraction, and is
+empty otherwise: the consumer fills in the rest. */
+export type SelectedTw = { term: { [key: string]: any }; q: { [key: string]: any } }
+
+/** The callback of a search handler */
+export type SearchHandlerCallback = (selected: SelectedTw) => void | Promise<void>
+
+/** The callback of a search handler that lets the user select several terms at once, which it then gives as
+an array, see multiSelect in handlers/pseudobulk.ts */
+export type MultiSearchHandlerCallback = (selected: SelectedTw | SelectedTw[]) => void | Promise<void>
+
 export type SearchHandlerOpts = {
 	holder: any
 	app: AppApi
 	genomeObj: any
-	callback: (arg0: { gene: string; name: string; type: string }) => void
+	/** takes the selection of any handler */
+	callback: MultiSearchHandlerCallback
 	details: any
 	usecase: { target: string; detail: string; [index: string]: any }
 	termCollectionSelectionMode?: 'fraction'

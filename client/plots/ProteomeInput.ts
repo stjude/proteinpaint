@@ -220,7 +220,7 @@ export class ProteomeInput extends PlotBase implements RxComponent {
 
 	launchSingleProtein(term: any, proteomeDetails: ProteomeDetails) {
 		const { organism, assay, cohort } = proteomeDetails
-		const t = structuredClone(term.term || term)
+		const t = structuredClone(term)
 		t.dataTypeDetails = { organism, assay, cohort }
 		const config: any = {
 			chartType: 'summary',
@@ -249,7 +249,7 @@ export class ProteomeInput extends PlotBase implements RxComponent {
 				tree: { usecase: this.getUsecase(proteomeDetails) }
 			},
 			tree: {
-				click_term: (term: any) => this.launchSingleProtein(term, proteomeDetails)
+				click_term: (tw: any) => this.launchSingleProtein(tw.term, proteomeDetails)
 			}
 		})
 	}

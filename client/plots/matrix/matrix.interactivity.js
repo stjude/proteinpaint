@@ -1830,13 +1830,13 @@ function setSampleGroupActions(self) {
 				tree: { usecase: { target: 'survival', detail: 'term' } }
 			},
 			tree: {
-				click_term: term => {
+				click_term: tw => {
 					self.dom.tip.hide()
 					const termNum = radioDiv.select(`input[name='${radioName}']:checked`).property('value')
 					self.dom.menubody.selectAll('*').remove()
 					const config = {
 						chartType: 'survival',
-						term,
+						term: tw,
 						[termNum]: JSON.parse(JSON.stringify(self.config.divideBy)),
 						insertBefore: self.id
 					}

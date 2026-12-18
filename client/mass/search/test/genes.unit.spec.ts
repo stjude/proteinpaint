@@ -179,13 +179,8 @@ tape('openSummaryMenu() offers both options; Summarize launches the gene summary
 
 tape('summaryWithTerm2Config() makes the picked term term1 and the gene term2', t => {
 	const tw = { term: { gene: 'TP53' } }
-	t.deepEqual(summaryWithTerm2Config({ id: 'sex' }, tw), {
-		chartType: 'summary',
-		term: { term: { id: 'sex' } },
-		term2: tw
-	})
-	const wrapped = { term: { id: 'sex' }, q: {} }
-	t.deepEqual(summaryWithTerm2Config(wrapped, tw).term, wrapped, 'a term wrapper is kept as is')
+	const picked = { term: { id: 'sex' }, q: {} }
+	t.deepEqual(summaryWithTerm2Config(picked, tw), { chartType: 'summary', term: picked, term2: tw })
 	t.end()
 })
 

@@ -176,7 +176,7 @@ export class GenesMenu {
 							}
 						},
 						tree: {
-							click_term: (term: any) => {
+							click_term: ({ term }: { term: any }) => {
 								holder
 									.append('div')
 									.classed('ts_pill sja_filter_tag_btn sja_tree_click_term termlabel', true)

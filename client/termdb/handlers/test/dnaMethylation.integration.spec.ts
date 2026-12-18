@@ -38,9 +38,10 @@ tape('Search handler layout', async test => {
 })
 
 tape('Coordinate search', async test => {
-	let term
-	const callback = _term => {
-		term = _term
+	let term, q
+	const callback = tw => {
+		term = tw.term
+		q = tw.q
 	}
 	const holder = getHolder()
 	await initializeSearchHandler({ holder, callback })
@@ -63,14 +64,15 @@ tape('Coordinate search', async test => {
 	// const name = `${coord} ${unit}`
 	// test.equal(term.name, name, 'term.name should be <coord> <unit>')
 	test.equal(term.type, TermTypes.DNA_METHYLATION, 'term.type should be dnaMethylation')
+	test.deepEqual(q, {}, 'should give the term in a term wrapper with an empty q')
 	if (test['_ok']) holder.remove()
 	test.end()
 })
 
 tape('Single position search (chr:pos format)', async test => {
 	let term
-	const callback = _term => {
-		term = _term
+	const callback = tw => {
+		term = tw.term
 	}
 	const holder = getHolder()
 	await initializeSearchHandler({ holder, callback })
@@ -88,8 +90,8 @@ tape('Single position search (chr:pos format)', async test => {
 
 tape('Single position search (chr:pos-pos format)', async test => {
 	let term
-	const callback = _term => {
-		term = _term
+	const callback = tw => {
+		term = tw.term
 	}
 	const holder = getHolder()
 	await initializeSearchHandler({ holder, callback })
@@ -107,8 +109,8 @@ tape('Single position search (chr:pos-pos format)', async test => {
 
 tape('Gene search', async test => {
 	let term
-	const callback = _term => {
-		term = _term
+	const callback = tw => {
+		term = tw.term
 	}
 	const holder = getHolder()
 	await initializeSearchHandler({ holder, callback })
@@ -138,8 +140,8 @@ tape('Gene search', async test => {
 
 tape('Gene search with navigation', async test => {
 	let term
-	const callback = _term => {
-		term = _term
+	const callback = tw => {
+		term = tw.term
 	}
 	const holder = getHolder()
 	await initializeSearchHandler({ holder, callback })

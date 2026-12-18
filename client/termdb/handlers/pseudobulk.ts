@@ -13,6 +13,7 @@ import {
 } from '#dom'
 import type { ClientGenome } from 'types/clientGenome'
 import type { PseudobulkTerm } from '#types'
+import type { MultiSearchHandlerCallback } from '../TermTypeSearch.ts'
 
 /** Human readable labels */
 
@@ -22,7 +23,7 @@ type PseudobulkSelection = Omit<PseudobulkTerm, 'category' | 'gene'> & {
 }
 
 export class SearchHandler {
-	callback!: (term: PseudobulkSelection | PseudobulkSelection[]) => void | Promise<void>
+	callback!: MultiSearchHandlerCallback
 	app!: AppApi
 	genome!: ClientGenome
 	map?: Map<string, Map<string, any[]>>
@@ -66,10 +67,8 @@ export class SearchHandler {
 	async runCallback(term: PseudobulkSelection | PseudobulkSelection[]) {
 		const termSampleTypes = getTermSampleTypes(this.sampleTypeSelect, this.query, this.app.vocabApi.termdbConfig)
 		if (!termSampleTypes) return
-		const selectedTerms = Array.isArray(term)
-			? term.map(t => ({ ...t, ...termSampleTypes }))
-			: { ...term, ...termSampleTypes }
-		await this.callback(selectedTerms)
+		const makeTw = (t: PseudobulkSelection) => ({ term: { ...t, ...termSampleTypes }, q: {} })
+		await this.callback(Array.isArray(term) ? term.map(makeTw) : makeTw(term))
 	}
 
 	/** Builds a map from assay to memberId to terms */

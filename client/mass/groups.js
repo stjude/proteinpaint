@@ -1384,8 +1384,8 @@ export async function showTree(
 		vocabApi: app.vocabApi,
 		state,
 		tree: {
-			click_term: term => {
-				callback(term)
+			click_term: tw => {
+				callback(tw)
 				tip.hide()
 				if (tip.dnode.parent_menu) tip.dnode.parent_menu.style.display = 'none'
 			}
@@ -1403,8 +1403,8 @@ export function addPlotMenuItem(chartType, div, text, tip, samplelstTW, id, pare
 			if (chartType == 'survival') state.nav = { header_mode: 'hide_search' }
 			showTree(
 				d,
-				term => {
-					launchPlot(parent, plotConfig(chartType, term, samplelstTW, id, openOnTop ? () => parent.newId : null))
+				tw => {
+					launchPlot(parent, plotConfig(chartType, tw, samplelstTW, id, openOnTop ? () => parent.newId : null))
 				},
 				parent.app,
 				tip,

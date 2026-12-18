@@ -104,10 +104,11 @@ tape('selectGene() should throw when no gene is selected', async test => {
 tape('selectGene() should call callback with configured unit and default unit fallback', async test => {
 	const handler = new SearchHandler()
 	const sample = { id: 'sample-A', type: 'tumor' }
-	let selected: any
+	let selected: any, selectedQ: any
 
-	handler.callback = t => {
-		selected = t
+	handler.callback = tw => {
+		selected = tw.term
+		selectedQ = tw.q
 	}
 	handler.app = {
 		vocabApi: {
@@ -126,6 +127,7 @@ tape('selectGene() should call callback with configured unit and default unit fa
 	test.equal(selected?.name, 'TP53 log2 CPM', 'Should include configured unit in term name')
 	test.equal(selected?.type, SINGLECELL_GENE_EXPRESSION, 'Should set type to singleCellGeneExpression')
 	test.deepEqual(selected?.sample, sample, 'Should pass through selected sample')
+	test.deepEqual(selectedQ, {}, 'Should give the term in a term wrapper with an empty q')
 
 	handler.app = { vocabApi: { termdbConfig: { queries: { singleCell: { geneExpression: {} } } } } } as any
 	await handler.selectGene('GATA3', sample)

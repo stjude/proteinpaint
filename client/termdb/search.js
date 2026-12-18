@@ -230,7 +230,7 @@ function setRenderers(self) {
 						if (self.opts.click_term) {
 							self.opts.click_term(term)
 						} else {
-							self.app.opts.tree.click_term_wrapper(term)
+							self.app.opts.tree.click_term_wrapper({ term, q: {} })
 						}
 						self.clear()
 						self.dom.input.property('value', '')

@@ -31,11 +31,10 @@ class MassDict {
 			holder: this.dom.holder,
 			state: this.getState(appState),
 			tree: {
-				click_term: _term => {
-					const term = _term.term || _term
+				click_term: tw => {
 					const _config = Object.assign({}, config?.spawnConfig, {
-						chartType: term.type == 'survival' ? 'survival' : 'summary',
-						term: _term.term ? _term : { term }
+						chartType: tw.term.type == 'survival' ? 'survival' : 'summary',
+						term: tw
 					})
 					this.app.dispatch({
 						type: 'plot_create',

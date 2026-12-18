@@ -728,9 +728,9 @@ export class MethylationLinks extends PlotBase implements RxComponent {
 			holder: this.tip.d.append('div'),
 			state: { nav: { header_mode: 'search_only' }, tree: { usecase: { target: 'survival', detail: 'term' } } },
 			tree: {
-				click_term: (term: any) => {
+				click_term: (tw: any) => {
 					this.tip.hide()
-					this.app.dispatch({ type: 'plot_create', config: { ...config, term: term.term ? term : { term } } })
+					this.app.dispatch({ type: 'plot_create', config: { ...config, term: tw } })
 				}
 			}
 		})

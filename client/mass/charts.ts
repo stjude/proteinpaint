@@ -618,11 +618,9 @@ function setRenderers(self) {
 				tree: { usecase: chart.usecase }
 			},
 			tree: {
-				click_term: term => {
-					// summary/survival/cuminc all expect config.term{} to be a termsetting object, but not term (which is confusing)
-					// thus convert term into a termwrapper (termsetting obj)
-					// tw.q{} is missing and will be fill in with default settings
-					const tw = term.term ? term : { term }
+				click_term: tw => {
+					// summary/survival/cuminc all expect config.term{} to be a term wrapper, which is what is selected.
+					// what is missing in tw.q{} will be filled in with default settings
 					action.config[chart.usecase.detail] = tw
 					self.dom.tip.hide()
 					self.app.dispatch(action)

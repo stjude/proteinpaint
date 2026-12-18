@@ -1,8 +1,9 @@
 import { Menu } from '#dom/menu'
 import { addGeneSearchbox } from '../../dom/genesearch.ts'
+import type { SearchHandlerCallback } from '../TermTypeSearch.ts'
 
 export class SearchHandler {
-	callback: any
+	callback!: SearchHandlerCallback
 
 	init(opts) {
 		this.callback = opts.callback
@@ -44,6 +45,6 @@ export class SearchHandler {
 			alt: typeof alt == 'string' ? [alt] : alt, // is string if input to geneSearch was in variant or hgvs format // TODO: update genesearch.ts to parse alternative alleles from any input format into arrays
 			type: 'snp'
 		}
-		this.callback(term)
+		this.callback({ term, q: {} })
 	}
 }

@@ -20,10 +20,11 @@ tape('\n', function (test) {
 
 tape('selectIsoform() should call callback with configured unit from termdbConfig', test => {
 	const handler = new SearchHandler()
-	let selected: any
+	let selected: any, selectedQ: any
 
-	handler.callback = t => {
-		selected = t
+	handler.callback = tw => {
+		selected = tw.term
+		selectedQ = tw.q
 	}
 	handler.app = {
 		vocabApi: {
@@ -40,6 +41,7 @@ tape('selectIsoform() should call callback with configured unit from termdbConfi
 	test.equal(selected?.gene, 'TP53', 'Should pass gene')
 	test.equal(selected?.name, 'ENST00000269305 TPM', 'Should include configured unit in term name')
 	test.equal(selected?.type, ISOFORM_EXPRESSION, 'Should set type to isoformExpression')
+	test.deepEqual(selectedQ, {}, 'Should give the term in a term wrapper with an empty q')
 
 	test.end()
 })
@@ -48,8 +50,8 @@ tape('selectIsoform() should use default unit when not configured', test => {
 	const handler = new SearchHandler()
 	let selected: any
 
-	handler.callback = t => {
-		selected = t
+	handler.callback = tw => {
+		selected = tw.term
 	}
 	handler.app = {
 		vocabApi: {
@@ -71,8 +73,8 @@ tape('selectCollection() should create a custom termCollection from multiple iso
 	const handler = new SearchHandler()
 	let selected: any
 
-	handler.callback = t => {
-		selected = t
+	handler.callback = tw => {
+		selected = tw.term
 	}
 	handler.app = {
 		vocabApi: {
@@ -113,8 +115,8 @@ tape('selectCollection() should use default unit when not configured', test => {
 	const handler = new SearchHandler()
 	let selected: any
 
-	handler.callback = t => {
-		selected = t
+	handler.callback = tw => {
+		selected = tw.term
 	}
 	handler.app = {
 		vocabApi: {

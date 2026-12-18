@@ -93,10 +93,11 @@ tape('selectSnp() should throw when coordinate is missing', async test => {
 
 tape('selectSnp() should call callback with term object using start/stop coordinates', async test => {
 	const handler = new SearchHandler()
-	let selected: any
+	let selected: any, selectedQ: any
 
-	handler.callback = t => {
-		selected = t
+	handler.callback = tw => {
+		selected = tw.term
+		selectedQ = tw.q
 	}
 
 	const geneSearch = getGeneSearchWithCoordinates()
@@ -110,6 +111,7 @@ tape('selectSnp() should call callback with term object using start/stop coordin
 	test.deepEqual(selected?.alt, ['A'], 'Should convert alt string to array')
 	test.equal(selected?.name, 'rs1234567', 'Should set name to fromWhat')
 	test.equal(selected?.type, 'snp', 'Should set type to snp')
+	test.deepEqual(selectedQ, {}, 'Should give the term in a term wrapper with an empty q')
 
 	test.end()
 })
@@ -118,8 +120,8 @@ tape('selectSnp() should call callback with term object using pos coordinate', a
 	const handler = new SearchHandler()
 	let selected: any
 
-	handler.callback = t => {
-		selected = t
+	handler.callback = tw => {
+		selected = tw.term
 	}
 
 	const geneSearch = getGeneSearchWithPos()
@@ -141,8 +143,8 @@ tape('selectSnp() should handle alt as array when already in array format', asyn
 	const handler = new SearchHandler()
 	let selected: any
 
-	handler.callback = t => {
-		selected = t
+	handler.callback = tw => {
+		selected = tw.term
 	}
 
 	const geneSearch = getGeneSearchWithCoordinates({ alt: ['A', 'T'] })
@@ -159,8 +161,8 @@ tape('selectSnp() should handle various chromosome formats', async test => {
 
 	for (const chr of chromosomes) {
 		let selected: any
-		handler.callback = t => {
-			selected = t
+		handler.callback = tw => {
+			selected = tw.term
 		}
 
 		const geneSearch = getGeneSearchWithCoordinates({ chr })

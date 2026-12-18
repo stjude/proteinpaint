@@ -30,13 +30,12 @@ export class CorrVolcanoInteractions {
 			holder: this.dom.div,
 			state: this.app.getState(),
 			tree: {
-				click_term: _term => {
-					const term = _term.term || _term
+				click_term: tw => {
 					this.app.dispatch({
 						type: 'plot_create',
 						config: {
 							chartType: 'correlationVolcano',
-							featureTw: _term.term ? _term : { term }
+							featureTw: tw
 						}
 					})
 
