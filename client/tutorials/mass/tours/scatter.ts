@@ -41,8 +41,8 @@ export const scatterTour: TutorialEntry = {
 			text: 'Click the name of a plot to open it. The plot opens as soon as you pick one.',
 			advanceOn: { chartType: 'sampleScatter' }
 		},
-		// the plot loads its samples after it opens. Its legend is drawn with the dots
-		{ id: 'wait-for-scatter', type: 'waitFor', target: 'sjpp-color-legend', timeoutMs: 30000 },
+		// the plot loads its samples after it opens, and shows the container of its chart and legend once they are drawn
+		{ id: 'wait-for-scatter', type: 'waitFor', target: 'sjpp-scatter-main-div', timeoutMs: 30000 },
 		{
 			id: 'plot',
 			type: 'highlight',
