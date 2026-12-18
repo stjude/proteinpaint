@@ -52,7 +52,7 @@ export function copyTestDatasetFiles(tpmasterdir, repoTp = path.join(import.meta
 	const to = path.join(tpmasterdir, protectedTest)
 	// from an earlier setup, where the folder or its entries were links
 	if (fs.lstatSync(to, { throwIfNoEntry: false })?.isSymbolicLink()) fs.unlinkSync(to)
-	let copied = copyDir(from, to, [...ownDirs, ...filesWithPaths], '', true)
+	let copied = copyDir(from, to, [...ownDirs, ...filesWithPaths], '', ownDirs)
 	for (const file of filesWithPaths) copied += copyWithOwnPaths(path.join(from, file), path.join(to, file))
 	const own = path.join(repoTp, protectedTest)
 	if (path.resolve(own) != path.resolve(to)) {
@@ -69,9 +69,10 @@ export function copyTestDatasetFiles(tpmasterdir, repoTp = path.join(import.meta
 	return copied
 }
 
-// skip[]: paths relative to the first folder; dir: the path of this folder relative to it;
-// removeOthers: true to remove an entry of the target folder that the source folder does not have
-function copyDir(from, to, skip = [], dir = '', removeOthers = false) {
+// skip[]: paths relative to the first folder, which are not copied; dir: the path of this folder relative to it;
+// keep[]: when given, an entry of the target folder that the source folder does not have is removed, except
+// for these paths relative to the first folder
+function copyDir(from, to, skip = [], dir = '', keep = undefined) {
 	let copied = 0
 	const toStat = fs.lstatSync(to, { throwIfNoEntry: false })
 	if (toStat && !toStat.isDirectory()) fs.unlinkSync(to)
@@ -84,7 +85,7 @@ function copyDir(from, to, skip = [], dir = '', removeOthers = false) {
 		// follows a link
 		const stat = fs.statSync(source)
 		if (stat.isDirectory()) {
-			copied += copyDir(source, target, skip, relative, removeOthers)
+			copied += copyDir(source, target, skip, relative, keep)
 			continue
 		}
 		if (!stat.isFile()) continue
@@ -95,14 +96,14 @@ function copyDir(from, to, skip = [], dir = '', removeOthers = false) {
 		fs.utimesSync(target, stat.atime, stat.mtime)
 		copied++
 	}
-	if (removeOthers) removeEntriesNotIn(from, to, skip, dir)
+	if (keep) removeEntriesNotIn(from, to, keep, dir)
 	return copied
 }
 
-function removeEntriesNotIn(from, to, skip, dir) {
+function removeEntriesNotIn(from, to, keep, dir) {
 	for (const name of fs.readdirSync(to)) {
 		const relative = dir ? `${dir}/${name}` : name
-		if (skip.includes(relative) || name.startsWith('.')) continue
+		if (keep.includes(relative) || name.startsWith('.')) continue
 		if (!fs.existsSync(path.join(from, name))) fs.rmSync(path.join(to, name), { recursive: true, force: true })
 	}
 }

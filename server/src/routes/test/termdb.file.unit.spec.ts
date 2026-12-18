@@ -2720,6 +2720,13 @@ tape('the two test datasets declare no path in common', test => {
 			['db', 'sessions', 'sessions/own.json', 'trackLst', 'trackLst/facet.json'],
 			'should remove the copies of what the source no longer has, and keep its own session folder'
 		)
+		fs.rmSync(path.join(from, 'trackLst/facet.json'))
+		test.equal(copyTestDatasetFiles(tmp, repoTp), 0, 'should copy no file when the source has no track list')
+		test.deepEqual(
+			listing(),
+			['db', 'sessions', 'sessions/own.json', 'trackLst'],
+			'should remove the copy of a file that names files of the folder, when the source no longer has it'
+		)
 
 		// without the source, nothing is removed
 		fs.rmSync(to, { recursive: true })
