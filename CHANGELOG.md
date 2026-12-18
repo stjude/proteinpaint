@@ -2,6 +2,12 @@
 
 All notable changes to this project will be documented in this file.
 
+## Unreleased
+
+Features:
+- Added more tutorials for the about tab: launching the sample scatter, running a cox regression, creating and summarizing a custom variable, and launching the sample matrix.
+
+
 ## 2.238.0
 
 Features:
