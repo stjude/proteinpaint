@@ -65,7 +65,7 @@ function initHandler(terms: any[], usecase: any = { specialCase: { config: { sam
 	const holder = select(document.body).append('div').style('margin', '10px')
 	const selected: any[] = []
 	const handler = new SearchHandler()
-	handler.init({ holder, app: getApp(terms), callback: (term: any) => selected.push(term), usecase })
+	handler.init({ holder, app: getApp(terms), callback: (tw: any) => selected.push(tw), usecase })
 	const byTestid = (testid: string) => holder.select(`[data-testid="${testid}"]`)
 	const pathwayButtons = () => byTestid('sjpp-lrpathway-pathways').selectAll('button').nodes() as HTMLButtonElement[]
 	const shown = () => pathwayButtons().filter(b => b.style.display != 'none')
@@ -194,11 +194,15 @@ tape('a click on a pathway gives the term of the pathway and the chosen role', t
 
 	click('MIF')
 	test.equal(selected.length, 1, 'should call the callback once')
-	test.deepEqual(selected[0].lrPathway, { pathway: 'MIF', role: 'both' }, 'should give the term of "sent or received"')
-	test.equal(selected[0].name, 'MIF, % of signaling sent or received', 'should give the term of the dataset')
-	test.equal(selected[0].type, 'singleCellNumericValue', 'should give a single-cell numeric term')
-	test.deepEqual(selected[0].sample, sample, 'should set the sample of the usecase on the term')
-	test.deepEqual(selected[0].continuousColorScale, LR_PATHWAY_COLOR_SCALE, 'should set the colors of the gradient')
+	test.deepEqual(
+		selected[0].term.lrPathway,
+		{ pathway: 'MIF', role: 'both' },
+		'should give the term of "sent or received"'
+	)
+	test.equal(selected[0].term.name, 'MIF, % of signaling sent or received', 'should give the term of the dataset')
+	test.equal(selected[0].term.type, 'singleCellNumericValue', 'should give a single-cell numeric term')
+	test.deepEqual(selected[0].term.sample, sample, 'should set the sample of the usecase on the term')
+	test.deepEqual(selected[0].term.continuousColorScale, LR_PATHWAY_COLOR_SCALE, 'should set the colors of the gradient')
 	test.equal(dsTerms[0].sample, undefined, 'should not change the term of the dataset')
 	;(byTestid('sjpp-lrpathway-role-receive').node() as HTMLInputElement).click()
 	test.ok(
@@ -207,7 +211,7 @@ tape('a click on a pathway gives the term of the pathway and the chosen role', t
 	)
 	click('APRIL')
 	test.deepEqual(
-		selected[1].lrPathway,
+		selected[1].term.lrPathway,
 		{ pathway: 'APRIL', role: 'receive' },
 		'should give the term of the chosen role'
 	)
@@ -236,7 +240,11 @@ tape('the search box narrows the pathways', test => {
 	)
 	test.equal(pathwayButtons().length, 13, 'should keep the other pathways, hidden')
 	shown()[0].click()
-	test.deepEqual(selected[0].lrPathway, { pathway: 'APRIL', role: 'both' }, 'should select a pathway that is found')
+	test.deepEqual(
+		selected[0].term.lrPathway,
+		{ pathway: 'APRIL', role: 'both' },
+		'should select a pathway that is found'
+	)
 
 	type('zzz')
 	test.equal(shown().length, 0, 'should show no pathway when none has the text')
@@ -276,7 +284,7 @@ tape('a plot is chosen when more than one has pathway terms', test => {
 	;(plotSelect.node() as HTMLSelectElement).dispatchEvent(new Event('change', { bubbles: true }))
 	test.deepEqual(names(), ['CD99'], 'should list the pathways of the chosen plot')
 	pathwayButtons()[0].click()
-	test.equal(selected[0].plot, 'tsne', 'should give the term of the chosen plot')
+	test.equal(selected[0].term.plot, 'tsne', 'should give the term of the chosen plot')
 
 	const one = initHandler(terms, { specialCase: { config: { sample: { ...sample, plots: ['tsne'] } } } })
 	test.equal(one.byTestid('sjpp-lrpathway-plot').size(), 0, 'should not offer a plot that the sample does not have')

@@ -1,9 +1,10 @@
 import { renderTable } from '#dom'
 import type { CategoryKey } from '#types'
 import { pickCollectionFraction } from './termCollectionFractionSelection.ts'
+import type { SearchHandlerCallback } from '../TermTypeSearch.ts'
 
 export class SearchHandler {
-	callback: any
+	callback!: SearchHandlerCallback
 	app: any
 
 	async init(opts) {
@@ -103,11 +104,9 @@ export class SearchHandler {
 			.attr('data-testid', 'sjpp-term-collection-select')
 			.text('Select')
 			.on('click', () => {
-				opts.callback({
-					// makeTerm() extracts propsByTermId (color, etc) for the selected terms
-					...makeTerm(opts.details, getSelectedTermlst(), opts.usecase),
-					categoryKeys: getCategoryKeys()
-				})
+				// makeTerm() extracts propsByTermId (color, etc) for the selected terms
+				const term = { ...makeTerm(opts.details, getSelectedTermlst(), opts.usecase), categoryKeys: getCategoryKeys() }
+				opts.callback({ term, q: {} })
 			})
 		updateSelectBtn()
 	}

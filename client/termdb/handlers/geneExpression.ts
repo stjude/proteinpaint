@@ -1,9 +1,10 @@
 import { Menu, addGeneSearchbox, mayRenderSampleTypeRow, getTermSampleTypes } from '#dom'
 import { TermTypes } from '#types'
 import { getGEunit } from '#tw/geneExpression'
+import type { SearchHandlerCallback } from '../TermTypeSearch.ts'
 
 export class SearchHandler {
-	callback: any
+	callback!: SearchHandlerCallback
 	app: any
 	dom: any
 	sampleTypeSelect?: any
@@ -34,6 +35,6 @@ export class SearchHandler {
 		if (!termSampleTypes) return
 		const unit = getGEunit(this.app.vocabApi)
 		const name = `${gene} ${unit}`
-		this.callback({ gene, name, type: TermTypes.GENE_EXPRESSION, ...termSampleTypes })
+		this.callback({ term: { gene, name, type: TermTypes.GENE_EXPRESSION, ...termSampleTypes }, q: {} })
 	}
 }

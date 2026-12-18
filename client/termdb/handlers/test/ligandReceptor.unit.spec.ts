@@ -66,7 +66,7 @@ type Setup = {
 	holder: any
 	/** the bodies of the requests of the feature list */
 	requests: any[]
-	/** the terms given to the callback */
+	/** the term wrappers given to the callback */
 	selected: any[]
 	sender: any
 	receiver: any
@@ -93,7 +93,7 @@ async function setup(
 	await handler.init({
 		holder,
 		app: { vocabApi: { termdbConfig, vocab: { genome: 'hg38-test', dslabel: 'TermdbTest' } } },
-		callback: term => selected.push(term)
+		callback: tw => selected.push(tw)
 	})
 	return {
 		handler,
@@ -354,7 +354,7 @@ tape('clicking a feature gives its term to the callback', async test => {
 	const buttons = getRows(holder).map(r => r.querySelector('button')!)
 	buttons[3].click()
 	test.equal(selected.length, 1, 'should call the callback once')
-	const { type, source, target, featureType, feature, id, name } = selected[0]
+	const { type, source, target, featureType, feature, id, name } = selected[0].term
 	test.deepEqual(
 		{ type, source, target, featureType, feature, id, name },
 		{
@@ -368,10 +368,10 @@ tape('clicking a feature gives its term to the callback', async test => {
 		},
 		'should give the term of the feature between the chosen groups'
 	)
-	test.notOk(selected[0].sampleTypes, 'should set no sample types for a dataset that has no choice of them')
+	test.notOk(selected[0].term.sampleTypes, 'should set no sample types for a dataset that has no choice of them')
 	buttons[0].click()
 	test.deepEqual(
-		selected.map(t => t.feature),
+		selected.map(tw => tw.term.feature),
 		['L3_R3', 'L0_R0'],
 		'should give a term for each click, so that several can be chosen'
 	)
@@ -392,14 +392,14 @@ tape('a term is of the chosen sample types', async test => {
 	await choose(receiver, 'M')
 	const click = () => (getRows(holder)[0].querySelector('button') as HTMLButtonElement).click()
 	click()
-	test.deepEqual(selected[0].sampleTypes, [1, 2], 'should set every sample type when all are checked')
-	test.equal(selected[0].name, 'B cells → M, MIF pathway', 'should not name the sample types when all are chosen')
+	test.deepEqual(selected[0].term.sampleTypes, [1, 2], 'should set every sample type when all are checked')
+	test.equal(selected[0].term.name, 'B cells → M, MIF pathway', 'should not name the sample types when all are chosen')
 	const checkboxes = holder.selectAll('input[type="checkbox"]').nodes() as HTMLInputElement[]
 	test.equal(checkboxes.length, 2, 'should show a checkbox for each sample type')
 	checkboxes[0].click()
 	click()
-	test.deepEqual(selected[1].sampleTypes, [2], 'should set the checked sample type')
-	test.equal(selected[1].name, 'B cells → M, MIF pathway (Relapses)', 'should name the chosen sample types')
+	test.deepEqual(selected[1].term.sampleTypes, [2], 'should set the checked sample type')
+	test.equal(selected[1].term.name, 'B cells → M, MIF pathway (Relapses)', 'should name the chosen sample types')
 	test.end()
 })
 

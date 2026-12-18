@@ -518,9 +518,10 @@ tape('Trigger click_term with opts.disable_terms', test => {
 		test.ok(buttons.length > 0, 'should have one or more child terms showing as buttons')
 		buttons[0].click() // click this button and trigger the next test
 	}
-	function modifier_callback(term) {
+	function modifier_callback(tw) {
 		//Check callback works
-		test.ok(app.vocabApi.graphable(term), 'modifier callback called with a graphable term')
+		test.ok(app.vocabApi.graphable(tw.term), 'modifier callback called with a graphable term')
+		test.deepEqual(tw.q, {}, 'modifier callback called with the term in a term wrapper with an empty q')
 	}
 })
 

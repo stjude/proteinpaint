@@ -1,6 +1,7 @@
 import { Menu, addGeneSearchbox, sayerror, mayRenderSampleTypeRow, getTermSampleTypes } from '#dom'
 import { makeDNAMethRegionTerm } from '#tw/dnaMethylation'
 import { first_genetrack_tolist } from '#common/1stGenetk'
+import type { SearchHandlerCallback } from '../TermTypeSearch.ts'
 
 /** Coordinate note: both the genome browser and the HDF5 beta file use 0-based
  coordinates. Verified by cross-referencing 5 probes from the test H5 file
@@ -23,7 +24,7 @@ applies for the genome browser. */
 
 export class SearchHandler {
 	opts: any
-	callback: any
+	callback!: SearchHandlerCallback
 	app: any
 	dom: any
 	blockInstance: any
@@ -69,7 +70,7 @@ export class SearchHandler {
 				debug: this.opts.debug,
 				onSubmit: async region => {
 					const term = this.makeTerm(region)
-					if (term) await this.callback(term)
+					if (term) await this.callback({ term, q: {} })
 				}
 			})
 		} else if (geneSearch.chr && Number.isInteger(geneSearch.start) && Number.isInteger(geneSearch.stop)) {
@@ -84,7 +85,7 @@ export class SearchHandler {
 				stop = start + 1
 			}
 			const term = this.makeTerm({ chr, start, stop })
-			if (term) await this.callback(term)
+			if (term) await this.callback({ term, q: {} })
 		} else {
 			throw new Error('invalid gene search input')
 		}

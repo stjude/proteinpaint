@@ -99,12 +99,13 @@ tape('init() should call callback with selected terms, categoryKeys, and propert
 	const handler = new SearchHandler()
 	const holder = getHolder()
 	const details = getTermCollectionDetails()
-	let callbackResult: any
+	let callbackResult: any, callbackQ: any
 
 	await handler.init({
 		holder,
-		callback: result => {
-			callbackResult = result
+		callback: tw => {
+			callbackResult = tw.term
+			callbackQ = tw.q
 		},
 		app: {},
 		details
@@ -128,6 +129,7 @@ tape('init() should call callback with selected terms, categoryKeys, and propert
 	selectBtn.click()
 
 	test.equal(callbackResult?.type, 'termCollection', 'Should set type to termCollection')
+	test.deepEqual(callbackQ, {}, 'Should give the term in a term wrapper with an empty q')
 	test.equal(callbackResult?.name, 'Test Collection', 'Should pass collection name')
 	test.equal(callbackResult?.memberType, 'gene', 'Should pass memberType')
 	test.deepEqual(callbackResult?.termIds, ['gene1', 'gene2'], 'Should pass selected term IDs')
@@ -179,8 +181,8 @@ tape('init() disables the Select button for an invalid collection', async test =
 
 	await handler.init({
 		holder,
-		callback: result => {
-			callbackResult = result
+		callback: tw => {
+			callbackResult = tw.term
 		},
 		app: {},
 		details

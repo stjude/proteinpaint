@@ -1,6 +1,6 @@
 import type { TermSettingOpts } from './types'
 import { TermSetting } from './TermSetting.ts'
-import type { Term, TermWrapper, Filter } from '#types'
+import type { Term, Filter } from '#types'
 import { call_fillTW, get$id, fillTermWrapper } from './utils.ts'
 import pm from 'picomatch'
 import { copyMerge, deepEqual, sleep } from '#rx'
@@ -133,7 +133,8 @@ export class TermSettingApi {
 			tree: {
 				disable_terms: self.disable_terms,
 				termCollectionSelectionMode: allowsCollectionFraction(self.usecase) ? 'fraction' : undefined,
-				click_term: async t => {
+				// tw: the term wrapper of the selected term, to be filled in
+				click_term: async tw => {
 					// with renderAs 'none' there is no pill, nor its nopilldiv, pilldiv and loadingdiv
 					self.dom.nopilldiv?.style('display', 'none')
 					self.dom.pilldiv?.style('display', 'none')
@@ -141,13 +142,6 @@ export class TermSettingApi {
 					self.dom.tip.hide()
 					this.toggleOptionalLoadingMasks('')
 					if (testClickTermDelay) await sleep(testClickTermDelay)
-
-					let tw
-					if (t.term) tw = t as TermWrapper
-					else {
-						const term = t as Term
-						tw = { term, q: { isAtomic: true }, isAtomic: true }
-					}
 
 					if (self.opts.customFillTw) tw = self.opts.customFillTw(tw)
 					try {

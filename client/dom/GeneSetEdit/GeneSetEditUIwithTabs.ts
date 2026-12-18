@@ -13,7 +13,7 @@ export class GeneSetEditUIwithTabs extends GeneSetEditUI {
 	/** this corresponds to GeneSetEditUI.api.dom.defaultMenu */
 	customMenu!: Div
 
-	msigClickTerm?: (term: any) => void
+	msigClickTerm?: (tw: { term: any; q: any }) => void
 
 	constructor(opts: GeneSetEditArg) {
 		super({ ...opts, hideDefaultMenu: true })
@@ -81,7 +81,7 @@ export class GeneSetEditUIwithTabs extends GeneSetEditUI {
 				this.api.dom.geneHoldingDiv.style('display', 'none')
 				this.customMenu.style('display', 'none')
 				this.presetMenu.selectAll('*').remove()
-				this.msigClickTerm = term => {
+				this.msigClickTerm = ({ term }) => {
 					this.geneList = []
 					const result: CallbackArg = { geneList: this.geneList }
 					if (this.nameInput) result.name = this.nameInput.property('value')

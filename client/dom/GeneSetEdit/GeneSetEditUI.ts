@@ -140,7 +140,8 @@ export class GeneSetEditUI {
 	customInputs?: CustomInputs
 	limitedGenesList?: string[]
 	termsAsListed?: boolean
-	msigClickTerm?: (term: any) => void
+	/** called with the term wrapper of the gene set that is clicked, in place of listing its genes */
+	msigClickTerm?: (tw: { term: any; q: any }) => void
 
 	constructor(opts: GeneSetEditArg) {
 		this.holder = opts.holder
@@ -428,7 +429,7 @@ export class GeneSetEditUI {
 			tree: {
 				click_term:
 					this.msigClickTerm ||
-					(term => {
+					(({ term }) => {
 						this.geneList = []
 						const geneset = term._geneset
 						if (geneset) {

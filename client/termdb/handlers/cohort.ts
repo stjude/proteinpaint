@@ -1,9 +1,10 @@
 import { appInit } from '../app'
 import { vocabInit } from '../vocabulary'
 import { TermTypes } from '#types'
+import type { SearchHandlerCallback } from '../TermTypeSearch.ts'
 
 export class SearchHandler {
-	callback: any
+	callback!: SearchHandlerCallback
 	app: any
 	init(opts) {
 		this.callback = opts.callback
@@ -36,8 +37,8 @@ export class SearchHandler {
 				nav: { header_mode: 'hide_search' }
 			},
 			tree: {
-				click_term: term => {
-					this.callback(term)
+				click_term: tw => {
+					this.callback(tw)
 				}
 			}
 		})

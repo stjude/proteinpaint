@@ -99,11 +99,9 @@ export function select2Terms(tip, app, chartType, detail, callback, detail2) {
 			},
 			tree: {
 				disable_terms,
-				click_term: term => {
-					/////////////////////////////////////////
-					// note! geneVariant yields a tw but not term; future fix is for this ui to return tw but not term
-					/////////////////////////////////////////
-					const t = term.term || term
+				click_term: tw => {
+					// future fix is for this ui to return tw but not term
+					const t = tw.term
 					callback(t)
 					tip2.hide()
 					div.text(t.name)

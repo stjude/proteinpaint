@@ -1,8 +1,9 @@
 import { appInit } from '../app.js'
 import { TermTypes } from '#types'
+import type { SearchHandlerCallback, SelectedTw } from '../TermTypeSearch.ts'
 
 export class SearchHandler {
-	callback: any
+	callback!: SearchHandlerCallback
 	app: any
 	async init(opts) {
 		this.callback = opts.callback
@@ -21,9 +22,9 @@ export class SearchHandler {
 				nav: { header_mode: 'search_only' }
 			},
 			tree: {
-				click_term: (term: any) => {
+				click_term: ({ term }: SelectedTw) => {
 					// todo
-					this.callback({ id: term.id, type: TermTypes.SSGSEA, name: term.name })
+					this.callback({ term: { id: term.id, type: TermTypes.SSGSEA, name: term.name }, q: {} })
 				}
 			}
 		})

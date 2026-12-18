@@ -378,8 +378,8 @@ tape('init: callback invoked with correct term on click', async function (test) 
 	const handler = new SearchHandler()
 	const holder = getHolder()
 	const callbackResult: { captured: any } = { captured: null }
-	const callback = (term: any) => {
-		callbackResult.captured = term
+	const callback = (tw: any) => {
+		callbackResult.captured = tw
 	}
 	const terms = [createMockTerm({ name: 'term1', plot: 'plot1', sample: 'sample1' })]
 	const opts = createValidOpts({
@@ -398,7 +398,8 @@ tape('init: callback invoked with correct term on click', async function (test) 
 	}
 
 	test.ok(callbackResult.captured, 'callback was invoked')
-	test.equal(callbackResult.captured?.name, 'term1', 'callback receives correct term')
+	test.equal(callbackResult.captured?.term.name, 'term1', 'callback receives correct term')
+	test.deepEqual(callbackResult.captured?.q, {}, 'callback receives the term in a term wrapper with an empty q')
 	if (test['_ok']) holder.remove()
 	test.end()
 })
@@ -407,8 +408,8 @@ tape('init: callback term includes sample from usecase if not in term', async fu
 	const handler = new SearchHandler()
 	const holder = getHolder()
 	const callbackResult: { captured: any } = { captured: null }
-	const callback = (term: any) => {
-		callbackResult.captured = term
+	const callback = (tw: any) => {
+		callbackResult.captured = tw
 	}
 	const terms = [createMockTerm({ name: 'term1', plot: 'plot1', sample: undefined })]
 	const usecaseConfig = {
@@ -430,7 +431,7 @@ tape('init: callback term includes sample from usecase if not in term', async fu
 		labelNode.dispatchEvent(clickEvent)
 	}
 
-	test.equal(callbackResult.captured?.sample, 'usecase_sample', 'callback term includes usecase sample')
+	test.equal(callbackResult.captured?.term.sample, 'usecase_sample', 'callback term includes usecase sample')
 	if (test['_ok']) holder.remove()
 	test.end()
 })

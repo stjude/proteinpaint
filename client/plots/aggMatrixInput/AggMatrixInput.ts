@@ -4,11 +4,7 @@ import { capitalizeFirstLetter, icons, formatHeaderText } from '#dom'
 import { appInit } from '../../termdb/app.js'
 import { validatePlotConfig } from '../aggregateMatrix/AggregateMatrix.ts'
 import { isNonDictionaryType } from '#shared/terms.js'
-import {
-	AggMatrixInputViewModel,
-	getTerm,
-	getTermSelectionKey
-} from './viewModel/AggMatrixInputViewModel.ts'
+import { AggMatrixInputViewModel, getTerm, getTermSelectionKey } from './viewModel/AggMatrixInputViewModel.ts'
 import type { Section, SectionType } from './viewModel/AMIViewModelTypes.ts'
 
 const chartType = 'aggMatrixInput'
@@ -37,10 +33,11 @@ class AggMatrixInput extends PlotBase implements RxComponent {
 		super(opts, api)
 		this.type = AggMatrixInput.type
 
-        if (opts.header) formatHeaderText({
-            header: opts.header,
-            chartType: 'aggregate matrix'
-        })
+		if (opts.header)
+			formatHeaderText({
+				header: opts.header,
+				chartType: 'aggregate matrix'
+			})
 	}
 
 	getState(appState) {
@@ -148,7 +145,10 @@ class AggMatrixInput extends PlotBase implements RxComponent {
 			const otherMethod = methodKey == 'sizeMethod' ? this.config.gradientMethod : this.config.sizeMethod
 			this.dom.methodSelects[methodKey]
 				.selectAll('option')
-				.data([{ id: this.startOpt, label: this.startOpt }, ...this.viewModel.state.availableMethods], method => method.id)
+				.data(
+					[{ id: this.startOpt, label: this.startOpt }, ...this.viewModel.state.availableMethods],
+					method => method.id
+				)
 				.join('option')
 				.attr('value', method => method.id)
 				.property('disabled', method => method.id != this.startOpt && method.id == otherMethod)
@@ -266,7 +266,7 @@ class AggMatrixInput extends PlotBase implements RxComponent {
 				nav: { header_mode: 'search_only' },
 				tree: { usecase: { target: 'aggregateMatrix' } }
 			},
-			tree: { click_term: term => this.selectSectionTerm(type, idx, term, nameInput) }
+			tree: { click_term: selected => this.selectSectionTerm(type, idx, selected, nameInput) }
 		})
 		return view
 	}
@@ -278,12 +278,13 @@ class AggMatrixInput extends PlotBase implements RxComponent {
 		this.editConfig({ [key]: sections })
 	}
 
+	/** selected: the term wrapper of the selected term, or an array of them when several are selected at once */
 	selectSectionTerm(type: SectionType, idx: number, selected: any, nameInput: any) {
 		const key = type === 'row' ? 'rowSections' : 'colSections'
 		const section: Section | undefined = this.config[key]?.[idx]
 		if (!section) return
 		const selectedItems: any[] = Array.isArray(selected) ? selected : [selected]
-		const selectedTerms: any[] = selectedItems.map(getTerm)
+		const selectedTerms: any[] = selectedItems.map(tw => tw.term)
 		if (!selectedTerms.length) return
 		if (selectedTerms.some(term => !term?.type)) throw new Error('Selected term has no type')
 

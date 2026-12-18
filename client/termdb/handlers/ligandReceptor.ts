@@ -1,6 +1,7 @@
 import { dofetch3 } from '#common/dofetch'
 import { getTermSampleTypes, make_radios, mayRenderSampleTypeRow, sayerror, table2col } from '#dom'
 import { getTermLabelSuffix } from '#shared/terms.js'
+import type { SearchHandlerCallback } from '../TermTypeSearch.ts'
 import {
 	LIGAND_RECEPTOR,
 	type LRFeature,
@@ -33,7 +34,7 @@ type Group = NonNullable<LRConfig['groups']>[number]
 const SEARCH_MIN_FEATURES = 10
 
 export class SearchHandler {
-	callback!: (term: any) => void
+	callback!: SearchHandlerCallback
 	app: any
 	dom!: { [name: string]: any }
 	sampleTypeSelect?: any
@@ -268,7 +269,8 @@ export class SearchHandler {
 		const termSampleTypes = getTermSampleTypes(this.sampleTypeSelect, this.LR, this.termdbConfig)
 		// a choice of sample types that selects none, which the select has alerted
 		if (!termSampleTypes) return
-		this.callback(makeLigandReceptorTerm({ ...pair, feature: f.feature }, this.LR, f.name, termSampleTypes))
+		const term = makeLigandReceptorTerm({ ...pair, feature: f.feature }, this.LR, f.name, termSampleTypes)
+		this.callback({ term, q: {} })
 	}
 }
 

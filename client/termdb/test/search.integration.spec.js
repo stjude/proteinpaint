@@ -150,8 +150,9 @@ tape('click_term', test => {
 		test.ok(buttons.length > 0, 'should show 1 or more clickable buttons')
 		buttons[0].click()
 	}
-	function modifier_callback(term) {
-		test.ok(app.vocabApi.graphable(term), 'click_term() called with a graphable term')
+	function modifier_callback(tw) {
+		test.ok(app.vocabApi.graphable(tw.term), 'click_term() called with a graphable term')
+		test.deepEqual(tw.q, {}, 'click_term() called with the term in a term wrapper with an empty q')
 	}
 	function testClearedResults(search) {
 		const buttons = search.Inner.dom.resultDiv_terms

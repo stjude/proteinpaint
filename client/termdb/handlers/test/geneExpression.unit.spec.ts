@@ -28,10 +28,11 @@ tape('selectGene() should throw when no gene is selected', async test => {
 
 tape('selectGene() should call callback with configured unit from termdbConfig', async test => {
 	const handler = new SearchHandler()
-	let selected: any
+	let selected: any, selectedQ: any
 
-	handler.callback = t => {
-		selected = t
+	handler.callback = tw => {
+		selected = tw.term
+		selectedQ = tw.q
 	}
 	handler.app = {
 		vocabApi: {
@@ -53,6 +54,7 @@ tape('selectGene() should call callback with configured unit from termdbConfig',
 	test.equal(selected?.gene, 'TP53', 'Should pass selected gene')
 	test.equal(selected?.name, 'TP53 log2 TPM', 'Should include configured unit in name')
 	test.equal(selected?.type, TermTypes.GENE_EXPRESSION, 'Should set type to geneExpression')
+	test.deepEqual(selectedQ, {}, 'Should give the term in a term wrapper with an empty q')
 
 	test.end()
 })
@@ -61,8 +63,8 @@ tape('selectGene() should label a selected sample-type subset', async test => {
 	const handler = new SearchHandler()
 	let selected: any
 
-	handler.callback = t => {
-		selected = t
+	handler.callback = tw => {
+		selected = tw.term
 	}
 	handler.app = {
 		vocabApi: {
@@ -91,8 +93,8 @@ tape('selectGene() should use default unit when not configured', async test => {
 	const handler = new SearchHandler()
 	let selected: any
 
-	handler.callback = t => {
-		selected = t
+	handler.callback = tw => {
+		selected = tw.term
 	}
 	handler.app = {
 		vocabApi: {

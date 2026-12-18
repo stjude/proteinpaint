@@ -312,8 +312,8 @@ export class GeneExpInput extends PlotBase implements RxComponent {
 			app: this.app,
 			genomeObj: this.genome,
 			usecase: { target: 'GeneExpInput', detail: 'pseudobulk' },
-			callback: async _term => {
-				const tw = { term: this.makeTerm(_term) }
+			callback: async selected => {
+				const tw = { term: this.makeTerm(selected.term) }
 				const config = this.makeConfig({
 					chartType: 'summary',
 					term: tw
@@ -456,10 +456,10 @@ export class GeneExpInput extends PlotBase implements RxComponent {
 			holder,
 			app: this.app,
 			genomeObj: this.genome,
-			callback: async term => {
+			callback: async tw => {
 				const config = this.makeConfig({
 					chartType: 'summary',
-					term: { term: term }
+					term: tw
 				})
 				await this.dispatchEdits(config)
 			}

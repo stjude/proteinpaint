@@ -347,9 +347,7 @@ function addSummarizeOption(div: any, ctx: Ctx) {
 			const { samplelstTW, insertBefore } = ctx
 			showTree(
 				d,
-				term => {
-					// a samplelst custom variable is given as its tw
-					const tw = term.term ? term : { term }
+				tw => {
 					if (isNumericTerm(tw.term)) tw.q = { mode: 'continuous' }
 					launch(ctx, summaryConfig(tw, samplelstTW, insertBefore, newIdOf(host)))
 				},
@@ -362,9 +360,8 @@ function addSummarizeOption(div: any, ctx: Ctx) {
 		const state = host.app.getState()
 		showTree(
 			d,
-			selected => {
-				const term = selected.term ? selected : { term: selected }
-				launch(ctx, exploreConfig(ctx, term.term.type == 'survival' ? 'survival' : 'summary', { term }))
+			tw => {
+				launch(ctx, exploreConfig(ctx, tw.term.type == 'survival' ? 'survival' : 'summary', { term: tw }))
 			},
 			host.app,
 			host.tip2,

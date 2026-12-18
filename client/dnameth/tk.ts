@@ -230,8 +230,7 @@ function configMenu(tk: any, block: any) {
 			.text('Remove')
 			.on('click', () => setAnnotation())
 	}
-	pickTerm(tk, pick, (t: any) => {
-		const term = t.term || t
+	pickTerm(tk, pick, ({ term }) => {
 		if (term.type == 'categorical' || term.type == 'condition') setAnnotation({ term, q: { type: 'values' } })
 		else if (term.type == 'integer' || term.type == 'float') setAnnotation({ term, q: { mode: 'continuous' } })
 		else pick.append('div').style('color', '#c00').text('Choose a categorical or numeric variable')
@@ -239,7 +238,7 @@ function configMenu(tk: any, block: any) {
 }
 
 /* the dictionary in a holder, for choosing a term */
-async function pickTerm(tk: any, holder: any, callback: (t: any) => void) {
+async function pickTerm(tk: any, holder: any, callback: (tw: { term: any; q: any }) => void) {
 	const termdb = await import('#termdb/app')
 	const state = tk.massApp.getState()
 	termdb.appInit({

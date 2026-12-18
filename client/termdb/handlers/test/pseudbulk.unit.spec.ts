@@ -74,14 +74,15 @@ tape('runCallback() adds selected sample types to a term', async test => {
 			}
 		}
 	} as any
-	handler.callback = term => {
-		selected = term
+	handler.callback = tw => {
+		selected = tw
 	}
 
 	await handler.runCallback({ id: 't1', name: 'A', assay: 'geneExpression', memberId: 'CD4' } as any)
 
-	test.deepEqual(selected.sampleTypes, [1, 2], 'passes the query sample types to the callback')
-	test.equal(selected.sampleTypeLabel, '', 'adds the sample-type label')
+	test.deepEqual(selected.term.sampleTypes, [1, 2], 'passes the query sample types to the callback')
+	test.equal(selected.term.sampleTypeLabel, '', 'adds the sample-type label')
+	test.deepEqual(selected.q, {}, 'gives the term in a term wrapper with an empty q')
 	test.end()
 })
 
@@ -95,8 +96,8 @@ tape('runCallback() adds selected sample types to every term in a bulk selection
 			}
 		}
 	} as any
-	handler.callback = terms => {
-		selected = terms
+	handler.callback = tws => {
+		selected = tws
 	}
 
 	await handler.runCallback([
@@ -105,7 +106,7 @@ tape('runCallback() adds selected sample types to every term in a bulk selection
 	] as any)
 
 	test.deepEqual(
-		selected.map((term: any) => term.sampleTypes),
+		selected.map((tw: any) => tw.term.sampleTypes),
 		[
 			[1, 2],
 			[1, 2]

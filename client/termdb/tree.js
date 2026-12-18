@@ -541,7 +541,7 @@ function setInteractivity(self) {
 
 		if (self.opts.click_term_wrapper) {
 			const tw = term.type == 'samplelst' && self.samplelstTwByKey?.get(self.bindKey(term))
-			self.opts.click_term_wrapper(tw ? structuredClone(tw) : term)
+			self.opts.click_term_wrapper(tw ? structuredClone(tw) : { term, q: {} })
 			return
 		}
 

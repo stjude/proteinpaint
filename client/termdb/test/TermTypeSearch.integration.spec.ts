@@ -42,7 +42,7 @@ function getDefaultState(overrides = {}) {
 async function getNewTermTypeSearch(opts: {
 	appState?: any
 	termdbConfig?: any
-	click_term?: (term: any) => void
+	click_term?: (tw: any) => void
 	submit_lst?: (terms: any[]) => void
 	click_term2select_tvs?: (tvs: any) => void
 }) {
@@ -178,14 +178,11 @@ tape('selectTerm() should append and replace selected terms correctly in submit 
 		submit_lst: () => {}
 	})
 
-	await termTypeSearch.selectTerm({ name: 'Sex', id: 'sex', type: TermTypes.CATEGORICAL })
+	await termTypeSearch.selectTerm({ term: { name: 'Sex', id: 'sex', type: TermTypes.CATEGORICAL }, q: {} })
 	await sleep(1)
 	test.equal(app.getState().selectedTerms.length, 2, 'Should append selected term')
 
-	await termTypeSearch.selectTerm({
-		type: TermTypes.TERM_COLLECTION,
-		term: { type: TermTypes.TERM_COLLECTION, name: 'Test term collection' }
-	})
+	await termTypeSearch.selectTerm({ term: { type: TermTypes.TERM_COLLECTION, name: 'Test term collection' }, q: {} })
 	await sleep(1)
 	test.equal(
 		app.getState().selectedTerms[0].name,

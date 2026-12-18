@@ -1,10 +1,11 @@
 import { Menu, addGeneSearchbox, sayerror, isoformSelect } from '#dom'
-import type { GeneModel, IsoformTerm, IsoformCollectionTerm } from '#dom/types/isoformSelect'
+import type { GeneModel, IsoformCollectionTerm } from '#dom/types/isoformSelect'
 import type { Div } from '../../types/d3'
 import { dofetch3 } from '#common/dofetch'
 import { getColors } from '#shared/common.js'
 import { pickCollectionFraction } from './termCollectionFractionSelection.ts'
-import { type RawTermCollectionTWFraction, ISOFORM_EXPRESSION } from '#types'
+import { ISOFORM_EXPRESSION } from '#types'
+import type { SearchHandlerCallback } from '../TermTypeSearch.ts'
 
 /*
 note:
@@ -14,7 +15,7 @@ note:
 */
 
 export class SearchHandler {
-	callback!: (term: IsoformTerm | IsoformCollectionTerm | RawTermCollectionTWFraction) => void
+	callback!: SearchHandlerCallback
 	app: any
 	dom!: { errDiv: Div; isoformDiv?: Div; fractionDiv?: Div }
 	currentGene: string | null = null
@@ -106,7 +107,7 @@ export class SearchHandler {
 
 	selectIsoform(isoform: string, gene: string) {
 		const name = `${isoform} ${this.getUnit()}`
-		this.callback({ isoform, gene, name, type: ISOFORM_EXPRESSION })
+		this.callback({ term: { isoform, gene, name, type: ISOFORM_EXPRESSION }, q: {} })
 	}
 
 	selectCollection(gms: GeneModel[], gene: string) {
@@ -138,7 +139,7 @@ export class SearchHandler {
 			})
 			return
 		}
-		this.callback(term)
+		this.callback({ term, q: {} })
 	}
 }
 

@@ -65,7 +65,7 @@ tape('validateOpts() should require callback, termType2terms, and specialCase.co
 tape('init() should render only terms matching usecase plot and call callback on click', async test => {
 	const handler = new SearchHandler()
 	const holder = getHolder()
-	let selectedTerm: any
+	let selectedTerm: any, selectedQ: any
 	const scctTerms = [
 		{ id: 't1', name: 'Myeloid', type: SINGLECELL_CELLTYPE, plot: 'Plot A' },
 		{ id: 't2', name: 'Lymphoid', type: SINGLECELL_CELLTYPE, plot: 'Plot A' },
@@ -74,8 +74,9 @@ tape('init() should render only terms matching usecase plot and call callback on
 
 	await handler.init({
 		holder,
-		callback: t => {
-			selectedTerm = t
+		callback: tw => {
+			selectedTerm = tw.term
+			selectedQ = tw.q
 		},
 		app: {
 			vocabApi: {
@@ -101,6 +102,7 @@ tape('init() should render only terms matching usecase plot and call callback on
 	firstLabel.click()
 	test.equal(selectedTerm?.id, 't1', 'Should pass clicked term object to callback')
 	test.equal(selectedTerm?.type, SINGLECELL_CELLTYPE, 'Callback term type should be singleCellCellType')
+	test.deepEqual(selectedQ, {}, 'Should give the term in a term wrapper with an empty q')
 
 	if (test['_ok']) holder.remove()
 	test.end()

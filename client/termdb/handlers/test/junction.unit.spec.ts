@@ -141,12 +141,13 @@ tape('the empty picker offers sample types for the genome browser it opens', asy
 tape('ungrouped junctions render as selectable pills and can be deleted', async test => {
 	const holder = d3s.select('body').append('div')
 	const handler = new SearchHandler()
-	let selected: any
+	let selected: any, selectedQ: any
 	const dslabel = 'junction-handler-ungrouped'
 	const customTerms = [makeJunctionCustomTerm([makeJunction('junction-1')])]
 	await handler.init(
-		getOpts(holder, dslabel, customTerms, term => {
-			selected = term
+		getOpts(holder, dslabel, customTerms, tw => {
+			selected = tw.term
+			selectedQ = tw.q
 		})
 	)
 
@@ -154,6 +155,7 @@ tape('ungrouped junctions render as selectable pills and can be deleted', async 
 	test.equal(pill.text(), 'Name junction-1', 'renders the junction name in a pill')
 	;(pill.node() as HTMLElement).click()
 	test.equal(selected?.id, 'junction-1', 'selects the individual junction')
+	test.deepEqual(selectedQ, {}, 'gives the term in a term wrapper, without the q that the entry is saved with')
 	;(holder.select('[data-testid="sjpp-junction-delete"]').node() as HTMLButtonElement).click()
 	await new Promise(resolve => setTimeout(resolve, 0))
 	test.equal(holder.selectAll('.ts_pill').size(), 0, 'removes the deleted junction pill')
@@ -170,8 +172,8 @@ tape('event junctions render as one pill that selects and deletes the term colle
 	const dslabel = 'junction-handler-event'
 	const customTerms = [makeJunctionCustomTerm([makeJunction('junction-1'), makeJunction('junction-2')], 'Event A')]
 	await handler.init(
-		getOpts(holder, dslabel, customTerms, term => {
-			selected = term
+		getOpts(holder, dslabel, customTerms, tw => {
+			selected = tw.term
 		})
 	)
 
@@ -253,8 +255,8 @@ tape('the sample type row sets the chosen sample types on the picked junction an
 		makeJunctionCustomTerm([makeJunction('junction-1')]),
 		makeJunctionCustomTerm([makeJunction('junction-2'), makeJunction('junction-3')], 'Event A')
 	]
-	const opts: any = getOpts(holder, 'junction-handler-sampletypes', customTerms, term => {
-		selected = term
+	const opts: any = getOpts(holder, 'junction-handler-sampletypes', customTerms, tw => {
+		selected = tw.term
 	})
 	opts.app.vocabApi.termdbConfig = {
 		hasSampleAncestry: true,
@@ -322,8 +324,8 @@ tape('a junction selected from a track of some sample types keeps them', async t
 
 	const holder = d3s.select('body').append('div')
 	let selected: any
-	const opts: any = getOpts(holder, 'junction-handler-track-sampletypes', [single, event], term => {
-		selected = term
+	const opts: any = getOpts(holder, 'junction-handler-track-sampletypes', [single, event], tw => {
+		selected = tw.term
 	})
 	opts.app.vocabApi.termdbConfig = {
 		hasSampleAncestry: true,

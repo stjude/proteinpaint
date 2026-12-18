@@ -1,5 +1,6 @@
 import { make_radios, sayerror, table2col } from '#dom'
 import { TermTypeGroups } from '#shared/terms.js'
+import type { SearchHandlerCallback } from '../TermTypeSearch.ts'
 
 /*
 The search of the pathway terms of a single-cell plot: the "Cell Communication" tab.
@@ -37,7 +38,7 @@ export const LR_PATHWAY_COLOR_SCALE = { minColor: '#e3e3e3', maxColor: '#1f5fb4'
 const SEARCH_MIN_PATHWAYS = 10
 
 export class SearchHandler {
-	callback!: (term: any) => void
+	callback!: SearchHandlerCallback
 	app: any
 	dom!: { [name: string]: any }
 	/** the pathway terms of the plots of the usecase */
@@ -187,7 +188,7 @@ export class SearchHandler {
 			pathway,
 			this.role
 		)
-		if (term) this.callback(makeLRPathwayTerm(term, this.sample))
+		if (term) this.callback({ term: makeLRPathwayTerm(term, this.sample), q: {} })
 	}
 }
 

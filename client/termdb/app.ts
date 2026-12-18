@@ -3,7 +3,7 @@ import { AppBase } from '#plots/AppBase.ts'
 import { storeInit } from './store'
 import { vocabInit } from './vocabulary'
 import { treeInit } from './tree'
-import { TermTypeSearchInit } from './TermTypeSearch'
+import { TermTypeSearchInit, type SelectedTw } from './TermTypeSearch'
 import { submenuInit } from './submenu'
 import { searchInit } from './search'
 import { select } from 'd3-selection'
@@ -20,6 +20,8 @@ opts{}
 		disable_terms[]
 		click_term2select_tvs()
 		click_term()
+			called with the selected term in a term wrapper {term, q}, whether it is from the tree, the
+			search or a search handler, see SelectedTw in ./TermTypeSearch.ts
 		backToSelectionText:str
 		minTermsToSubmit:int
 			used with submit_lst; submit button stays disabled until this many terms are selected (default 1)
@@ -98,8 +100,9 @@ class TdbApp extends AppBase implements RxApp {
 			if (o.tree.click_term) {
 				// no need to create extra on
 
-				o.tree.click_term_wrapper = async term => {
+				o.tree.click_term_wrapper = async (tw: SelectedTw) => {
 					// this function wraps user-defined click_term, to encapsulate some logic
+					// tw: the term wrapper of a term that is clicked in the tree or the search
 
 					if (this.state.termdbConfig.isGeneSetTermdb) {
 						/*
@@ -112,19 +115,19 @@ class TdbApp extends AppBase implements RxApp {
 							body: {
 								genome: this.state.vocab.genome,
 								dslabel: this.state.vocab.dslabel,
-								genesetByTermId: term.id
+								genesetByTermId: tw.term.id
 							}
 						})
-						term._geneset = geneset
+						tw.term._geneset = geneset
 					}
 
 					// a numeric term collection, such as an adhoc splice junction event listed under
 					// "Custom Variables", must be reduced to a scalar fraction for certain use cases;
 					// prompt for the numerator/denominator before calling back with a fraction tw
-					if (this.mayShowFractionSelection(term, o.tree)) return
+					if (this.mayShowFractionSelection(tw.term, o.tree)) return
 
 					// call the click callback
-					o.tree.click_term(term)
+					o.tree.click_term(tw)
 				}
 			}
 
