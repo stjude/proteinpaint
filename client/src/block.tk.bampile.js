@@ -1,4 +1,5 @@
 import { scaleLinear } from 'd3-scale'
+import { fetchTrackFile } from './block.tk.dsfile.ts'
 import { axisLeft, axisRight } from 'd3-axis'
 import * as client from './client'
 import { basecolor } from '#shared/common.js'
@@ -40,21 +41,20 @@ export function bampilemaketk(tk, block) {
 
 export function bampileload(tk, block) {
 	block.tkcloakon(tk)
-	const par = [
-		'genome=' + block.genome.name,
-		'fineheight=' + tk.fineheight,
-		'allheight=' + tk.allheight,
-		'midpad=' + tk.midpad,
-		'fineymax=' + tk.fineymax,
-		'regionspace=' + block.regionspace,
-		'width=' + block.width,
-		'rglst=' + JSON.stringify(block.tkarg_rglst())
-	]
-	if (tk.usegrade) par.push('usegrade=' + tk.usegrade)
-	if (tk.file) par.push('file=' + tk.file)
-	else par.push('url=' + tk.url)
-	client
-		.dofetch2('tkbampile?' + par.join('&'))
+	const body = {
+		genome: block.genome.name,
+		fineheight: tk.fineheight,
+		allheight: tk.allheight,
+		midpad: tk.midpad,
+		fineymax: tk.fineymax,
+		regionspace: block.regionspace,
+		width: block.width,
+		rglst: block.tkarg_rglst()
+	}
+	if (tk.usegrade) body.usegrade = tk.usegrade
+	if (tk.file) body.file = tk.file
+	else body.url = tk.url
+	fetchTrackFile(tk, block.genome.name, 'tkbampile', { body }, client.dofetch2)
 		.then(data => {
 			if (data.error) throw { message: data.error }
 

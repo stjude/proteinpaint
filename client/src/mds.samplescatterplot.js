@@ -1,4 +1,5 @@
 import * as client from './client'
+import { asDsTracks } from './block.tk.dsfile.ts'
 import { scaleLinear, scaleOrdinal } from 'd3-scale'
 import { schemeCategory20 } from '#common/legacy-d3-polyfill'
 import { select as d3select } from 'd3-selection'
@@ -1374,7 +1375,7 @@ function click_dot_mdsview(dot, obj, event) {
 			launch_singlesample({
 				obj: obj,
 				dot: dot,
-				sampletracks: data.tracks,
+				sampletracks: data.tracks && asDsTracks(data.tracks, obj.dslabel),
 				holder: pane.body
 			})
 		})

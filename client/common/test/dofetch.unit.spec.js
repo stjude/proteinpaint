@@ -110,6 +110,42 @@ tape('dofetch3() oversized non-GET request', async test => {
 	test.end()
 })
 
+tape('dofetch3() response that asks for a login', async test => {
+	// the responses of the server, in the order of the requests
+	const responses = [
+		{ status: 401, body: { error: 'requires a login' } },
+		{ status: 200, body: { ok: 1 } },
+		{ status: 404, body: { error: 'file is not available' } },
+		{ status: 403, body: { error: 'no credentials' } },
+		{ status: 200, body: { ok: 2 } }
+	]
+	let requestCount = 0
+	const sendRequest = window.fetch
+	window.fetch = async () => {
+		const { status, body } = responses[requestCount++]
+		return new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } })
+	}
+	try {
+		const login = () => df.dofetch3('dofetchSpecLogin', { method: 'POST', body: { file: 'a' } })
+		test.deepEqual(await login(), { error: 'requires a login' }, 'should return a response with status 401')
+		test.deepEqual(await login(), { ok: 1 }, 'should send the same request again after a response with status 401')
+		test.deepEqual(await login(), { ok: 1 }, 'should reuse the response that has the data')
+		test.equal(requestCount, 2, 'should have sent two requests')
+
+		const other = () => df.dofetch3('dofetchSpecOther', { method: 'POST', body: { file: 'b' } })
+		test.deepEqual(await other(), { error: 'file is not available' }, 'should return a response with status 404')
+		test.deepEqual(await other(), { error: 'file is not available' }, 'should reuse a response with another error')
+		test.equal(requestCount, 3, 'should have sent one request for it')
+
+		const forbidden = () => df.dofetch3('dofetchSpecForbidden', { method: 'POST', body: { file: 'c' } })
+		test.deepEqual(await forbidden(), { error: 'no credentials' }, 'should return a response with status 403')
+		test.deepEqual(await forbidden(), { ok: 2 }, 'should send the same request again after a response with status 403')
+	} finally {
+		window.fetch = sendRequest
+	}
+	test.end()
+})
+
 tape('setAuth()', async test => {
 	const opts = {
 		dsAuth: [

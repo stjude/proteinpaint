@@ -1,4 +1,4 @@
-import { dofetch3 } from '#common/dofetch'
+import { fetchTrackFile } from './block.tk.dsfile.ts'
 import { legend_newrow } from '#src/block.legend'
 import { showLDlegend } from '#plots/regression/regression.results.ts'
 import { interpolateRgb } from 'd3-interpolate'
@@ -23,7 +23,7 @@ returns sum of heights of LD panels
 			devicePixelRatio: window.devicePixelRatio > 1 ? window.devicePixelRatio : 1
 		}
 
-		const data = await dofetch3('tkld', { method: 'POST', body: arg })
+		const data = await fetchTrackFile(tk, block.genome.name, 'tkld', { method: 'POST', body: arg })
 		if (data.error) throw data.error
 
 		tk.rglstG.selectAll('*').remove()

@@ -39,6 +39,52 @@ export function getSavedToken(dslabel, route) {
 	return jwtByDsRoute[dslabel]?.[route] || jwtByDsRoute[dslabel]?.['/**']
 }
 
+// the session id that the server gave for the login of a dataset, by dslabel and route; kept only in memory
+const sessionIdByDsRoute = new Map()
+
+/*
+	Keeps the session id of a /jwt-status response for the dataset and route of the login, or removes it when
+	there is no id. It is sent with later requests as a header, for a page that cannot send the session cookie
+	of the server.
+*/
+export function setSessionIdByDsRoute(dslabel, route, id) {
+	const key = `${dslabel} ${route}`
+	if (id) sessionIdByDsRoute.set(key, id)
+	else sessionIdByDsRoute.delete(key)
+}
+
+/*
+	Returns the headers of a request for data of a dataset, for the login of the dataset under a route key,
+	such as 'termdb', for code that has no vocab api:
+	- authorization: the saved session token of the dataset
+	- the header of the credential, with the saved session token
+	- x-sjppds-sessionid: the session id of the login
+
+	Returns {} when there is none of these, such as for a dataset that the user is not logged in to.
+
+	These are the headers that Vocab.mayGetAuthHeaders() gives for a request of the vocab api, except one:
+	without a saved session token, that method asks the embedder for its token with getDatasetAccessToken()
+	and sends it as the authorization header. That is not done here, since
+	- the caller does not log in: the token of the embedder is exchanged for a session by the code that logs
+	  in, see loginWithEmbedderToken() and Vocab.maySetVerifiedToken(), after which the session token is saved
+	- this is called for each request, such as one per file of each track when a block is panned or zoomed,
+	  so the function of the embedder, which may send a request of its own, would be called that often while
+	  the user is not logged in
+*/
+export function getDsLoginHeaders(dslabel, route) {
+	const headers = {}
+	const saved = getSavedToken(dslabel, route)
+	if (saved) {
+		headers.authorization = `Bearer ${btoa(saved)}`
+		const headerKey = getRequiredAuth(dslabel, route)?.headerKey
+		if (headerKey) headers[headerKey] = saved
+	}
+	// as for getSavedToken(): the login of a credential for all routes is kept under '/**'
+	const sessionId = sessionIdByDsRoute.get(`${dslabel} ${route}`) || sessionIdByDsRoute.get(`${dslabel} /**`)
+	if (sessionId) headers['x-sjppds-sessionid'] = sessionId
+	return headers
+}
+
 export function mayAddJwtToRequest(init, body, url) {
 	if (init.headers.authorization) return
 	let dslabel = body?.dslabel // || body.mass?.vocab.dslabel || body.tracks?.find(t => t.dslabel)?.dslabel
@@ -223,7 +269,18 @@ async function loginWithEmbedderToken(a) {
 	})
 	if (data.error) throw data.error
 	if (data.jwt) setTokenByDsRoute(a.dslabel, data.route, data.jwt)
+	setSessionIdByDsRoute(a.dslabel, a.route, getSessionIdOf(data, a))
 	dsAuthOk.add(a)
+}
+
+/*
+	Returns the session id of a /jwt-status response, under the header key of the credential or a default key
+
+	data: the response
+	a: the dsAuth entry of the credential
+*/
+export function getSessionIdOf(data, a) {
+	return (a.headerKey && data[a.headerKey]) || data['x-sjppds-sessionid'] || data['x-ds-access-token']
 }
 /*
 	this is the default login UI, may be overriden

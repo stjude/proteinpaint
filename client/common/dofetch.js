@@ -146,7 +146,9 @@ export async function namedFetch(url, init, opts = {}) {
 			// in case this fetch was cancelled with AbortController.signal,
 			// then the result may be another Promise instead of a data object,
 			// as observed when rapidly changing the gdc cohort filter
-			if (typeof result == 'object' && !(result instanceof Promise)) {
+			// a response that asks for a login is not cached: the same request has another response after the login,
+			// also when the login does not change the request, such as one that sets a cookie
+			if (typeof result == 'object' && !(result instanceof Promise) && res.status != 401 && res.status != 403) {
 				// Ignore opts.cacheAs == 'Response':
 				// - per https://developer.mozilla.org/en-US/docs/Web/API/Response/clone,
 				// **should not use (.clone) to read very large bodies in parallel** at different speeds,

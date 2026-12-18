@@ -1,4 +1,5 @@
 import * as client from './client'
+import { asDsTracks } from './block.tk.dsfile.ts'
 import { rgb as d3rgb } from 'd3-color'
 import { axisTop, axisLeft, axisRight } from 'd3-axis'
 import { scaleLinear } from 'd3-scale'
@@ -2328,8 +2329,8 @@ export async function focus_singlesample(p) {
 		if (data.error) throw data.error
 		if (data.tracks) {
 			// important: must duplicate as block init will erase the .hidden tag
-			assaytklst = data.tracks
-			for (const t of data.tracks) {
+			assaytklst = asDsTracks(data.tracks, tk.mds.label)
+			for (const t of assaytklst) {
 				arg.tklst.push(JSON.parse(JSON.stringify(t)))
 			}
 		}

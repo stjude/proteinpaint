@@ -4,6 +4,7 @@ import { getBlockState, Interactions } from '../interactions/Interactions.ts'
 import { View, getGbSampleTypeQuery, getGbSampleTypes } from '../view/View.ts'
 import { TabsRenderer } from '../view/TabsRenderer.ts'
 import { getOtherSampleTracks, renderSampleTracksButton } from '../view/facetTrackMenu.ts'
+import { fetchFacetData } from '../trackLst.ts'
 import * as d3s from 'd3-selection'
 import { makeJunctionTerm } from '../../../j2/render.js'
 import { getParameter } from '../../../j2/tk.js'
@@ -290,6 +291,61 @@ tape('every track reads the sample types of the genome browser', async test => {
 		[2],
 		'should read only the sample types the browser offers, of those a launcher set'
 	)
+	test.end()
+})
+
+tape('the tracks of the files of the dataset name the dataset', async test => {
+	// the request of the track table, as the vocab api sends it
+	const sent: any[] = []
+	const vocabApi = {
+		vocab: { genome: 'hg38-test', dslabel: 'ds' },
+		opts: {},
+		mayGetAuthHeaders: async () => ({}),
+		dofetch3: async (path, init) => {
+			sent.push({ path, body: init.body })
+			return { tracks: [{ type: 'bigwig', name: 'facet bw', file: 'ds/a.bw', sample: 's1' }] }
+		}
+	}
+	const facetData = await fetchFacetData(vocabApi, [{ name: 'facet1' }])
+	test.deepEqual(
+		sent.map(r => [r.path, r.body.dslabel, r.body.facetname]),
+		[['termdb/facet', 'ds', 'facet1']],
+		'should request the tracks of a facet from the dataset'
+	)
+	test.deepEqual(
+		facetData[0].tracks.map(t => [t.name, t.file, t.fileDslabel]),
+		[['facet bw', 'ds/a.bw', 'ds']],
+		'should name the dataset on a track of the track table'
+	)
+
+	const config = {
+		trackLst: { activeTracks: ['facet bw'] },
+		// as of a state that was saved
+		ld: {
+			tracks: [
+				{ type: 'ld', name: 'ld shown', file: 'ds/ld1.gz', shown: true },
+				{ type: 'ld', name: 'ld hidden', file: 'ds/ld2.gz', shown: false }
+			]
+		},
+		tracks: [{ type: 'bedj', name: 'launcher track', file: 'custom/a.gz' }]
+	}
+	const state = { config, vocab: { dslabel: 'ds' } }
+	const view = new View(state, null, null, {}, { vocabApi: { termdbConfig: {} } }, {}, facetData)
+	const tklst = await view.generateTracks()
+	test.deepEqual(
+		tklst.map(t => [t.name, t.fileDslabel]),
+		[
+			['facet bw', 'ds'],
+			['ld shown', 'ds'],
+			['launcher track', undefined]
+		],
+		'should name the dataset on the facet track and the LD track that are shown, and not on a track of the launcher'
+	)
+	test.notOk(
+		tklst.some(t => 'dslabel' in t),
+		'should not set dslabel on these tracks, by which the block finds a track that queries the dataset'
+	)
+	test.notOk('fileDslabel' in config.ld.tracks[0], 'should not change the tracks of the state')
 	test.end()
 })
 
