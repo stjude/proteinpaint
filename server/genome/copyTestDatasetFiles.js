@@ -4,7 +4,9 @@ import path from 'path'
 /*
 	The ProtectedTest dataset reads the same data as TermdbTest, from its own folder, see dataset/protected.test.ts.
 	The files of that folder are copies, not links, so that each dataset has its own files on disk. The copies
-	are not in the repo: copyTestDatasetFiles() makes or updates them
+	are not in the repo: copyTestDatasetFiles() makes or updates them. It also copies the folder of the
+	track files of no dataset, which tests request as custom tracks, to a data directory that is not the
+	one of the repo: a copy, since a file is not read through a link that leads out of the data directory
 
 	- when the server loads genome/hg38.test.ts, if the data directory is writable
 	- or from the command line, such as before the data directory is mounted as read-only onto a container:
@@ -16,6 +18,9 @@ import path from 'path'
 const termdbTest = 'files/hg38/TermdbTest'
 
 const protectedTest = 'files/hg38/ProtectedTest'
+
+// the folder of the track files of no dataset, which are in the repo
+const customTracks = 'files/hg38/customTracks'
 
 // the folders of ProtectedTest that have its own files, which are in the repo
 const ownDirs = ['sessions', 'openSessions']
@@ -29,7 +34,7 @@ if (isMain()) {
 		console.error('usage: node copyTestDatasetFiles.js <tpmasterdir>')
 		process.exit(1)
 	}
-	console.log(`copied ${copyTestDatasetFiles(tpmasterdir)} files to ${path.join(tpmasterdir, protectedTest)}`)
+	console.log(`copied ${copyTestDatasetFiles(tpmasterdir)} files under ${path.join(tpmasterdir, 'files/hg38')}`)
 }
 
 /*
@@ -53,6 +58,12 @@ export function copyTestDatasetFiles(tpmasterdir, repoTp = path.join(import.meta
 		for (const dir of ownDirs) {
 			if (fs.existsSync(path.join(own, dir))) copied += copyDir(path.join(own, dir), path.join(to, dir))
 		}
+	}
+	const tracks = path.join(repoTp, customTracks)
+	const tracksTo = path.join(tpmasterdir, customTracks)
+	if (path.resolve(tracks) != path.resolve(tracksTo) && fs.existsSync(tracks)) {
+		if (fs.lstatSync(tracksTo, { throwIfNoEntry: false })?.isSymbolicLink()) fs.unlinkSync(tracksTo)
+		copied += copyDir(tracks, tracksTo)
 	}
 	return copied
 }
