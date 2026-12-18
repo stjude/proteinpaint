@@ -395,9 +395,11 @@ export function covariateColumns(values: (string | number)[], tw: any): number[]
 
 /** Threads of a dmrcate run's compute pool; one more thread reads the matrix files. Measured 2026-12-17 on an MMRF
  * genome scan (16.4M CpGs, 12 cores): 1 thread 44 s, 2 32 s, 3 31 s, 4 to 12 30 s, against 69 s before the reads
- * and the compute overlapped; past 3 the disk is the limit. A deployment may set serverconfig.dmrcateThreads, as it
- * sets dmrBatchConcurrency: the runs of one request take up to dmrBatchConcurrency x (this + 1) threads. */
-export const DMRCATE_THREADS = Math.max(1, Math.round(Number(serverconfig.dmrcateThreads)) || 3)
+ * and the compute overlapped; past 3 the disk is the limit. 1 by default, since the compute pools in CacheManager.ts
+ * (dmr, geneBodyMeth) are sized for a 4-core deployment at a core or two a run: a deployment with cores to spare may set
+ * serverconfig.dmrcateThreads to 3, as it sets dmrBatchConcurrency. The runs of one request take up to
+ * dmrBatchConcurrency x (this + 1) threads. */
+export const DMRCATE_THREADS = Math.max(1, Math.round(Number(serverconfig.dmrcateThreads)) || 1)
 
 /** Peak memory of one rust dmrcate run (the DMR scan, termdb/dmr, geneBodyMeth), by the rows of the matrix files it
  * reads and the columns of its read buffers. dmrcate streams the values in 2,000-row blocks, holding each block's every

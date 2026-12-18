@@ -166,6 +166,11 @@ export function emptyScanMessage(scan: DmrScanSummary, sampleSize1: number, samp
 		}, but none has the minimum of ${scan.minCpgs} CpGs. Lower "Min CpGs per DMR" to see ${
 			scan.called == 1 ? 'it' : 'them'
 		}.`
+	// some kept DMRs may lack a Δβ and the rest the statistic: another Y axis recovers only the latter
+	if (scan.withoutStatistic && scan.withoutDeltaBeta)
+		return `Of the ${scan.kept.toLocaleString()} DMRs meeting the CpG floor, ${scan.withoutDeltaBeta.toLocaleString()} have no measurable Δβ and the other ${scan.withoutStatistic.toLocaleString()} have no ${
+			scan.yAxis
+		} value. Choose another Y axis to see those ${scan.withoutStatistic.toLocaleString()}.`
 	if (scan.withoutStatistic)
 		return `None of the ${scan.kept.toLocaleString()} DMRs meeting the CpG floor has a ${
 			scan.yAxis

@@ -303,5 +303,12 @@ tape('emptyScanMessage: names the step that left no row', t => {
 
 	const noDelta = dmrScanToRows(payload([dmr({ delta_beta_mean: null })]), opts).scan
 	t.ok(emptyScanMessage(noDelta, 5, 5).includes('has a measurable Δβ'), 'kept but no Δβ')
+
+	const mixed = { ...noDelta, kept: 5, withoutDeltaBeta: 2, withoutStatistic: 3 }
+	t.equal(
+		emptyScanMessage(mixed, 5, 5),
+		`Of the 5 DMRs meeting the CpG floor, 2 have no measurable Δβ and the other 3 have no ${mixed.yAxis} value. Choose another Y axis to see those 3.`,
+		'some without Δβ and the rest without the statistic are counted apart'
+	)
 	t.end()
 })

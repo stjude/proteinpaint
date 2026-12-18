@@ -4,7 +4,7 @@ import { PlotBase } from '../PlotBase'
 import { fillTermWrapper } from '#termsetting'
 import { Menu, sayerror, startElapsedTimer } from '#dom'
 import { controlsInit } from '../controls'
-import { getDefaultVolcanoSettings, validateVolcanoSettings } from './settings/defaults'
+import { getDefaultVolcanoSettings, validateVolcanoSettings, starburstCutoffDefaults } from './settings/defaults'
 import type { VolcanoOpts, VolcanoDom } from './VolcanoTypes'
 import { VolcanoModel } from './model/VolcanoModel'
 import { VolcanoViewModel } from './viewModel/VolcanoViewModel'
@@ -265,6 +265,10 @@ export async function getPlotConfig(opts: any, app: AppApi) {
 		highlightedData: opts.highlightedData || [],
 		termType: opts.termType
 	}
+	/* the cutoffs of the starburst embedded beside a DMR scan: its controls read them from this config from their first
+	update, before the starburst is opened */
+	if (opts.termType == DNA_METHYLATION && hasIsoformStarburst(app.vocabApi.termdbConfig))
+		Object.assign(config.settings, { methylationStarburst: { ...starburstCutoffDefaults } })
 
 	const handler = findVolcanoHandler(opts.termType)
 	//A data type that adjusts for confounders runs a two-group analysis off a samplelst, so its

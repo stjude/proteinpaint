@@ -6,7 +6,7 @@ import { dofetch3 } from '#common/dofetch'
 import { launchMethylationBrowser } from '../../dnameth/launch'
 import { withOthersGroup } from '#mass/groups'
 import { getCombinedTermFilter } from '#filter'
-import { getStarburstDeSettings } from '../volcano/settings/defaults'
+import { getStarburstDeSettings, starburstCutoffDefaults } from '../volcano/settings/defaults'
 import type { MethylationStarburstResponse } from '#types'
 import { stripAccessionVersion } from '#shared'
 import { getIsoformTerm, sampleLevelGroups } from '../volcano/handlers/isoformExpression'
@@ -15,7 +15,7 @@ import { DMR_SCAN_ELEMENT_TYPE } from '#types'
 import { drawStarburst, regionLabels, type Cutoffs, type StarburstData } from './view'
 import type { ControlInputEntry } from '#mass/types/mass'
 
-const defaultSettings: Cutoffs = { minDeltaBeta: 0.05, maxQ: 0.05 }
+const defaultSettings: Cutoffs = starburstCutoffDefaults
 
 /* Methylation change against expression change per transcript, its own core promoter and body side by side, for the
 two groups of a volcano. Only for a dataset with transcript counts (queries.isoformExpressionCount): there is no
@@ -122,6 +122,8 @@ class MethylationStarburst extends PlotBase implements RxComponent {
 	PDF of its own */
 	download(event: MouseEvent) {
 		const images = this.getChartImages()
+		// none while a comparison is pending or after it failed
+		if (!images.length) return
 		const short = { promoter: 'core promoter', body: 'transcript body' }
 		this.downloadMenu?.menu.destroy()
 		this.downloadMenu = new CustomDownloadMenu({
@@ -191,6 +193,12 @@ class MethylationStarburst extends PlotBase implements RxComponent {
 		const key = JSON.stringify(body)
 		if (key != this.dataKey) {
 			this.dom.holder.selectAll('*').remove()
+			/* nothing of the previous comparison to download while this one is pending, or after it fails: the images are
+			set again once the new one is drawn */
+			this.chartImages = []
+			this.regions = []
+			this.downloadMenu?.menu.destroy()
+			this.downloadMenu = undefined
 			if (!this.dom.header) this.dom.holder.append('div').style('font-weight', 'bold').text(title)
 			/* As the volcano waits: a padded, softer line with the time elapsed, so a first run of up to a minute is seen to be
 			running. A readable minimum width: beside a scan's volcano the slot is as narrow as its content

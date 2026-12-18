@@ -784,6 +784,17 @@ tape('groups renderPreAnalysisData() by data type', test => {
 		{ chartType: 'methylationStarburst', tw: samplelstTW },
 		'methylation offers the starburst on the groups when the dataset has what it needs'
 	)
+	const overLimit = render(
+		TermTypes.DNA_METHYLATION,
+		{ g1: 3000, g2: 3000 },
+		{ alert: 'over the methylation sample limit' },
+		{ isoformExpressionCount: {}, dnaMethylation: { regionAnalysis: 'cpg' } }
+	)
+	test.deepEqual(
+		[overLimit.runText, overLimit.starburst],
+		[null, { chartType: 'methylationStarburst', tw: samplelstTW }],
+		'a methylation alert hides the run button but not the starburst, which checks its own samples'
+	)
 
 	const ds = render(TermTypes.JUNCTION, { g1: 600, g2: 400 })
 	test.deepEqual(

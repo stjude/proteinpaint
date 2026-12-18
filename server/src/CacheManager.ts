@@ -61,8 +61,8 @@ export const cacheRegistry = {
 	diffLR: { type: 'compute', maxPending: 5 },
 	// differential splicing; each job is a leafcutter run over every cluster in the h5
 	ds: { type: 'compute', maxPending: 2 },
-	/* DMR scans. Lower than the analyses above because each pending job is one single-threaded rust
-	process over the whole genome, a core and ~1-2 GB each (DMRCATE_MEMORY), with the Node work around
+	/* DMR scans. Lower than the analyses above because each pending job is one rust process over the whole
+	genome, a compute thread and a reader thread by default (DMRCATE_THREADS) and ~1-2 GB (DMRCATE_MEMORY), with the Node work around
 	it; 2 pending leaves the rest of a 4-core deployment to every other request. Identical requests still share one compute through the
 	in-flight dedup in cacheOrRecompute, so several users running the SAME scan cost one. */
 	dmr: { type: 'compute', maxPending: 2 },

@@ -4,10 +4,14 @@ import {
 	readDeCacheResult,
 	resolveDE,
 	resolveSampleGroups,
-	deSampleLimitAlert
+	deSampleLimitAlert,
+	deMethodsOverMemory,
+	pickDeEngine,
+	selectedColumnSpan
 } from '#src/routes/termdb.DE.ts'
 import { getIsoformDeltas, readIsoformDeltas, isoformLoci, isoformRows } from '#src/routes/termdb.geneBodyMeth.ts'
-import { getH5samples } from '#src/utils/h5samples.ts'
+import { getH5samples, getH5shape } from '#src/utils/h5samples.ts'
+import { getAvailableMemoryMB } from '#src/utils/memory.ts'
 import { scanChromosomes } from '#src/diffMeth/dmrScan.ts'
 import { matchedSamplelst, matchConfounders, eligibleMethylationSamples } from '#src/utils/methylationMatrix.ts'
 import { resolveGroups, samplesOfRequest } from '#src/utils/sampleGroups.ts'
@@ -107,12 +111,12 @@ async function getStarburst(q: MethylationStarburstRequest, genomes: any): Promi
 	}
 	if (q.preAnalysis) return await preAnalysis(deReq, groupArgs, genomes)
 
-	// at the same time: the deltas are of every transcript of the counts file, not only those the DE run keeps
+	/* DE first, then the deltas, not both at once: a cohort that DE refuses starts no methylation run, and each run is
+	admitted for memory with the other's reservation released (admitRun refuses rather than waits). The deltas are of
+	every transcript of the counts file, not only those the DE run keeps. */
+	const { result } = await getDeCacheResult(deReq, genomes)
 	const isoforms = await countsTranscripts(ds.queries.isoformExpressionCount.file)
-	const [{ result }, { promoter, body }] = await Promise.all([
-		getDeCacheResult(deReq, genomes),
-		getIsoformDeltas({ ...groupArgs, isoforms }, genomes)
-	])
+	const { promoter, body } = await getIsoformDeltas({ ...groupArgs, isoforms }, genomes)
 	const rows: any[] = (result as any)?.geneRows || []
 	const out = joinRows(rows, promoter, body)
 	if (!out.genes.length) throw new Error('No transcript had both a methylation value and a fold change.')
@@ -158,18 +162,30 @@ function joinRows(rows: any[], promoter: Record<string, number>, body: Record<st
 	return out
 }
 
-/* The samples that the starburst's DE run would compare, those with methylation and expression, and the alert that
-the run would fail with, such as over the DE sample limit: for the groups menu to gray out its button. The methylation
-side needs no check here, since the groups menu has already checked a larger cohort, all samples with methylation.
-And how many transcripts each panel has: exact when these groups have run before, else the most it can have. */
+/* The samples that the starburst would compare, those with methylation and expression, and the alert that the run
+would fail with, for the groups menu to gray out its button: fewer than 3 such samples in a group, which the methylation
+side needs, or a DE run over its sample limit or, when not cached, over the memory left now. The methylation sample
+limit is higher than the DE one, so it needs no check here. And how many transcripts each panel has: exact when these
+groups have run before, else the most it can have. */
 async function preAnalysis(deReq: any, groupArgs: any, genomes: any): Promise<MethylationStarburstResponse> {
 	const genome = genomes[deReq.genome]
 	const ds = genome.datasets[deReq.dslabel]
 	const { allSampleSet, maxSamples } = resolveDE(deReq, ds)
 	const groups = await resolveSampleGroups(deReq, allSampleSet, ds, [], [])
-	const alerts = [...groups.alerts, deSampleLimitAlert(groups, ds, maxSamples)].filter(Boolean)
+	const alerts = [
+		...groups.alerts,
+		groupArgs.group1.length < 3 || groupArgs.group2.length < 3
+			? 'Each group needs at least 3 samples with both methylation and expression.'
+			: '',
+		deSampleLimitAlert(groups, ds, maxSamples)
+	].filter(Boolean)
 	const file = ds.queries.isoformExpressionCount.file
-	const plotted = await plottedTranscripts(deReq, groupArgs, genomes, file)
+	const de = await readDeCacheResult(deReq, genomes)
+	if (!de && !alerts.length && (await deOverMemory(deReq, groups, allSampleSet, file)))
+		alerts.push(
+			'Server memory is too low to run the expression analysis of these samples now. Select a smaller cohort.'
+		)
+	const plotted = de && (await plottedTranscripts(de, groupArgs, genomes, file))
 	return {
 		preAnalysis: true,
 		sampleSize1: groups.group1names.length,
@@ -181,11 +197,27 @@ async function preAnalysis(deReq: any, groupArgs: any, genomes: any): Promise<Me
 	}
 }
 
-/* The transcripts of each panel, from the cached results of an earlier run of these groups, the DE run and the deltas
-of both regions, or null when one of them is not cached: a look that reads files and never runs anything. */
-async function plottedTranscripts(deReq: any, groupArgs: any, genomes: any, file: string) {
-	const de = await readDeCacheResult(deReq, genomes)
-	if (!de) return null
+/* Whether the DE run of these groups would be refused now for memory, by the engine that would run, as termdb/DE's
+pre-analysis checks it. A failed read says no: the run checks again. */
+async function deOverMemory(deReq: any, groups: any, allSampleSet: Set<string>, file: string) {
+	try {
+		const selected = [...groups.group1names, ...groups.group2names]
+		const { DE_method } = pickDeEngine(deReq.method, groups.group1names.length, groups.group2names.length)
+		return deMethodsOverMemory(
+			selected.length,
+			(await getH5shape(file, 'item'))[0],
+			selectedColumnSpan([...allSampleSet], selected),
+			await getAvailableMemoryMB()
+		).includes(DE_method)
+	} catch (e: any) {
+		mayLog('methylationStarburst: pre-analysis memory check failed:', e?.message || e)
+		return false
+	}
+}
+
+/* The transcripts of each panel, from the cached results of an earlier run of these groups, the DE run (`de`) and the
+deltas of both regions, or null when the deltas are not cached: a look that reads files and never runs anything. */
+async function plottedTranscripts(de: any, groupArgs: any, genomes: any, file: string) {
 	const rows: any[] = (de as any).geneRows || []
 	const isoforms = await countsTranscripts(file)
 	const deltas = await readIsoformDeltas({ ...groupArgs, isoforms }, genomes)

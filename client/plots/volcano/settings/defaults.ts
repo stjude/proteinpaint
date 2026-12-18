@@ -53,6 +53,10 @@ export function validateVolcanoSettings(config: any, opts: any) {
 	handler.validateSettings?.(settings, opts)
 }
 
+/** The methylation starburst's cutoffs, here and not in its own module, which imports the volcano: also the defaults of
+ * a methylation volcano's config, whose embedded starburst's controls read them from settings.methylationStarburst */
+export const starburstCutoffDefaults = { minDeltaBeta: 0.05, maxQ: 0.05 }
+
 /** The isoform DE settings of the methylation starburst, as its request names them: the isoform volcano's count filters,
  * and the dataset's preferred method for transcripts, else the Wilcoxon test, since the methylation groups are large,
  * where edgeR is the slower of the two (the server runs edgeR when neither group has more than 8 samples). Shared by the

@@ -1002,8 +1002,9 @@ export function renderPreAnalysisData(arg) {
 	const isScan = elementType == DMR_SCAN_ELEMENT_TYPE
 	const offersClass =
 		!!arg.onElementType && elementTypes.length > 1 && elementTypes.some(e => e.key == DMR_SCAN_ELEMENT_TYPE)
+	const offersStarburst = !!pre.offersStarburst?.(termdbConfig)
 	const launchDEDiv =
-		!preAnalysisData.alert || offersClass || options.length
+		!preAnalysisData.alert || offersClass || options.length || offersStarburst
 			? menuDiv.append('div').style('margin', '8px 5px').style('padding', '5px 10px')
 			: undefined
 	const addSelectRow = (label, testid, options, value, callback) => {
@@ -1126,31 +1127,33 @@ export function renderPreAnalysisData(arg) {
 				if (self.tip) self.tip.hide()
 				launchPlot(self, config)
 			})
+	}
 
-		/* Promoter and gene-body methylation against expression, per transcript, for the same groups. Offered here and
-		not only on the volcano: a scan that calls no DMR draws no volcano, and so no button to open it from. */
-		if (pre.offersStarburst?.(termdbConfig)) {
-			const starburstBtn = launchDEDiv
-				.append('button')
-				.style('border', 'none')
-				.style('border-radius', '20px')
-				.style('padding', '10px 15px')
-				.style('margin-left', '10px')
-				.attr('data-testid', 'sjpp-da-starburst-btn')
-				.text('Isoform Starburst Plot')
-				.on('click', () => {
-					if (tip) tip.hide()
-					if (self.tip) self.tip.hide()
-					launchPlot(self, { chartType: 'methylationStarburst', tw: samplelstTW })
-				})
-			const starburstNote = launchDEDiv
-				.append('div')
-				.attr('data-testid', 'sjpp-da-starburst-note')
-				.style('margin-top', '6px')
-				.style('font-size', '.85em')
-				.style('opacity', 0.65)
-			mayDisableStarburst(starburstBtn, starburstNote, self, groups)
-		}
+	/* Promoter and gene-body methylation against expression, per transcript, for the same groups. Offered here and
+	not only on the volcano: a scan that calls no DMR draws no volcano, and so no button to open it from. Offered also
+	when the methylation analysis is not: it compares only the samples with expression too, which its own pre-analysis
+	checks, so a methylation cohort over its limit may still have a starburst. */
+	if (offersStarburst) {
+		const starburstBtn = launchDEDiv
+			.append('button')
+			.style('border', 'none')
+			.style('border-radius', '20px')
+			.style('padding', '10px 15px')
+			.style('margin-left', '10px')
+			.attr('data-testid', 'sjpp-da-starburst-btn')
+			.text('Isoform Starburst Plot')
+			.on('click', () => {
+				if (tip) tip.hide()
+				if (self.tip) self.tip.hide()
+				launchPlot(self, { chartType: 'methylationStarburst', tw: samplelstTW })
+			})
+		const starburstNote = launchDEDiv
+			.append('div')
+			.attr('data-testid', 'sjpp-da-starburst-note')
+			.style('margin-top', '6px')
+			.style('font-size', '.85em')
+			.style('opacity', 0.65)
+		mayDisableStarburst(starburstBtn, starburstNote, self, groups)
 	}
 }
 
