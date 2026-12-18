@@ -12,6 +12,7 @@ Tests:
 	- a click passes the nearest gene
 	- the axes cover every point, however extreme
 	- long group names: axis titles fit their axis on at most two lines, each panel its own svg
+	- side by side in a min-content slot, as beside a scan's volcano
 */
 
 tape('\n', test => {
@@ -229,6 +230,25 @@ tape('long group names: axis titles fit their axis, each panel its own svg', tes
 	}
 	drawn.destroy()
 	if (test['_ok']) holder.remove()
+	test.end()
+})
+
+tape('side by side in a min-content slot, as beside a volcano', test => {
+	// the starburst's slot in the volcano's row: as wide as its content
+	const holder = d3s.select('body').append('div').style('inline-size', 'min-content')
+	const drawn = drawStarburst(
+		holder,
+		getData(),
+		{ minDeltaBeta: 0.05, maxQ: 0.05 },
+		['ref', 'case'],
+		new Menu(),
+		() => []
+	)
+	const [a, b] = drawn.panels.map(p => p.svg.node().getBoundingClientRect())
+	test.equal(a.top, b.top, 'should put both panels on one row')
+	test.ok(b.left >= a.right, 'should put the body panel right of the promoter panel')
+	drawn.destroy()
+	if ((test as any)._ok) holder.remove()
 	test.end()
 })
 

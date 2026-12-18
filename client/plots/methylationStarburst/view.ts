@@ -126,14 +126,17 @@ export function drawStarburst(
 	const yl = limit(data.log2fc)
 	const y = scaleLinear().domain([-yl, yl]).range([H, 0]).nice()
 	const radius = (pass: boolean) => (pass ? 2.5 : 1.5)
-	/* One svg per panel, each with its own axes and legend, so that either downloads as a figure of its own. Side by
-	side in a row that wraps, so that a narrow slot beside the volcano stacks them. The row, a block, takes the top
-	margin that lines the plots up with the volcano's. */
+	/* One svg per panel, each with its own axes and legend, so that either downloads as a figure of its own. Always side
+	by side, beside a scan's volcano too: a row that wraps has the min-content width of one panel, which the volcano's
+	min-content slot takes, so it stacked them. Beside the volcano, a starburst too wide for the line goes under the
+	volcano whole; a holder narrower than both panels scrolls. The row, a block, takes the top margin that lines the
+	plots up with the volcano's. */
 	const figure = holder
 		.append('div')
 		.attr('data-testid', 'sjpp-methylationStarburst-figure')
 		.style('display', 'flex')
-		.style('flex-wrap', 'wrap')
+		.style('flex-wrap', 'nowrap')
+		.style('overflow-x', 'auto')
 		.style('align-items', 'flex-start')
 	const panels: { region: Region; svg: any }[] = []
 
