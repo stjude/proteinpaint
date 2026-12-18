@@ -42,6 +42,7 @@ if (isMain()) {
 	repoTp: server/test/tp of the repo or of the installed package, with the own files of ProtectedTest
 
 	Copies a file only when it is missing or differs in size or modified time, and replaces a link.
+	Removes a copy in the folder of ProtectedTest whose file is no longer in the folder of TermdbTest.
 	Returns the number of copied files. Throws when a file cannot be read or written.
 */
 export function copyTestDatasetFiles(tpmasterdir, repoTp = path.join(import.meta.dirname, '../test/tp')) {
@@ -51,7 +52,7 @@ export function copyTestDatasetFiles(tpmasterdir, repoTp = path.join(import.meta
 	const to = path.join(tpmasterdir, protectedTest)
 	// from an earlier setup, where the folder or its entries were links
 	if (fs.lstatSync(to, { throwIfNoEntry: false })?.isSymbolicLink()) fs.unlinkSync(to)
-	let copied = copyDir(from, to, [...ownDirs, ...filesWithPaths])
+	let copied = copyDir(from, to, [...ownDirs, ...filesWithPaths], '', true)
 	for (const file of filesWithPaths) copied += copyWithOwnPaths(path.join(from, file), path.join(to, file))
 	const own = path.join(repoTp, protectedTest)
 	if (path.resolve(own) != path.resolve(to)) {
@@ -68,8 +69,9 @@ export function copyTestDatasetFiles(tpmasterdir, repoTp = path.join(import.meta
 	return copied
 }
 
-// skip[]: paths relative to the first folder; dir: the path of this folder relative to it
-function copyDir(from, to, skip = [], dir = '') {
+// skip[]: paths relative to the first folder; dir: the path of this folder relative to it;
+// removeOthers: true to remove an entry of the target folder that the source folder does not have
+function copyDir(from, to, skip = [], dir = '', removeOthers = false) {
 	let copied = 0
 	const toStat = fs.lstatSync(to, { throwIfNoEntry: false })
 	if (toStat && !toStat.isDirectory()) fs.unlinkSync(to)
@@ -82,7 +84,7 @@ function copyDir(from, to, skip = [], dir = '') {
 		// follows a link
 		const stat = fs.statSync(source)
 		if (stat.isDirectory()) {
-			copied += copyDir(source, target, skip, relative)
+			copied += copyDir(source, target, skip, relative, removeOthers)
 			continue
 		}
 		if (!stat.isFile()) continue
@@ -93,7 +95,16 @@ function copyDir(from, to, skip = [], dir = '') {
 		fs.utimesSync(target, stat.atime, stat.mtime)
 		copied++
 	}
+	if (removeOthers) removeEntriesNotIn(from, to, skip, dir)
 	return copied
+}
+
+function removeEntriesNotIn(from, to, skip, dir) {
+	for (const name of fs.readdirSync(to)) {
+		const relative = dir ? `${dir}/${name}` : name
+		if (skip.includes(relative) || name.startsWith('.')) continue
+		if (!fs.existsSync(path.join(from, name))) fs.rmSync(path.join(to, name), { recursive: true, force: true })
+	}
 }
 
 // Copies a text file, with the folder of TermdbTest replaced by the one of ProtectedTest. Returns 1 when the
