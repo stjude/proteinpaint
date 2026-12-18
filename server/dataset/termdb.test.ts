@@ -70,6 +70,8 @@ export default function (name?: unknown): Mds3 {
 	const dir = `files/hg38/${typeof name == 'string' && /^[A-Za-z0-9_-]+$/.test(name) ? name : 'TermdbTest'}`
 	return {
 		isMds3: true,
+		// every file of this dataset is in this folder
+		dataDirs: [dir],
 		isSupportedChartOverride: {
 			runChart2: () => true,
 			frequencyChart: () => true,

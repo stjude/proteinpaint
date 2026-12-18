@@ -47,7 +47,7 @@ const tp = path.resolve(serverconfig.tpmasterdir)
 const cache = path.resolve(serverconfig.cachedir)
 const edge = path.join(tp, 'files/hg38/bam/edge.bam')
 const edgeCsi = path.join(tp, 'files/hg38/bam/csi/edge.bam.csi')
-const trackLstBam = path.join(tp, 'files/hg38/TermdbTest/trackLst/bam.bam')
+const trackLstBam = path.join(tp, 'files/hg38/customTracks/bam.bam')
 const expected = JSON.parse(fs.readFileSync(edge + '.samtools.json', 'utf8'))
 const samtools = 'samtools'
 const hasSamtools = spawnSync(samtools, ['--version']).status === 0
@@ -664,12 +664,12 @@ tape('a url file', async test => {
 		test.equal((await readBamRecords({ file: url, dir })).records.length, 622, 'should read a whole url file')
 
 		// without a cache dir, the index is url.csi, or else url.bai, in the cache dir of the url
-		const other = `http://${host}/files/hg38/TermdbTest/trackLst/bam.bam`
+		const other = `http://${host}/files/hg38/customTracks/bam.bam`
 		requests.length = 0
 		test.equal((await view(other, 'chr17:7500000-7700000')).length, 203, 'should read a url file without a cache dir')
 		test.deepEqual(
 			requests.filter(r => r.endsWith('.bai') || r.endsWith('.csi')),
-			['/files/hg38/TermdbTest/trackLst/bam.bam.csi', '/files/hg38/TermdbTest/trackLst/bam.bam.bai'],
+			['/files/hg38/customTracks/bam.bam.csi', '/files/hg38/customTracks/bam.bam.bai'],
 			'should download url.csi, or else url.bai'
 		)
 		dirs.push(await cache_index(other, undefined))
