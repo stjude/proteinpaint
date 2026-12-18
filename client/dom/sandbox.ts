@@ -133,6 +133,9 @@ export function newSandboxDiv(sandbox_holder: Elem, opts: Partial<NewSandboxOpts
 	const body = app_div
 		.append('div')
 		.attr('class', 'sjpp-output-sandbox-content sjpp_show_scrollbar')
+		// the plot area of any sandbox, which has no other testid. a new sandbox is the first child of its holder, so the
+		// first visible one is the newest. a guided tour highlights it when the chart type is not known in advance
+		.attr('data-testid', 'sjpp-sandbox-body')
 		.style('width', opts.style?.width || '95vw')
 
 	let isSandboxContentVisible = true

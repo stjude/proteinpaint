@@ -1,6 +1,7 @@
 import type { TutorialEntry, TutorialStep } from '#types'
 import type { AppApi } from '#rx'
 import { createTourDriver, type TourDriver } from './tourDriver.ts'
+import { chartButtonPrefix, resolveTarget } from './chartButtonTarget.ts'
 
 /*
 Runs a guided tour, one step at a time: shows a step, waits for the user to move on, then shows the next.
@@ -32,10 +33,14 @@ type StepCtx = {
 	targetTimeoutMs: number
 	signal: AbortSignal
 	plotId?: string
+	/** the plot sandboxes that were open when the tour started. Elements in them are not the tour's targets */
+	oldSandboxes: Set<Element>
 }
 type StepOutcome = 'next' | 'closed'
 type StepHandler<T extends TutorialStep> = (step: T, ctx: StepCtx) => Promise<StepOutcome>
 
+/** the box of a plot, which has the controls and the chart of the plot (client/dom/sandbox.ts) */
+const sandboxSelector = '.sjpp-sandbox'
 const defaultTargetTimeoutMs = 3000
 const defaultWaitForTimeoutMs = 5000
 
@@ -43,7 +48,8 @@ export async function runTutorial(tutorial: TutorialEntry, opts: RunOpts = {}): 
 	const ctx: Omit<StepCtx, 'driver' | 'isLast'> = {
 		app: opts.app,
 		targetTimeoutMs: opts.targetTimeoutMs ?? defaultTargetTimeoutMs,
-		signal: opts.signal ?? new AbortController().signal
+		signal: opts.signal ?? new AbortController().signal,
+		oldSandboxes: new Set(document.querySelectorAll(sandboxSelector))
 	}
 	let driver: TourDriver | undefined
 	let stepIndex = 0
@@ -109,11 +115,16 @@ function runInfoStep(step: Extract<TutorialStep, { type: 'info' }>, ctx: StepCtx
 }
 
 async function runHighlightStep(step: Extract<TutorialStep, { type: 'highlight' }>, ctx: StepCtx) {
-	const testIds = Array.isArray(step.target) ? step.target : [step.target]
-	const elements = await Promise.all(testIds.map(id => findTarget(id, ctx.targetTimeoutMs, ctx.signal)))
+	const testIds = (Array.isArray(step.target) ? step.target : [step.target]).map(t => getTarget(t, ctx))
+	const elements = await Promise.all(
+		testIds.map(id => findTarget(id, ctx.targetTimeoutMs, ctx.signal, ctx.oldSandboxes))
+	)
 	if (ctx.signal.aborted) throw new Error('the tutorial was aborted')
 	const advanceOnClick = step.advanceOn == 'click'
-	const advanceOnPlot = typeof step.advanceOn == 'object' ? step.advanceOn.chartType : undefined
+	const advanceOnPlot =
+		typeof step.advanceOn == 'object' && 'chartType' in step.advanceOn ? [step.advanceOn.chartType].flat() : undefined
+	const advanceOnVisible =
+		typeof step.advanceOn == 'object' && 'visible' in step.advanceOn ? step.advanceOn.visible : undefined
 	// a plot that is already there does not count, only the one that the user makes during this step
 	const app = advanceOnPlot ? getApp(ctx, 'advanceOn chartType') : undefined
 	const plotsBefore = new Set(app ? getPlots(app).map(p => p.id) : [])
@@ -123,8 +134,8 @@ async function runHighlightStep(step: Extract<TutorialStep, { type: 'highlight' 
 		// several elements are highlighted through a box over all of them, which is removed with the step
 		const region = elements.length > 1 ? addRegion(elements, listener.signal) : undefined
 		if (region) allowInteraction(elements, listener.signal)
-		// the user is to act on the element, and what that opens, such as the menu of a chart button, is outside of it
-		if (advanceOnClick || advanceOnPlot) allowMenus(listener.signal)
+		// the user may act on the element, and what that opens, such as the menu of a chart button, is outside of it
+		allowMenus(listener.signal)
 		const finish = (outcome: StepOutcome) => {
 			listener.abort()
 			region?.remove()
@@ -142,11 +153,18 @@ async function runHighlightStep(step: Extract<TutorialStep, { type: 'highlight' 
 				finish('next')
 			})
 		}
+		if (advanceOnVisible) {
+			void waitUntil(() => findVisible(advanceOnVisible, ctx.oldSandboxes), Infinity, '', listener.signal).then(
+				() => finish('next'),
+				() => {} // the step ended first
+			)
+		}
 		ctx.driver.show({
 			element: region || elements[0],
 			title: step.title,
 			text: step.text,
-			showNext: !advanceOnClick && !advanceOnPlot,
+			side: step.side,
+			showNext: !advanceOnClick && !advanceOnPlot && !advanceOnVisible,
 			isLast: ctx.isLast,
 			onNext: () => finish('next'),
 			onClose: () => finish('closed')
@@ -179,8 +197,9 @@ async function runWaitForStep(step: Extract<TutorialStep, { type: 'waitFor' }>, 
 	if (!step.target && !step.chartType) throw new Error('a waitFor step needs a target or a chartType')
 	const timeoutMs = step.timeoutMs ?? defaultWaitForTimeoutMs
 	const app = step.chartType ? getApp(ctx, 'waitFor chartType') : undefined
+	const testId = step.target && getTarget(step.target, ctx)
 	const what = [
-		step.target && `a visible element with data-testid="${step.target}"`,
+		testId && `a visible element with data-testid="${testId}"`,
 		step.chartType && `a plot of chartType '${step.chartType}'`
 	]
 		.filter(Boolean)
@@ -188,8 +207,8 @@ async function runWaitForStep(step: Extract<TutorialStep, { type: 'waitFor' }>, 
 	// one poll for all the conditions, under one deadline, so each must hold at the same time
 	const found = await waitUntil(
 		() => {
-			const target = step.target ? findVisible(step.target) : undefined
-			if (step.target && !target) return
+			const target = testId ? findVisible(testId, ctx.oldSandboxes) : undefined
+			if (testId && !target) return
 			const plot =
 				app &&
 				getPlots(app)
@@ -206,13 +225,19 @@ async function runWaitForStep(step: Extract<TutorialStep, { type: 'waitFor' }>, 
 	return 'next'
 }
 
-/** the first plot of this chartType that is not one of the ids before, or undefined if the signal aborts first */
-async function watchForNewPlot(app: AppApi, chartType: string, before: Set<string>, signal: AbortSignal) {
+/** the first plot of one of these chartTypes that is not one of the ids before, or undefined if the signal aborts first */
+async function watchForNewPlot(app: AppApi, chartTypes: string[], before: Set<string>, signal: AbortSignal) {
 	while (!signal.aborted) {
-		const plot = getPlots(app).find(p => p.chartType == chartType && !before.has(p.id))
+		const plot = getPlots(app).find(p => p.chartType && chartTypes.includes(p.chartType) && !before.has(p.id))
 		if (plot) return plot
 		await new Promise(r => setTimeout(r, 100))
 	}
+}
+
+/** the data-testid of a target, which is the target itself, or the chart button that it names (chartButtonTarget.ts) */
+function getTarget(target: string, ctx: StepCtx) {
+	if (!target.startsWith(chartButtonPrefix)) return target
+	return resolveTarget(target, getApp(ctx, 'a chart button target').getState())
 }
 
 /** dispatch() prints an error of the action and resolves, so this throws it, to end the tour instead of going on */
@@ -291,17 +316,33 @@ function getPlots(app: AppApi): { id: string; chartType?: string; parentId?: str
 }
 
 /** the first visible element with this data-testid. Waits for it to appear, then throws if it did not in time */
-export function findTarget(target: string, timeoutMs: number, signal?: AbortSignal): Promise<Element> {
-	return waitUntil(() => findVisible(target), timeoutMs, `a visible element with data-testid="${target}"`, signal)
+export function findTarget(
+	target: string,
+	timeoutMs: number,
+	signal?: AbortSignal,
+	oldSandboxes?: Set<Element>
+): Promise<Element> {
+	return waitUntil(
+		() => findVisible(target, oldSandboxes),
+		timeoutMs,
+		`a visible element with data-testid="${target}"`,
+		signal
+	)
 }
 
-function findVisible(target: string): Element | undefined {
+/** An element in a plot that was open before the tour started is skipped, so that the form or chart that the tour
+ * makes is not taken for it, such as a second analysis for the one that is already there. An element outside of a plot,
+ * such as a tab or a menu, is not skipped */
+function findVisible(target: string, oldSandboxes?: Set<Element>): Element | undefined {
 	const selector = `[data-testid="${CSS.escape(target)}"]`
 	// an element that is hidden, such as in a closed tab, has no box to highlight. One with visibility hidden or
 	// collapse keeps its box, but the user cannot see or click it, so it is not a target either. The computed value
 	// is inherited, so an element in a hidden parent is hidden, unless it shows itself
 	return [...document.querySelectorAll(selector)].find(
-		e => e.getClientRects().length && getComputedStyle(e).visibility == 'visible'
+		e =>
+			e.getClientRects().length &&
+			getComputedStyle(e).visibility == 'visible' &&
+			!oldSandboxes?.has(e.closest(sandboxSelector) as Element)
 	)
 }
 

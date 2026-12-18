@@ -60,35 +60,6 @@ class MassCharts {
 		})
 	}
 
-	getBtnLabel_dict(state) {
-		// has "queries" meaning presence of non-dictionary data types, use "Variables" to broaden scope and not limited to just "Dictionary"
-		return state.termdbConfig.queries ? 'Data Variables' : 'Data Dictionary'
-	}
-	getBtnLabel_regression(state) {
-		/* define button label based on conditions:
-		if ds allows multiple regression methods, use generic name, click btn will display menu of options
-		if ds allows just one method, directly show method name on button, click btn will show sandbox
-		*/
-		const lst = getCurrentCohortChartTypes(state)
-		if (!lst.includes('regression')) return '' // plot not supported. label doesn't matter as button will be hidden
-		const ms: string[] = []
-		if (lst.includes('linear')) ms.push('linear')
-		if (lst.includes('logistic')) ms.push('logistic')
-		if (lst.includes('cox')) ms.push('cox')
-		if (ms.length > 1) return 'Regression Analysis' // more than 1 methods. return general name
-		// only 1 method
-		return `${capitalizeFirstLetter(ms[0] || 'logistic')} Regression`
-	}
-	getBtnLabel_sampleScatter(state) {
-		// define button label
-		const lst = getCurrentCohortChartTypes(state)
-		if (state.termdbConfig.scatterplots?.length == 1 && !lst.includes('dynamicScatter')) {
-			// has 1 premade plot and no dynamic scatter. just show premade plot name as button name
-			return state.termdbConfig.scatterplots[0].name
-		}
-		// either has >1 premade plots or dynamic scatter. show generic name
-		return 'Sample Scatter'
-	}
 	getBtnLabel_report(state) {
 		return state.termdbConfig.plotConfigByCohort?.default?.report?.name || 'Report'
 	}
@@ -130,6 +101,41 @@ export function getCurrentCohortChartTypes(appState) {
 	const chartTypesByCohort = structuredClone(appState.termdbConfig?.supportedChartTypes || {})
 	// {}, key is cohortstr, value is list of supported chart types under this cohort
 	return chartTypesByCohort[activeCohortStr] || ['summary']
+}
+
+export function getBtnLabel_dict(state) {
+	// has "queries" meaning presence of non-dictionary data types, use "Variables" to broaden scope and not limited to just "Dictionary"
+	return state.termdbConfig.queries ? 'Data Variables' : 'Data Dictionary'
+}
+export function getBtnLabel_regression(state) {
+	/* define button label based on conditions:
+	if ds allows multiple regression methods, use generic name, click btn will display menu of options
+	if ds allows just one method, directly show method name on button, click btn will show sandbox
+	*/
+	const lst = getCurrentCohortChartTypes(state)
+	if (!lst.includes('regression')) return '' // plot not supported. label doesn't matter as button will be hidden
+	const ms: string[] = []
+	if (lst.includes('linear')) ms.push('linear')
+	if (lst.includes('logistic')) ms.push('logistic')
+	if (lst.includes('cox')) ms.push('cox')
+	if (ms.length > 1) return 'Regression Analysis' // more than 1 methods. return general name
+	// only 1 method
+	return `${capitalizeFirstLetter(ms[0] || 'logistic')} Regression`
+}
+export function getBtnLabel_sampleScatter(state) {
+	// define button label
+	const lst = getCurrentCohortChartTypes(state)
+	if (state.termdbConfig.scatterplots?.length == 1 && !lst.includes('dynamicScatter')) {
+		// has 1 premade plot and no dynamic scatter. just show premade plot name as button name
+		return state.termdbConfig.scatterplots[0].name
+	}
+	// either has >1 premade plots or dynamic scatter. show generic name
+	return 'Sample Scatter'
+}
+
+/** the data-testid of the chart button that has this label, so that a guided tour and a test find a button by its label */
+export function getChartBtnTestId(label: string) {
+	return `sjpp-chart-btn-${label.toLowerCase().replace(/\s/g, '-')}`
 }
 
 function getChartTypeList(self, state) {
@@ -241,7 +247,7 @@ function getChartTypeList(self, state) {
 		////////////////////// PROFILE PLOTS END //////////////////////
 		//       rest are general plots applicable to all ds
 		{
-			label: self.getBtnLabel_dict(state),
+			label: getBtnLabel_dict(state),
 			clickTo: self.prepPlot,
 			chartType: 'dictionary',
 			config: {
@@ -278,7 +284,7 @@ function getChartTypeList(self, state) {
 			}
 		},
 		{
-			label: self.getBtnLabel_sampleScatter(state),
+			label: getBtnLabel_sampleScatter(state),
 			chartType: 'sampleScatter',
 			clickTo: self.loadChartSpecificMenu
 		},
@@ -308,7 +314,7 @@ function getChartTypeList(self, state) {
 		},
 
 		{
-			label: self.getBtnLabel_regression(state),
+			label: getBtnLabel_regression(state),
 			chartType: 'regression',
 			clickTo: self.loadChartSpecificMenu
 		},
@@ -549,7 +555,7 @@ function setRenderers(self) {
 			.enter()
 			.append('button')
 			.attr('class', 'sjpp-chart-btn')
-			.attr('data-testid', d => `sjpp-chart-btn-${d.label.toLowerCase().replace(/\s/g, '-')}`)
+			.attr('data-testid', d => getChartBtnTestId(d.label))
 			.style('margin', '10px')
 			.style('padding', '10px 15px')
 			.style('border-radius', '20px')

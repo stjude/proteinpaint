@@ -3235,16 +3235,60 @@ export type MassNavAboutTabEntry = MassNavTabEntry & {
 	disclaimer?: {
 		text?: string
 	}
-	/** guided tours, shown as cards in a section of the about tab. clicking a card starts the tour */
+	/** guided tours, shown as cards in a section of the about tab. clicking a card starts the tour. The tours are
+	 * in client/tutorials/mass/tours, see client/tutorials/README.md. The dataset only lists the ones that it shows
+	 * and may override any part of them */
 	tutorials?: {
 		/** optional heading and text above the tours */
 		title?: string
 		description?: string
-		items: TutorialEntry[]
+		/** the tours to show, in order */
+		tours: TutorialChoice[]
 	}
 }
 
+/** a tour that a dataset shows */
+export type TutorialChoice = {
+	/** the id of a tour of client/tutorials/mass/tours, such as 'summary' */
+	id: string
+	/** what the dataset changes in the tour */
+	overrides?: TutorialOverrides
+}
+
+/** The changes to a tour. They are applied in the browser when the about tab loads, and the changed tour is checked
+ * there too: a tour that is not valid after the changes is not shown, with a message. The server only checks the
+ * shape of this object when the dataset loads. Give either steps, or editSteps and insertSteps */
+export type TutorialOverrides = {
+	/** replaces the title of the card, string or html */
+	title?: string
+	/** replaces the text under the title on the card */
+	subtitle?: string
+	/** replaces all the steps of the tour */
+	steps?: TutorialStep[]
+	/** changes steps of the tour by the id of the step. An object has the fields to replace in the step, and null
+	 * removes the step */
+	editSteps?: { [stepId: string]: TutorialStepEdit | null }
+	/** adds steps, each list after the step with the id */
+	insertSteps?: { after: string; steps: TutorialStep[] }[]
+}
+
+/** the fields of a step that an override may replace. The type and the id of a step stay as they are: to change
+ * the type, replace the step */
+export type TutorialStepEdit = Partial<{
+	title: string
+	text: string
+	target: string | string[]
+	advanceOn: TutorialAdvanceOn
+	side: TutorialPopoverSide
+	action: { type: string; [key: string]: any }
+	chartType: string
+	timeoutMs: number
+}>
+
+/** a tour, as it is in client/tutorials/mass/tours */
 export type TutorialEntry = {
+	/** the id that a dataset gives to choose this tour */
+	id: string
 	/** string or html shown as the title of the tour's card */
 	title: string
 	/** optional secondary text shown under the title on the card */
@@ -3253,15 +3297,27 @@ export type TutorialEntry = {
 	steps: TutorialStep[]
 }
 
-/** a step is one of the following, told apart by .type */
+export type TutorialPopoverSide = 'top' | 'right' | 'bottom' | 'left'
+
+/** how a highlight step moves on: 'next' (default) when the user clicks the popover's next button,
+ * 'click' when the user clicks the highlighted element, {chartType} when the user makes a plot of that
+ * chartType, or of any of a list of them, during this step, such as by picking a variable, or {visible} when the
+ * element with that data-testid shows, such as the next part of a form after the user filled in the first. The
+ * popover has no next button for the last three. The plot of {chartType} becomes the tour's plot */
+export type TutorialAdvanceOn = 'next' | 'click' | { chartType: string | string[] } | { visible: string }
+
+/** a step is one of the following, told apart by .type. Each has an id that is unique in its tour, which an override
+ * uses to find the step */
 export type TutorialStep =
 	| {
+			id: string
 			/** shows a popover that is not attached to an element */
 			type: 'info'
 			title: string
 			text: string
 	  }
 	| {
+			id: string
 			/** highlights an element and shows a popover next to it */
 			type: 'highlight'
 			/** the data-testid of the element to highlight, such as sjpp-chart-btn-summary, or a list of them to
@@ -3271,13 +3327,13 @@ export type TutorialStep =
 			target: string | string[]
 			title: string
 			text: string
-			/** how the tour moves on: 'next' (default) when the user clicks the popover's next button,
-			 * 'click' when the user clicks the highlighted element, or {chartType} when the user makes
-			 * a plot of that chartType during this step, such as by picking a variable. The popover has no
-			 * next button for the last two. The plot becomes the tour's plot */
-			advanceOn?: 'next' | 'click' | { chartType: string }
+			advanceOn?: TutorialAdvanceOn
+			/** where the popover is, relative to the element. The default is the side with the most room. Set it when the
+			 * user opens a menu from the element, so that the popover does not cover the menu */
+			side?: TutorialPopoverSide
 	  }
 	| {
+			id: string
 			/** runs an app action (e.g. tab_set, plot_create) on behalf of the user. The plot that the tour made
 			 * with plot_create, or found with waitFor.chartType, is the tour's plot: a plot_ action that has no
 			 * id, such as plot_edit to change a setting, applies to it */
@@ -3285,6 +3341,7 @@ export type TutorialStep =
 			action: { type: string; [key: string]: any }
 	  }
 	| {
+			id: string
 			/** pauses the tour until all the given conditions hold. gives up after timeoutMs (default 5000)
 			 * and ends the tour with a message. Needs at least one condition */
 			type: 'waitFor'

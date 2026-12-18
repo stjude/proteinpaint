@@ -1,14 +1,21 @@
 import tape from 'tape'
 import { select } from 'd3-selection'
-import type { TutorialEntry } from '#types'
-import { runTutorial } from '../tutorial/runTutorial.ts'
-import { Menu } from '../../dom/menu.js'
-import { appInit } from '../../rx/test/testInit.ts'
+import { runTutorial as run } from '../runTutorial.ts'
+import { Menu } from '../../../dom/menu.js'
+import { appInit } from '../../../rx/test/testInit.ts'
+
+/** the engine does not use the ids that a tour has for the overrides of a dataset, so a test writes its tours without them */
+type TestTour = { title: string; steps: any[] }
+function runTutorial(tour: TestTour, opts?: Parameters<typeof run>[1]) {
+	return run({ id: 'test', ...tour, steps: tour.steps.map((s, i) => ({ id: `step${i}`, ...s })) }, opts)
+}
 
 /* Tests
 
 	info and highlight steps run to the end
 	a highlight step with advanceOn 'click' moves on when the element is clicked
+	a highlight step with advanceOn visible moves on when that element shows, and has no next button
+	an element in a plot that was open before the tour started is not found, but one in a new plot or a menu is
 	a highlight step with several targets covers all of them, and a click on any of them moves on
 	closing the tour ends it at that step
 	a highlight target that appears after the step starts is found
@@ -67,7 +74,7 @@ const clickNext = async (title: string) => {
 ***************/
 
 tape('\n', test => {
-	test.comment('-***- mass/tutorial/runTutorial -***-')
+	test.comment('-***- tutorials/mass/runTutorial -***-')
 	test.end()
 })
 
@@ -75,7 +82,7 @@ tape('info and highlight steps run to the end', async test => {
 	test.timeoutAfter(5000)
 	const holder = getHolder()
 	addTargets(holder, 'a')
-	const tutorial: TutorialEntry = {
+	const tutorial: TestTour = {
 		title: 't',
 		steps: [
 			{ type: 'info', title: 'Welcome', text: 'first' },
@@ -115,6 +122,75 @@ tape("a highlight step with advanceOn 'click' moves on when the element is click
 	if (test['_ok']) holder.remove()
 	test.end()
 })
+
+tape('a highlight step with advanceOn visible moves on when that element shows, and has no next button', async test => {
+	test.timeoutAfter(5000)
+	const holder = getHolder()
+	addTargets(holder, 'a', 'later')
+	const later = holder.select('[data-testid=later]').style('display', 'none')
+	const result = runTutorial({
+		title: 't',
+		steps: [{ type: 'highlight', target: 'a', title: 'Fill it', text: 'x', advanceOn: { visible: 'later' } }]
+	})
+
+	await until(() => popoverTitle() == 'Fill it', 'the highlight step')
+	test.equal(
+		getComputedStyle(document.querySelector('.driver-popover-next-btn') as HTMLElement).display,
+		'none',
+		'Should not show the next button'
+	)
+	later.style('display', '')
+
+	test.deepEqual(await result, { status: 'done' }, 'Should end with status done once the element shows')
+	if (test['_ok']) holder.remove()
+	test.end()
+})
+
+tape(
+	'an element in a plot that was open before the tour started is not found, but one in a new plot or a menu is',
+	async test => {
+		test.timeoutAfter(5000)
+		const holder = getHolder()
+		// the plot of an earlier analysis has the testids that the tour looks for
+		const old = holder.append('div').attr('class', 'sjpp-sandbox')
+		addTargets(old, 'form', 'later')
+		addTargets(holder, 'menu')
+		const result = runTutorial({
+			title: 't',
+			steps: [
+				{ type: 'waitFor', target: 'form', timeoutMs: 3000 },
+				{ type: 'highlight', target: 'form', title: 'Fill it', text: 'x', advanceOn: { visible: 'later' } },
+				{ type: 'highlight', target: 'menu', title: 'Menu', text: 'x' }
+			]
+		})
+
+		await new Promise(r => setTimeout(r, 300))
+		test.notOk(
+			popoverTitle(),
+			'Should not take the element of the old plot for the form of the tour, in a waitFor step'
+		)
+		const fresh = holder.append('div').attr('class', 'sjpp-sandbox')
+		addTargets(fresh, 'form', 'later')
+		fresh.select('[data-testid=later]').style('display', 'none')
+		await until(() => popoverTitle() == 'Fill it', 'the step of the new plot')
+		await new Promise(r => setTimeout(r, 300))
+		test.equal(
+			popoverTitle(),
+			'Fill it',
+			'Should not move on for the element of the old plot that is shown, in a visible condition'
+		)
+		fresh.select('[data-testid=later]').style('display', '')
+		await clickNext('Menu')
+
+		test.deepEqual(
+			await result,
+			{ status: 'done' },
+			'Should find the element of the new plot, and a target outside of a plot'
+		)
+		if (test['_ok']) holder.remove()
+		test.end()
+	}
+)
 
 tape('a highlight step with several targets covers all of them, and a click on any of them moves on', async test => {
 	test.timeoutAfter(5000)
@@ -277,7 +353,7 @@ tape('dispatch steps run a copy of the action, and later plot_ actions get the i
 	test.timeoutAfter(5000)
 	const app = await getApp()
 	const createAction = { type: 'plot_create', config: { chartType: 'summary' } }
-	const tutorial: TutorialEntry = {
+	const tutorial: TestTour = {
 		title: 't',
 		steps: [
 			{ type: 'dispatch', action: { type: 'app_refresh', state: { appWait: 7 } } },
@@ -313,7 +389,13 @@ tape('a highlight step with advanceOn a chartType moves on when the user makes a
 		{
 			title: 't',
 			steps: [
-				{ type: 'highlight', target: 'tree', title: 'Pick one', text: 'x', advanceOn: { chartType: 'summary' } },
+				{
+					type: 'highlight',
+					target: 'tree',
+					title: 'Pick one',
+					text: 'x',
+					advanceOn: { chartType: ['survival', 'summary'] }
+				},
 				{ type: 'dispatch', action: { type: 'plot_edit', config: { settings: { size: 4 } } } }
 			]
 		},
@@ -534,7 +616,7 @@ tape('aborting the signal ends the tour at the running step and removes what it 
 		{ type: 'waitFor', target: 'never', timeoutMs: 60000 },
 		{ type: 'waitFor', chartType: 'summary', timeoutMs: 60000 },
 		{ type: 'highlight', target: 'never', title: 'x', text: 'x' }
-	] as TutorialEntry['steps']) {
+	] as any[]) {
 		abort = new AbortController()
 		const start = Date.now()
 		result = runTutorial({ title: 't', steps: [step] }, { app, signal: abort.signal })

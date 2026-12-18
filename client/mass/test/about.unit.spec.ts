@@ -444,14 +444,15 @@ tape('.initActiveItems() - placement and heading', test => {
 tape('.initTutorials()', test => {
 	test.timeoutAfter(500)
 	const holder = getHolder() as any
-	const good = { title: 'Make a chart', subtitle: 'In four steps', steps: [{ type: 'info', title: 'Hi', text: 'x' }] }
+	// the tours are the ones of client/tutorials/mass/tours, with the overrides of the dataset
+	const good = { id: 'summary', overrides: { title: 'Make a chart', subtitle: 'In four steps' } }
 	const mockAbout = getAbout({
 		holder,
 		aboutOverrides: {
 			tutorials: {
 				title: 'Learn',
 				description: 'Short tours',
-				items: [good, { title: 'Second', steps: good.steps }]
+				tours: [good, { id: 'summary', overrides: { title: 'Second' } }, { id: 'not-a-tour' }]
 			}
 		}
 	})
@@ -473,9 +474,13 @@ tape('.initTutorials()', test => {
 		'Learn',
 		'Should render the section heading'
 	)
+	test.true(
+		mockAbout.dom.tutorialMsg!.text().includes("tutorial 'not-a-tour': is not a tour"),
+		'Should say under the cards which tour is not valid, and give it no card'
+	)
 
 	const none = getHolder() as any
-	getAbout({ holder: none, aboutOverrides: { tutorials: { items: [] } } }).initTutorials()
+	getAbout({ holder: none, aboutOverrides: { tutorials: { tours: [] } } }).initTutorials()
 	test.equal(
 		none.select('[data-testid="sjpp-about-tutorials"]').size(),
 		0,
@@ -500,9 +505,18 @@ tape('.initTutorials() - a click starts a tour, and a tour that fails shows a me
 		holder,
 		aboutOverrides: {
 			tutorials: {
-				items: [
-					{ title: 'Works', steps: [{ type: 'info', title: 'First step', text: 'x' }] },
-					{ title: 'Fails', steps: [{ type: 'waitFor', target: 'never-there', timeoutMs: 100 }] }
+				tours: [
+					{
+						id: 'summary',
+						overrides: { title: 'Works', steps: [{ id: 'one', type: 'info', title: 'First step', text: 'x' }] }
+					},
+					{
+						id: 'summary',
+						overrides: {
+							title: 'Fails',
+							steps: [{ id: 'wait', type: 'waitFor', target: 'never-there', timeoutMs: 100 }]
+						}
+					}
 				]
 			}
 		}
@@ -562,7 +576,9 @@ tape('.destroy() - ends a running tour and removes what it drew', async test => 
 	const mockAbout = getAbout({
 		holder,
 		aboutOverrides: {
-			tutorials: { items: [{ title: 'Works', steps: [{ type: 'info', title: 'First step', text: 'x' }] }] }
+			tutorials: {
+				tours: [{ id: 'summary', overrides: { steps: [{ id: 'one', type: 'info', title: 'First step', text: 'x' }] } }]
+			}
 		}
 	})
 	mockAbout.initTutorials()

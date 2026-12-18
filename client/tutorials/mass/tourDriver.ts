@@ -13,6 +13,8 @@ export type TourPopoverOpts = {
 	title: string
 	/** html, from the dataset file */
 	text: string
+	/** where the popover is, relative to the element. default: the side with the most room */
+	side?: 'top' | 'right' | 'bottom' | 'left'
 	/** whether to show the next button. false for a step where the user must click the highlighted element */
 	showNext?: boolean
 	/** true for the last step, whose next button reads 'Done' */
@@ -53,6 +55,7 @@ export async function createTourDriver(): Promise<TourDriver> {
 				popover: {
 					title: opts.title,
 					description: opts.text,
+					side: opts.side,
 					showButtons: opts.showNext === false ? ['close'] : ['next', 'close'],
 					nextBtnText: opts.isLast ? 'Done' : 'Next',
 					onNextClick: () => opts.onNext()

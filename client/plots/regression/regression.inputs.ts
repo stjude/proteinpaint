@@ -257,6 +257,7 @@ function setRenderers(self) {
 		self.dom.submitBtn = self.dom.foot
 			.append('div')
 			.append('button')
+			.attr('data-testid', 'sjpp-regression-run')
 			.style('display', 'none')
 			.style('padding', '5px 15px')
 			.style('border-radius', '15px')
