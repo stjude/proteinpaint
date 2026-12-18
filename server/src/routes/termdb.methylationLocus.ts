@@ -139,8 +139,10 @@ async function getLocus(q: MethylationLocusRequest, ds: any, genome: any): Promi
 			name2id.set(name, sid)
 		}
 		/* no sample of the request has a value: mostly a gene that the expression file does not list, such as an
-		antisense or other non-coding RNA next to a DMR; the locus is then shown with methylation only */
-		if (!name2id.size) note = `No expression data for ${q.gene} in these samples: methylation only`
+		antisense or other non-coding RNA next to a DMR, or one expressed only in samples without methylation or outside
+		the requested groups and sample types; the locus is then shown with methylation only. Counted on the samples that
+		add() kept, not on name2id, which holds every sample with a value. */
+		if (!samples.length) note = `No expression data for ${q.gene} in these samples: methylation only`
 		else {
 			if (q.annotationTw) await annotateSamples(q, ds, samples, name2id)
 			const isoforms = await getIsoformValues(ds, models, gm.chr, new Set(samples.map(s => name2id.get(s.name)!)))
