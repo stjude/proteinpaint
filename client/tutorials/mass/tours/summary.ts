@@ -41,13 +41,15 @@ export const summaryTour: TutorialEntry = {
 			// a survival variable makes a survival plot, any other a summary plot
 			advanceOn: { chartType: ['summary', 'survival'] }
 		},
-		// no element to highlight: the sandbox of the plot has the chart type in its testid, and the chart type
-		// depends on the variable that the user picked
+		// the sandbox of the plot has the chart type in its testid, and the chart type depends on the variable that the
+		// user picked, so the step points at the plot area that every sandbox has
 		{
 			id: 'plot',
-			type: 'info',
+			type: 'highlight',
+			target: 'sjpp-sandbox-body',
 			title: '4. The plot',
-			text: 'This is the plot of the variable that you picked, a summary plot or, for a survival variable, a survival plot. Use the buttons in the control panel to change the chart or open another one from the buttons under the Charts tab.'
+			text: 'This is the plot of the variable that you picked, a summary plot or, for a survival variable, a survival plot. Use the buttons in the control panel to change the chart or open another one from the buttons under the Charts tab.',
+			advanceOn: 'next'
 		}
 	]
 }

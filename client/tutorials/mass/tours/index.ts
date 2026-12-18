@@ -1,8 +1,10 @@
 import type { TutorialEntry } from '#types'
+import { matrixTour } from './matrix.ts'
 import { summaryTour } from './summary.ts'
 
 /** Every tour, by id. A dataset chooses from these in massNav.tabs.about.tutorials.tours. To add a tour, write it in
  * its own file of this dir, and list it here */
 export const tours: { [id: string]: TutorialEntry } = {
-	[summaryTour.id]: summaryTour
+	[summaryTour.id]: summaryTour,
+	[matrixTour.id]: matrixTour
 }

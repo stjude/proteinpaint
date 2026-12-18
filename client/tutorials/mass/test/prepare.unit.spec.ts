@@ -50,8 +50,8 @@ tape('prepareTours()', test => {
 	test.deepEqual(
 		bad.errors,
 		[
-			"tutorial 'nope': is not a tour, the ids are summary",
-			"tutorial 'constructor': is not a tour, the ids are summary",
+			"tutorial 'nope': is not a tour, the ids are summary, matrix",
+			"tutorial 'constructor': is not a tour, the ids are summary, matrix",
 			"tutorial 'summary': editSteps has the id 'missing', which the tour does not have",
 			"tutorial 'summary': steps[5] (plot): has no title"
 		],

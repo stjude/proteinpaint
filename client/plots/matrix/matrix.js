@@ -464,6 +464,8 @@ export function makeChartBtnMenu(holder, chartsInstance) {
 	chartsInstance.dom.tip.clear()
 	const menuDiv = holder.append('div')
 	if (chartsInstance.state.termdbConfig.matrixplots) {
+		// a guided tour points at the buttons of the pre-built plots, which have different names in each dataset
+		menuDiv.attr('data-testid', 'sjpp-matrix-prebuilt-plots')
 		for (const plot of chartsInstance.state.termdbConfig.matrixplots) {
 			/* plot: 
 			{
