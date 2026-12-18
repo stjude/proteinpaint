@@ -2,6 +2,7 @@ import { protectedRoutes } from '#src/auth/protectedRoutes.ts'
 import { canListSamples, getSamplesByName } from '#routes/termdb.getSamplesByName.ts'
 import { ROOT_SAMPLE_TYPE } from '#shared/terms.js'
 import { validGenomeDs } from '#routes/common.ts'
+import { getSampleAncestry } from '#src/utils/sampleAncestry.ts'
 import type {
 	RelatedSample,
 	RouteApi,
@@ -70,10 +71,11 @@ async function getRelatedSamples(q: TermdbRelatedSamplesRequest, ds: any): Promi
 	const sampleId = q.sampleName == null ? q.sampleId : tdbq.sampleName2id(q.sampleName)
 	// a name that is not of a sample gives the same as a sample not passing the filter
 	if (sampleId == null) return { samples: [] }
-	const samples = await getSamplesByName(q, ds)
-	const rows: SampleRow[] = Object.values(samples).map(({ id, ancestor_id }) => ({
+	const samples = Object.values(await getSamplesByName(q, ds))
+	const getParentId = makeGetParentId(samples, ds)
+	const rows: SampleRow[] = samples.map(({ id, ancestor_id }) => ({
 		id,
-		ancestor_id
+		ancestor_id: getParentId(id) ?? ancestor_id
 	}))
 	return relateSamples(
 		rows,
@@ -83,7 +85,8 @@ async function getRelatedSamples(q: TermdbRelatedSamplesRequest, ds: any): Promi
 	)
 }
 
-/** the samples under the root of sampleId among rows, in tree order with children sorted by name, and the root */
+/** the samples under the root of sampleId among rows, in tree order with children sorted by name, each with the id
+ * of its parent and of its sample type, and the root */
 export function relateSamples(
 	rows: SampleRow[],
 	sampleId: number,
@@ -113,7 +116,10 @@ export function relateSamples(
 		if (!children.has(parent)) children.set(parent, [])
 		children.get(parent)!.push(id)
 	}
-	const toSample = (id: number): RelatedSample => ({ sampleId: id, sampleName: getName(id) })
+	const toSample = (id: number): RelatedSample => {
+		const sampleType = getType(id)
+		return { sampleId: id, sampleName: getName(id), ...(sampleType == null ? {} : { sampleType }) }
+	}
 	const byName = (a: RelatedSample, b: RelatedSample) => {
 		const na = Number(a.sampleName)
 		const nb = Number(b.sampleName)
@@ -129,10 +135,21 @@ export function relateSamples(
 		for (const kid of (children.get(id) || []).map(toSample).sort(byName)) {
 			if (listed.has(kid.sampleId)) continue
 			listed.add(kid.sampleId)
-			samples.push(kid)
+			samples.push({ ...kid, parentId: id })
 			visit(kid.sampleId)
 		}
 	}
 	visit(rootId)
 	return { samples, root }
+}
+
+/** Gives the parent of a sample by the complete hierarchy of the dataset (ds.cohort.termdb.sampleAncestry): its
+ * nearest ancestor among the samples, e.g. a specimen, and the visit when the specimen does not pass the filter. The
+ * ancestor of a sample in the sample list may be further up instead, e.g. its patient for every sample under the
+ * patient, which gives no levels. Undefined for a sample without a listed ancestor, or a dataset without the rows */
+function makeGetParentId(samples: { id: number }[], ds: any): (id: number) => number | undefined {
+	const ancestors = getSampleAncestry(ds)?.ancestors
+	if (!ancestors) return () => undefined
+	const listed = new Set(samples.map(s => s.id))
+	return id => ancestors.get(id)?.find(a => listed.has(Number(a.id)))?.id as number | undefined
 }

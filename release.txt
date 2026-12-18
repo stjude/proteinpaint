@@ -1,1 +1,2 @@
-
+Features:
+- Sample view: the samples of a patient are chosen from a tree, each on its own row under its parent sample with its sample type, when they are of more than one level such as visit, specimen and sample.

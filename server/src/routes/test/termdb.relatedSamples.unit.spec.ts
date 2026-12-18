@@ -19,6 +19,7 @@ Tests:
 	relateSamples(): a sample whose parent does not pass the filter
 	relateSamples(): a dataset without sample ancestry
 	termdb/relatedSamples: derives ancestry from the termdb sample list
+	termdb/relatedSamples: the complete hierarchy of a dataset gives the parents
 	termdb/relatedSamples: returns sample lookup errors
 	termdb/relatedSamples: the canGetSamplesByName() hook of a dataset decides
 */
@@ -81,7 +82,17 @@ tape('relateSamples(): a sample of a patient', test => {
 		['9', '10', 'S2', 'S2-pdx'],
 		'Should list the samples under the patient in tree order, numeric names in numeric order, without the patient'
 	)
-	test.deepEqual(r.root, { sampleId: 1, sampleName: 'P1' }, 'Should give the patient as the root')
+	test.deepEqual(r.root, { sampleId: 1, sampleName: 'P1', sampleType: 1 }, 'Should give the patient as the root')
+	test.deepEqual(
+		r.samples.map(s => s.sampleType),
+		[2, 2, 2, 2],
+		'Should give each sample the id of its sample type'
+	)
+	test.deepEqual(
+		r.samples.map(s => s.parentId),
+		[1, 1, 1, 4],
+		'Should give each sample the id of its parent: the patient, or the sample that it is under'
+	)
 	test.deepEqual(
 		sampleNames(relateSamples(rows, 1, getName, getType)),
 		sampleNames(r),
@@ -95,6 +106,7 @@ tape('relateSamples(): a root sample with data of its own', test => {
 	test.deepEqual(sampleNames(r), ['P2'], 'Should list a patient without child samples')
 	const withTypes: any = relateSamples(rows, 2, getName, id => (id == 1 ? 2 : types[id]))
 	test.equal(sampleNames(withTypes)[0], 'P1', 'Should list first a root that is not of the root sample type')
+	test.notOk('parentId' in withTypes.samples[0], 'Should give a listed root no parent')
 	test.end()
 })
 
@@ -111,7 +123,7 @@ tape('relateSamples(): a sample whose parent does not pass the filter', test => 
 		getType
 	)
 	test.deepEqual(sampleNames(r), ['S2-pdx'], 'Should list the sample under its listed ancestor only')
-	test.deepEqual(r.root, { sampleId: 5, sampleName: 'S2-pdx' }, 'Should give the sample as the root')
+	test.deepEqual(r.root, { sampleId: 5, sampleName: 'S2-pdx', sampleType: 2 }, 'Should give the sample as the root')
 	test.end()
 })
 
@@ -162,7 +174,10 @@ tape('termdb/relatedSamples: derives ancestry from the termdb sample list', asyn
 	let result
 	try {
 		await handler({ query: { genome: 'hg38', dslabel: 'ds', sampleId: 20 } }, { send: data => (result = data) })
-		const related = { samples: [{ sampleId: 20, sampleName: '10' }], root: { sampleId: 10, sampleName: 'P1' } }
+		const related = {
+			samples: [{ sampleId: 20, sampleName: '10', sampleType: 2, parentId: 10 }],
+			root: { sampleId: 10, sampleName: 'P1', sampleType: 1 }
+		}
 		test.deepEqual(result, related, 'should return related samples with their ancestry')
 		await handler({ query: { genome: 'hg38', dslabel: 'ds', sampleName: '10' } }, { send: data => (result = data) })
 		test.deepEqual(result, related, 'should return the same for the sample by its name')
@@ -171,6 +186,92 @@ tape('termdb/relatedSamples: derives ancestry from the termdb sample list', asyn
 	} finally {
 		connection.close()
 	}
+	test.end()
+})
+
+tape('termdb/relatedSamples: the complete hierarchy of a dataset gives the parents', async test => {
+	await ensureOpenAuth()
+	// a patient > visit > specimen > two samples; the refs of a sample name the patient alone
+	const sampleNamesById = new Map([
+		[1, 'P1'],
+		[2, 'P1_1'],
+		[3, 'P1_1_BM'],
+		[4, 'P1_1_BM_neg'],
+		[5, 'P1_1_BM_pos']
+	])
+	const sampleTypesById = new Map([
+		[1, 1],
+		[2, 2],
+		[3, 3],
+		[4, 4],
+		[5, 4]
+	])
+	const sampleAncestry = [
+		{ sample_id: 2, ancestor_id: 1, distance: 1 },
+		{ sample_id: 3, ancestor_id: 2, distance: 1 },
+		{ sample_id: 3, ancestor_id: 1, distance: 2 },
+		{ sample_id: 4, ancestor_id: 1, distance: 3 },
+		{ sample_id: 4, ancestor_id: 2, distance: 2 },
+		{ sample_id: 4, ancestor_id: 3, distance: 1 },
+		{ sample_id: 5, ancestor_id: 3, distance: 1 },
+		{ sample_id: 5, ancestor_id: 2, distance: 2 },
+		{ sample_id: 5, ancestor_id: 1, distance: 3 }
+	]
+	const getDs = (filterSamples?: () => Promise<Set<number>>) => ({
+		cohort: {
+			termdb: {
+				displaySampleIds: true,
+				hasSampleAncestry: true,
+				sampleTypes: { 1: { parent_id: null }, 2: { parent_id: 1 }, 3: { parent_id: 2 }, 4: { parent_id: 3 } },
+				sampleAncestry,
+				...(filterSamples ? { filterSamples } : {}),
+				q: {
+					id2sampleRefs: id => ({ ancestors: id === 1 ? [] : [{ ancestor_id: 1 }] }),
+					id2sampleName: id => sampleNamesById.get(id),
+					sampleName2id: name => [...sampleNamesById].find(([, n]) => n === name)?.[0],
+					id2sampleType: id => sampleTypesById.get(id)
+				}
+			}
+		},
+		sampleName2Id: new Map([...sampleNamesById].map(([id, name]) => [name, id])),
+		sampleId2Name: sampleNamesById,
+		sampleId2Type: sampleTypesById
+	})
+	if (!payload.init) throw new Error('relatedSamples route is not initialized')
+	const query = { genome: 'hg38', dslabel: 'ds', sampleId: 4 }
+	let result
+	const all = payload.init({ app: {}, genome: {}, genomes: { hg38: { datasets: { ds: getDs() } } } })
+	await all({ query }, { send: data => (result = data) })
+	test.deepEqual(
+		result.samples.map(s => [s.sampleName, s.parentId]),
+		[
+			['P1_1', 1],
+			['P1_1_BM', 2],
+			['P1_1_BM_neg', 3],
+			['P1_1_BM_pos', 3]
+		],
+		'should give each sample its nearest ancestor as the parent, and not the patient that its refs name'
+	)
+	test.deepEqual(result.root, { sampleId: 1, sampleName: 'P1', sampleType: 1 }, 'should give the patient as the root')
+
+	// the specimen does not pass the filter
+	const filtered = payload.init({
+		app: {},
+		genome: {},
+		genomes: { hg38: { datasets: { ds: getDs(async () => new Set([2, 4, 5])) } } }
+	})
+	// a filter on the cohort, which is of no sample type
+	const filter = { type: 'tvslst', in: true, join: '', lst: [{ type: 'tvs', tag: 'cohortFilter', tvs: {} }] }
+	await filtered({ query: { ...query, filter } }, { send: data => (result = data) })
+	test.deepEqual(
+		result.samples.map(s => [s.sampleName, s.parentId]),
+		[
+			['P1_1', 1],
+			['P1_1_BM_neg', 2],
+			['P1_1_BM_pos', 2]
+		],
+		'should give a sample whose parent does not pass the filter its nearest ancestor that does'
+	)
 	test.end()
 })
 
