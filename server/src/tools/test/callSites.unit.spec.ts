@@ -12,6 +12,7 @@ import { getAvailableMemoryMB } from '#src/utils/memory.ts'
 import { checkDependenciesAndVersions } from '#src/checkDependenciesAndVersions.js'
 import { StandIns } from './standIns.ts'
 import { listSpecPaths, unlistSpecPaths } from '#src/test/specPathList.js'
+import { withTpFileLogin } from '#src/test/testRoutes.js'
 
 /*
 Specs of the code that starts a tool with runTool() or runToolOutput(). Each tool is replaced by a stand-in
@@ -66,8 +67,10 @@ const genome = {
 	blat: { host: 'blat.a.org', port: '1234', seqDir: '/home/root/pp/tp/genomes/' }
 }
 
-// the files that this spec requests, which no loaded genome or dataset declares
-listSpecPaths('callSites', ['files/hg38/x.hic'])
+// the file that this spec requests, which no loaded genome or dataset declares: a file that exists, which is
+// not read, since straw is a stand-in
+const hicFile = 'files/hg38/customTracks/bw1.bw'
+listSpecPaths('callSites', [hicFile])
 
 tape('\n', test => {
 	test.comment('-***- tools call-site specs -***-')
@@ -77,13 +80,13 @@ tape('\n', test => {
 tape('/hicdata', async test => {
 	const straw = standIns.add('straw', `printf '100\\t200\\t5\\n'`)
 	await withConfig('hicstraw', straw, async () => {
-		const handler = (hicdataApi.methods.get as any).init({ genomes: {} })
-		const q = { file: 'files/hg38/x.hic', matrixType: 'log(oe)', nmeth: 'KR', resolution: '5000' }
+		const handler = withTpFileLogin((hicdataApi.methods.get as any).init({ genomes: {} }))
+		const q = { file: hicFile, matrixType: 'log(oe)', nmeth: 'KR', resolution: '5000' }
 		const ok = await send(handler, { ...q, pos1: 'chr1:0:10000', pos2: 'chr2:5:6' })
 		test.equal(ok.items?.length, 1, 'should return the items of a valid request')
 		test.deepEqual(
 			standIns.calls('straw'),
-			[['oe', 'KR', path.join(tp, 'files/hg38/x.hic'), 'chr1:0:10000', 'chr2:5:6', 'BP', '5000']],
+			[['oe', 'KR', path.join(tp, hicFile), 'chr1:0:10000', 'chr2:5:6', 'BP', '5000']],
 			'should pass each request value to its argv slot'
 		)
 		standIns.reset()
@@ -104,11 +107,11 @@ tape('/hicdata', async test => {
 tape('/hicgenome', async test => {
 	const straw = standIns.add('straw', `printf '100\\t200\\t5\\n'`)
 	await withConfig('hicstraw', straw, async () => {
-		const handler = (hicgenomeApi.methods.get as any).init({ genomes: {} })
-		const q = { file: 'files/hg38/x.hic', nmeth: 'NONE', resolution: '1000000' }
+		const handler = withTpFileLogin((hicgenomeApi.methods.get as any).init({ genomes: {} }))
+		const q = { file: hicFile, nmeth: 'NONE', resolution: '1000000' }
 		const ok = await send(handler, { ...q, chrlst: ['chr1', 'chr2'], nochr: true })
 		test.equal(ok.data?.length, 3, 'should return the data of each chromosome pair')
-		const file = path.join(tp, 'files/hg38/x.hic')
+		const file = path.join(tp, hicFile)
 		test.deepEqual(
 			standIns.calls('straw').sort(),
 			[

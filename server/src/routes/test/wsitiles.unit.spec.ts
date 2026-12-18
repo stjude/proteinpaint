@@ -1,7 +1,11 @@
 import tape from 'tape'
+import fs from 'fs'
+import os from 'os'
+import path from 'path'
 import serverconfig from '#src/serverconfig.js'
 import { api, fileWritingActions } from '../wsitiles.ts'
 import { setGeneratedPaths, removeGeneratedPaths } from '#src/tpFiles/pathList.ts'
+import { withTpFileLogin } from '#src/test/testRoutes.js'
 
 /**
  * Tests
@@ -21,7 +25,7 @@ tape('features.disableFileCache', async function (test) {
 	const features = serverconfig.features
 	serverconfig.features = { ...features, disableFileCache: true, wsi: { allowDirectSlidePath: true } }
 	try {
-		const handler = (api.methods.get as any).init({ genomes: {} })
+		const handler = withTpFileLogin((api.methods.get as any).init({ genomes: {} }))
 		for (const action of fileWritingActions) {
 			const res = fakeRes()
 			await handler({ params: { action }, query: {} }, res)
@@ -42,48 +46,62 @@ tape('features.disableFileCache', async function (test) {
 
 tape('direct path mode with the path list', async function (test) {
 	const features = serverconfig.features
+	const tpmasterdir = serverconfig.tpmasterdir
 	serverconfig.features = { ...features, wsi: { allowDirectSlidePath: true } }
+	// a data directory with the files of this test, which are not slides
+	const tp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'wsitilesSpec-')))
+	for (const file of ['listed/a.svs', 'listed/a.h5ad', 'other/a.svs', 'other/a.h5ad']) {
+		fs.mkdirSync(path.dirname(path.join(tp, 'wsitilesSpec', file)), { recursive: true })
+		fs.writeFileSync(path.join(tp, 'wsitilesSpec', file), 'x')
+	}
+	serverconfig.tpmasterdir = tp
 	const source = 'wsitiles.spec'
 	setGeneratedPaths(source, ['wsitilesSpec/listed/'])
+	const illegal = [400, { kind: 'error', error: 'illegal file path' }]
 	try {
-		const handler = (api.methods.get as any).init({ genomes: {} })
+		const handler = withTpFileLogin((api.methods.get as any).init({ genomes: {} }))
 		{
 			const res = fakeRes()
 			await handler(
 				{ params: { action: 'annotations' }, query: { slide: 'wsitilesSpec/other/a.svs', file: 'x.h5ad' } },
 				res
 			)
+			test.deepEqual([res.statusCode, res.body], illegal, 'should reject a slide that is not in the path list')
+		}
+		{
+			const res = fakeRes()
+			await handler({ params: { action: 'meta' }, query: { slide: 'wsitilesSpec/listed/none.svs' } }, res)
 			test.deepEqual(
 				[res.statusCode, res.body],
-				[500, { status: 'error', error: 'illegal file path' }],
-				'should reject a slide that is not in the path list'
+				[404, { kind: 'error', error: 'cannot read file' }],
+				'should reject a slide that is missing'
 			)
 		}
 		{
 			const res = fakeRes()
 			await handler(
 				{
-					params: { action: 'annotations' },
-					query: { slide: 'wsitilesSpec/listed/a.svs', file: 'wsitilesSpec/other/a.h5ad', types: '1' }
+					params: { action: 'meta' },
+					query: { slide: 'wsitilesSpec/listed/a.svs', cellAnnotations: 'wsitilesSpec/other/a.h5ad' }
 				},
 				res
 			)
 			test.deepEqual(
 				[res.statusCode, res.body],
-				[400, { status: 'error', error: 'annotations path escapes the slide folder' }],
-				'should reject a companion file that is not in the path list'
+				illegal,
+				'should reject a file of cell annotations that is not in the path list'
 			)
 		}
 		// each action that takes a companion file
-		for (const [action, error] of [
-			['boundaries', 'boundaries path escapes the slide folder'],
-			['annotations', 'annotations path escapes the slide folder'],
-			['genecounts', 'gene expression path escapes the slide folder'],
-			['genenames', 'gene expression path escapes the slide folder'],
-			['nhood', 'nhood path escapes the slide folder'],
-			['similar', 'similar path escapes the slide folder'],
-			['cellcount', 'cellcount path escapes the slide folder'],
-			['overlaytile', 'overlaytile path escapes the slide folder']
+		for (const action of [
+			'boundaries',
+			'annotations',
+			'genecounts',
+			'genenames',
+			'nhood',
+			'similar',
+			'cellcount',
+			'overlaytile'
 		]) {
 			const res = fakeRes()
 			await handler(
@@ -95,7 +113,7 @@ tape('direct path mode with the path list', async function (test) {
 			)
 			test.deepEqual(
 				[res.statusCode, res.body],
-				[400, { status: 'error', error }],
+				illegal,
 				`${action} should reject a companion file that is not in the path list`
 			)
 		}
@@ -108,16 +126,18 @@ tape('direct path mode with the path list', async function (test) {
 				},
 				res
 			)
-			// the files of this test do not exist
-			test.match(
-				String(res.body?.error),
-				/^ENOENT.*wsitilesSpec\/listed\/a\.h5ad/,
-				'should let a listed slide and companion file reach the file read'
+			// the files of this test are not slides: the handler of the route answers, with its own error
+			test.equal(res.body?.status, 'error', 'should let a listed slide and companion file reach the handler')
+			test.notOk(
+				/illegal file path|escapes|cannot read file/.test(String(res.body?.error)),
+				`should not answer them with an error of a path: ${res.body?.error}`
 			)
 		}
 	} finally {
 		serverconfig.features = features
+		serverconfig.tpmasterdir = tpmasterdir
 		removeGeneratedPaths(source)
+		fs.rmSync(tp, { recursive: true, force: true })
 	}
 	test.end()
 })

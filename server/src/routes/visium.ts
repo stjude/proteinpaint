@@ -25,6 +25,8 @@ import path from 'path'
 import serverconfig from '#src/serverconfig.js'
 import { genomes } from '#src/initGenomesDs.js'
 import { illegalpath } from '#src/utils.js'
+import { protectedRoutes } from '#src/auth/protectedRoutes.ts'
+import { checkedPathRoute } from '#src/tpFiles/trackRoute.ts'
 
 /** image formats a sequence-based sample's tissue image may have */
 export const IMAGE_EXT = /\.(png|jpe?g)$/i
@@ -47,7 +49,14 @@ export const payload: RoutePayload = {
 
 export const api: RouteApi = {
 	endpoint: 'visium/:action',
+	middlewares: [protectedRoutes.tpFile],
 	methods: { get: payload, post: payload }
+}
+
+// the values of a request that are paths of files under tpmasterdir, see checkedPathRoute()
+// only a request with direct paths has them
+function tpPathsOf(q) {
+	return [q.image_file, q.spatial_data]
 }
 
 /** absolute path of tpmasterdir-relative `rel`, which must stay inside tpmasterdir and be in the path list */
@@ -89,7 +98,11 @@ async function resolveFiles(genomes: any, q: any): Promise<{ h5ad: string; png: 
 	return { h5ad: path.join(dir, h5), png: path.join(dir, img) }
 }
 
-function init({ genomes }) {
+function init(opts) {
+	return checkedPathRoute(opts.genomes, tpPathsOf, getHandler(opts))
+}
+
+function getHandler({ genomes }) {
 	return async (req: any, res: any): Promise<void> => {
 		try {
 			const q = req.query
