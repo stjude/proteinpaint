@@ -1,3 +1,6 @@
+import { protectedRoutes } from '#src/auth/protectedRoutes.ts'
+import { checkedPathRoute } from '#src/tpFiles/trackRoute.ts'
+import { parseJsonParam } from './common.ts'
 import type { RouteApi, RoutePayload } from '#types'
 import { genomes } from '#src/initGenomesDs.js'
 import { hasMdsDataset } from '#src/mds.shared.js'
@@ -19,6 +22,7 @@ const payload: RoutePayload = {
 
 export const api: RouteApi = {
 	endpoint: 'mdssvcnv',
+	middlewares: [protectedRoutes.tpFile],
 	methods: {
 		post: payload
 	}
@@ -26,5 +30,22 @@ export const api: RouteApi = {
 
 function init({ genomes }) {
 	setGenomes(genomes)
-	return handle_mdssvcnv
+	return checkedPathRoute(genomes, tpPathsOf, handle_mdssvcnv)
+}
+
+// the values of a request that are paths of files under tpmasterdir, see checkedPathRoute()
+// only a request of a custom track has a path
+function tpPathsOf(q) {
+	if (!q.iscustom) return []
+	return [q.file, q.checkexpressionrank?.file, customVcfOf(q)?.file]
+}
+
+// the custom vcf track of a request, as the handler parses it; a value that it does not parse has no path
+function customVcfOf(q) {
+	if (!q.checkvcf) return
+	try {
+		return parseJsonParam(q.checkvcf, 'checkvcf')
+	} catch (_) {
+		return
+	}
 }

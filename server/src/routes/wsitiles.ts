@@ -34,6 +34,8 @@ import path from 'path' // all slide/cache path resolution
 import serverconfig from '#src/serverconfig.js' // tpmasterdir, cachedir, feature gates
 import { parseJsonParam } from './common.ts'
 import { illegalpath } from '#src/utils.js' // path rules and the path list
+import { protectedRoutes } from '#src/auth/protectedRoutes.ts'
+import { checkedPathRoute } from '#src/tpFiles/trackRoute.ts'
 
 // a module-local copy, since serverconfig.cachedir is deleted before the server starts listening
 const cachedir = serverconfig.cachedir
@@ -51,7 +53,14 @@ export const payload: RoutePayload = {
 // genenames/nhood/similar/cellcount/overlaytile; z/x/y only for tile/overlaytile
 export const api: RouteApi = {
 	endpoint: `wsitiles/:action/:z?/:x?/:y?`,
+	middlewares: [protectedRoutes.tpFile],
 	methods: { get: payload, post: payload }
+}
+
+// the values of a request that are paths of files under tpmasterdir, see checkedPathRoute()
+// only a request with a direct slide path has them: the slide, and its companion file of an action
+function tpPathsOf(q) {
+	return q.slide ? [q.slide, q.file, q.cellAnnotations] : []
 }
 
 // promise-flavored existence check (stat resolves = exists)
@@ -166,7 +175,11 @@ const boundariesInflight = new Map<string, Promise<void>>() // cacheFile -> pend
 // the actions that write a temp file or a cache file, see the disableFileCache check in init()
 export const fileWritingActions = new Set(['tile', 'overlaytile', 'boundaries', 'annotations'])
 
-function init({ genomes }) {
+function init(opts) {
+	return checkedPathRoute(opts.genomes, tpPathsOf, getHandler(opts))
+}
+
+function getHandler({ genomes }) {
 	return async (req: any, res: any): Promise<void> => {
 		try {
 			// these actions have python write a temp file, which a tile or polygon set is then cached from; with

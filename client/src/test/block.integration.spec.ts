@@ -72,7 +72,7 @@ tape('basic bedj & bw test, could be expanded', test => {
 			test.equal(t.name, 'bad bed', 'tk named bad bed exists')
 			const b = t.img.node().getBBox()
 			test.ok(b.width == 0 && b.height == 0, 'bad bed <image> width=height=0')
-			test.equal(t.gerror?.text(), 'file not found', 'gerror text is "file not found"')
+			test.equal(t.gerror?.text(), 'cannot read file', 'gerror text is "cannot read file"')
 		}
 		{
 			// bw file as custom tk
@@ -91,7 +91,7 @@ tape('basic bedj & bw test, could be expanded', test => {
 			test.equal(t.name, 'bad bw', 'tk named bad bw exists')
 			const b = t.img.node().getBBox()
 			test.ok(b.width == 0 && b.height == 0, 'bad bw <image> width=height=0')
-			test.equal(t.gerror?.text(), 'cannot open the bigWig file', 'gerror text is "cannot open the bigWig file"')
+			test.equal(t.gerror?.text(), 'cannot read file', 'gerror text is "cannot read file"')
 			test.equal(t.leftaxis.selectAll('text').nodes().length, 0, 'left axis is blank, no tick labels')
 		}
 		{
@@ -118,7 +118,7 @@ tape('basic bedj & bw test, could be expanded', test => {
 			test.equal(t.name, 'bad bed gz', 'tk named bad bed gz exists')
 			const b = t.img.node().getBBox()
 			test.ok(b.width == 0 && b.height == 0, 'bad bed gz <image> width=height=0')
-			test.equal(t.gerror?.text(), 'cannot open the tabix file', 'gerror text is "cannot open the tabix file"')
+			test.equal(t.gerror?.text(), 'cannot read file', 'gerror text is "cannot read file"')
 		}
 		if (test['_ok']) holder.remove()
 		test.end()

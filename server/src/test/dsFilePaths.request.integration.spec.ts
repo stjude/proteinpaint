@@ -122,8 +122,15 @@ tape('a path that the server gives to the client is read by a track route', asyn
 	const dataType = Object.keys(q.singleSampleGbtk)[0]
 	const gbtk = await post('/termdb/mds3', { genome, dslabel, singleSampleGbtk: { dataType, sample } })
 	test.equal(typeof gbtk.body.path, 'string', 'should respond with the path of the track file of a sample')
-	const bigwig = await post('/tkbigwig', { ...bigwigArg, file: gbtk.body.path })
+	const bigwig = await post('/tkbigwig', { ...bigwigArg, dslabel, file: gbtk.body.path })
 	test.match(String(bigwig.body.src), /^data:image\/png;base64,/, 'should respond with the track of that path')
+	const bigwigByPath = await post('/tkbigwig', { ...bigwigArg, file: gbtk.body.path })
+	// the dataset of this test has no login
+	test.match(
+		String(bigwigByPath.body.src),
+		/^data:image\/png;base64,/,
+		'should respond with it without the dataset, for a dataset without a login'
+	)
 
 	// the native tracks of the genome
 	const genomes = await get('/genomes', {})
@@ -135,8 +142,11 @@ tape('a path that the server gives to the client is read by a track route', asyn
 	}
 
 	// the tracks that the dataset declares in its track list file
-	const facet = await post('/tkbedj', { ...bedjArg, file: 'files/hg38/TermdbTest/trackLst/bed1.gz' })
+	const facetFile = 'files/hg38/TermdbTest/trackLst/bed1.gz'
+	const facet = await post('/tkbedj', { ...bedjArg, dslabel, file: facetFile })
 	test.ok(facet.body.items?.length > 0, 'should respond with the items of a track of the track list of the dataset')
+	const facetByPath = await post('/tkbedj', { ...bedjArg, file: facetFile })
+	test.ok(facetByPath.body.items?.length > 0, 'should respond with them without the dataset')
 	test.end()
 })
 
