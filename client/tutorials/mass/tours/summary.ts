@@ -25,9 +25,10 @@ export const summaryTour: TutorialEntry = {
 		{
 			id: 'data-variables',
 			type: 'highlight',
-			target: 'sjpp-chart-btn-data-variables',
-			title: '2. Data Variables',
-			text: 'Click <b>Data Variables</b> to browse the variables of this dataset.',
+			// the button is Data Variables or Data Dictionary, by dataset
+			target: 'chart-btn:dictionary',
+			title: '2. Variables',
+			text: 'Click the button that lists the variables of this dataset, to browse them.',
 			advanceOn: 'click'
 		},
 		// the list of variables takes a moment to load

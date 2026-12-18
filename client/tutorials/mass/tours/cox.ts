@@ -26,9 +26,10 @@ export const coxTour: TutorialEntry = {
 		{
 			id: 'cox-regression',
 			type: 'highlight',
-			target: 'sjpp-chart-btn-cox-regression',
+			// the button is named by the dataset
+			target: 'chart-btn:regression',
 			title: '2. Cox Regression',
-			text: 'Click <b>Cox Regression</b> to open its inputs.',
+			text: 'Click the <b>Cox Regression</b> button to open its inputs.',
 			advanceOn: 'click'
 		},
 		{ id: 'wait-for-inputs', type: 'waitFor', target: 'outcome', timeoutMs: 15000 },

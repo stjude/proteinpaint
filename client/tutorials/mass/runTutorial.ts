@@ -1,6 +1,7 @@
 import type { TutorialEntry, TutorialStep } from '#types'
 import type { AppApi } from '#rx'
 import { createTourDriver, type TourDriver } from './tourDriver.ts'
+import { chartButtonPrefix, resolveTarget } from './chartButtonTarget.ts'
 
 /*
 Runs a guided tour, one step at a time: shows a step, waits for the user to move on, then shows the next.
@@ -114,7 +115,7 @@ function runInfoStep(step: Extract<TutorialStep, { type: 'info' }>, ctx: StepCtx
 }
 
 async function runHighlightStep(step: Extract<TutorialStep, { type: 'highlight' }>, ctx: StepCtx) {
-	const testIds = Array.isArray(step.target) ? step.target : [step.target]
+	const testIds = (Array.isArray(step.target) ? step.target : [step.target]).map(t => getTarget(t, ctx))
 	const elements = await Promise.all(
 		testIds.map(id => findTarget(id, ctx.targetTimeoutMs, ctx.signal, ctx.oldSandboxes))
 	)
@@ -196,8 +197,9 @@ async function runWaitForStep(step: Extract<TutorialStep, { type: 'waitFor' }>, 
 	if (!step.target && !step.chartType) throw new Error('a waitFor step needs a target or a chartType')
 	const timeoutMs = step.timeoutMs ?? defaultWaitForTimeoutMs
 	const app = step.chartType ? getApp(ctx, 'waitFor chartType') : undefined
+	const testId = step.target && getTarget(step.target, ctx)
 	const what = [
-		step.target && `a visible element with data-testid="${step.target}"`,
+		testId && `a visible element with data-testid="${testId}"`,
 		step.chartType && `a plot of chartType '${step.chartType}'`
 	]
 		.filter(Boolean)
@@ -205,8 +207,8 @@ async function runWaitForStep(step: Extract<TutorialStep, { type: 'waitFor' }>, 
 	// one poll for all the conditions, under one deadline, so each must hold at the same time
 	const found = await waitUntil(
 		() => {
-			const target = step.target ? findVisible(step.target, ctx.oldSandboxes) : undefined
-			if (step.target && !target) return
+			const target = testId ? findVisible(testId, ctx.oldSandboxes) : undefined
+			if (testId && !target) return
 			const plot =
 				app &&
 				getPlots(app)
@@ -230,6 +232,12 @@ async function watchForNewPlot(app: AppApi, chartTypes: string[], before: Set<st
 		if (plot) return plot
 		await new Promise(r => setTimeout(r, 100))
 	}
+}
+
+/** the data-testid of a target, which is the target itself, or the chart button that it names (chartButtonTarget.ts) */
+function getTarget(target: string, ctx: StepCtx) {
+	if (!target.startsWith(chartButtonPrefix)) return target
+	return resolveTarget(target, getApp(ctx, 'a chart button target').getState())
 }
 
 /** dispatch() prints an error of the action and resolves, so this throws it, to end the tour instead of going on */

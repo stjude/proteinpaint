@@ -26,9 +26,10 @@ export const scatterTour: TutorialEntry = {
 		{
 			id: 'sample-scatter',
 			type: 'highlight',
-			target: 'sjpp-chart-btn-sample-scatter',
+			// the button is named by the dataset
+			target: 'chart-btn:sampleScatter',
 			title: '2. Sample Scatter',
-			text: 'Click <b>Sample Scatter</b> to see the plots that are ready to open.',
+			text: 'Click the button of the sample scatter to see the plots that are ready to open.',
 			advanceOn: 'click'
 		},
 		// the menu is made after its code loads

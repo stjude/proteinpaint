@@ -87,6 +87,11 @@ condition, so that the form or chart that the tour makes is not taken for one th
 second analysis next to the first. An element outside of a plot, such as a tab or a menu, is found wherever it is.
 A step cannot point at a plot that the user opened before the tour.
 
+A chart button that the dataset names, such as Data Variables or Data Dictionary, is a target `chart-btn:<chartType>`
+(`dictionary`, `regression` or `sampleScatter`) in place of a testid. The engine finds the label of the button when the
+step starts, with the label functions of `mass/charts.ts` and `termdbConfig.renamedChartTypes`, and then the testid
+(`chartButtonTarget.ts`). The e2e util expects the highlighted element to be a chart button.
+
 ## Adding a step type
 
 1. Add it to the `TutorialStep` type in `shared/types/src/dataset.ts`, with a comment for each field.
