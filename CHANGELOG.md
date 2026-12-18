@@ -2,7 +2,7 @@
 
 All notable changes to this project will be documented in this file.
 
-## Unreleased
+## 2.238.0
 
 Features:
 - The DNA methylation menu of a groups variable opens the isoform starburst plot, also when a DMR scan calls no DMR
