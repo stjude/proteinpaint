@@ -1,4 +1,5 @@
 import * as client from './client'
+import { asDsTracks } from './block.tk.dsfile.ts'
 import { string2pos, invalidcoord } from '#shared/common.js'
 import * as common from '#shared/common.js'
 import { scaleLinear, scaleOrdinal } from 'd3-scale'
@@ -1822,7 +1823,7 @@ sort samples by f.issampleattribute
 				const data = await client.dofetch('/mdssvcnv', par)
 				if (data.error) throw 'Error checking for assay track: ' + data.error
 				if (data.tracks) {
-					for (const t of data.tracks) blockarg.tklst.push(t)
+					for (const t of asDsTracks(data.tracks, this.dslabel)) blockarg.tklst.push(t)
 				}
 			}
 			const _ = await import('./block.js')
@@ -2382,6 +2383,7 @@ sort samples by f.issampleattribute
 			if (tk.indexURL) arg.push('indexURL=' + tk.indexURL)
 		}
 		return client.dofetch2('vcfheader?' + arg.join('&')).then(data => {
+			if (data.error) throw data.error
 			const [info, format, samples, errs] = vcfparsemeta(data.metastr.split('\n'))
 			if (errs) throw 'Error parsing VCF meta lines: ' + errs.join('; ')
 			tk.info = info

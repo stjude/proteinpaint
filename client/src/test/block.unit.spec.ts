@@ -2,11 +2,13 @@ import tape from 'tape'
 import { copyArgRglst, Block } from '../block.js'
 import { Menu } from '#dom'
 import { select } from 'd3-selection'
+import { recordRequests } from './trackRequests.helpers.ts'
 
 /* list of tests
 
 copyArgRglst()
 Block.showtkconfigtip()
+Block.mds_load_query_bykey(): the tracks of a sample
 
 */
 
@@ -90,5 +92,37 @@ tape('Block.showtkconfigtip()', test => {
 	test.equal(show(10), 10, 'should line the panel up with a handle that leaves room for it')
 	test.equal(show(nearRightEdge, 500), window.innerWidth - 520, 'should fit a panel of a given width')
 	test.equal(show(100, window.innerWidth), 0, 'should not shift the panel past the left edge of the window')
+	test.end()
+})
+
+tape('Block.mds_load_query_bykey(): the tracks of a sample', async test => {
+	const added: any[] = []
+	// the parts of a block that the method uses
+	const block = {
+		genome: { name: 'hg38-test' },
+		tklst: [],
+		block_addtk_template: (t: any) => (added.push(t), t),
+		tk_load: () => {}
+	}
+	const dslabel = 'BlockSpec'
+	const ds = { label: dslabel, queries: { svcnv: { type: 'mdssvcnv' } } }
+	const q = { querykey: 'svcnv', singlesample: { name: 's1' }, getsampletrackquickfix: true }
+	const requests = await recordRequests(
+		() => ({ tracks: [{ type: 'bigwig', name: 's1 rna', file: 'ds/s1.bw' }] }),
+		() => Block.prototype.mds_load_query_bykey.call(block, ds, q)
+	)
+	test.deepEqual(
+		requests.map(r => [r.route, r.q.dslabel, r.q.gettrack4singlesample]),
+		[['mdssvcnv', dslabel, 's1']],
+		'should request the tracks of the sample from the dataset'
+	)
+	test.deepEqual(
+		added.map(t => [t.type, t.file, t.fileDslabel]),
+		[
+			['bigwig', 'ds/s1.bw', dslabel],
+			['mdssvcnv', undefined, undefined]
+		],
+		'should name the dataset on the tracks of the sample, and not on the track of the dataset query'
+	)
 	test.end()
 })

@@ -1,7 +1,7 @@
 import { scaleLinear } from 'd3-scale'
+import { fetchTrackFile } from './block.tk.dsfile.ts'
 import { axisLeft, axisRight } from 'd3-axis'
 import * as client from './client'
-import { dofetch3 } from '#common/dofetch'
 import { make_radios } from '#dom'
 
 /*
@@ -123,7 +123,7 @@ export function loadTk(tk, block) {
 
 	block.tkcloakon(tk)
 
-	dofetch3('tkaicheck', { body: tkarg(tk, block) })
+	fetchTrackFile(tk, block.genome.name, 'tkaicheck', { body: tkarg(tk, block) })
 		.then(data => {
 			if (data.error) throw { message: data.error }
 
@@ -221,7 +221,7 @@ export function loadTksubpanel(tk, block, panel) {
 		}
 	])
 
-	dofetch3('tkaicheck', { body: par })
+	fetchTrackFile(tk, block.genome.name, 'tkaicheck', { body: par })
 		.then(data => {
 			if (data.error) throw { message: data.error }
 

@@ -1,4 +1,4 @@
-import { dofetch3 } from '#common/dofetch'
+import { fetchTrackFile } from './block.tk.dsfile.ts'
 import { bplen, gmmode } from '#shared/common.js'
 import { legend_newrow } from './block.legend'
 import { make_one_checkbox } from '#dom'
@@ -105,7 +105,7 @@ export function bedjload(tk, block) {
 		}
 	}
 
-	dofetch3('tkbedj', { method: 'POST', body: JSON.stringify(arg) }) // to add serverdata
+	fetchTrackFile(tk, block.genome.name, 'tkbedj', { method: 'POST', body: JSON.stringify(arg) }) // to add serverdata
 		.then(data => {
 			if (tk.__isgene) {
 				/*
@@ -214,7 +214,7 @@ export function bedjloadsubpanel(tk, block, panel) {
 
 	block.tkcloakon_subpanel(panel)
 
-	dofetch3('tkbedj', { method: 'POST', body: JSON.stringify(arg) })
+	fetchTrackFile(tk, block.genome.name, 'tkbedj', { method: 'POST', body: JSON.stringify(arg) })
 		.then(data => {
 			if (tk.__isgene) {
 				/*

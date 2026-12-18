@@ -1,7 +1,7 @@
 import { scaleLinear } from 'd3-scale'
+import { fetchTrackFile } from './block.tk.dsfile.ts'
 import * as d3axis from 'd3-axis'
 import * as client from './client'
-import { dofetch3 } from '#common/dofetch'
 import { format as d3format } from 'd3-format'
 import { makeNumericAxisConfig } from '#dom/numericAxis'
 
@@ -72,7 +72,7 @@ export async function bigwigload(tk, block) {
 		if (tk.imgData) {
 			data = tk.imgData // premade data; same structure as below
 		} else {
-			data = await dofetch3('tkbigwig', { method: 'POST', body: JSON.stringify(par) })
+			data = await fetchTrackFile(tk, block.genome.name, 'tkbigwig', { method: 'POST', body: JSON.stringify(par) })
 		}
 		if (data.error) throw data.error
 		if (!data.src) throw 'data.src missing'
@@ -161,7 +161,7 @@ export async function bigwigloadsubpanel(tk, block, panel) {
 	let errtext
 	try {
 		if (tk.imgData) throw 'subpanel not supported by imgData yet'
-		const data = await dofetch3('tkbigwig', { method: 'POST', body: JSON.stringify(par) })
+		const data = await fetchTrackFile(tk, block.genome.name, 'tkbigwig', { method: 'POST', body: JSON.stringify(par) })
 		if (data.error) throw data.error
 		panel.img.attr('xlink:href', data.src)
 	} catch (err) {

@@ -1,4 +1,5 @@
 import { first_genetrack_tolist } from '#common/1stGenetk'
+import { asDsTracks } from '../../../src/block.tk.dsfile.ts'
 import { filterJoin } from '#filter'
 import { getChosenSampleTypes, getSampleTypeLabel, mayRenderSampleTypeRow, getTermSampleTypes } from '#dom'
 import { TabsRenderer } from './TabsRenderer.ts'
@@ -190,7 +191,8 @@ export class View {
 			tklst.push(tk)
 		}
 		if (this.state.config.ld?.tracks) {
-			for (const t of this.state.config.ld.tracks) {
+			// the file of an LD track is a file of the dataset; also for a track of a state that was saved without it
+			for (const t of asDsTracks(this.state.config.ld.tracks, this.state.vocab.dslabel)) {
 				if (t.shown) tklst.push(t)
 			}
 		}
