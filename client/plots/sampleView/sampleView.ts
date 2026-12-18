@@ -6,6 +6,7 @@ import { importPlot } from '#plots/importPlot.js'
 import { makeTileGrid, makeTileCard, makeAsyncCard, tileExpandState } from '../tileCard.ts'
 import { getSampleTools, type Sample, type SampleTool, type ToolContext } from './sampleView.tiles.ts'
 import { showSamplePicker } from './samplePicker.ts'
+import { renderSampleSwitcher } from './sampleView.switcher.ts'
 
 /*********************************************************************
  * sampleView
@@ -24,8 +25,6 @@ import { showSamplePicker } from './samplePicker.ts'
  *********************************************************************/
 
 const root_ID = 'root'
-/** most samples shown as switcher buttons; more are shown in a dropdown */
-const switcherButtonsLimit = 8
 /** dictionary values shown on the dictionary tile face */
 const faceValuesLimit = 8
 
@@ -275,48 +274,19 @@ class SampleView extends PlotBase implements RxComponent {
 		return r
 	}
 
-	/** buttons, or a dropdown for many samples, to choose the sample whose tiles are shown */
+	/** the control to choose the sample whose tiles are shown, see sampleView.switcher.ts */
 	renderSwitcher() {
-		const div = this.dom.switcherDiv
-		div.selectAll('*').remove()
-		const samples = this.samples
-		if (samples.length < 2) return
-		const choose = (sampleName: string) => {
-			if (sampleName == this.activeSample.sampleName) return
-			this.app.dispatch({ type: 'plot_edit', id: this.id, config: { activeSample: sampleName } })
-			this.mayUpdateChildHighlight(this.samples, sampleName)
-		}
-		if (samples.length > switcherButtonsLimit) {
-			div.append('label').style('margin-right', '5px').text(`Sample (${samples.length}):`)
-			div
-				.append('select')
-				.on('change', event => choose(event.target.value))
-				.selectAll('option')
-				.data(samples)
-				.enter()
-				.append('option')
-				.attr('value', d => d.sampleName)
-				.property('selected', d => d == this.activeSample)
-				.text(d => d.sampleName)
-			return
-		}
-		div
-			.attr('role', 'tablist')
-			.selectAll('button')
-			.data(samples)
-			.enter()
-			.append('button')
-			.attr('role', 'tab')
-			.attr('aria-selected', d => String(d == this.activeSample))
-			.style('margin-right', '4px')
-			.style('padding', '3px 10px')
-			.style('border', '1px solid #d1d5db')
-			.style('border-radius', '4px')
-			.style('cursor', 'pointer')
-			.style('background', d => (d == this.activeSample ? '#e5e7eb' : '#fff'))
-			.style('font-weight', d => (d == this.activeSample ? '600' : null))
-			.text(d => d.sampleName)
-			.on('click', (_event, d) => choose(d.sampleName))
+		renderSampleSwitcher({
+			holder: this.dom.switcherDiv,
+			samples: this.samples,
+			root: this.related?.root,
+			active: this.activeSample,
+			sampleTypes: this.state.termdbConfig.sampleTypes,
+			onChoose: sampleName => {
+				this.app.dispatch({ type: 'plot_edit', id: this.id, config: { activeSample: sampleName } })
+				this.mayUpdateChildHighlight(this.samples, sampleName)
+			}
+		})
 	}
 
 	/** the face of a drawing for the chosen sample, drawn on first use, then moved into the new card */

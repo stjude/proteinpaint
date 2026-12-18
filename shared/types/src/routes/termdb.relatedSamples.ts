@@ -18,12 +18,18 @@ export type TermdbRelatedSamplesRequest = {
 export type RelatedSample = {
 	sampleId: number
 	sampleName: string
+	/** the id of the parent sample, which is another of .samples or the root; absent for the root */
+	parentId?: number
+	/** the id of the sample type of the sample, a key of sampleTypes of the termdb config; absent when the dataset
+	gives the sample no type */
+	sampleType?: number
 }
 
 type ValidResponse = {
 	/** the samples under the root sample of the requested sample (e.g. a patient's primary, PDX and CSF samples),
-	in tree order with children sorted by name; the root is listed first, except a root of the root sample type
-	that has children, as it groups them. Empty when the requested sample does not pass the filter */
+	in tree order with children sorted by name, each with the id of its parent; the root is listed first, except
+	a root of the root sample type that has children, as it groups them. Empty when the requested sample does not
+	pass the filter */
 	samples: RelatedSample[]
 	/** the root sample (e.g. the patient), which may be the requested sample; absent when .samples is empty */
 	root?: RelatedSample

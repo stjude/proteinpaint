@@ -37,7 +37,14 @@ import {
  * expanded, the full tool from the same data (faces: sampleView.faces.ts)
  *********************************************************************/
 
-export type Sample = { sampleId: any; sampleName: string }
+export type Sample = {
+	sampleId: any
+	sampleName: string
+	/** of a sample related to the chosen sample, the id of its parent sample, see TermdbRelatedSamplesResponse */
+	parentId?: number
+	/** of a sample related to the chosen sample, the id of its sample type, a key of termdbConfig.sampleTypes */
+	sampleType?: number
+}
 
 export type ToolContext = {
 	termdbConfig: any
