@@ -82,6 +82,17 @@ export async function checkPathRequest(req: any, genomes: any, tpPathsOf: TpPath
 	await checkPaths(req, genomes, tpPathsOf, resolveTrackFileByPath)
 }
 
+/**
+ The checks of one path of a request, as a file of no dataset, see checkPathRequest(): for a path that the
+ handler of a route reads only when the file is available, so that the path is not one of tpPathsOf().
+
+ req: with the login check of the tpFile middleware
+ Throws a TpFileFailure.
+*/
+export async function checkRequestPath(req: any, genomes: any, file: unknown): Promise<void> {
+	await checkTpPath({ use: 'track', resolved: resolveTrackFileByPath(file) }, genomes, getTpFileLogin(req))
+}
+
 // the handler that answers a request that does not pass check(), and otherwise calls the handler of the route
 function checkedRoute(check: (req: any) => Promise<void>, handler: Handler): Handler {
 	return async function trackRoute(req, res, next) {

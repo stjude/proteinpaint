@@ -687,8 +687,7 @@ const requestsByRoute: [any, { [path: string]: (file: string) => any }][] = [
 		wsitiles,
 		{
 			slide: slide => ({ slide }),
-			file: file => ({ slide: free, file }),
-			cellAnnotations: cellAnnotations => ({ slide: free, cellAnnotations })
+			file: file => ({ slide: free, file })
 		}
 	],
 	[
