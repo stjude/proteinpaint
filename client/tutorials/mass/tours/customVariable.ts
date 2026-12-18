@@ -72,9 +72,10 @@ export const customVariableTour: TutorialEntry = {
 			target: 'sjpp-custom-terms',
 			title: '7. Use the variable',
 			text: 'The variable is listed here, and is in the list of variables of every chart. Click it to see what you can do with it.',
-			// the menu of the variable opens under it
+			// the menu of the variable opens under it. Its options are drawn after the counts of the samples arrive, which can
+			// take longer than the next step waits for its target, so this step waits for the option that the next one needs
 			side: 'top',
-			advanceOn: { visible: 'sjpp-groups-menu' }
+			advanceOn: { visible: 'sjpp-summarize-option' }
 		},
 		{
 			id: 'summarize',
