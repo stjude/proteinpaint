@@ -36,6 +36,8 @@ export class GeneSearchRenderer {
 					const btndiv = this.holder.append('div').attr('class', 'sjpp_gbmodebtndiv').style('margin-top', '10px')
 					btndiv
 						.append('button')
+						// for a guided tour and a test to find the button
+						.attr('data-testid', 'sjpp-gb-proteinview-btn')
 						.style('margin-right', '10px')
 						.text('Protein view of ' + result.geneSymbol)
 						.on('click', async () => {
