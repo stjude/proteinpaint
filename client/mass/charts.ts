@@ -615,7 +615,8 @@ function setRenderers(self) {
 		const termdb = await import('../termdb/app')
 		termdb.appInit({
 			vocabApi: self.app.vocabApi,
-			holder: self.dom.tip.d.append('div'),
+			// the same testid as the list of variables of the Groups tab, for a guided tour and a test to find the list
+			holder: self.dom.tip.d.append('div').attr('data-testid', 'sjpp-term-picker'),
 			state: {
 				activeCohort: self.state.activeCohort,
 				nav: {

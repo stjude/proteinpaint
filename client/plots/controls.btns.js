@@ -67,7 +67,8 @@ function setInteractivity(self) {
 }
 
 function burgerBtnInit(opts) {
-	const burguerDiv = opts.holder.style('margin', '10px 0px 10px 10px')
+	// the testid is the same for every plot, for a guided tour and a test to find the settings button of a plot
+	const burguerDiv = opts.holder.attr('data-testid', 'sjpp-plot-controls-burger').style('margin', '10px 0px 10px 10px')
 	icon_functions['burguer'](burguerDiv, { handler: opts.callback, title: opts.title || 'Settings' })
 
 	const self = {
