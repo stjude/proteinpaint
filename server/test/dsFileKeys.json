@@ -224,7 +224,7 @@
 		},
 		"queries.ld.tracks[].file": {
 			"access": "route",
-			"pathCheck": "client"
+			"pathCheck": "none"
 		},
 		"queries.metaboliteIntensity.file": {
 			"access": "route",

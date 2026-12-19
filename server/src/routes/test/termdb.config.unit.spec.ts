@@ -144,6 +144,33 @@ tape('addNonDictionaryQueries() - junction query', test => {
 	test.end()
 })
 
+tape('addNonDictionaryQueries() - ld query', test => {
+	const c: any = {}
+	// as after the init of the dataset
+	const ld = {
+		tracks: [
+			{ name: 'European ancestry', file: '/tp/a/CEU.gz', shown: false, viewrangelimit: 200000, nochr: false },
+			{ name: 'African ancestry', file: '/tp/a/YRI.gz', nochr: true }
+		],
+		overlay: { color_0: 'blue', color_1: 'red' }
+	}
+	addNonDictionaryQueries(c, { queries: { ld } } as any, { defaultcoord: {} })
+	test.deepEqual(
+		c.queries.ld,
+		{
+			tracks: [
+				{ name: 'European ancestry', shown: false },
+				{ name: 'African ancestry', shown: undefined }
+			],
+			overlay: { color_0: 'blue', color_1: 'red' }
+		},
+		'gives the name of each track and whether it is shown, without a file path'
+	)
+	test.notOk(JSON.stringify(c.queries.ld).includes('.gz'), 'has no file path in what is sent')
+	test.notEqual(c.queries.ld.overlay, ld.overlay, 'gives a copy of the overlay')
+	test.end()
+})
+
 tape('addNonDictionaryQueries() - geneVariant query methods', test => {
 	{
 		const c: any = {}

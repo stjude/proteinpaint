@@ -9,7 +9,9 @@ the track as a file of that dataset, with the session of the dataset. A track wi
 track or a track of the genome, is requested as it is given.
 
 tk.dslabel is not used for this. It is set on a track that queries a dataset by name and has no file of
-its own, such as the mds3 track, and the block identifies and compares such tracks by it.
+its own, such as the mds3 track, and the block identifies and compares such tracks by it. Such a track that
+is loaded from a track route, as the LD track of a dataset is by its name, sends its request with
+fetchDsTrack().
 
 A track may request a file that is not its own, such as the gene models that the bam track draws with a
 read, which is a file of the genome: such a request is sent without fetchTrackFile().
@@ -48,6 +50,17 @@ export async function fetchTrackFile(tk: any, genome: string, path: string, init
 	const dslabel = tk?.fileDslabel
 	if (!dslabel || typeof dslabel != 'string') return fetch(path, init)
 	return toTrackResponse(await fetch(path, toDsRequest(init, genome, dslabel)))
+}
+
+/**
+ Sends the request of a track of a dataset that has no file of its own, and returns the response: the route
+ finds the data in the dataset tk.dslabel, by a value of the request such as the name of the track.
+
+ Arguments, and what is added to the request, are as for fetchTrackFile() with a track of a dataset.
+*/
+export async function fetchDsTrack(tk: any, genome: string, path: string, init: any = {}, fetch: Fetch = dofetch3) {
+	if (!tk?.dslabel || typeof tk.dslabel != 'string') throw new Error('the track is not of a dataset')
+	return toTrackResponse(await fetch(path, toDsRequest(init, genome, tk.dslabel)))
 }
 
 // the init of the request, for a file of the dataset

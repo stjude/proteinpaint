@@ -1721,11 +1721,15 @@ export type SingleCellPseudobulk = {
 
 /** genome browser LD track */
 type LdQuery = {
+	/** (server-side) optional access rule, same contract as NIdata.checkDataAccess: receives the route query
+	(auth info at q.__protected__) and returns false to deny. The routes of an LD track and of the LD overlay
+	call it before reading a track. When undefined the LD data is open to all callers. */
+	checkDataAccess?: (q: any) => boolean
 	/** each track obj defines a ld track */
 	tracks: {
 		/** for displaying and identifying a track. must not duplicate */
 		name: string
-		/** relative path of ld .gz file */
+		/** relative path of ld .gz file. The client is given the name of the track, and not this path */
 		file: string
 		/** dynamically added */
 		nochr?: boolean

@@ -244,6 +244,7 @@ async function getDefaultConfig(vocabApi, override, activeCohort) {
 		override || {}
 	)
 	sanitizeTrackLstConfig(config)
+	sanitizeLdConfig(config)
 	computeBlockModeFlag(config, vocabApi)
 
 	if (config.snvindel) {
@@ -364,4 +365,11 @@ called in mass/charts.js, to render the menu upon clicking the chart button in t
 export function makeChartBtnMenu(_holder, chartsInstance) {
 	const chart = { config: { chartType: 'genomeBrowser' } }
 	chartsInstance.prepPlot(chart)
+}
+
+/* An LD track of the state has its name and whether it is shown. A state that was saved earlier may have more
+for a track, such as its file, which is not kept: the track is requested by its name. */
+function sanitizeLdConfig(config) {
+	if (!Array.isArray(config.ld?.tracks)) return
+	config.ld.tracks = config.ld.tracks.map(t => ({ name: t.name, shown: t.shown }))
 }

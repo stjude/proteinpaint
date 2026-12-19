@@ -1,5 +1,4 @@
 import { first_genetrack_tolist } from '#common/1stGenetk'
-import { asDsTracks } from '../../../src/block.tk.dsfile.ts'
 import { filterJoin } from '#filter'
 import { getChosenSampleTypes, getSampleTypeLabel, mayRenderSampleTypeRow, getTermSampleTypes } from '#dom'
 import { TabsRenderer } from './TabsRenderer.ts'
@@ -191,9 +190,10 @@ export class View {
 			tklst.push(tk)
 		}
 		if (this.state.config.ld?.tracks) {
-			// the file of an LD track is a file of the dataset; also for a track of a state that was saved without it
-			for (const t of asDsTracks(this.state.config.ld.tracks, this.state.vocab.dslabel)) {
-				if (t.shown) tklst.push(t)
+			/* an LD track of the dataset is requested by its name. Only the name is taken from the state: a state
+			that was saved earlier may have more for a track, such as its file */
+			for (const t of this.state.config.ld.tracks) {
+				if (t.shown) tklst.push({ type: 'ld', name: t.name, dslabel: this.state.vocab.dslabel })
 			}
 		}
 		/* Tracks the launcher brought with it, e.g. a DMR scan's bedj file or a genome track switched
@@ -342,7 +342,10 @@ export class View {
 			let prev = this.data ? this.blockInstance.tklst.find(i => i.type == 'mds3') : undefined
 			for (const tk of tklst) {
 				let isTk // whether a block track is this tk
-				if (tk.dslabel) {
+				if (tk.dslabel && tk.type == 'ld') {
+					// a dataset can have more than one LD track, each with its name
+					isTk = i => i.dslabel == tk.dslabel && i.type == tk.type && i.name == tk.name
+				} else if (tk.dslabel) {
 					/* Official tracks from the same dataset can have different types (e.g. mds3 and j2). The junction track
 					of a group of an analysis is another track than the dataset's own, and than that of the other group; so
 					is that of one sample */

@@ -165,6 +165,26 @@ function mayGetUserDatasets(authApi, req, ds): readonly string[] {
 	}
 }
 
+// the login values of q.__protected__ for a request and its dataset, as mayUpdate__protected__() sets them,
+// where an error is treated as not logged in; for the tpFile middleware, see getDsProtected() in tpFile.ts
+function getDsLoginInfo(authApi, req, ds) {
+	return {
+		clientAuthResult: mayGetClientAuthResult(authApi, req),
+		isUserLoggedIn: mayGetTermdbLogin(authApi, req, ds),
+		datasets: mayGetUserDatasets(authApi, req, ds)
+	}
+}
+
+// the dataset-specific payload of the login jwt of an active session, where an error is treated as
+// having none
+function mayGetClientAuthResult(authApi, req) {
+	try {
+		return authApi.getNonsensitiveInfo(req)?.clientAuthResult || {}
+	} catch (_) {
+		return {}
+	}
+}
+
 // requests with a session that has already been validated by checkSession(), to avoid
 // repeating the same check when both the app-level and a route-level middleware apply
 const validatedCredByReq = new WeakMap()
@@ -314,6 +334,6 @@ export function getProtectedRouteMiddlewares(authApi, auth) {
 			next()
 		},
 
-		tpFile: getTpFileMiddleware(auth, checkSession)
+		tpFile: getTpFileMiddleware(auth, checkSession, (req, ds) => getDsLoginInfo(authApi, req, ds))
 	})
 }

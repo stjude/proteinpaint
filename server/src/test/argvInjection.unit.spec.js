@@ -250,7 +250,9 @@ tape('/mdssurvivalplot', async test => {
 
 tape('mds3/getLDdata', async test => {
 	const genome = getGenome()
-	const ds = { queries: { ld: { tracks: [{ name: 'ld', file: 'files/hg38/TermdbTest/TermdbTest_ITD.gz' }] } } }
+	// the file of a track as it is after the init of the dataset, a full path
+	const file = path.join(serverconfig.tpmasterdir, 'files/hg38/TermdbTest/TermdbTest_ITD.gz')
+	const ds = { queries: { ld: { tracks: [{ name: 'ld', file }] } } }
 	for (const chr of chrAttacks) {
 		try {
 			await getMds3LDdata(

@@ -24,6 +24,9 @@ const routePath = '/termdb/file'
 // the login check of a request; only the middleware sets it
 const loginByReq = new WeakMap<object, TpFileLogin>()
 
+// the login values of q.__protected__ of a request, for a dataset; only the middleware sets it
+const loginInfoByReq = new WeakMap<object, (dataset: TpFileDataset) => object>()
+
 // for a server without credentials: no dataset requires a login
 const openLogin: TpFileLogin = Object.freeze({
 	require: () => ({ ok: true as const }),
@@ -36,9 +39,14 @@ const openLogin: TpFileLogin = Object.freeze({
 	auth: the Auth instance; without it, the middleware of a server that has no credentials
 	checkSession: the session check of AuthMiddleWare.ts, which lists this middleware in
 	  getProtectedRouteMiddlewares()
+	getLoginInfo: (req, ds) => the login values of q.__protected__ of a request for its dataset, of
+	  AuthMiddleWare.ts, for getDsProtected()
 */
-export function getTpFileMiddleware(auth?, checkSession?) {
+export function getTpFileMiddleware(auth?, checkSession?, getLoginInfo?) {
 	return function tpFile(req, res, next) {
+		if (auth && getLoginInfo) {
+			loginInfoByReq.set(req, (dataset: TpFileDataset) => getLoginInfo(getLoginInfoReq(auth, req, dataset), dataset.ds))
+		}
 		loginByReq.set(
 			req,
 			auth
@@ -57,6 +65,29 @@ export function getTpFileMiddleware(auth?, checkSession?) {
 /** the login check that the tpFile middleware gave a request, or undefined when it did not run */
 export function getTpFileLogin(req: object): TpFileLogin | undefined {
 	return loginByReq.get(req)
+}
+
+/**
+	The q.__protected__ of a request for a dataset that the server confirmed, on a route with the tpFile
+	middleware: for a rule of the dataset that reads the login of the request, such as checkDataAccess() of a
+	query, see tpFiles/trackRoute.ts.
+
+	The app-level middleware sets the login values of q.__protected__ with the path of the request, see
+	AuthMiddleWare.ts, so on a route that is not under termdb it does not take the session of the termdb
+	credential from the authorization header. Here they are the ones of a request to a route under termdb, see
+	getSessionPath(), so that the rule has the same answer on both.
+
+	returns a frozen copy of q.__protected__; with its own values when the middleware did not run for the
+	request, on a server without credentials, or when the login cannot be determined
+*/
+export function getDsProtected(req: any, dataset: TpFileDataset): object {
+	let loginInfo: object | undefined
+	try {
+		loginInfo = loginInfoByReq.get(req)?.(dataset)
+	} catch (_) {
+		// not logged in, other than what the app-level middleware has set
+	}
+	return Object.freeze({ ...req.query?.__protected__, ...loginInfo })
 }
 
 /*
@@ -142,6 +173,18 @@ function requireDsLogin(auth, req, dataset: TpFileDataset, checkSession): TpFile
 */
 function getSessionPath(auth, cred, reqPath: string): string {
 	return cred.route == 'termdb' ? (auth.basepath || '') + routePath : reqPath
+}
+
+// the request for the session checks of getDsProtected(): with the confirmed dataset, and with the path for
+// the session of its termdb credential when it has one for the embedder of the request; the request is not
+// changed
+function getLoginInfoReq(auth, req, dataset: TpFileDataset) {
+	const query = getDsQuery(req, dataset)
+	const cred = auth.getRouteCred(query.dslabel, ['termdb'], query.embedder)
+	return Object.create(req, {
+		query: { value: query },
+		path: { value: cred ? getSessionPath(auth, cred, req.path) : req.path }
+	})
 }
 
 /*

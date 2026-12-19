@@ -1,7 +1,15 @@
-import { fetchTrackFile } from './block.tk.dsfile.ts'
+import { fetchDsTrack } from './block.tk.dsfile.ts'
+import { dofetch3 } from '#common/dofetch'
 import { legend_newrow } from '#src/block.legend'
 import { showLDlegend } from '#plots/regression/regression.results.ts'
 import { interpolateRgb } from 'd3-interpolate'
+
+/*
+The ld track is one of
+- a track of a dataset: tk.dslabel and tk.name, one of termdbConfig.queries.ld.tracks[]. It is requested by
+  its name, and the server finds the file.
+- a custom track: tk.file
+*/
 
 export async function loadTk(tk, block) {
 	/*
@@ -15,15 +23,7 @@ returns sum of heights of LD panels
 	block.tkcloakon(tk)
 
 	try {
-		const arg = {
-			genome: block.genome.name,
-			file: tk.file,
-			rglst: block.tkarg_rglst(tk),
-			width: block.width,
-			devicePixelRatio: window.devicePixelRatio > 1 ? window.devicePixelRatio : 1
-		}
-
-		const data = await fetchTrackFile(tk, block.genome.name, 'tkld', { method: 'POST', body: arg })
+		const data = await requestTk(tk, block)
 		if (data.error) throw data.error
 
 		tk.rglstG.selectAll('*').remove()
@@ -67,6 +67,25 @@ returns sum of heights of LD panels
 			}
 		}
 		*/
+}
+
+// sends the request of the track, by which kind of track it is
+function requestTk(tk, block) {
+	const view = {
+		rglst: block.tkarg_rglst(tk),
+		width: block.width,
+		devicePixelRatio: window.devicePixelRatio > 1 ? window.devicePixelRatio : 1
+	}
+	return tk.dslabel ? requestDsTk(tk, block, view) : requestCustomTk(tk, block, view)
+}
+
+// the body gets genome and dslabel, and the request the login of the dataset
+function requestDsTk(tk, block, view) {
+	return fetchDsTrack(tk, block.genome.name, 'tkld', { method: 'POST', body: { ...view, name: tk.name } })
+}
+
+function requestCustomTk(tk, block, view) {
+	return dofetch3('tkld', { method: 'POST', body: { ...view, genome: block.genome.name, file: tk.file } })
 }
 
 function makeTk(tk, block) {

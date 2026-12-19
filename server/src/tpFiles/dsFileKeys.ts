@@ -190,8 +190,8 @@ export const dsFileKeys: { [keyPath: string]: DsFileKey } = {
 	'queries.junction.file': { access: 'route', pathCheck: 'none' },
 	'queries.junction.cluster.file': { access: 'route', pathCheck: 'none' },
 	'queries.junction.sampleEvents.folder': { access: 'route', pathCheck: 'server', dir: true },
-	// routes/termdb.mds3.ld.ts
-	'queries.ld.tracks[].file': { access: 'route', pathCheck: 'client' },
+	// by the name of the track: routes/tkld.ts, routes/termdb.mds3.ld.ts
+	'queries.ld.tracks[].file': { access: 'route', pathCheck: 'none' },
 	// json read into facets[] at init, and the key is then deleted
 	'queries.trackLst.jsonFile': { access: 'init' },
 

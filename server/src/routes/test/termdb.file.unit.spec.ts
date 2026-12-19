@@ -261,8 +261,9 @@ function formatOfName(file: string): TpFileFormat {
 	return ext == '.json' ? 'json' : ['.png', '.jpg', '.jpeg', '.gif', '.svg'].includes(ext) ? 'image' : 'text'
 }
 
-/** a dataset of makeDs() that also has track files: a folder of files by sample and one file, under keys whose
- * paths the server gives to the client, which requests them by path from a track route */
+/** a dataset of makeDs() that also has track files: a folder of files by sample, under a key whose paths the
+ * server gives to the client, which requests them by path from a track route; and the file of a track that is
+ * requested by its name, which is not a track file */
 function makeTrackDs(dir: string): any {
 	const ds = makeDs(dir)
 	ds.queries.singleSampleGbtk = { m: { folder: `${dir}/gbtk` } }
@@ -2258,7 +2259,7 @@ tape('a track file is checked for the dataset that declares it, and is not read'
 		addDsTrackFiles(B, [{ file: 'shared/t.gz' }])
 		// no file is read with this limit
 		serverconfig.maxTpFileBytes = 0
-		for (const file of ['a/gbtk/1.gz', 'a/ld.gz', 'a/facet/t.txt']) {
+		for (const file of ['a/gbtk/1.gz', 'a/facet/t.txt']) {
 			test.equal(await track(ctx, file, 'A'), 'ok', `should allow ${file} for its dataset, without a read`)
 			test.equal(await track(ctx, file), notAvailable, `should not allow ${file} without a dataset`)
 			test.equal(await track(ctx, file, 'B'), notAvailable, `should not allow ${file} for another dataset`)
@@ -2292,11 +2293,13 @@ tape('a track file is checked for the dataset that declares it, and is not read'
 		for (const [file, why] of [
 			['a/m.json', 'that the route sends'],
 			['a/x.bcf.gz', 'of a key that is not requested by path'],
+			['a/ld.gz', 'of a track that is requested by its name'],
 			['a/db', 'of a key that is read when the dataset is loaded']
 		]) {
 			test.equal(
 				await track(ctx, file, 'A'),
-				file == 'a/db' ? illegal : notAvailable,
+				// a file that is not in the path list
+				file == 'a/db' || file == 'a/ld.gz' ? illegal : notAvailable,
 				`should not allow a file ${why}: ${file}`
 			)
 		}

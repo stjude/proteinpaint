@@ -1,5 +1,5 @@
 import tape from 'tape'
-import { asDsTracks, fetchTrackFile } from '../block.tk.dsfile.ts'
+import { asDsTracks, fetchTrackFile, fetchDsTrack } from '../block.tk.dsfile.ts'
 import { setTokenByDsRoute, setSessionIdByDsRoute, setAuth } from '#common/dofetch'
 
 /*
@@ -10,6 +10,7 @@ Tests:
 	fetchTrackFile(): the session of the dataset
 	fetchTrackFile(): the login headers of a dataset that requires a login
 	fetchTrackFile(): a response that the login is required
+	fetchDsTrack()
 */
 
 // the label of a dataset that only these tests use, so that its saved session is not one of another test
@@ -227,5 +228,42 @@ tape('fetchTrackFile(): a response that the login is required', async test => {
 		test.ok(holder.textContent?.includes(dslabel), 'should give a track an error text with the dataset')
 		if (test['_ok']) holder.remove()
 	}
+	test.end()
+})
+
+tape('fetchDsTrack()', async test => {
+	setTokenByDsRoute(dslabel, 'termdb', 'session-jwt')
+	// a track that queries the dataset by a name, and has no file
+	const tk = { type: 'ld', name: 'a', dslabel }
+	{
+		const { sent, fetch } = getFetch()
+		const init = { method: 'POST', body: { name: 'a', width: 800 } }
+		const data = await fetchDsTrack(tk, 'hg38-test', 'tkld', init, fetch)
+		test.equal(sent[0].path, 'tkld', 'should send the request to the route')
+		test.deepEqual(
+			sent[0].init.body,
+			{ name: 'a', width: 800, genome: 'hg38-test', dslabel },
+			'should add the genome and the dataset of the track to the body'
+		)
+		test.equal(sent[0].init.headers.authorization, `Bearer ${btoa('session-jwt')}`, 'should send the session')
+		test.deepEqual(init.body, { name: 'a', width: 800 }, 'should not change the init that is given')
+		test.deepEqual(data, { src: 'x' }, 'should return the response')
+	}
+	{
+		const { fetch } = getFetch({ kind: 'loginRequired', error: 'requires a login', dslabel })
+		const data = await fetchDsTrack(tk, 'hg38-test', 'tkld', { body: { name: 'a' } }, fetch)
+		test.equal(data.error, `dataset ${dslabel}: requires a login`, 'should name the dataset that requires a login')
+	}
+	for (const notDs of [{ type: 'ld', file: 'custom/ld.gz' }, { type: 'ld', fileDslabel: dslabel }, undefined]) {
+		const { sent, fetch } = getFetch()
+		try {
+			await fetchDsTrack(notDs, 'hg38-test', 'tkld', { body: {} }, fetch)
+			test.fail('should throw for a track that is not of a dataset')
+		} catch (e: any) {
+			test.equal(e.message, 'the track is not of a dataset', 'should throw for a track that is not of a dataset')
+		}
+		test.equal(sent.length, 0, 'should send no request for it')
+	}
+	setTokenByDsRoute(dslabel, 'termdb')
 	test.end()
 })

@@ -190,6 +190,18 @@ export function resolveTrackFile(file: unknown, genome: unknown, dslabel: unknow
 }
 
 /**
+ The dataset that a request names, for a route that finds its data in that dataset by another value of the
+ request, such as the name of a track, and not by a path.
+
+ Throws a TpFileFailure for a dataset that is not loaded.
+*/
+export function resolveDsRequest(genome: unknown, dslabel: unknown, genomes: any): TpFileDataset {
+	const dataset = getDataset(genomes, genome, dslabel)
+	if (!dataset) throw notAvailable()
+	return dataset
+}
+
+/**
  The checks of a request of the route, see checkTpPath(), and then the read of its file with readTpFile(),
  which has its own checks of the path, of the path on disk and of the size.
 

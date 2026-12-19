@@ -8,10 +8,11 @@ import { trackDsFileKeys } from '#src/tpFiles/dsFileKeys.ts'
 import { startPathList, setDsListEntries } from '#src/tpFiles/initPathList.js'
 import { clearGeneratedPaths } from '#src/tpFiles/pathList.ts'
 import { clearTpFileRegistry } from '#src/tpFiles/registry.ts'
-import { checkedTrackRoute } from '#src/tpFiles/trackRoute.ts'
+import { checkedTrackRoute, namedTrackRoute } from '#src/tpFiles/trackRoute.ts'
 import { Auth } from '#src/auth/Auth.ts'
 import { jwtSignOpts } from '#src/auth/auth.jwtOptions.ts'
 import { getProtectedRouteMiddlewares } from '#src/auth/AuthMiddleWare.ts'
+import { AuthApi } from '#src/auth/AuthApi.ts'
 import { AuthApiOpen } from '#src/auth/AuthApiOpen.ts'
 import { api as tkbigwig } from '#routes/tkbigwig.ts'
 import { api as tkbam } from '#routes/tkbam.ts'
@@ -37,6 +38,10 @@ Tests:
 	a session of a credential for the path of a track route is taken from the authorization header
 	each path of a request is checked, and a value that is not set is skipped
 	the track routes have the tpFile middleware, and answer a request with a dataset by its checks
+	a route of tracks by name: a request with a dataset is for a track of that dataset
+	a route of tracks by name: a request without a dataset is for a file that no dataset declares
+	a route of tracks by name: the login of a request for a dataset is as on a route under termdb
+	the LD track route reads a track of a dataset by its name
 
 The datasets are made here, with their files in a temporary data directory, and are registered as
 initGenomesDs() does before the init of a dataset.
@@ -54,12 +59,21 @@ const saved = {
 
 type Ctx = { genomes: any; auth?: any; tpFile: any; done: () => void }
 
-/** two datasets, A and B, each with a folder of track files and a file that is not a track file, and a
- * file of no dataset under a hand-written entry of the path list. creds{}: as the Auth class takes them;
- * without it, the open-access middleware */
+/** two datasets, A and B, each with a folder of track files, a file that is not a track file and the file of
+ * a track that is requested by its name, and a file of no dataset under a hand-written entry of the path
+ * list. creds{}: as the Auth class takes them; without it, the open-access middleware */
 function setup(creds?: any): Ctx {
 	const tp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'trackRouteSpec-')))
-	for (const file of ['a/gbtk/1.gz', 'a/gbtk/2.gz', 'a/m.json', 'b/gbtk/1.gz', 'b/m.json', 'free/t.bw']) {
+	for (const file of [
+		'a/gbtk/1.gz',
+		'a/gbtk/2.gz',
+		'a/m.json',
+		'a/ld.gz',
+		'b/gbtk/1.gz',
+		'b/m.json',
+		'b/ld.gz',
+		'free/t.bw'
+	]) {
 		fs.mkdirSync(path.dirname(path.join(tp, file)), { recursive: true })
 		fs.writeFileSync(path.join(tp, file), 'x')
 	}
@@ -77,7 +91,10 @@ function setup(creds?: any): Ctx {
 			label: dslabel,
 			genomename: genome,
 			cohort: { matrixplots: { plots: [{ name: 'm', file: `${dir}/m.json` }] } },
-			queries: { singleSampleGbtk: { m: { folder: `${dir}/gbtk` } } }
+			queries: {
+				singleSampleGbtk: { m: { folder: `${dir}/gbtk` } },
+				ld: { tracks: [{ name: 'x', file: `${dir}/ld.gz` }] }
+			}
 		}
 		genomes[genome].datasets[dslabel] = ds
 		setDsListEntries(ds, {}, trackDsFileKeys(ds))
@@ -144,7 +161,7 @@ async function call(
 
 /** the header of a request with a session jwt, as the login of a dataset responds with it.
  * more{}: values of the payload and the secret, when they differ from those of a valid session */
-function bearer(dslabel: string, more: { secret?: string; ip?: string; exp?: number } = {}) {
+function bearer(dslabel: string, more: { secret?: string; ip?: string; exp?: number; clientAuthResult?: any } = {}) {
 	const iat = Math.floor(Date.now() / 1000)
 	const payload = {
 		dslabel,
@@ -152,10 +169,23 @@ function bearer(dslabel: string, more: { secret?: string; ip?: string; exp?: num
 		exp: more.exp || iat + 3600,
 		time: Date.now(),
 		ip: more.ip || ip,
-		email: 'user@test.tld'
+		email: 'user@test.tld',
+		...(more.clientAuthResult ? { clientAuthResult: more.clientAuthResult } : {})
 	}
 	const jwt = jsonwebtoken.sign(payload, more.secret || secret, jwtSignOpts)
 	return { authorization: `Bearer ${Buffer.from(jwt).toString('base64')}` }
+}
+
+/** the id of the session of a header of bearer(), as the cookie of the session has it */
+function sessionIdOf(headers: { authorization: string }) {
+	return Buffer.from(headers.authorization.split(' ')[1], 'base64').toString().slice(-20)
+}
+
+/** the tpFile middleware of a server with credentials, as the routes have it: with the login values of a
+ * request. creds{}: as the AuthApi class takes them */
+function tpFileOf(ctx: Ctx, creds: any) {
+	const app = { use() {}, get() {}, post() {} }
+	return new AuthApi(creds, app, ctx.genomes, { port: 3000, cachedir: os.tmpdir() }).routeMiddlewares.tpFile
 }
 
 const notAvailable = '404 {"kind":"error","error":"file is not available"}'
@@ -392,7 +422,6 @@ tape('the track routes have the tpFile middleware, and answer a request with a d
 			tkbam,
 			tkbampile,
 			tkbedj,
-			tkld,
 			tkaicheck,
 			hicstat,
 			hicdata,
@@ -425,7 +454,8 @@ tape('the track routes have the tpFile middleware, and answer a request with a d
 		for (const [api, query, why] of [
 			[tkbam, { genome, dslabel: 'A', file: 'a/m.json', gdcFileUUID: 'x' }, 'a file of the cache directory'],
 			[tkbedj, { genome, dslabel: 'A', file: 'a/m.json', isCache: true }, 'a file of the cache directory'],
-			[mds3, { genome, dslabel: 'A', bcffile: 'a/m.json' }, 'a request of the dataset, which has no path']
+			[mds3, { genome, dslabel: 'A', bcffile: 'a/m.json' }, 'a request of the dataset, which has no path'],
+			[tkld, { genome, dslabel: 'A', file: 'a/m.json' }, 'a request of the dataset, which has no path']
 		] as [any, any, string][]) {
 			test.deepEqual(
 				api.middlewares.map(m => m.protectedRoute),
@@ -442,6 +472,256 @@ tape('the track routes have the tpFile middleware, and answer a request with a d
 				// a handler may throw for a request of this test
 			}
 			test.notEqual(res.statusCode, 404, `should leave ${api.endpoint} to its handler for ${why}`)
+		}
+	} finally {
+		ctx.done()
+	}
+	test.end()
+})
+
+/** a request through the tpFile middleware and a route of tracks by name: which handler of the route was
+ * called, for a track of a dataset with the label of the dataset; otherwise the status and the body of the
+ * response */
+async function callNamed(ctx: Ctx, query: any, opts: { cookies?: any; headers?: any } = {}) {
+	const req = makeReq(query, opts.cookies, opts.headers, '/tkld')
+	const res = makeRes()
+	ctx.tpFile(req, res, () => {})
+	let called = ''
+	const handler = namedTrackRoute(ctx.genomes, q => [q.file], {
+		dsTrack: (_req, _res, dataset) => {
+			called = `dsTrack ${dataset.genome}/${dataset.dslabel}`
+		},
+		customTrack: () => {
+			called = 'customTrack'
+		}
+	})
+	await handler(req, res)
+	return called || `${res.statusCode} ${JSON.stringify(res.body)}`
+}
+
+tape('a route of tracks by name: a request with a dataset is for a track of that dataset', async test => {
+	const cred = { type: 'jwt', secret, headerKey: 'x-ds-access-token', cookieId: 'cookie-termdb', route: 'termdb' }
+	const ctx = setup({ B: { termdb: { '*': cred } } })
+	try {
+		for (const dslabel of ['A', 'B']) {
+			test.equal(
+				await callNamed(ctx, { genome, dslabel, name: 'x' }),
+				`dsTrack ${genome}/${dslabel}`,
+				`should call the handler for a track of a dataset, with the dataset ${dslabel}`
+			)
+		}
+		test.equal(
+			await callNamed(ctx, { genome, dslabel: 'B', name: 'x', file: 'a/ld.gz' }),
+			`dsTrack ${genome}/B`,
+			'should call that handler, and not the one for a custom track, for a request with a dataset and a path'
+		)
+		for (const query of [
+			{ genome, dslabel: 'C', name: 'x' },
+			{ genome: 'other', dslabel: 'B', name: 'x' },
+			{ dslabel: 'B', name: 'x' },
+			{ genome, dslabel: 'constructor', name: 'x' },
+			{ genome, dslabel: ['B'], name: 'x' },
+			{ genome, dslabel: null, name: 'x', file: 'free/t.bw' }
+		]) {
+			test.equal(
+				await callNamed(ctx, query),
+				notAvailable,
+				`should call no handler for a dataset that is not loaded: ${JSON.stringify(query)}`
+			)
+		}
+	} finally {
+		ctx.done()
+	}
+	test.end()
+})
+
+tape('a route of tracks by name: a request without a dataset is for a file that no dataset declares', async test => {
+	const cred = { type: 'jwt', secret, headerKey: 'x-ds-access-token', cookieId: 'cookie-termdb', route: 'termdb' }
+	const ctx = setup({ B: { termdb: { '*': cred } } })
+	try {
+		ctx.auth.sessions.set('B', new Map([['session-B', { time: Date.now(), ip, route: 'termdb' }]]))
+		const cookies = { 'cookie-termdb': 'session-B' }
+		test.equal(await callNamed(ctx, { genome, file: 'free/t.bw' }), 'customTrack', 'should call the handler for it')
+		test.equal(
+			await callNamed(ctx, { genome, dslabel: '', file: 'free/t.bw' }),
+			'customTrack',
+			'should take an empty dslabel as no dataset'
+		)
+		test.equal(
+			await callNamed(ctx, { genome, url: 'https://x.org/ld.gz' }),
+			'customTrack',
+			'should check nothing for a request without a path, which the handler checks'
+		)
+		test.equal(
+			await callNamed(ctx, { genome, file: 'free/none.gz' }),
+			'404 {"kind":"error","error":"cannot read file"}',
+			'should not call it for a file that does not exist'
+		)
+		test.equal(
+			await callNamed(ctx, { genome, file: ['free/t.bw'] }),
+			illegal,
+			'should not for a path that is not a string'
+		)
+		// the file of a track by name is not in the path list
+		for (const file of ['a/ld.gz', 'b/ld.gz']) {
+			test.equal(await callNamed(ctx, { genome, file }, { cookies }), illegal, `should not call it for ${file}`)
+		}
+		// also not with entries of the path list for the files of the datasets, as a host may have them
+		serverconfig.whiteListPaths = ['free/', 'a/', 'b/']
+		for (const file of ['a/ld.gz', 'b/ld.gz', 'a/gbtk/1.gz', 'b/gbtk/1.gz', 'a/m.json']) {
+			test.equal(
+				await callNamed(ctx, { genome, file }, { cookies }),
+				notAvailable,
+				`should not call it for ${file}, which a dataset declares, when the path list has it`
+			)
+			test.equal(
+				await callNamed(ctx, { genome, dslabel: '', file }, { cookies }),
+				notAvailable,
+				`should not for ${file} with an empty dslabel`
+			)
+		}
+	} finally {
+		ctx.done()
+	}
+	test.end()
+})
+
+tape('a route of tracks by name: the login of a request for a dataset is as on a route under termdb', async test => {
+	const cred = { type: 'jwt', secret, headerKey: 'x-ds-access-token', cookieId: 'cookie-termdb', route: 'termdb' }
+	const ctx = setup()
+	try {
+		const tpFile = tpFileOf(ctx, { B: { termdb: { '*': cred } } })
+		/** q.__protected__ of a request, as the handler for a track of a dataset gets it */
+		const protectedOf = async (query: any, opts: { cookies?: any; headers?: any; tpFile?: any } = {}) => {
+			const req = makeReq(query, opts.cookies, opts.headers, '/tkld')
+			const res = makeRes()
+			;(opts.tpFile || tpFile)(req, res, () => {})
+			let got: any
+			const handler = namedTrackRoute(ctx.genomes, q => [q.file], {
+				dsTrack: _req => {
+					got = _req.query.__protected__
+				},
+				customTrack: () => {}
+			})
+			await handler(req, res)
+			return got
+		}
+		const q = { genome, dslabel: 'B', name: 'x' }
+		const loggedOut = { clientAuthResult: {}, isUserLoggedIn: false, datasets: [] }
+		// not the one of the credential
+		const otherSecret = 'track-route-unit-test-secret-3' // pragma: allowlist secret
+
+		test.deepEqual(await protectedOf(q), loggedOut, 'should not have a login for a request without a session')
+		const headers = bearer('B', { clientAuthResult: { role: 'user' } })
+		const loggedIn = await protectedOf(q, { headers })
+		test.deepEqual(
+			loggedIn,
+			{ clientAuthResult: { role: 'user' }, isUserLoggedIn: true, datasets: [] },
+			'should have the login of a session that the request has in its authorization header'
+		)
+		test.ok(Object.isFrozen(loggedIn), 'should be frozen')
+		test.equal(
+			(await protectedOf(q, { cookies: { 'cookie-termdb': sessionIdOf(headers) } })).isUserLoggedIn,
+			true,
+			'should have the login of a session that the request has in its cookie'
+		)
+		for (const [other, why] of [
+			[bearer('B', { secret: otherSecret }), 'a session of another secret'],
+			[bearer('A'), 'a session of another dataset'],
+			[bearer('B', { exp: Math.floor(Date.now() / 1000) - 60 }), 'a session that expired']
+		] as [any, string][]) {
+			test.deepEqual(await protectedOf(q, { headers: other }), loggedOut, `should not have a login for ${why}`)
+		}
+		test.deepEqual(
+			await protectedOf({ ...q, __protected__: { ignoredTermIds: [], sessionid: 's' } }, { headers }),
+			{ ignoredTermIds: [], sessionid: 's', clientAuthResult: { role: 'user' }, isUserLoggedIn: true, datasets: [] },
+			'should keep the other values that the request has'
+		)
+		test.deepEqual(
+			await protectedOf({ genome, dslabel: 'A', name: 'x' }),
+			{ clientAuthResult: {}, isUserLoggedIn: true, datasets: [] },
+			'should not require a session for a dataset without a credential'
+		)
+		const own = { ignoredTermIds: [], clientAuthResult: { role: 'own' } }
+		test.deepEqual(
+			await protectedOf({ ...q, __protected__: own }, { tpFile: ctx.tpFile }),
+			own,
+			'should have the values of the request on a server without credentials'
+		)
+	} finally {
+		ctx.done()
+	}
+	test.end()
+})
+
+tape('the LD track route reads a track of a dataset by its name', async test => {
+	const cred = { type: 'jwt', secret, headerKey: 'x-ds-access-token', cookieId: 'cookie-termdb', route: 'termdb' }
+	const ctx = setup()
+	try {
+		const tpFile = tpFileOf(ctx, { B: { termdb: { '*': cred } } })
+		const headers = bearer('B')
+		// the file of each track is a tabix file, with its full path as after the init of the dataset
+		const tabixFile = path.join(saved.tpmasterdir, 'files/hg38/TermdbTest/TermdbTest_ITD.gz')
+		for (const dir of ['a', 'b']) {
+			const file = path.join(serverconfig.tpmasterdir, dir, 'ld.gz')
+			fs.copyFileSync(tabixFile, file)
+			fs.copyFileSync(tabixFile + '.tbi', file + '.tbi')
+			const ds = ctx.genomes[genome].datasets[dir.toUpperCase()]
+			Object.assign(ds.queries.ld.tracks[0], { file, nochr: false })
+		}
+		const view = { rglst: [{ chr: 'chr17', start: 7675000, stop: 7676200, width: 800 }], width: 800 }
+		const route = Object.values<any>(tkld.methods)[0].init({ genomes: ctx.genomes })
+		const send = async (query: any, opts: { headers?: any } = {}) => {
+			const req = makeReq({ ...view, ...query }, {}, opts.headers, '/tkld')
+			const res = makeRes()
+			tpFile(req, res, () => {})
+			await route(req, res)
+			return res
+		}
+		const isImage = (res: any) => res.body?.rglst?.[0]?.img?.src?.startsWith('data:image/png;base64,')
+
+		const byName = await send({ genome, dslabel: 'A', name: 'x' })
+		test.ok(byName.statusCode == 200 && isImage(byName), 'should respond with the image of a track of the dataset')
+		test.notOk(JSON.stringify(byName.body).includes('ld.gz'), 'should not respond with the file of the track')
+		for (const [query, error, why] of [
+			[{ genome, dslabel: 'A', name: 'none' }, 'unknown ld track', 'a name that the dataset does not have'],
+			[{ genome, dslabel: 'A', name: ['x'] }, 'name of the ld track missing', 'a name that is not a string'],
+			[{ genome, dslabel: 'A', file: 'a/ld.gz' }, 'name of the ld track missing', 'a path instead of a name']
+		] as [any, string, string][]) {
+			const res = await send(query)
+			test.deepEqual([res.statusCode, res.body], [200, { error }], `should respond with an error for ${why}`)
+		}
+
+		// the access rule of a dataset for its LD data, which gets the query of the request
+		const q = { genome, dslabel: 'B', name: 'x' }
+		test.ok(isImage(await send(q)), 'should respond with the image for a dataset without an access rule')
+		const B = ctx.genomes[genome].datasets.B
+		const asked: any[] = []
+		B.queries.ld.checkDataAccess = (query: any) => {
+			asked.push(query)
+			return query.__protected__?.isUserLoggedIn === true
+		}
+		// with status 403, which the client does not keep as the answer of the request
+		const noAccess = [403, { error: 'no access' }]
+		const denied = await send(q)
+		test.deepEqual([denied.statusCode, denied.body], noAccess, 'should not read the track when the rule denies')
+		const deniedName = await send({ ...q, name: 'none' })
+		test.deepEqual(
+			[deniedName.statusCode, deniedName.body],
+			noAccess,
+			'should respond the same for a name that the dataset does not have'
+		)
+		test.equal(asked[0]?.dslabel, 'B', 'should give the rule the query of the request')
+		const allowed = await send(q, { headers })
+		test.ok(allowed.statusCode == 200 && isImage(allowed), 'should respond with the image when the rule allows')
+		test.ok(isImage(await send({ genome, dslabel: 'A', name: 'x' })), 'should not ask the rule of another dataset')
+		for (const file of ['a/ld.gz', 'b/ld.gz']) {
+			const res = await send({ genome, file }, { headers })
+			test.deepEqual(
+				[res.statusCode, res.body],
+				[400, { kind: 'error', error: 'illegal file path' }],
+				`should not read ${file} as the file of a custom track`
+			)
 		}
 	} finally {
 		ctx.done()
