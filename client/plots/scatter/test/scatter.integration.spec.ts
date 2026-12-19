@@ -654,6 +654,9 @@ tape('colorTW=geneVariant with no groupsetting', function (test) {
 			dots.find(dot => dot.getAttribute('fill') == mclass['M'].color),
 			'At least a sample with MISSENSE color was expected'
 		)
+		// the chart button menu launches the prebuilt plot from this config
+		const prebuilt = scatter.Inner.app.vocabApi.termdbConfig.scatterplots.find(p => p.name == 'TermdbTest TSNE')
+		test.deepEqual(prebuilt.colorTW, { id: 'diaggrp' }, 'The colorTW of the prebuilt plot in termdbConfig is unchanged')
 		if (test['_ok']) scatter.Inner.app.destroy()
 		test.end()
 	}

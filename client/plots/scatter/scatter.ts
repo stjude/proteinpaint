@@ -349,7 +349,9 @@ export async function getPlotConfig(opts, app) {
 		// observe default config specified in ds, if available
 		if (opts.name) {
 			const p = app.vocabApi?.termdbConfig?.scatterplots?.find(i => i.name == opts.name)
-			if (p) defaultConfig = p
+			// a copy, since copyMerge() assigns its objects to plot by reference, and then opts and fillTermWrapper()
+			// would change the ds config, which the chart button menu launches this plot from
+			if (p) defaultConfig = structuredClone(p)
 		}
 		copyMerge(plot, defaultConfig, opts)
 
