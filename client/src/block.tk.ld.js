@@ -90,10 +90,12 @@ function requestCustomTk(tk, block, view) {
 
 function makeTk(tk, block) {
 	delete tk.uninitiated
-	tk.rglstG = tk.glider.append('g')
+	// the test ids are for the e2e tests
+	tk.tklabel.attr('data-testid', 'sjpp-ldtk-label')
+	tk.rglstG = tk.glider.append('g').attr('data-testid', 'sjpp-ldtk-images')
 
 	const [tr, td] = legend_newrow(block, tk.name)
-	tk.tr_legend = tr // required by block.js
+	tk.tr_legend = tr.attr('data-testid', 'sjpp-ldtk-legend') // required by block.js
 	tk.legend = {
 		div: td.append('div')
 	}
