@@ -10,6 +10,7 @@ Features:
 
 Fixes:
 - Sample scatter: the chart button launches a prebuilt plot with the variables that the dataset sets for it, also when a plot of the same name was opened with other variables, such as from a URL or a session
+- Methylation track: the columns are the CpGs or array probes that have data in the samples shown, each by itself when they fit and in bins when not, so that array data over a gene with few probes is no longer mostly gray; a missing value of array data reads "no data"
 
 
 ## 2.238.0
