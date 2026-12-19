@@ -173,7 +173,8 @@ async function getLocus(q: MethylationLocusRequest, ds: any, genome: any): Promi
 		bins: nbins
 	}
 	let bins: MethylationLocusBin[]
-	let hasDepth = false
+	// as the dataset declares its matrix, for a range without a site; else as the script finds the file
+	let hasDepth = m.hasDepth
 	try {
 		const out = JSON.parse(await run_python('query_beta_values.py', JSON.stringify(input)))
 		bins = out.bins
