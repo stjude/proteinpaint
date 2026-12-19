@@ -1,2 +1,1 @@
-Features:
-- Added a tutorial for the about tab: plotting a survival curve, reading it and comparing groups.
+

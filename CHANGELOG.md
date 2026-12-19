@@ -6,6 +6,7 @@ All notable changes to this project will be documented in this file.
 
 Features:
 - Added more tutorials for the about tab: launching the sample scatter, running a cox regression, creating and summarizing a custom variable, and launching the sample matrix.
+- Added a tutorial for the about tab: plotting a survival curve, reading it and comparing groups.
 
 
 ## 2.238.0
