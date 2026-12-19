@@ -1958,13 +1958,17 @@ async function validate_query_ld(ds, genome) {
 	const q = ds.queries.ld
 	if (!q) return
 	if (!Array.isArray(q.tracks) || !q.tracks.length) throw 'ld.tracks[] not nonempty array'
+	if (q.checkDataAccess !== undefined && typeof q.checkDataAccess != 'function')
+		throw 'ld.checkDataAccess is not a function'
+	// the client is given the name of a track and requests the track by it; the file is only read by the server
+	const names = new Set()
 	for (const k of q.tracks) {
-		if (!k.name) throw 'name missing from one of ld.tracks[]'
+		if (!k.name || typeof k.name != 'string') throw 'name missing from one of ld.tracks[]'
+		if (names.has(k.name)) throw `duplicate name in ld.tracks[]: ${k.name}`
+		names.add(k.name)
 		await setFile(k, 'ld.tracks[]')
 		await utils.validate_tabixfile(k.file)
 		k.nochr = await utils.tabix_is_nochr(k.file, null, genome)
-		k.file = k.file.replace(serverconfig.tpmasterdir + '/', '') // remove this when a proper ld route is added
-		k.type = 'ld' // assign hardcoded type and pass to client to use in block
 	}
 	if (!q.overlay) throw 'ld.overlay{} missing'
 	if (!q.overlay.color_0) throw 'ld.overlay.color_0 missing'

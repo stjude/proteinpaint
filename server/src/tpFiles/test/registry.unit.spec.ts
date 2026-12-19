@@ -331,29 +331,27 @@ tape('a path that the client requests from a track route is declared as a track 
 			massSessionDirs: [{ dir: 'a/both' }]
 		},
 		queries: {
-			// keys whose path the server gives to the client
+			// a key whose path the server gives to the client
 			singleSampleGbtk: { m: { folder: 'a/gbtk' }, n: { folder: 'a/both' } },
-			ld: {
-				tracks: [
-					{ name: 'x', file: 'a/ld.gz' },
-					{ name: 'y', file: 'a/x.bcf.gz' }
-				]
-			},
-			// a key whose file only the code of the dataset reads
+			// keys whose file only the code of the dataset reads: of a track that is requested by its name, and
+			// of the variants
+			ld: { tracks: [{ name: 'x', file: 'a/ld.gz' }] },
 			snvindel: { byrange: { bcffile: 'a/x.bcf.gz' } }
 		}
 	})
-	setGeneratedPaths(getListSource(ds, 'g/A'), ['a/gbtk/', 'a/ld.gz'])
-	addDsTrackFiles(ds, [{ file: 'a/facet/t.bw' }])
-	for (const file of ['a/gbtk', 'a/gbtk/1.gz', 'a/gbtk/sub/1.gz', 'a/ld.gz', 'a/facet/t.bw']) {
+	setGeneratedPaths(getListSource(ds, 'g/A'), ['a/gbtk/'])
+	// with a file that another key declares
+	addDsTrackFiles(ds, [{ file: 'a/facet/t.bw' }, { file: 'a/x.bcf.gz' }])
+	for (const file of ['a/gbtk', 'a/gbtk/1.gz', 'a/gbtk/sub/1.gz', 'a/facet/t.bw']) {
 		test.deepEqual(getDsDeclaration(ds, file), { as: 'track' }, `should declare ${file} as a track file`)
 	}
 	for (const file of [
 		// under a track file, and next to one
-		'a/ld.gz/x',
-		'a/ld.gz.tbi',
+		'a/facet/t.bw/x',
+		'a/facet/t.bw.tbi',
 		'a/facet/other.bw',
 		// of a key that is not requested by path, of a data folder
+		'a/ld.gz',
 		'a/db',
 		'a/other.bw',
 		// declared as a track file and by another key

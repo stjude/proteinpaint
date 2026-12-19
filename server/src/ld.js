@@ -6,35 +6,69 @@ import { makeCanvas, canvasToURL } from './canvas.ts'
 import { bplen } from '#shared/common.js'
 
 /*
+The ld track, see routes/tkld.ts for the two kinds of request.
+
 req.query{}
-	file
+	genome
+	dslabel, name    a track of a dataset: the name of one of ds.queries.ld.tracks[]
+	file             a custom track; or url, with indexURL
 	rglst
 	width
 	devicePixelRatio
 	connheight
 */
+
+/** Throws when the dataset does not let the request read its LD data: queries.ld.checkDataAccess() of the
+dataset, with the same contract as that of queries.NIdata. Without it, the LD data of the dataset is open access.
+q: the query of the request, with q.__protected__ */
+export function mayCheckLdAccess(ds, q) {
+	const check = ds?.queries?.ld?.checkDataAccess
+	if (check && !check(q)) throw 'no access'
+}
+
+/** the handler for a custom track: the file is the one of the request */
 export function handle_tkld(genomes) {
 	return async (req, res) => {
 		try {
 			const g = genomes[req.query.genome]
 			if (!g) throw 'unknown genome'
-			res.send(await loadTk(req, g))
+			res.send(await loadTk(req, await getCustomTkFile(req, g)))
 		} catch (e) {
 			res.send({ error: e.message || e })
 		}
 	}
 }
 
-async function loadTk(req, genome) {
-	const [e, tkfile, isurl] = utils.fileurl(req)
-	if (e) throw e
-	let dir
-	if (isurl) {
-		dir = await utils.cache_index(tkfile, req.query.indexURL)
+/** the handler for a track of a dataset: the file is the one that the dataset has under the name of the
+request. dataset: { ds }, the dataset of the request, after the checks of the route */
+export function handle_dstkld() {
+	return async (req, res, dataset) => {
+		try {
+			mayCheckLdAccess(dataset.ds, req.query)
+			res.send(await loadTk(req, getDsTkFile(dataset.ds, req.query.name)))
+		} catch (e) {
+			res.send({ error: e.message || e })
+		}
 	}
+}
 
-	const nochr = await utils.tabix_is_nochr(tkfile, dir, genome)
+// the tabix file of a custom track: { file, dir, nochr }
+async function getCustomTkFile(req, genome) {
+	const [e, file, isurl] = utils.fileurl(req)
+	if (e) throw e
+	const dir = isurl ? await utils.cache_index(file, req.query.indexURL) : undefined
+	return { file, dir, nochr: await utils.tabix_is_nochr(file, dir, genome) }
+}
 
+// the tabix file of a track of a dataset, as validated when the dataset was loaded: { file, nochr }
+function getDsTkFile(ds, name) {
+	if (typeof name != 'string' || !name) throw 'name of the ld track missing'
+	const tk = ds.queries?.ld?.tracks?.find(i => i.name === name)
+	if (!tk) throw 'unknown ld track'
+	return { file: tk.file, nochr: tk.nochr }
+}
+
+async function loadTk(req, { file: tkfile, dir, nochr }) {
 	const connheight = req.query.connheight || 50
 
 	const result = {

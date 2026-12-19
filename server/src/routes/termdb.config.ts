@@ -620,7 +620,11 @@ export function addNonDictionaryQueries(c, ds: Mds3, genome): void {
 		}
 	}
 	if (q.ld) {
-		q2.ld = structuredClone(q.ld)
+		// a track is requested by its name, see routes/tkld.ts: the file of a track is not given to the client
+		q2.ld = {
+			overlay: structuredClone(q.ld.overlay),
+			tracks: q.ld.tracks.map(t => ({ name: t.name, shown: t.shown }))
+		}
 	}
 	if (q.trackLst) {
 		q2.trackLst = {

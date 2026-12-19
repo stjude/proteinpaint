@@ -3,6 +3,8 @@ import { setRoutes } from '@sjcrh/augen'
 import { genomes } from '#src/initGenomesDs.js'
 import { handle_request_closure } from '#src/termdb.js'
 import * as ldRoute from '../termdb.mds3.ld.ts'
+import path from 'path'
+import serverconfig from '#src/serverconfig.js'
 
 const { validTermdbMds3LDRequest } = ldRoute
 
@@ -64,5 +66,38 @@ tape('legacy termdb getLDdata dispatch is no longer supported', async test => {
 	let result
 	await handler({ query: { genome: 'hg38', dslabel: 'testds', getLDdata: 1 } }, { send: value => (result = value) })
 	test.equal(result?.error, "termdb: doesn't know what to do", 'legacy getLDdata query is rejected')
+	test.end()
+})
+
+tape('LD route asks the access rule of the dataset before reading a track', async test => {
+	// a tabix file, with its full path as after the init of the dataset; none of its lines is of the variant
+	const file = path.join(serverconfig.tpmasterdir, 'files/hg38/TermdbTest/TermdbTest_ITD.gz')
+	const ld: any = { tracks: [{ name: 'ld', file, nochr: false }] }
+	const _genomes = {
+		'hg38-test': { chrlookup: { CHR17: { name: 'chr17', len: 83257441 } }, datasets: { testds: { queries: { ld } } } }
+	}
+	// the route is set up when a loaded dataset has LD tracks
+	const route = withGenomes(_genomes, () => ldRoute.api.methods.post!.init!({ genomes: _genomes } as any))
+	const send = async (__protected__: any = {}) => {
+		const query = {
+			genome: 'hg38-test',
+			dslabel: 'testds',
+			ldtkname: 'ld',
+			m: { chr: 'chr17', pos: 7675100, ref: 'A', alt: 'T' },
+			__protected__
+		}
+		let result: any
+		await route({ query }, { send: value => (result = value) })
+		return result
+	}
+	test.deepEqual(await send(), { lst: [] }, 'reads the track of a dataset without an access rule')
+	const asked: any[] = []
+	ld.checkDataAccess = (q: any) => {
+		asked.push(q)
+		return q.__protected__?.isUserLoggedIn === true
+	}
+	test.deepEqual(await send(), { status: 400, error: 'no access' }, 'does not read the track when the rule denies')
+	test.equal(asked[0]?.ldtkname, 'ld', 'gives the rule the query of the request')
+	test.deepEqual(await send({ isUserLoggedIn: true }), { lst: [] }, 'reads the track when the rule allows')
 	test.end()
 })

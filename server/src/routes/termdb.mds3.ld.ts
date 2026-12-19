@@ -1,10 +1,9 @@
-import path from 'path'
 import type { RouteApi, RoutePayload, TermdbMds3LDRequest, TermdbMds3LDResponse } from '#types'
 import { string2pos } from '#shared/common.js'
 import { genomes } from '#src/initGenomesDs.js'
-import serverconfig from '#src/serverconfig.js'
 import { readTabixLines } from '#src/utils.js'
 import { validGenomeDs } from '#routes/common.ts'
+import { mayCheckLdAccess } from '#src/ld.js'
 
 export const payload: RoutePayload = {
 	get init() {
@@ -50,6 +49,7 @@ function init({ genomes }) {
 			if (!genome) throw 'invalid genome name'
 			const ds = genome.datasets?.[q.dslabel]
 			if (!ds) throw 'invalid dataset name'
+			mayCheckLdAccess(ds, q)
 			result = await getMds3LDdata(q, ds, genome)
 		} catch (e: any) {
 			if (e.stack) console.log(e.stack)
@@ -72,7 +72,7 @@ export async function getMds3LDdata(q: TermdbMds3LDRequest, ds, genome): Promise
 	const thisAlleles = `${q.m.ref}.${q.m.alt}`
 	const lst: { pos: number; alleles: string; r2: number }[] = []
 	await readTabixLines({
-		file: path.join(serverconfig.tpmasterdir, tk.file),
+		file: tk.file,
 		regions: [{ chr: tk.nochr ? chr.replace('chr', '') : chr, start: pos, stop: pos + 1 }],
 		callback: line => {
 			const columns = line.split('\t')

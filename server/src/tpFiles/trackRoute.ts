@@ -1,5 +1,6 @@
 import { getTpFileLogin } from '../auth/tpFile.ts'
-import { checkTpPath, resolveTrackFile, toTpFileError, toTpFileErrorBody } from './fileRequest.ts'
+import { checkTpPath, resolveDsRequest, resolveTrackFile, toTpFileError, toTpFileErrorBody } from './fileRequest.ts'
+import type { TpFileDataset } from './registry.ts'
 
 /*
 A track route: a route that reads a part of a file under serverconfig.tpmasterdir, by a path of the request,
@@ -14,12 +15,20 @@ A track route
 A request that names a dataset, with genome and dslabel, is for files of that dataset: each path is checked
 with checkTpPath() as a track file, before the handler of the route is called. A request without a dataset
 has only the checks of its handler.
+
+A track route whose tracks of a dataset are requested by a name, and not by a path, such as the LD track,
+makes its handler with namedTrackRoute() instead. The dataset does not give the path of such a file to the
+client, and the route reads it only for a request that names the dataset. Whether that request may read the
+data is up to the dataset, which the handler of the route asks, such as queries.ld.checkDataAccess().
 */
 
 /** the values of a request that are paths of files under tpmasterdir; a value that is not set is skipped */
 export type TpPathsOf = (q: any) => unknown[]
 
 type Handler = (req: any, res: any, next?: any) => unknown
+
+/** the handler of a request for a track of a dataset, with the dataset that passed the checks */
+type DsTrackHandler = (req: any, res: any, dataset: TpFileDataset) => unknown
 
 /**
  Returns the handler of a track route: the checks of checkTrackRequest(), and then the handler that is given.
@@ -36,12 +45,73 @@ export function checkedTrackRoute(genomes: any, tpPathsOf: TpPathsOf, handler: H
 		try {
 			await checkTrackRequest(req, genomes, tpPathsOf)
 		} catch (e: any) {
-			const failure = toTpFileError(e)
-			if (failure.status == 500 && e?.stack) console.log(e.stack)
-			res.status(failure.status).send(toTpFileErrorBody(failure))
-			return
+			return sendFailure(res, e)
 		}
 		return handler(req, res, next)
+	}
+}
+
+/**
+ Returns the handler of a track route whose tracks of a dataset are requested by a name. A request is one of
+
+ - with a dataset, { genome, dslabel, ... }: for a track of that dataset, which is loaded. Then dsTrack()
+   is called with the dataset: it finds the file in the dataset, by the values of the request, and asks the
+   dataset whether the request may read it. A path of the request is not used.
+ - without a dataset: for a custom track. Each path of the request is a file that no dataset declares, see
+   checkTpPath(). Then customTrack() is called, which has its own checks of the request.
+
+ genomes: the genomes of the server, with their datasets
+ tpPathsOf: see TpPathsOf, for a request without a dataset
+ handlers{}: dsTrack and customTrack, the handlers of the route, which read the files
+
+ A request that does not pass is answered as by checkedTrackRoute().
+*/
+export function namedTrackRoute(
+	genomes: any,
+	tpPathsOf: TpPathsOf,
+	handlers: { dsTrack: DsTrackHandler; customTrack: Handler }
+): Handler {
+	return function trackRoute(req, res, next) {
+		const q = req.query
+		const namesDataset = !!q && typeof q == 'object' && q.dslabel !== undefined && q.dslabel !== ''
+		return namesDataset ? dsTrack(req, res) : customTrack(req, res, next)
+	}
+
+	async function dsTrack(req, res) {
+		let dataset: TpFileDataset
+		try {
+			dataset = resolveDsRequest(req.query.genome, req.query.dslabel, genomes)
+		} catch (e: any) {
+			return sendFailure(res, e)
+		}
+		return handlers.dsTrack(req, res, dataset)
+	}
+
+	async function customTrack(req, res, next) {
+		try {
+			await checkCustomTrackRequest(req, genomes, tpPathsOf)
+		} catch (e: any) {
+			return sendFailure(res, e)
+		}
+		return handlers.customTrack(req, res, next)
+	}
+}
+
+/**
+ The checks of a request without a dataset, of a route of namedTrackRoute(): each path of the request is a
+ track file that no dataset declares, see checkTpPath(). Nothing is checked for a request without a path.
+
+ req: with query, and with the login check of the tpFile middleware
+ Throws a TpFileFailure.
+*/
+export async function checkCustomTrackRequest(req: any, genomes: any, tpPathsOf: TpPathsOf): Promise<void> {
+	const q = req.query
+	if (!q || typeof q != 'object') return
+	const files = tpPathsOf(q).filter(file => file !== undefined && file !== null && file !== '')
+	for (const file of files) {
+		// a value that is not a string is answered as a path that is not legal
+		const resolved = { by: 'path' as const, file: file as string }
+		await checkTpPath({ use: 'track', resolved }, genomes, getTpFileLogin(req))
 	}
 }
 
@@ -60,4 +130,11 @@ export async function checkTrackRequest(req: any, genomes: any, tpPathsOf: TpPat
 		const resolved = resolveTrackFile(file, q.genome, q.dslabel, genomes)
 		await checkTpPath({ use: 'track', resolved }, genomes, getTpFileLogin(req))
 	}
+}
+
+// the response for a request that did not pass a check
+function sendFailure(res: any, e: any) {
+	const failure = toTpFileError(e)
+	if (failure.status == 500 && e?.stack) console.log(e.stack)
+	res.status(failure.status).send(toTpFileErrorBody(failure))
 }

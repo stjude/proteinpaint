@@ -336,16 +336,25 @@ tape('the tracks of the files of the dataset name the dataset', async test => {
 		tklst.map(t => [t.name, t.fileDslabel]),
 		[
 			['facet bw', 'ds'],
-			['ld shown', 'ds'],
+			['ld shown', undefined],
 			['launcher track', undefined]
 		],
-		'should name the dataset on the facet track and the LD track that are shown, and not on a track of the launcher'
+		'should name the dataset of the file on the facet track that is shown, and not on a track without a file of the dataset'
+	)
+	test.deepEqual(
+		tklst.find(t => t.name == 'ld shown'),
+		{ type: 'ld', name: 'ld shown', dslabel: 'ds' },
+		'should make the LD track that is shown a track of the dataset by its name, without the file of a saved state'
 	)
 	test.notOk(
-		tklst.some(t => 'dslabel' in t),
-		'should not set dslabel on these tracks, by which the block finds a track that queries the dataset'
+		tklst.some(t => t.type != 'ld' && 'dslabel' in t),
+		'should not set dslabel on the other tracks, by which the block finds a track that queries the dataset'
 	)
-	test.notOk('fileDslabel' in config.ld.tracks[0], 'should not change the tracks of the state')
+	test.deepEqual(
+		config.ld.tracks[0],
+		{ type: 'ld', name: 'ld shown', file: 'ds/ld1.gz', shown: true },
+		'should not change the tracks of the state'
+	)
 	test.end()
 })
 

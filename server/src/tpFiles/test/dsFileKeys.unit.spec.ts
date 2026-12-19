@@ -564,7 +564,7 @@ tape('getListEntries() makes file and folder entries', function (test) {
 	test.deepEqual(result.unclassified, [], 'should classify the keys of the test dataset')
 	test.deepEqual(
 		getListEntries(result, { tpmasterdir: '/tp', chrs: ['chr1', 'chrX'] }).sort(),
-		['files/x/gbtk/', 'files/x/img/', 'files/x/ld.gz', 'files/x/p.json'],
+		['files/x/gbtk/', 'files/x/img/', 'files/x/p.json'],
 		'should make a file entry for a file key and a folder entry for a dir key, of the keys that are listed'
 	)
 	test.deepEqual(
@@ -586,12 +586,12 @@ tape('getListEntries() makes file and folder entries', function (test) {
 	)
 	const listed = getListEntries(result, { tpmasterdir: '/tp', chrs: ['chr1', 'chrX'] })
 	test.notOk(listed.includes('files/x/db'), 'should make no entry for a key with access "init"')
-	for (const p of ['files/x/a.bcf.gz', 'files/x/sv.gz', 'files/x/sc/', 'files/x/meth/chr1.h5'])
+	for (const p of ['files/x/a.bcf.gz', 'files/x/sv.gz', 'files/x/ld.gz', 'files/x/sc/', 'files/x/meth/chr1.h5'])
 		test.notOk(listed.includes(p), `should make no entry for ${p}, of a route key with pathCheck "none"`)
 	test.notOk(listed.includes('files/x/ssm/'), 'should make no entry for a route key with pathCheck "server"')
 	test.deepEqual(
 		getListEntries(result).sort(),
-		['files/x/img/', 'files/x/ld.gz', 'files/x/p.json'],
+		['files/x/img/', 'files/x/p.json'],
 		'should skip an absolute path without tpmasterdir'
 	)
 	test.deepEqual(
