@@ -70,8 +70,9 @@ export function checkWhiteListPaths(serverconfig) {
 		if (hg38test) {
 			// the folder of the track files that the client integration tests request as custom tracks, such as
 			// client/src/test/block.integration.spec.ts: a path from a request must be in the path list, see
-			// isListedPath() in listedPath.js, and no dataset key declares the files of a custom track
-			const testTrackDir = 'files/hg38/TermdbTest/trackLst/'
+			// isListedPath() in listedPath.js, and the files of a custom track are files of no dataset, in a
+			// folder of their own
+			const testTrackDir = 'files/hg38/customTracks/'
 			if (!serverconfig.whiteListPaths.includes(testTrackDir)) serverconfig.whiteListPaths.push(testTrackDir)
 		}
 	}

@@ -1,3 +1,5 @@
+import { protectedRoutes } from '#src/auth/protectedRoutes.ts'
+import { checkedPathRoute } from '#src/tpFiles/trackRoute.ts'
 import type { RouteApi, RoutePayload } from '#types'
 import * as utils from '#src/utils.js'
 import * as common from '#shared/common.js'
@@ -18,12 +20,22 @@ const payload: RoutePayload = {
 
 export const api: RouteApi = {
 	endpoint: 'cardsjson',
+	middlewares: [protectedRoutes.tpFile],
 	methods: {
 		get: payload
 	}
 }
 
-function init({ genomes }) {
+function init(opts) {
+	return checkedPathRoute(opts.genomes, tpPathsOf, getHandler(opts))
+}
+
+// the values of a request that are paths of files under tpmasterdir, see checkedPathRoute()
+function tpPathsOf(q) {
+	return [q.datafile]
+}
+
+function getHandler({ genomes }) {
 	return async function handle_cards(req, res) {
 		try {
 			if (req.query.datafile && req.query.tabixCoord) {

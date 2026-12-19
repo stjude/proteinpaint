@@ -24,10 +24,10 @@ tape('basic bedj & bw test, could be expanded', test => {
 		tracks: [
 			/**** keep order of tk as-is! as assumed by tests */
 			{ type: 'bedj', name: 'refgene', file: 'anno/refGene.hg38.test.gz' },
-			{ type: 'bedj', name: 'good bed', file: 'files/hg38/TermdbTest/trackLst/bed1.gz' },
-			{ type: 'bedj', name: 'bad bed', file: 'files/hg38/TermdbTest/trackLst/bed' },
-			{ type: 'bigwig', name: 'good bw', file: 'files/hg38/TermdbTest/trackLst/bw1.bw', height: 123 },
-			{ type: 'bigwig', name: 'bad bw', file: 'files/hg38/TermdbTest/trackLst/bw' },
+			{ type: 'bedj', name: 'good bed', file: 'files/hg38/customTracks/bed1.gz' },
+			{ type: 'bedj', name: 'bad bed', file: 'files/hg38/customTracks/bed' },
+			{ type: 'bigwig', name: 'good bw', file: 'files/hg38/customTracks/bw1.bw', height: 123 },
+			{ type: 'bigwig', name: 'bad bw', file: 'files/hg38/customTracks/bw' },
 			{
 				type: 'bedj',
 				name: 'bedItems',
@@ -47,7 +47,7 @@ tape('basic bedj & bw test, could be expanded', test => {
 					src: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAyAAAAAxCAIAAACtcFqcAAAA+klEQVR4nO3WwQkAIBDAMHXyG90lCoIkE/TZPTMLAIDOeR0AAPAbgwUAEDNYAAAxgwUAEDNYAAAxgwUAEDNYAAAxgwUAEDNYAAAxgwUAEDNYAAAxgwUAEDNYAAAxgwUAEDNYAAAxgwUAEDNYAAAxgwUAEDNYAAAxgwUAEDNYAAAxgwUAEDNYAAAxgwUAEDNYAAAxgwUAEDNYAAAxgwUAEDNYAAAxgwUAEDNYAAAxgwUAEDNYAAAxgwUAEDNYAAAxgwUAEDNYAAAxgwUAEDNYAAAxgwUAEDNYAAAxgwUAEDNYAAAxgwUAEDNYAAAxgwUAELtGdwHiiEfG0gAAAABJRU5ErkJggg=='
 				}
 			},
-			{ type: 'bedj', name: 'bad bed gz', file: 'files/hg38/TermdbTest/trackLst/bed.gz' }
+			{ type: 'bedj', name: 'bad bed gz', file: 'files/hg38/customTracks/bed.gz' }
 		]
 	})
 	function onloadalltk_always(bb) {
@@ -72,7 +72,7 @@ tape('basic bedj & bw test, could be expanded', test => {
 			test.equal(t.name, 'bad bed', 'tk named bad bed exists')
 			const b = t.img.node().getBBox()
 			test.ok(b.width == 0 && b.height == 0, 'bad bed <image> width=height=0')
-			test.equal(t.gerror?.text(), 'file not found', 'gerror text is "file not found"')
+			test.equal(t.gerror?.text(), 'cannot read file', 'gerror text is "cannot read file"')
 		}
 		{
 			// bw file as custom tk
@@ -91,7 +91,7 @@ tape('basic bedj & bw test, could be expanded', test => {
 			test.equal(t.name, 'bad bw', 'tk named bad bw exists')
 			const b = t.img.node().getBBox()
 			test.ok(b.width == 0 && b.height == 0, 'bad bw <image> width=height=0')
-			test.equal(t.gerror?.text(), 'cannot open the bigWig file', 'gerror text is "cannot open the bigWig file"')
+			test.equal(t.gerror?.text(), 'cannot read file', 'gerror text is "cannot read file"')
 			test.equal(t.leftaxis.selectAll('text').nodes().length, 0, 'left axis is blank, no tick labels')
 		}
 		{
@@ -118,7 +118,7 @@ tape('basic bedj & bw test, could be expanded', test => {
 			test.equal(t.name, 'bad bed gz', 'tk named bad bed gz exists')
 			const b = t.img.node().getBBox()
 			test.ok(b.width == 0 && b.height == 0, 'bad bed gz <image> width=height=0')
-			test.equal(t.gerror?.text(), 'cannot open the tabix file', 'gerror text is "cannot open the tabix file"')
+			test.equal(t.gerror?.text(), 'cannot read file', 'gerror text is "cannot read file"')
 		}
 		if (test['_ok']) holder.remove()
 		test.end()
@@ -134,15 +134,15 @@ tape('BAM tk', test => {
 		onloadalltk_always,
 		position: 'chr17:7674168-7674302',
 		tracks: [
-			{ type: 'bam', name: 'good bam', file: 'files/hg38/TermdbTest/trackLst/bam.bam' },
+			{ type: 'bam', name: 'good bam', file: 'files/hg38/customTracks/bam.bam' },
 			{
 				type: 'bam',
 				name: 'genotyping bam',
-				file: 'files/hg38/TermdbTest/trackLst/bam.bam',
+				file: 'files/hg38/customTracks/bam.bam',
 				strictness: 1,
 				variants: [{ chr: 'chr17', pos: 7674219, ref: 'C', alt: 'T' }]
 			},
-			{ type: 'bam', name: 'bad bam', file: 'files/hg38/TermdbTest/trackLst/xx' }
+			{ type: 'bam', name: 'bad bam', file: 'files/hg38/customTracks/xx' }
 		]
 	})
 	function onloadalltk_always(bb) {

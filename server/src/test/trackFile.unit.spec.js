@@ -18,7 +18,8 @@ test sections:
 - one section per route, see routeCases[]
 */
 
-const legalFile = 'files/hg38/TermdbTest/TermdbTest_ITD.gz'
+// a file of no dataset
+const legalFile = 'files/hg38/customTracks/bed1.gz'
 const dotdotFile = '../'.repeat(10) + 'x/t.gz'
 // a legal path that is not in the path list
 const unlistedFile = 'files/hg38/TermdbTest/trackFileSpec/notListed.gz'
@@ -43,7 +44,6 @@ function send(handler, query) {
 	name: for the test message
 	route: path in the route table
 	query(file): request query
-	error: the error for a file path that is not allowed; default 'illegal file path'
 */
 const routeCases = [
 	{
@@ -59,14 +59,12 @@ const routeCases = [
 	{
 		name: 'mdssvcnv file',
 		route: '/mdssvcnv',
-		query: file => ({ genome: 'hg38', iscustom: 1, file, rglst: rglst() }),
-		error: 'invalid svcnv file'
+		query: file => ({ genome: 'hg38', iscustom: 1, file, rglst: rglst() })
 	},
 	{
 		name: 'mdssvcnv checkexpressionrank',
 		route: '/mdssvcnv',
-		query: file => ({ genome: 'hg38', iscustom: 1, file: legalFile, checkexpressionrank: { file }, rglst: rglst() }),
-		error: 'invalid expression file'
+		query: file => ({ genome: 'hg38', iscustom: 1, file: legalFile, checkexpressionrank: { file }, rglst: rglst() })
 	},
 	{
 		name: 'mdssvcnv checkvcf',
@@ -77,8 +75,7 @@ const routeCases = [
 			file: legalFile,
 			checkvcf: JSON.stringify({ file }),
 			rglst: rglst()
-		}),
-		error: 'invalid vcf file'
+		})
 	},
 	{
 		name: 'mdsexpressionrank',
@@ -160,7 +157,7 @@ for (const c of routeCases) {
 		test.equal(typeof handler, 'function', 'should be a mounted route')
 		const r1 = await send(handler, c.query(legalFile))
 		test.notOk(r1?.timeout, 'should respond to a legal file')
-		const error = c.error || 'illegal file path'
+		const error = 'illegal file path'
 		test.notEqual(r1?.error, error, 'should not reject a legal file for its path')
 		const r2 = await send(handler, c.query(dotdotFile))
 		test.equal(r2?.error, error, 'should reject a file with ".." segments')

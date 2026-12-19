@@ -2,6 +2,9 @@
 	"bcfheader": [
 		"tpFile"
 	],
+	"cardsjson": [
+		"tpFile"
+	],
 	"hicdata": [
 		"tpFile"
 	],
@@ -9,6 +12,24 @@
 		"tpFile"
 	],
 	"hicstat": [
+		"tpFile"
+	],
+	"mdsexpressionrank": [
+		"tpFile"
+	],
+	"mdsgeneboxplot": [
+		"tpFile"
+	],
+	"mdsjunction": [
+		"tpFile"
+	],
+	"mdssvcnv": [
+		"tpFile"
+	],
+	"samplematrix": [
+		"tpFile"
+	],
+	"singlecell": [
 		"tpFile"
 	],
 	"tabixheader": [
@@ -97,6 +118,12 @@
 		"tpFile"
 	],
 	"vcfheader": [
+		"tpFile"
+	],
+	"visium/:action": [
+		"tpFile"
+	],
+	"wsitiles/:action/:z?/:x?/:y?": [
 		"tpFile"
 	]
 }

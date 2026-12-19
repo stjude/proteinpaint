@@ -76,7 +76,8 @@ const allowRemoteFile = serverconfig.features.ALLOW_remotefilefromurl
 // the files that this spec requests, which no loaded genome or dataset declares
 listSpecPaths('argvInjection', [
 	'files/hg38/TermdbTest/TermdbTest_ITD.gz',
-	'files/hg38/TermdbTest/trackLst/bam.bam',
+	'files/hg38/customTracks/bam.bam',
+	'files/hg38/customTracks/bed1.gz',
 	'files/hg38/TermdbTest/trackLst/facet.json'
 ])
 
@@ -139,7 +140,7 @@ tape('/tkbam', async test => {
 			qname: 'x',
 			start: 1,
 			stop: 2,
-			file: 'files/hg38/TermdbTest/trackLst/bam.bam'
+			file: 'files/hg38/customTracks/bam.bam'
 		})
 		test.equal(r?.error, 'q.rglst[].chr invalid chr name', `getread should reject chr=${chr}`)
 	}
@@ -155,7 +156,7 @@ tape('/tkbam', async test => {
 	for (const chr of chrAttacks) {
 		const r = await send(handler, {
 			genome: 'hg38',
-			file: 'files/hg38/TermdbTest/trackLst/bam.bam',
+			file: 'files/hg38/customTracks/bam.bam',
 			nochr: false,
 			rglst: [{ chr, start: 1, stop: 100, width: 100, x: 0 }]
 		})
@@ -298,7 +299,7 @@ tape('/mdsgeneboxplot and /isoformbycoord, via the real route table', async test
 		const box = await send(routes['/mdsgeneboxplot'], {
 			genome: 'hg38',
 			iscustom: 1,
-			file: 'files/hg38/TermdbTest/TermdbTest_ITD.gz',
+			file: 'files/hg38/customTracks/bed1.gz',
 			gene: 'TP53',
 			chr,
 			start: 1,

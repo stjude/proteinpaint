@@ -1,3 +1,5 @@
+import { protectedRoutes } from '#src/auth/protectedRoutes.ts'
+import { checkedPathRoute } from '#src/tpFiles/trackRoute.ts'
 import type { RouteApi, RoutePayload } from '#types'
 import { genomes } from '#src/initGenomesDs.js'
 import { hasMdsDataset } from '#src/mds.shared.js'
@@ -19,6 +21,7 @@ const payload: RoutePayload = {
 
 export const api: RouteApi = {
 	endpoint: 'mdsexpressionrank',
+	middlewares: [protectedRoutes.tpFile],
 	methods: {
 		post: payload
 	}
@@ -26,5 +29,11 @@ export const api: RouteApi = {
 
 function init({ genomes }) {
 	setGenomes(genomes)
-	return handle_mdsexpressionrank
+	return checkedPathRoute(genomes, tpPathsOf, handle_mdsexpressionrank)
+}
+
+// the values of a request that are paths of files under tpmasterdir, see checkedPathRoute()
+// only a request of a custom track has a path
+function tpPathsOf(q) {
+	return q.iscustom ? [q.file] : []
 }
