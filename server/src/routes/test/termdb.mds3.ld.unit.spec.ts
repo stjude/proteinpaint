@@ -86,18 +86,33 @@ tape('LD route asks the access rule of the dataset before reading a track', asyn
 			m: { chr: 'chr17', pos: 7675100, ref: 'A', alt: 'T' },
 			__protected__
 		}
-		let result: any
-		await route({ query }, { send: value => (result = value) })
-		return result
+		const sent: any = { status: 200 }
+		const res = {
+			status: (code: number) => ((sent.status = code), res),
+			send: (value: any) => ((sent.body = value), res)
+		}
+		await route({ query }, res)
+		return sent
 	}
-	test.deepEqual(await send(), { lst: [] }, 'reads the track of a dataset without an access rule')
+	const noLine = { status: 200, body: { lst: [] } }
+	test.deepEqual(await send(), noLine, 'reads the track of a dataset without an access rule')
 	const asked: any[] = []
 	ld.checkDataAccess = (q: any) => {
 		asked.push(q)
 		return q.__protected__?.isUserLoggedIn === true
 	}
-	test.deepEqual(await send(), { status: 400, error: 'no access' }, 'does not read the track when the rule denies')
+	test.deepEqual(
+		await send(),
+		{ status: 403, body: { status: 403, error: 'no access' } },
+		'does not read the track when the rule denies, with a status that the client does not keep'
+	)
 	test.equal(asked[0]?.ldtkname, 'ld', 'gives the rule the query of the request')
-	test.deepEqual(await send({ isUserLoggedIn: true }), { lst: [] }, 'reads the track when the rule allows')
+	test.deepEqual(await send({ isUserLoggedIn: true }), noLine, 'reads the track when the rule allows')
+	ld.tracks[0].name = 'other'
+	test.deepEqual(
+		await send({ isUserLoggedIn: true }),
+		{ status: 200, body: { status: 400, error: 'unknown ld tk' } },
+		'keeps the status of the response for another error'
+	)
 	test.end()
 })

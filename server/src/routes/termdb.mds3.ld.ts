@@ -3,7 +3,7 @@ import { string2pos } from '#shared/common.js'
 import { genomes } from '#src/initGenomesDs.js'
 import { readTabixLines } from '#src/utils.js'
 import { validGenomeDs } from '#routes/common.ts'
-import { mayCheckLdAccess } from '#src/ld.js'
+import { mayCheckLdAccess, maySetNoAccessStatus } from '#src/ld.js'
 
 export const payload: RoutePayload = {
 	get init() {
@@ -53,6 +53,7 @@ function init({ genomes }) {
 			result = await getMds3LDdata(q, ds, genome)
 		} catch (e: any) {
 			if (e.stack) console.log(e.stack)
+			maySetNoAccessStatus(res, e)
 			result = { status: e.status || 400, error: e.message || e }
 		}
 		res.send(result satisfies TermdbMds3LDResponse)

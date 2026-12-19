@@ -20,10 +20,19 @@ req.query{}
 
 /** Throws when the dataset does not let the request read its LD data: queries.ld.checkDataAccess() of the
 dataset, with the same contract as that of queries.NIdata. Without it, the LD data of the dataset is open access.
-q: the query of the request, with q.__protected__ */
+q: the query of the request, with q.__protected__
+What is thrown has the status of the response, see maySetNoAccessStatus() */
 export function mayCheckLdAccess(ds, q) {
 	const check = ds?.queries?.ld?.checkDataAccess
-	if (check && !check(q)) throw 'no access'
+	if (check && !check(q)) throw { status: noAccessStatus, message: 'no access' }
+}
+
+/** Sets the status of the response for what mayCheckLdAccess() threw; the caller sends the body. The answer
+of the dataset may differ for the same request after a login, and the client does not keep a response of this
+status as the answer of a request, see namedFetch() in client/common/dofetch.js. The response for another error
+keeps its status. */
+export function maySetNoAccessStatus(res, e) {
+	if (e?.status === noAccessStatus) res.status(noAccessStatus)
 }
 
 /** the handler for a custom track: the file is the one of the request */
@@ -47,10 +56,14 @@ export function handle_dstkld() {
 			mayCheckLdAccess(dataset.ds, req.query)
 			res.send(await loadTk(req, getDsTkFile(dataset.ds, req.query.name)))
 		} catch (e) {
+			maySetNoAccessStatus(res, e)
 			res.send({ error: e.message || e })
 		}
 	}
 }
+
+// the status of the response to a request that the dataset does not let read its LD data
+const noAccessStatus = 403
 
 // the tabix file of a custom track: { file, dir, nochr }
 async function getCustomTkFile(req, genome) {

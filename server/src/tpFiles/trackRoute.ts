@@ -1,4 +1,4 @@
-import { getTpFileLogin } from '../auth/tpFile.ts'
+import { getTpFileLogin, getDsProtected } from '../auth/tpFile.ts'
 import { checkTpPath, resolveDsRequest, resolveTrackFile, toTpFileError, toTpFileErrorBody } from './fileRequest.ts'
 import type { TpFileDataset } from './registry.ts'
 
@@ -56,7 +56,8 @@ export function checkedTrackRoute(genomes: any, tpPathsOf: TpPathsOf, handler: H
 
  - with a dataset, { genome, dslabel, ... }: for a track of that dataset, which is loaded. Then dsTrack()
    is called with the dataset: it finds the file in the dataset, by the values of the request, and asks the
-   dataset whether the request may read it. A path of the request is not used.
+   dataset whether the request may read it. A path of the request is not used. The q.__protected__ of the
+   request then has the login of the request as on a route under termdb, see getDsProtected().
  - without a dataset: for a custom track. Each path of the request is a file that no dataset declares, see
    checkTpPath(). Then customTrack() is called, which has its own checks of the request.
 
@@ -81,6 +82,8 @@ export function namedTrackRoute(
 		let dataset: TpFileDataset
 		try {
 			dataset = resolveDsRequest(req.query.genome, req.query.dslabel, genomes)
+			// the login of the request for the dataset, which a rule of the dataset reads
+			req.query.__protected__ = getDsProtected(req, dataset)
 		} catch (e: any) {
 			return sendFailure(res, e)
 		}
