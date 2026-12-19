@@ -1,6 +1,7 @@
 import type { TutorialEntry } from '#types'
 import { coxTour } from './cox.ts'
 import { customVariableTour } from './customVariable.ts'
+import { genomeBrowserTour } from './genomeBrowser.ts'
 import { matrixTour } from './matrix.ts'
 import { scatterTour } from './scatter.ts'
 import { summaryTour } from './summary.ts'
@@ -14,5 +15,6 @@ export const tours: { [id: string]: TutorialEntry } = {
 	[survivalTour.id]: survivalTour,
 	[coxTour.id]: coxTour,
 	[customVariableTour.id]: customVariableTour,
-	[scatterTour.id]: scatterTour
+	[scatterTour.id]: scatterTour,
+	[genomeBrowserTour.id]: genomeBrowserTour
 }

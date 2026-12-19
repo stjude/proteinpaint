@@ -193,6 +193,8 @@ export class TabsRenderer {
 						labeltext: 'Show mutation track',
 						checked: this.state.config.snvindel.shown,
 						holder: div,
+						// for a guided tour and a test to find the checkbox
+						testid: 'sjpp-gb-mutation-toggle',
 						callback: this.interactions.launchVariantTrack
 					})
 				}

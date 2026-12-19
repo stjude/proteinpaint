@@ -59,7 +59,8 @@ class TdbGenomeBrowser extends PlotBase implements RxComponent {
 			// the sample type row, for every track, see View.mayRenderSampleTypes()
 			sampleTypeDiv: mainDiv.append('div'),
 			tabsDiv: mainDiv.append('div'),
-			geneSearchDiv: mainDiv.append('div').style('margin', '20px 0px'),
+			// the testid is for a guided tour and a test to find the gene search
+			geneSearchDiv: mainDiv.append('div').attr('data-testid', 'sjpp-gb-genesearch').style('margin', '20px 0px'),
 			blockHolder: mainDiv.append('div')
 		}
 		return dom
