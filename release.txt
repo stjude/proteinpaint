@@ -1,1 +1,2 @@
-
+Fixes:
+- Sample scatter: the chart button launches a prebuilt plot with the variables that the dataset sets for it, also when a plot of the same name was opened with other variables, such as from a URL or a session
