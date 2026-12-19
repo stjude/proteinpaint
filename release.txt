@@ -1,2 +1,1 @@
-Features:
-- Added a tutorial for the about tab: exploring the genomic alterations of a gene in the genome browser, from the Genome Browser chart button to its mutations, their samples and the legend.
+
