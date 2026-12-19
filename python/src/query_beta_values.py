@@ -231,9 +231,10 @@ class Query:
     def process_genomic_queries(self, query_samples, query_chrom, query_start, query_end, verbose=False, with_depth=False):
         """
             Returns the sites x samples beta matrix. With with_depth=True, returns
-            (beta, depth, positions, min_depth): depth is read depth per site and sample
+            (beta, depth, positions, min_depth, has_depth): depth is read depth per site and sample
             (0 where beta is missing; 1 per present value when the file has no depth),
-            and min_depth is the pooled-depth floor that suits the file.
+            min_depth is the pooled-depth floor that suits the file, and has_depth is whether the
+            file has read depths, as one of sequencing has and one of an array has not.
         """
         assert os.path.exists(self.h5file)
         try:
@@ -324,17 +325,27 @@ class Query:
                 query_depth[:, ~missing_mask] = h5["depth/values"][abs_left:abs_right, :][:, valid_cols] if has_depth else 1
             # a site masked in beta (e.g. low coverage) must not add reads
             query_depth[np.isnan(query_beta)] = 0
-            return query_beta, query_depth, target_start_pos[left:right], (MIN_DEPTH if has_depth else 1)
+            return query_beta, query_depth, target_start_pos[left:right], (MIN_DEPTH if has_depth else 1), has_depth
 
 MIN_DEPTH = 5  # pooled reads per bin and sample below which a bin value is withheld
 
 def bin_by_cpg(beta, depth, pos, nbins, min_depth):
     """
-        Split the sites into nbins runs of equal CpG count. Each bin value per sample is
-        pooled methylated reads over pooled reads (sum(beta*depth) / sum(depth)),
-        or None when pooled depth < min_depth. start/stop are the first/last CpG of the bin.
+        The sites with a value in at least one of the samples, as columns: each site by itself
+        when there are no more than nbins of them, else nbins runs of equal site count.
+        A site without a value in any of the samples is left out. A file can list many of them,
+        e.g. an array file with the probes of a later array version that these samples were not
+        run on: cut into bins with the others, they would leave most bins without a value.
+        Each bin value per sample is pooled methylated reads over pooled reads
+        (sum(beta*depth) / sum(depth)), or None when pooled depth < min_depth; without read depths
+        that is the mean of the sample's values. start/stop are the first/last site of the bin,
+        and nCpg the number of its sites.
     """
+    with_value = depth.sum(axis=1) > 0
+    beta, depth, pos = beta[with_value], depth[with_value], pos[with_value]
     n = len(pos)
+    if n == 0:
+        return []
     cuts = np.linspace(0, n, min(nbins, n) + 1).astype(int)
     meth = np.nan_to_num(beta) * depth
     bins = []
@@ -373,8 +384,8 @@ def main(hdf_file, query_samples, query_string, verbose=False, nbins=None):
         q_start = query_info['start']
         q_end = query_info['end']
         if nbins:
-            beta, depth, pos, min_depth = q.process_genomic_queries(query_samples_list, q_chrom, q_start, q_end, verbose, with_depth=True)
-            print(json.dumps({'bins': bin_by_cpg(beta, depth, pos, int(nbins), min_depth)}))
+            beta, depth, pos, min_depth, has_depth = q.process_genomic_queries(query_samples_list, q_chrom, q_start, q_end, verbose, with_depth=True)
+            print(json.dumps({'bins': bin_by_cpg(beta, depth, pos, int(nbins), min_depth), 'hasDepth': bool(has_depth)}))
             return
         # Call your genomic query function
         betavals = q.process_genomic_queries(query_samples_list, q_chrom,q_start, q_end, verbose)

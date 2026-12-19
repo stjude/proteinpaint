@@ -14,7 +14,9 @@ export type MethylationLocusRequest = {
 	annotationTw?: any
 	/** the locus to read instead of the isoform and its flanks, e.g. the view range of a genome browser track */
 	region?: { chr: string; start: number; stop: number }
-	/** number of bins the locus is cut into, default 40; a locus with no more CpGs than this gets one bin per CpG */
+	/** the most columns the locus is shown in, default 40. Counted on the sites with a value in a sample of the
+	request, CpGs or array probes: with no more of them than this, each is a column, else they are cut into this many
+	bins of equal site count */
 	nbins?: number
 	filter?: Filter
 	filter0?: any
@@ -29,8 +31,11 @@ export type MethylationLocusBin = {
 	/** first and last CpG of the bin, so a region term built from them reads the same CpGs */
 	start: number
 	stop: number
+	/** number of sites of the bin, CpGs or array probes, with a value in a sample of the request; 1 when the column
+	is a site by itself */
 	nCpg: number
-	/** per sample, aligned with samples[]: pooled methylated reads / pooled reads; null below the depth floor */
+	/** per sample, aligned with samples[]: pooled methylated reads / pooled reads, null below the depth floor; without
+	read depths (see hasDepth) the mean of the sample's values, null when it has none */
 	beta: (number | null)[]
 	/** Spearman rho of beta vs expression; absent when the bin has too few values or no variance */
 	rho?: number
@@ -91,6 +96,10 @@ export type MethylationLocusResponse =
 			note?: string
 			/** the requested groups that have samples here, in request order; with two, the difference is the second minus the first */
 			groups?: string[]
+			/** whether the data has read depths, as from sequencing: a null beta is then a value withheld for too few
+			reads. Without them, as from an array, it is a sample without a value */
+			hasDepth: boolean
+			/** the columns, left to right by position; none when no site in the region has a value */
 			bins: MethylationLocusBin[]
 	  }
 	| { error: string }

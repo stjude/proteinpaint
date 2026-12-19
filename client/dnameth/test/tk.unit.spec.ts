@@ -1,5 +1,5 @@
 import tape from 'tape'
-import { isoformParts, isoformUsage, annotationOf, dmrColor, groupMakeups, startSiteShares } from '../tk'
+import { isoformParts, isoformUsage, annotationOf, dmrColor, groupMakeups, startSiteShares, missingText } from '../tk'
 import { rankSumP } from '#shared/rankSum.js'
 
 /**
@@ -13,6 +13,7 @@ import { rankSumP } from '#shared/rankSum.js'
  *   - startSiteShares: isoforms starting within 300 bp are one start site, on either strand; null without a makeup;
  *     none with one start site; an isoform mapped to several places starts on the gene's chromosome
  *   - dmrColor: light at the smallest |Δβ| to dark at the largest, blue for hypo, orange for hyper
+ *   - missingText: a missing β is too few reads with read depths, and no data without them
  */
 
 tape('\n', test => {
@@ -186,6 +187,12 @@ tape('dmrColor', test => {
 	test.ok(r2 > b2, 'and orange for hyper')
 	test.equal(c(-0.9), c(-0.3), 'with the end color past the largest')
 	test.equal(dmrColor(0.2, 0.2)(-0.2), c(-0.3), 'and the darkest for a single size')
+	test.end()
+})
+
+tape('missingText', test => {
+	test.equal(missingText({ hasDepth: true }), 'too few reads', 'should be too few reads for data with read depths')
+	test.equal(missingText({ hasDepth: false }), 'no data', 'should be no data for data without them, as of an array')
 	test.end()
 })
 
