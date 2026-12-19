@@ -8,6 +8,9 @@ Features:
 - Added more tutorials for the about tab: launching the sample scatter, running a cox regression, creating and summarizing a custom variable, and launching the sample matrix.
 - Added a tutorial for the about tab: plotting a survival curve, reading it and comparing groups.
 
+Fixes:
+- Sample scatter: the chart button launches a prebuilt plot with the variables that the dataset sets for it, also when a plot of the same name was opened with other variables, such as from a URL or a session
+
 
 ## 2.238.0
 
