@@ -62,6 +62,11 @@ tape('a role that is allowed sample ids', async test => {
 		'should order samples by ascending expression'
 	)
 	test.ok(bins.length > 0, `should return CpG bins (${bins.length})`)
+	test.equal(res.hasDepth, false, 'should say that the data, of an array, has no read depths')
+	test.ok(
+		bins.every(b => b.beta.some(v => v !== null)),
+		'should give every bin a value in at least one sample'
+	)
 	test.ok(
 		bins.every(b => b.beta.length == samples.length),
 		'should give every bin one value per sample'

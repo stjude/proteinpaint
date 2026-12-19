@@ -387,8 +387,11 @@ tape('Test #14: Genomic range in equal-CpG bins', async t => {
 	const range = { h: termdb_test_file, s: '1,2,3', q: 'chr17:7660000-7700000' }
 	try {
 		const matrix = JSON.parse(await run_python('query_beta_values.py', JSON.stringify(range)))
-		const { bins } = JSON.parse(await run_python('query_beta_values.py', JSON.stringify({ ...range, bins: 3 })))
+		const { bins, hasDepth } = JSON.parse(
+			await run_python('query_beta_values.py', JSON.stringify({ ...range, bins: 3 }))
+		)
 		t.equal(bins.length, 3, 'Should return 3 bins')
+		t.equal(hasDepth, false, 'Should say that the file has no read depths')
 		t.equal(
 			bins.reduce((n, b) => n + b.nCpg, 0),
 			matrix.length,
@@ -408,6 +411,30 @@ tape('Test #14: Genomic range in equal-CpG bins', async t => {
 				)
 			}
 		}
+	} catch (err) {
+		t.fail(`Python script failed: ${String(err)}`)
+	}
+	t.end()
+})
+
+tape('Test #15: Columns of a genomic range are the sites with a value', async t => {
+	const range = { h: termdb_test_file, q: 'chr17:7660000-7700000' }
+	try {
+		const matrix = JSON.parse(await run_python('query_beta_values.py', JSON.stringify({ ...range, s: '1,2,3' })))
+		// more columns than sites: each site is a column by itself
+		const { bins } = JSON.parse(
+			await run_python('query_beta_values.py', JSON.stringify({ ...range, s: '1,2,3', bins: 300 }))
+		)
+		t.equal(bins.length, matrix.length, 'Should return one column per site when the sites are fewer than the bins')
+		t.ok(
+			bins.every(b => b.nCpg == 1 && b.start == b.stop),
+			'Should give each of those columns one site'
+		)
+		// a sample that the file does not have gives no site a value: the sites are not columns of missing values
+		const none = JSON.parse(
+			await run_python('query_beta_values.py', JSON.stringify({ ...range, s: 'NOT_A_SAMPLE', bins: 3 }))
+		)
+		t.deepEqual(none.bins, [], 'Should return no column when no site has a value in the samples')
 	} catch (err) {
 		t.fail(`Python script failed: ${String(err)}`)
 	}

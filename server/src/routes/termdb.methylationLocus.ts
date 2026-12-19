@@ -20,9 +20,13 @@ import { genomes } from '#src/initGenomesDs.js'
 
 /* Per-sample CpG methylation along one gene, next to that gene's expression in the same samples.
 
-The locus is the requested isoform (default: the gene's default isoform) with FLANK bp on each side, cut into NBINS runs of equal CpG
-count (query_beta_values.py, bins mode). A bin value is pooled methylated reads over pooled reads for
-the sample, so a deeply covered CpG weighs more than a thin one. Each bin is then correlated with
+The locus is the requested isoform (default: the gene's default isoform) with FLANK bp on each side. Its columns are
+decided by the data (query_beta_values.py, bins mode), which is CpGs with read depths from sequencing, or the beta
+values of array probes: the sites that have a value in a sample of the request, each by itself when there are no more
+than NBINS of them, else NBINS runs of equal site count. A site of the file without a value in any of the samples,
+such as a probe of an array version that they were not run on, is not counted. A bin value is pooled methylated reads
+over pooled reads for the sample, so a deeply covered CpG weighs more than a thin one; without read depths it is the
+mean of the sample's values. Each bin is then correlated with
 expression across samples (Spearman, rust corr, BH-adjusted across bins). With groups, each group's rho is also
 pooled into one rho within the groups (poolWithinGroups). On a dataset with isoform expression, each sample also has
 the expression of each of the gene's isoforms, for the makeup of the gene's expression by isoform.
@@ -169,11 +173,15 @@ async function getLocus(q: MethylationLocusRequest, ds: any, genome: any): Promi
 		bins: nbins
 	}
 	let bins: MethylationLocusBin[]
+	// as the dataset declares its matrix, for a range without a site; else as the script finds the file
+	let hasDepth = m.hasDepth
 	try {
-		bins = JSON.parse(await run_python('query_beta_values.py', JSON.stringify(input))).bins
+		const out = JSON.parse(await run_python('query_beta_values.py', JSON.stringify(input)))
+		bins = out.bins
+		hasDepth = out.hasDepth
 	} catch (e: any) {
-		/* the script exits with one of these when the range has no CpG: a view zoomed in between two, or one before
-		the chromosome's first CpG or after its last */
+		/* the script exits with one of these when the range has no site: a view zoomed in between two, or one before
+		the chromosome's first site or after its last */
 		const msg = String(e?.message || e)
 		if (
 			!msg.includes('No DNA methylation data for the provided range') &&
@@ -185,7 +193,7 @@ async function getLocus(q: MethylationLocusRequest, ds: any, genome: any): Promi
 
 	/* without a gene field the view has no expression rows; no isoforms either, which the track draws only with their
 	expression (the browser's gene track shows the gene's models) */
-	if (!withExpression) return { region, ...(note ? { note } : {}), samples, ...groupsOf(q), bins }
+	if (!withExpression) return { region, ...(note ? { note } : {}), samples, ...groupsOf(q), hasDepth, bins }
 	const withValue = samples as { value: number; group?: string }[]
 
 	for (const [i, r] of (await correlateBins(bins, withValue, () => true)).entries()) {
@@ -216,6 +224,7 @@ async function getLocus(q: MethylationLocusRequest, ds: any, genome: any): Promi
 			: {}),
 		samples,
 		...groupsOf(q),
+		hasDepth,
 		bins
 	}
 }

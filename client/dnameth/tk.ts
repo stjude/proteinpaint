@@ -19,7 +19,9 @@ import { rgb } from 'd3-color'
 import { axisTop } from 'd3-axis'
 import type { MethylationLocusBin, MethylationLocusResponse, MethylationLocusSample } from '#types'
 
-/* Block track of per-sample CpG methylation in the view range: samples are rows, CpG bins are columns.
+/* Block track of per-sample CpG methylation in the view range: samples are rows, and the columns are decided by the
+data, of sequencing (CpGs) or of an array (probes): the sites with a value in a sample, each by itself when they fit,
+else in bins.
 
 tk.dslabel   required
 tk.gene      optional; with it, each bin is correlated with the gene's expression (the rho row, within groups),
@@ -32,8 +34,9 @@ tk.sortBy    'expression' | 'group' | 'beta' (mean beta in view) | 'share:<isofo
              expression, high to low, within each group when there are groups) | 'start:<pos>' (as a share, the use of
              the start site at pos, 0-based: the isoforms starting there together); default is the first one available
 tk.violinHeight  px of a group's violin in the isoform rows, default 14 (less for a figure)
-tk.minColWidth   px, default 8: the view is cut into as many bins of equal CpG count as fit at this width, so the
-             bins shrink on zooming in, down to one CpG per column
+tk.minColWidth   px, default 8: as many columns as fit at this width. The sites with data are cut into that many bins
+             of equal site count, so the bins shrink on zooming in; with no more sites than fit, e.g. the few probes
+             of an array over a gene, each column is a site and there are no bins
 tk.filter, tk.filter0
 tk.massApp   optional; with it and a gene, a click on a bin opens a violin of expression by the bin's methylation
 
@@ -101,7 +104,7 @@ export async function loadTk(tk: any, block: any) {
 		})
 		if (loadId != tk.loadId) return
 		if ('error' in data) throw new Error(data.error)
-		if (!data.bins.length) throw new Error('No CpG in view range')
+		if (!data.bins.length) throw new Error('No methylation data in view range')
 		tk.data = data
 		// a gene without expression data: methylation only, said where the eye starts, the full reason in the legend
 		if (tk.gene && !data.gene) {
@@ -163,6 +166,10 @@ async function loadDmrs(tk: any, block: any, data: LocusData): Promise<Dmr[] | u
 function init(tk: any, block: any) {
 	// the rows of the shared locus heatmap renderer, as the junction track has them
 	initLocusHeatmapRows(tk)
+	// for tests: the track's label, the heatmap, and the labels on its left (the statistics rows and the note)
+	tk.tklabel.attr('data-testid', 'sjpp-dnameth-tklabel')
+	tk.rows.heatmap.g.attr('data-testid', 'sjpp-dnameth-heatmap')
+	tk.rows.heatmap.leftG.attr('data-testid', 'sjpp-dnameth-leftlabels')
 	tk.tip = new Menu({ padding: '5px' })
 	// the gene matches of the config menu, which stays open under it
 	tk.geneTip = new Menu({ padding: '0px', parent_menu: tk.tkconfigtip.d.node() })
@@ -170,7 +177,7 @@ function init(tk: any, block: any) {
 	if (block.legend) {
 		const [tr, td] = legend_newrow(block, 'Methylation')
 		tk.tr_legend = tr // block hides and removes it with the track
-		tk.legendTd = td
+		tk.legendTd = td.attr('data-testid', 'sjpp-dnameth-legend')
 	}
 }
 
@@ -524,7 +531,7 @@ function render(tk: any, block: any): number {
 			}
 			table.addRow(b.nCpg == 1 ? 'CpG' : 'Bin', `${region.chr}:${b.start}${b.nCpg == 1 ? '' : '-' + b.stop}`)
 			if (b.nCpg > 1) table.addRow('CpGs', b.nCpg)
-			if (row >= 0) table.addRow('β', b.beta[idx[row]] === null ? 'too few reads' : round(b.beta[idx[row]]!))
+			if (row >= 0) table.addRow('β', b.beta[idx[row]] === null ? missingText(data) : round(b.beta[idx[row]]!))
 			if (hasGene && b.rhoWithin !== undefined)
 				table.addRow('Spearman ρ, within groups', rhoText({ rho: b.rhoWithin, q: b.qWithin }))
 			if (hasGene) table.addRow(groups.length ? 'Spearman ρ, all samples' : 'Spearman ρ', rhoText(b))
@@ -794,6 +801,12 @@ function diff(bin: MethylationLocusBin, series: Series[]): number | null {
 	return a === null || b === null ? null : b - a
 }
 
+/* what a missing β is: with read depths, as from sequencing, a value withheld for too few reads; without them, as from
+an array, a sample that has no value */
+export function missingText(data: Pick<LocusData, 'hasDepth'>): string {
+	return data.hasDepth ? 'too few reads' : 'no data'
+}
+
 function renderLegend(
 	tk: any,
 	data: LocusData,
@@ -812,7 +825,7 @@ function renderLegend(
 	}
 	const stops = [0, 0.25, 0.5, 0.75, 1].map(betaColor).join(',')
 	item(`width:80px;height:12px;background:linear-gradient(to right,${stops})`, 'β 0 to 1')
-	item(`width:12px;height:12px;background:${missingColor}`, 'too few reads')
+	item(`width:12px;height:12px;background:${missingColor}`, missingText(data))
 	for (const s of series) item(`width:16px;height:2px;background:${s.color}`, `mean β, ${s.label}`)
 	if (data.groups?.length == 2) {
 		item(`width:12px;height:12px;background:${HYPER_COLOR};opacity:.35`, `${data.groups[1]} higher`)
