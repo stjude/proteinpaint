@@ -137,6 +137,126 @@ tape('serverconfig.whiteListPaths: must be an array', async test => {
 	test.end()
 })
 
+tape('serverconfig.whiteListPaths: white space around an entry and characters that are not visible', test => {
+	// [entry, the code in the message, the position of that character in the entry]
+	const unusable = [
+		// before the "!" of a negated entry
+		[' !a/b', 'U+0020', 1],
+		['\t!a/b', 'U+0009', 1],
+		['\u200b!a/b', 'U+200B', 1],
+		['\u034f!a/b', 'U+034F', 1],
+		['\ufeff!a/b', 'U+FEFF', 1],
+		// after the "!"
+		['!\u200ba/b', 'U+200B', 2],
+		['!\u0301a/b', 'U+0301', 2],
+		// at the start of an entry
+		[' a/b', 'U+0020', 1],
+		['\u00a0a/b', 'U+00A0', 1],
+		['\ufeffa/b', 'U+FEFF', 1],
+		['\u0301a/b', 'U+0301', 1],
+		// at the end of an entry
+		['a/b ', 'U+0020', 4],
+		['a/b\n', 'U+000A', 4],
+		['a/b/ ', 'U+0020', 5],
+		['a/b\u200b', 'U+200B', 4],
+		['!a/b ', 'U+0020', 5],
+		['!a/b\u200b', 'U+200B', 5],
+		['!a/b\u00ad', 'U+00AD', 5],
+		['!a/b/**\u2060', 'U+2060', 8],
+		// inside of a name
+		['a/b\u200bc/d', 'U+200B', 4],
+		['a/b\u00adc', 'U+00AD', 4],
+		['!a/\u034fb', 'U+034F', 4],
+		['a/b\tc', 'U+0009', 4],
+		['a/b\u00a0c', 'U+00A0', 4],
+		['a/b\u2028c', 'U+2028', 4],
+		['a/b\u202ec', 'U+202E', 4],
+		['a/b\ufe0f', 'U+FE0F', 4],
+		['a/b\x00', 'U+0000', 4],
+		['a/b\ue000', 'U+E000', 4],
+		['a/b\ud800', 'U+D800', 4],
+		['a/b\udc00', 'U+DC00', 4],
+		['a/b\u200dc', 'U+200D', 4],
+		['a/b\u3164', 'U+3164', 4],
+		['a/b\u0085c', 'U+0085', 4],
+		['a/b\u3000c', 'U+3000', 4],
+		['a/b\u2066c', 'U+2066', 4],
+		['a/b\u2800c', 'U+2800', 4],
+		['a/b\ufffc', 'U+FFFC', 4],
+		['!\ta/b', 'U+0009', 2],
+		// a combining mark that does not follow a letter, a digit or a mark
+		['a/\u0301b', 'U+0301', 3],
+		['!a/\u0301b', 'U+0301', 4],
+		['a \u0301b', 'U+0301', 3],
+		['a/b.\u0301txt', 'U+0301', 5],
+		// the first such character is the one in the message
+		['a/e\u0301\u200b\u00ad ', 'U+200B', 5],
+		// before the check of a pattern character, and of the entry for all paths
+		['a/*\u200b', 'U+200B', 4],
+		[allPathsEntry + ' ', 'U+0020', allPathsEntry.length + 1],
+		// the position counts a character outside of the basic plane as one
+		['a/\u{1f600}\u{e0001}', 'U+E0001', 4]
+	]
+	for (const [entry, code, position] of unusable) {
+		const shown = JSON.stringify(entry)
+		try {
+			checkWhiteListPaths({ whiteListPaths: ['x/y', entry, 'z'] })
+			test.fail(`should throw for the entry ${shown}`)
+		} catch (e) {
+			test.equal(
+				String(e.message || e),
+				`serverconfig.whiteListPaths: entry 2 has the character ${code} as its character ${position}: ` +
+					`an entry must not start or end with white space, or have a character that is not visible`,
+				`should throw for the entry ${shown}, with the number of the entry, ${code} and its position`
+			)
+		}
+	}
+
+	const usable = [
+		'a',
+		'a/b',
+		'a/b/',
+		'a/b.c-d_e.txt',
+		'!a/b',
+		'!a/b/',
+		'!a/b/**',
+		// a space inside of a name
+		'a b/c d.txt',
+		'a/ b/c',
+		'a /b',
+		// letters and marks that are visible
+		'a/\u00e9t\u00e9/',
+		'a/e\u0301',
+		'!a/e\u0301\u0302/**',
+		'a/1\u20e3',
+		'a/\u1112\u1161\u11ab',
+		'a/\u0915\u094d\u0937',
+		'a/\u65e5\u672c\u8a9e/b.bw',
+		'!a/\u65e5\u672c\u8a9e',
+		'!\u00e9/b',
+		'a/\u{1f600}',
+		'a/\u{1f44d}\u{1f3fd}',
+		"a/(b)+c@d,e;f=g'h~i!j"
+	]
+	const warn = console.warn
+	const warned = []
+	console.warn = line => warned.push(String(line))
+	try {
+		for (const entry of usable) {
+			try {
+				checkWhiteListPaths({ whiteListPaths: ['x/y', entry] })
+				test.pass(`should accept the entry ${JSON.stringify(entry)}`)
+			} catch (e) {
+				test.fail(`should accept the entry ${JSON.stringify(entry)}: ${e.message || e}`)
+			}
+		}
+	} finally {
+		console.warn = warn
+	}
+	test.deepEqual(warned, [], 'should not report any of them')
+	test.end()
+})
+
 tape('serverconfig.whiteListPaths: a list that is not set is reported', test => {
 	const warn = console.warn
 	function warned(config) {

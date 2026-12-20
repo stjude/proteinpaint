@@ -16,6 +16,10 @@ This module imports no other server module.
 	An entry that is not negated is a literal path, of a file or of a folder: one with a pattern character is
 	not usable, since it would be compared as it is written and not as the pattern that was meant.
 
+	No entry, negated or not, is usable with white space at its start or end, or with a character that is not
+	visible, see unseenChars: the message has the number of the entry in the list, where the first is 1, and
+	the code of the character. A space inside of a name is as any other character.
+
 	A list with allPathsEntry as its only entry is reported and is left as it is, and sets listsAllPaths.
 */
 export function checkWhiteListPaths(serverconfig) {
@@ -45,8 +49,15 @@ export function checkWhiteListPaths(serverconfig) {
 		listsAllPaths = true
 		return
 	}
-	for (const p of serverconfig.whiteListPaths) {
+	for (const [i, p] of serverconfig.whiteListPaths.entries()) {
 		if (typeof p != 'string' || !p) throw 'serverconfig.whiteListPaths: every entry must be a non-empty string'
+		const unseen = getUnseenChar(p)
+		if (unseen)
+			throw (
+				`serverconfig.whiteListPaths: entry ${i + 1} has the character ${unseen.code} ` +
+				`as its character ${unseen.position}: an entry must not start or end with white space, ` +
+				`or have a character that is not visible`
+			)
 		if (p[0] != '!') {
 			if (patternChars.test(p))
 				throw (
@@ -86,6 +97,27 @@ export let listsAllPaths = false
 
 // the characters that an entry that is not negated may not have
 const patternChars = /[*?[\]{}]/
+
+// what no entry may have: white space at its start or end; white space other than a space; a control, format,
+// unassigned or private-use character, one that a display ignores, or one that is shown as blank; a combining
+// mark that does not follow a letter, a digit or another mark
+const unseenChars = /^\s|\s$|[^\S ]|[\p{C}\p{Default_Ignorable_Code_Point}\u2800\ufffc]|(?<![\p{L}\p{N}\p{M}])\p{M}/u
+
+/*
+	p: an entry of serverconfig.whiteListPaths[]
+
+	returns undefined, or for the first character of unseenChars in the entry:
+	- code: as U+200B
+	- position: of the character in the entry, where the first character is 1
+*/
+function getUnseenChar(p) {
+	const m = unseenChars.exec(p)
+	if (!m) return
+	return {
+		code: 'U+' + m[0].codePointAt(0).toString(16).toUpperCase().padStart(4, '0'),
+		position: [...p.slice(0, m.index)].length + 1
+	}
+}
 
 // true for a path segment that a negated entry may have: a folder name as it is on disk
 function isPlainSegment(segment) {
