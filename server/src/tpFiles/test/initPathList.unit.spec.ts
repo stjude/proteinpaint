@@ -47,6 +47,9 @@ const datasets: { label: string; extra?: string; init?: any }[] = [
 	{ label: 'failed' },
 	{ label: 'noCredential', extra: 'requiresAuthCred: true,' },
 	{ label: 'unreadableCredKey' },
+	{ label: 'noEmbedder' },
+	{ label: 'noEmbedderByPattern' },
+	{ label: 'noEmbedderRequired', extra: 'requiresAuthCred: true,' },
 	{ label: 'retryExhausted', init: { retryMax: 1, retryDelay: 30 } },
 	{ label: 'retryFatal', init: { retryMax: 3, retryDelay: 30 } }
 ]
@@ -161,7 +164,12 @@ tape('initGenomesDs() fills the generated path list', async test => {
 		// an entry from before the call, such as of an earlier call in the same process
 		setGeneratedPaths('initPathListSpec:before', ['initPathListSpec/before.gz'])
 
-		const tracked = await initGenomesDs(config, { credDslabels: [], unreadableCredDslabels: ['unreadable*'] })
+		const tracked = await initGenomesDs(config, {
+			credDslabels: ['noembedderrequired'],
+			unreadableCredDslabels: ['unreadable*'],
+			// a key is matched as a pattern, without letter case
+			noEmbedderCredDslabels: ['noEmbedder', 'noEmbedderBy*', 'noembedderrequired']
+		})
 		const g = genomes[genomeName]
 		const status = (label: string) => tracked.find(ds => ds.label == label)?.init?.status
 
@@ -197,6 +205,15 @@ tape('initGenomesDs() fills the generated path list', async test => {
 		test.notOk(initCalls.unreadableCredKey, 'should not run its init')
 		test.notOk(!!g.datasets.unreadableCredKey, 'should not keep the dataset')
 		test.notOk(isGeneratedPath(dsFile('unreadableCredKey')), 'should remove the entries of that dataset')
+
+		for (const label of ['noEmbedder', 'noEmbedderByPattern', 'noEmbedderRequired']) {
+			const ds = tracked.find(ds => ds.label == label)
+			test.equal(ds?.init?.status, 'fatalError', `${label}: should not load the dataset without an embedder entry`)
+			test.match(String(ds?.init?.fatalError), /have no embedder entry, add one/, `${label}: should say what to fix`)
+			test.notOk(initCalls[label], `${label}: should not run its init`)
+			test.notOk(!!g.datasets[label], `${label}: should not keep the dataset`)
+			test.notOk(isGeneratedPath(dsFile(label)), `${label}: should remove the entries of that dataset`)
+		}
 
 		// datasets that are tried again; the retries are not awaited by initGenomesDs()
 		for (const label of ['retryExhausted', 'retryFatal']) {
