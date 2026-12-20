@@ -1,5 +1,12 @@
 import { getTpFileLogin, getDsProtected } from '../auth/tpFile.ts'
-import { checkTpPath, resolveDsRequest, resolveTrackFile, toTpFileError, toTpFileErrorBody } from './fileRequest.ts'
+import {
+	checkTpPath,
+	checkDsRequestLogin,
+	resolveDsRequest,
+	resolveTrackFile,
+	toTpFileError,
+	toTpFileErrorBody
+} from './fileRequest.ts'
 import type { TpFileDataset } from './registry.ts'
 
 /*
@@ -22,8 +29,9 @@ that branch, which are checked as those of a request without a dataset, whatever
 
 A track route whose tracks of a dataset are requested by a name, and not by a path, such as the LD track,
 makes its handler with namedTrackRoute() instead. The dataset does not give the path of such a file to the
-client, and the route reads it only for a request that names the dataset. Whether that request may read the
-data is up to the dataset, which the handler of the route asks, such as queries.ld.checkDataAccess().
+client, and the route reads it only for a request that names the dataset, from an embedder that the dataset
+allows. Such a request has the login of the dataset, unless the dataset has its own rule for the data, such
+as queries.ld.checkDataAccess(), which the handler of the route then asks.
 */
 
 /** the values of a request that are paths of files under tpmasterdir; a value that is not set is skipped */
@@ -33,6 +41,10 @@ type Handler = (req: any, res: any, next?: any) => unknown
 
 /** the handler of a request for a track of a dataset, with the dataset that passed the checks */
 type DsTrackHandler = (req: any, res: any, dataset: TpFileDataset) => unknown
+
+/** true when the dataset has its own rule for whether a request may read its tracks of the route, which
+ * dsTrack() asks */
+type DsDecides = (dataset: TpFileDataset) => boolean
 
 /**
  Returns the handler of a track route: the checks of checkTrackRequest(), and then the handler that is given.
@@ -74,24 +86,27 @@ export function checkedPathRoute(genomes: any, tpPathsOf: TpPathsOf, handler: Ha
 /**
  Returns the handler of a track route whose tracks of a dataset are requested by a name. A request is one of
 
- - with a dataset, { genome, dslabel, ... }: for a track of that dataset, which is loaded. Then dsTrack()
-   is called with the dataset: it finds the file in the dataset, by the values of the request, and asks the
-   dataset whether the request may read it. A path of the request is not used. The q.__protected__ of the
-   request then has the login of the request as on a route under termdb, see getDsProtected().
+ - with a dataset, { genome, dslabel, ... }: for a track of that dataset, which is loaded, see
+   checkDsRequestLogin(): the dataset allows the embedder of the request, and the request has the login of
+   the dataset unless dsDecides() is true for the dataset. Then dsTrack() is called with the dataset: it
+   finds the file in the dataset, by the values of the request, and asks the rule of a dataset that has
+   one. A path of the request is not used. The q.__protected__ of the request then has the login of the
+   request as on a route under termdb, see getDsProtected().
  - without a dataset: for a custom track. Each path of the request is a file that no dataset declares, or
    a track file that only datasets without a login declare, see checkTpPath(). Then customTrack() is called,
    which has its own checks of the request.
 
  genomes: the genomes of the server, with their datasets
  tpPathsOf: see TpPathsOf, for a request without a dataset
- handlers{}: dsTrack and customTrack, the handlers of the route, which read the files
+ handlers{}: dsTrack and customTrack, the handlers of the route, which read the files; and dsDecides, see
+   DsDecides
 
  A request that does not pass is answered as by checkedTrackRoute().
 */
 export function namedTrackRoute(
 	genomes: any,
 	tpPathsOf: TpPathsOf,
-	handlers: { dsTrack: DsTrackHandler; customTrack: Handler }
+	handlers: { dsTrack: DsTrackHandler; customTrack: Handler; dsDecides: DsDecides }
 ): Handler {
 	return function trackRoute(req, res, next) {
 		const q = req.query
@@ -103,6 +118,7 @@ export function namedTrackRoute(
 		let dataset: TpFileDataset
 		try {
 			dataset = resolveDsRequest(req.query.genome, req.query.dslabel, genomes)
+			checkDsRequestLogin(dataset, getTpFileLogin(req), handlers.dsDecides(dataset) === true)
 			// the login of the request for the dataset, which a rule of the dataset reads
 			req.query.__protected__ = getDsProtected(req, dataset)
 		} catch (e: any) {

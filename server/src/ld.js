@@ -19,12 +19,14 @@ req.query{}
 */
 
 /** Throws when the dataset does not let the request read its LD data: queries.ld.checkDataAccess() of the
-dataset, with the same contract as that of queries.NIdata. Without it, the LD data of the dataset is open access.
+dataset, with the same contract as that of queries.NIdata. Without it, nothing is checked here: the route of
+the LD track then asks for the login of the dataset, see routes/tkld.ts.
 q: the query of the request, with q.__protected__
 What is thrown has the status of the response, see maySetNoAccessStatus() */
 export function mayCheckLdAccess(ds, q) {
 	const check = ds?.queries?.ld?.checkDataAccess
-	if (check && !check(q)) throw { status: noAccessStatus, message: 'no access' }
+	// only for the answer true: not for another value, such as a promise
+	if (check && check(q) !== true) throw { status: noAccessStatus, message: 'no access' }
 }
 
 /** Sets the status of the response for what mayCheckLdAccess() threw; the caller sends the body. The answer
