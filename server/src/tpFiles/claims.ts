@@ -54,7 +54,12 @@ export type EntryClaims =
 type Checked<T> = { of: 'value'; value: T } | { of: 'error'; error: string }
 
 /** the export of a dataset file: export says which of these objects it is */
-type FileExport = { export: 'missing' } | { export: 'found'; value: unknown } | { export: 'unreadable'; reason: string }
+// unreadable: the file was not imported; unusable: it was, and its export cannot be read
+type FileExport =
+	| { export: 'missing' }
+	| { export: 'found'; value: unknown }
+	| { export: 'unreadable'; reason: string }
+	| { export: 'unusable'; reason: string }
 
 type ImportFile = (file: string) => Promise<any>
 
@@ -209,8 +214,13 @@ function getOverride(serverconfig: any): { [key: string]: unknown } {
 // import gives as the default export, which is module.exports. A property "claims" of the default export
 // of another file, such as of a dataset object, is not the export
 async function readExport(file: string, importFile: ImportFile): Promise<FileExport> {
+	let ns: any
 	try {
-		const ns = await importFile(file)
+		ns = await importFile(file)
+	} catch (e) {
+		return { export: 'unreadable', reason: reasonOf(e) }
+	}
+	try {
 		for (const exported of file.endsWith('.cjs') ? [ns, ns?.default] : [ns]) {
 			if (!exported || (typeof exported != 'object' && typeof exported != 'function')) continue
 			if (!Object.hasOwn(exported, 'claims')) continue
@@ -218,7 +228,7 @@ async function readExport(file: string, importFile: ImportFile): Promise<FileExp
 			if (value !== undefined) return { export: 'found', value }
 		}
 	} catch (e) {
-		return { export: 'unreadable', reason: reasonOf(e) }
+		return { export: 'unusable', reason: `the claims of its dataset file cannot be read: ${reasonOf(e)}` }
 	}
 	return { export: 'missing' }
 }
@@ -226,6 +236,7 @@ async function readExport(file: string, importFile: ImportFile): Promise<FileExp
 // the claims of one entry, from the export of its dataset file and from its value in claimsOverride
 function getClaims(key: string, fileExport: FileExport, override: unknown): EntryClaims {
 	if (fileExport.export == 'unreadable') return { claims: 'unreadable', reason: fileExport.reason }
+	if (fileExport.export == 'unusable') return { claims: 'invalid', reason: fileExport.reason }
 	if (fileExport.export == 'missing' && override === undefined) return { claims: 'none' }
 	try {
 		let stated: unknown

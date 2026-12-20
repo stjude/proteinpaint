@@ -117,6 +117,16 @@ tape('initGenomesDs() loads the datasets by the claims of their entries', async 
 				})}\n`
 			)
 		},
+		// a file that is imported, and whose export throws when it is read
+		{
+			name: 'cjsGetter',
+			jsfile: await write(
+				'cjsGetter.cjs',
+				`module.exports = ${functionText(
+					'cjsGetter'
+				)}\nObject.defineProperty(module.exports, 'claims', { enumerable: true, get() { throw 'spec' } })\n`
+			)
+		},
 		// an object that is exported by default and has a property with the name of the export
 		{
 			name: 'property',
@@ -245,6 +255,12 @@ tape('initGenomesDs() loads the datasets by the claims of their entries', async 
 		test.deepEqual(dirs('cjs'), ['cjs/data'], 'should register the folders of these claims')
 		test.equal(status('cjsObject'), 'done', 'should load a .cjs dataset whose object has the claims as a property')
 		test.deepEqual(dirs('cjsObject'), ['cjsObject/data'], 'should register the folders of these claims')
+		test.match(
+			status('cjsGetter'),
+			/^fatalError did not load .*the claims of its dataset file cannot be read: spec/,
+			'should not load a dataset whose file is imported and whose export throws when it is read'
+		)
+		test.notOk(called.includes('cjsGetter'), 'should not call the function of such a file')
 		test.notOk(
 			warnings.some(w => w.includes('dataset keys named like a file path')),
 			'should not report the claims of such an object as keys of the dataset'
@@ -277,7 +293,7 @@ tape('initGenomesDs() loads the datasets by the claims of their entries', async 
 			'should not call the function of a skipped entry'
 		)
 		test.equal(
-			warnings.filter(w => w.includes('cannot be read')).length,
+			warnings.filter(w => w.includes('cannot be read') && !w.includes('its dataset file')).length,
 			4,
 			'should report each dataset file that cannot be imported'
 		)

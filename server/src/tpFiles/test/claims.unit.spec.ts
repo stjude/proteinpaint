@@ -484,8 +484,8 @@ tape('readDsClaims(): a dataset file that cannot be imported', async test => {
 	await read(config([entry('Getter')]), { Getter: throwing })
 	test.deepEqual(
 		getEntryClaims('hg38', 'Getter'),
-		{ claims: 'unreadable', reason: 'no claims today' },
-		'should take an export that throws when it is read as a file that cannot be imported'
+		{ claims: 'invalid', reason: 'the claims of its dataset file cannot be read: no claims today' },
+		'should take an export that throws when it is read as claims that cannot be used'
 	)
 
 	// what a file throws may not be an error, or may not be usable as a string
@@ -977,6 +977,14 @@ tape('the data folders of a dataset with claims that is not loaded', async test 
 		],
 		'should list the folders of the claims of an entry, and not the dataDirs of the entry, also for a loaded name'
 	)
+	test.deepEqual(
+		getPathDataset('files/hg38/of-claims/a.txt', both, { hg38: { datasets: { Loaded: {} } } }),
+		{
+			datasets: 'one',
+			dataset: { by: 'dataDirs', genome: 'hg38', dslabel: 'Loaded', loaded: false, spelling: 'asWritten' }
+		},
+		'should find by a folder of its claims a skipped entry that has the name of a loaded dataset'
+	)
 	test.equal(
 		getUnloadedDatasetOfPath('files/hg38/of-entry2/a.txt', both, genomes),
 		undefined,
@@ -984,8 +992,9 @@ tape('the data folders of a dataset with claims that is not loaded', async test 
 	)
 
 	// claims that cannot be used: the entry is found as one without claims
-	await read(config([entry('Skipped', { skip: true, dataDirs: ['files/hg38/of-entry'] })]), { Skipped: { claims: [] } })
 	const invalid = config([entry('Skipped', { skip: true, dataDirs: ['files/hg38/of-entry'] })])
+	await read(invalid, { Skipped: { claims: [] } })
+	test.equal(getEntryClaims('hg38', 'Skipped').claims, 'invalid', 'should not use claims that are a list')
 	test.equal(
 		getUnloadedDatasetOfPath('files/hg38/of-entry/a.txt', invalid, genomes)?.dslabel,
 		'Skipped',
