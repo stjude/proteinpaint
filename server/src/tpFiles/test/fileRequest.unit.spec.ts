@@ -1466,7 +1466,7 @@ tape('a request with a dataset: a link to a path in a data folder of the claims 
 			'should not allow a link to a file of a dataset without a login that does not share it'
 		)
 		test.equal(await dsTrack(ctx, 'R', 'r/lx.gz'), cannotRead, 'nor of a dataset with a login')
-		await claims([{ path: 'x', with: '*' }], [{ path: 'y', with: ['R', 'T'] }])
+		await claims([{ path: 'x', with: '*' }], [{ path: 'y', with: ['R', 'T', 'U'] }])
 		test.equal(await dsTrack(ctx, 'R', 'r/ly.gz'), 'ok', 'should allow a link to a file that is shared with it')
 		test.equal(
 			await dsTrack(ctx, 'R', 'r/third.gz'),
@@ -1484,6 +1484,7 @@ tape('a request with a dataset: a link to a path in a data folder of the claims 
 			cannotRead,
 			'nor from a file of a folder to a shared file that it declares as one file'
 		)
+		test.equal(await dsTrack(ctx, 'U', 'y/gbtk/1.gz'), 'ok', 'should allow a shared file by its own path')
 		test.equal(
 			await dsTrack(ctx, 'U', 'u/gbtk/ly.gz'),
 			cannotRead,
@@ -1499,6 +1500,16 @@ tape('a request with a dataset: a link to a path in a data folder of the claims 
 			cannotRead,
 			'should not when a third dataset with a login, which the folder is shared with as well, declares it'
 		)
+		// the same links, for a request without a dataset: the dataset is the one that the saved session names
+		for (const file of ['y/sessions/s.json', 'y/s2/s.json']) {
+			fs.writeFileSync(path.join(serverconfig.tpmasterdir, file), JSON.stringify({ vocab: { genome, dslabel: 'R' } }))
+		}
+		test.match(
+			await sent(ctx, 'r/sessions/a.json'),
+			/^ok with {"from":"session"/,
+			'should send the session of an allowed link, for the dataset that the session names'
+		)
+		test.equal(await sent(ctx, 'r/sessions/b.json'), cannotRead, 'should not send the session of the other link')
 		test.equal(await dsSent(ctx, 'R', 'y/s3/s.json'), 'massSession', 'should send a shared session by its own path')
 		test.equal(
 			await dsSent(ctx, 'R', 'r/open/c.json'),
