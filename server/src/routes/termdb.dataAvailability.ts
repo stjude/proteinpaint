@@ -27,6 +27,8 @@ import { termType2label } from '#shared/terms.js'
 import { TermTypes } from '#types'
 import { validGenomeDs } from './common.ts'
 import serverconfig from '#src/serverconfig.js'
+import { protectedRoutes } from '#src/auth/protectedRoutes.ts'
+import { mayReadDsQuery, type DsQuery } from '#src/tpFiles/dsQueryRoute.ts'
 
 /*
 how many samples of each sample group have each kind of data of the dataset: gene expression (the
@@ -48,6 +50,10 @@ samples of a group with a value for it.
 Only counts are returned. A kind of data, or a survival term, that the dataset does not have or that the
 request may not read is left out of every group.
 */
+
+/** true when the request may read the data of a query of its dataset, see mayReadDsQuery(): the data of a
+ *  query that it may not read is left out, before the rule of the query itself is asked */
+type MayRead = (query: DsQuery) => boolean
 
 /** the label of each kind of data, which the client shows */
 const dataTypeLabels: { [dataType in DataAvailabilityType]: string } = {
@@ -74,6 +80,7 @@ export const payload: RoutePayload = {
 
 export const api: RouteApi = {
 	endpoint: 'termdb/dataAvailability',
+	middlewares: [protectedRoutes.tpFile],
 	methods: {
 		get: payload,
 		post: payload
@@ -87,7 +94,8 @@ function init({ genomes }) {
 			const ds = genomes[q.genome]?.datasets?.[q.dslabel]
 			if (!ds) throw 'invalid genome or dataset name'
 			if (!ds.cohort?.termdb) throw 'dataset has no termdb'
-			res.send(await getDataAvailability(q, ds))
+			const mayRead: MayRead = query => mayReadDsQuery(req, { genome: q.genome, dslabel: q.dslabel, ds }, query)
+			res.send(await getDataAvailability(q, ds, mayRead))
 		} catch (e: any) {
 			if (e instanceof Error && e.stack) console.log(e)
 			res.send({ error: e?.message || e })
@@ -95,10 +103,14 @@ function init({ genomes }) {
 	}
 }
 
-async function getDataAvailability(q: DataAvailabilityRequest, ds: any): Promise<DataAvailabilityResponse> {
+async function getDataAvailability(
+	q: DataAvailabilityRequest,
+	ds: any,
+	mayRead: MayRead
+): Promise<DataAvailabilityResponse> {
 	const groups = validateGroups(q.groups)
 	const cohort = validateCohort(q.cohort, ds)
-	const eligible = await getEligibleSampleSets(q, ds)
+	const eligible = await getEligibleSampleSets(q, ds, mayRead)
 	const assays = getAssays(ds)
 	let survivalTerms: SurvivalTerm[] = []
 	try {
@@ -107,7 +119,7 @@ async function getDataAvailability(q: DataAvailabilityRequest, ds: any): Promise
 		// so that the counts of the other kinds of data are given
 		mayLog(`[dataAvailability] survival terms of ${ds.label}:`, e?.message || e)
 	}
-	const lanes = await getLongitudinalLanes(q, ds)
+	const lanes = await getLongitudinalLanes(q, ds, mayRead)
 	const dataTypes: DataAvailabilityDataType[] = [...eligible.keys()].map(type => ({
 		type,
 		label: dataTypeLabels[type]
@@ -177,9 +189,13 @@ function rootSampleTypeName(ds: any): string | undefined {
 
 /** the lanes of the swimmer plot that the request may see, of all patients; undefined without longitudinal
  *  data, or when the request may not read it */
-async function getLongitudinalLanes(q: DataAvailabilityRequest, ds: any): Promise<{ sampleId: number }[] | undefined> {
+export async function getLongitudinalLanes(
+	q: DataAvailabilityRequest,
+	ds: any,
+	mayRead: MayRead
+): Promise<{ sampleId: number }[] | undefined> {
 	const sq = ds.queries?.swimmer
-	if (!sq?.data || (sq.checkDataAccess && !sq.checkDataAccess(q))) return
+	if (!sq?.data || !mayRead(sq) || (sq.checkDataAccess && !sq.checkDataAccess(q))) return
 	try {
 		const { lanes } = await getSwimmerLanes(
 			{ genome: q.genome, dslabel: q.dslabel, __protected__: q.__protected__ } as any,
@@ -299,7 +315,8 @@ function asFilterGroup(g: DataAvailabilityGroup): DataAvailabilityGroup {
  *  counts of the others */
 async function getEligibleSampleSets(
 	q: DataAvailabilityRequest,
-	ds: any
+	ds: any,
+	mayRead: MayRead
 ): Promise<Map<DataAvailabilityType, Set<string>>> {
 	const sets = new Map<DataAvailabilityType, Set<string>>()
 	const getters: [DataAvailabilityType, () => Promise<Set<string> | undefined> | Set<string> | undefined][] = [
@@ -310,7 +327,7 @@ async function getEligibleSampleSets(
 		['dnaMethylation', () => methylationSamples(ds)],
 		['junction', () => ds.queries?.junction?.cluster?.allSampleSet],
 		['ligandReceptor', () => ligandReceptorSamples(ds)],
-		['NIdata', () => getImagingSamples(q, ds)]
+		['NIdata', () => getImagingSamples(q, ds, mayRead)]
 	]
 	for (const [dataType, get] of getters) {
 		try {
@@ -353,9 +370,13 @@ function sampleNames(ds: any, ids: any): Set<string> | undefined {
 
 /** the samples with an image on any reference of the dataset; undefined without imaging data or when the
  *  request may not read it */
-async function getImagingSamples(q: DataAvailabilityRequest, ds: any): Promise<Set<string> | undefined> {
+export async function getImagingSamples(
+	q: DataAvailabilityRequest,
+	ds: any,
+	mayRead: MayRead
+): Promise<Set<string> | undefined> {
 	const NIdata = ds.queries?.NIdata
-	if (!NIdata) return
+	if (!NIdata || !mayRead(NIdata)) return
 	// dataset-level access rule (e.g. sign-in required), as for termdb/brainImagingSamples
 	if (NIdata.checkDataAccess && !NIdata.checkDataAccess(q)) return
 	const names = new Set<string>()

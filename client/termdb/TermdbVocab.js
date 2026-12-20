@@ -1045,7 +1045,9 @@ export class TermdbVocab extends Vocab {
 			ldtkname: tkname,
 			m: { chr: m.chr, pos: m.pos, ref: m.ref, alt: m.alt }
 		}
-		return await this.dofetch3('termdb/mds3/getLDdata', { body })
+		const data = await this.dofetch3('termdb/mds3/getLDdata', { body })
+		// the route answers a request that it does not read the data for with its message as text
+		return typeof data == 'string' ? { error: data } : data
 	}
 
 	async getScatterData(opts, signal = undefined) {

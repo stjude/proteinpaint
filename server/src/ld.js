@@ -19,8 +19,8 @@ req.query{}
 */
 
 /** Throws when the dataset does not let the request read its LD data: queries.ld.checkDataAccess() of the
-dataset, with the same contract as that of queries.NIdata. Without it, nothing is checked here: the route of
-the LD track then asks for the login of the dataset, see routes/tkld.ts.
+dataset, with the same contract as that of queries.NIdata. Without it, nothing is checked here: each route that
+reads the LD data then asks for the login of the dataset, see routes/tkld.ts and routes/termdb.mds3.ld.ts.
 q: the query of the request, with q.__protected__
 What is thrown has the status of the response, see maySetNoAccessStatus() */
 export function mayCheckLdAccess(ds, q) {

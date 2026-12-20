@@ -5,7 +5,8 @@ import type { TpFileLogin, TpFileLoginResult } from '../tpFiles/fileRequest.ts'
 
 /*
 The tpFile middleware, for a route that sends or reads a file of a dataset: the termdb/file route, see
-routes/termdb.file.ts, and the track routes, see tpFiles/trackRoute.ts.
+routes/termdb.file.ts, and the track routes, see tpFiles/trackRoute.ts; and for a route that reads the data
+of a query of a dataset, see tpFiles/dsQueryRoute.ts.
 
 The dataset of a file is not always known before the route handler runs: a saved session that is requested
 by its path names its dataset in its content. So this middleware does not decide by itself. It gives the

@@ -4,6 +4,8 @@ import { genomes } from '#src/initGenomesDs.js'
 import { readTabixLines } from '#src/utils.js'
 import { validGenomeDs } from '#routes/common.ts'
 import { mayCheckLdAccess, maySetNoAccessStatus } from '#src/ld.js'
+import { protectedRoutes } from '#src/auth/protectedRoutes.ts'
+import { dsQueryRoute } from '#src/tpFiles/dsQueryRoute.ts'
 
 export const payload: RoutePayload = {
 	get init() {
@@ -18,6 +20,7 @@ export const payload: RoutePayload = {
 
 export const api: RouteApi = {
 	endpoint: 'termdb/mds3/getLDdata',
+	middlewares: [protectedRoutes.tpFile],
 	methods: {
 		get: payload,
 		post: payload
@@ -40,7 +43,13 @@ export function validTermdbMds3LDRequest(input): TermdbMds3LDRequest {
 	return { ...ids, ldtkname: input.ldtkname, m: { chr: m.chr, pos: m.pos, ref: m.ref, alt: m.alt } }
 }
 
+// the LD data of a dataset is read for a request that passes the checks of dsQueryRoute(), and then the
+// rule of a dataset that has queries.ld.checkDataAccess()
 function init({ genomes }) {
+	return dsQueryRoute(genomes, ds => ds.queries?.ld, getLDdata({ genomes }))
+}
+
+function getLDdata({ genomes }) {
 	return async (req: any, res: any): Promise<void> => {
 		const q: TermdbMds3LDRequest = req.query
 		let result: TermdbMds3LDResponse
