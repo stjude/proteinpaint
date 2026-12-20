@@ -25,8 +25,13 @@ q: the query of the request, with q.__protected__
 What is thrown has the status of the response, see maySetNoAccessStatus() */
 export function mayCheckLdAccess(ds, q) {
 	const check = ds?.queries?.ld?.checkDataAccess
+	if (!check) return
+	const answer = check(q)
 	// only for the answer true: not for another value, such as a promise
-	if (check && check(q) !== true) throw { status: noAccessStatus, message: 'no access' }
+	if (answer === true) return
+	// a promise is not awaited; one that rejects is not left without a handler
+	if (typeof answer?.then == 'function') Promise.resolve(answer).catch(() => {})
+	throw { status: noAccessStatus, message: 'no access' }
 }
 
 /** Sets the status of the response for what mayCheckLdAccess() threw; the caller sends the body. The answer

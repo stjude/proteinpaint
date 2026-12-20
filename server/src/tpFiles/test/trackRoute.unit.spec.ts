@@ -1001,6 +1001,9 @@ tape('the LD track route reads a track of a dataset by its name', async test => 
 		)
 		test.ok(isImage(await send(q, { headers })), 'should respond with the image for that dataset with a session')
 		const B = ctx.genomes[genome].datasets.B
+		const unhandled: any[] = []
+		const onUnhandled = (reason: any) => unhandled.push(reason)
+		process.on('unhandledRejection', onUnhandled)
 		B.queries.ld.checkDataAccess = () => true
 		test.ok(
 			isImage(await send(q)),
@@ -1010,6 +1013,12 @@ tape('the LD track route reads a track of a dataset by its name', async test => 
 		test.equal((await send(q)).statusCode, 401, 'should not read the track for a rule that is not a function')
 		for (const [rule, why] of [
 			[async () => false, 'a promise'],
+			[
+				async () => {
+					throw 'error'
+				},
+				'a promise that rejects'
+			],
 			[() => 'false', 'a string'],
 			[() => 1, 'a number']
 		] as [any, string][]) {
@@ -1021,6 +1030,10 @@ tape('the LD track route reads a track of a dataset by its name', async test => 
 				`should not read the track when the rule answers with ${why}`
 			)
 		}
+		// after the promise of a rule has settled
+		await new Promise(resolve => setImmediate(resolve))
+		test.deepEqual(unhandled, [], 'should leave no promise of a rule without a handler')
+		process.off('unhandledRejection', onUnhandled)
 		const asked: any[] = []
 		B.queries.ld.checkDataAccess = (query: any) => {
 			asked.push(query)
