@@ -18,6 +18,11 @@ one of the branch patterns that the `release` environment allows, and check skip
 The run then creates a draft prerelease, but still pushes a version commit and tag to that branch,
 publishes the changed public packages under the npm `next` tag, and pushes the Docker images.
 
+Before the first push of a branch, remove any prefix that a tool added to its name, such as `claude/`
+or another `<tool>/`, and any random suffix: rename `claude/dataset-folders-f0d202` to `dataset-folders`
+with `git branch -m dataset-folders`. A pushed branch name has no tool name in it and describes the change.
+Do not rename a branch that has an open pull request.
+
 ## Client unit tests
 The unit tests of the `client` workspace run in a browser, with `./test.sh "<file glob>"` from the
 client dir, such as `./test.sh "rx*.spec.*"`. Write them for that environment:
