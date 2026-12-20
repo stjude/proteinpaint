@@ -955,14 +955,17 @@ tape('readDsClaims(): data folders that overlap, for entries with one name or on
 		[OVERLAP, OVERLAP, '', OVERLAP],
 		'should compare two datasets with one key as two datasets, and to a third one'
 	)
+	const abc = 'the dataset "c" of the genome "a/b"'
+	const abSlashC = 'the dataset "b/c" of the genome "a"'
 	test.deepEqual(
 		overlapMessages(keyMessages),
 		[
-			'a/b/c: "files/k/" overlaps "files/k/" of a/b/c, and data folders of a/Third',
-			'a/b/c: "files/k/" overlaps "files/k/" of a/b/c, and data folders of a/Third',
-			'a/Third: "files/k/third/" overlaps "files/k/" of a/b/c'
+			`${abc}: "files/k/" overlaps "files/k/" of ${abSlashC}, and data folders of a/Third`,
+			`${abSlashC}: "files/k/" overlaps "files/k/" of ${abc}, and data folders of a/Third`,
+			`a/Third: "files/k/third/" overlaps "files/k/" of ${abc}, and data folders of ${abSlashC}`
 		],
-		'should log one message for each of them'
+		'should log one message for each of them, which tells the two datasets with one key apart and names both ' +
+			'for the third one'
 	)
 	clearDsClaims()
 	test.end()

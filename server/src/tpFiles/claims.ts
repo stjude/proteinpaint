@@ -252,32 +252,39 @@ function setClaimsOverlaps(stated: StatedEntry[], entries: GenomeEntry[]): strin
 	const isSameDataset = (a: GenomeEntry, b: GenomeEntry) => a.genome == b.genome && a.entry.name == b.entry.name
 	const found: StatedEntry[] = []
 	for (const [i, a] of stated.entries()) {
-		// the first two folders that overlap, per other dataset
-		const others = new Map<string, string>()
+		// the other datasets, once per genome and name, each with the first two folders that overlap
+		const others: { dataset: StatedEntry; folders: string }[] = []
 		for (const [j, b] of stated.entries()) {
-			if (isSameDataset(a, b)) continue
-			const id = `${b.genome}/${b.entry.name}`
-			if (others.has(id)) continue
+			if (isSameDataset(a, b) || others.some(o => isSameDataset(o.dataset, b))) continue
 			for (const [k, dir] of folded[i].entries()) {
 				const m = folded[j].findIndex(other => within(dir, other) || within(other, dir))
 				if (m == -1) continue
-				others.set(id, `its data folder "${a.dataDirs[k]}/" overlaps "${b.dataDirs[m]}/" of ${id}`)
+				others.push({ dataset: b, folders: `its data folder "${a.dataDirs[k]}/" overlaps "${b.dataDirs[m]}/"` })
 				break
 			}
 		}
-		if (!others.size) continue
-		const [first, ...more] = others.keys()
-		const reason = (others.get(first) as string) + (more.length ? `, and data folders of ${more.join(', ')}` : '')
+		if (!others.length) continue
+		const [first, ...more] = others
+		const reason =
+			`${first.folders} of ${nameOf(first.dataset)}` +
+			(more.length ? `, and data folders of ${more.map(o => nameOf(o.dataset)).join(', ')}` : '')
 		overlapEntries.add(a.entry)
 		found.push(a)
-		messages.push(`${a.genome}/${a.entry.name} is not loaded: ${reason}`)
+		messages.push(`${nameOf(a)} is not loaded: ${reason}`)
 	}
 	for (const e of entries) {
 		if (overlapEntries.has(e.entry) || !found.some(f => isSameDataset(e, f))) continue
 		overlapEntries.add(e.entry)
-		messages.push(`${e.genome}/${e.entry.name} is not loaded: another entry with its name has such a data folder`)
+		messages.push(`${nameOf(e)} is not loaded: another entry with its name has such a data folder`)
 	}
 	return messages
+}
+
+// a dataset in a message: its genome and name joined by a slash; the two are told apart when one of them
+// has a slash, since two datasets can then have the same joined name
+function nameOf({ genome, entry }: GenomeEntry): string {
+	if (!genome.includes('/') && !entry.name.includes('/')) return `${genome}/${entry.name}`
+	return `the dataset "${entry.name}" of the genome "${genome}"`
 }
 
 // the export "claims" of a dataset file: its named export; for a .cjs file, also the property of what the
