@@ -1,5 +1,5 @@
 {
-  "version": "2.237.0",
+  "version": "2.239.0",
   "name": "@sjcrh/proteinpaint-python",
   "description": "Python-based utilities for proteinpaint",
   "main": "index.js",
