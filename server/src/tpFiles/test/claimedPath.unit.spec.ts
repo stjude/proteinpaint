@@ -1,6 +1,6 @@
 import tape from 'tape'
 import { readDsClaims, clearDsClaims } from '#src/tpFiles/claims.ts'
-import { getPathClaims, getRequestClaim, isRefusedByClaims } from '#src/tpFiles/claimedPath.ts'
+import { getPathClaims, getRequestClaim, getLinkClaim, isRefusedByClaims } from '#src/tpFiles/claimedPath.ts'
 
 /*
 Tests:
@@ -13,6 +13,7 @@ Tests:
 	getRequestClaim(): the datasets that a share names
 	getRequestClaim(): a share with onlyIfProtected
 	getRequestClaim(): a path that is a path of no dataset
+	getLinkClaim(): the path on disk of a link, for a request without a dataset
 */
 
 const PPP = 'files/hg38/ppp'
@@ -286,5 +287,42 @@ tape('getRequestClaim(): a path that is a path of no dataset', async test => {
 	test.deepEqual(of('files/hg38/PPP/t.bw', 'ZZZ'), refused, 'should refuse a shared path in another spelling')
 	test.deepEqual(of(TRACK, 'ZZZ'), sharedByPPP, 'should share it as written')
 	clearDsClaims()
+	test.end()
+})
+
+tape('getLinkClaim(): the path on disk of a link, for a request without a dataset', async test => {
+	const serverconfig = await setup({
+		hg38: {
+			PPP: { dataDirs: [PPP, 'files/hg38/more'] },
+			OOO: { dataDirs: ['files/hg38/ooo'] },
+			Twice: [{ dataDirs: ['files/hg38/one'] }, { dataDirs: ['files/hg38/other'] }],
+			ZZZ: { dataDirs: ['files/hg38/two'] },
+			YYY: { dataDirs: ['files/hg38/two/in'] }
+		},
+		hg19: { PPP: { dataDirs: ['files/hg19/ppp'] } }
+	})
+	const of = (file: unknown, onDisk: unknown) => getLinkClaim(file, onDisk, serverconfig).onDisk
+	const pub = 'files/hg38/pub/t.bw'
+	test.equal(of(pub, 'files/hg38/pub/u.bw'), 'unclaimed', 'should say so for a path on disk in no folder of claims')
+	test.equal(of(TRACK, pub), 'unclaimed', 'also from a path in a folder of claims')
+	test.equal(of(TRACK, undefined), 'unclaimed', 'also for a value that is not a path')
+	test.equal(of(TRACK, `${PPP}/u.bw`), 'same', 'should take a path on disk in the folder of the same dataset')
+	test.equal(of(TRACK, 'files/hg38/more/u.bw'), 'same', 'also in another folder of that dataset')
+	test.equal(of('files/hg38/one/t.bw', 'files/hg38/other/t.bw'), 'same', 'also of another entry with its name')
+	test.equal(of(pub, TRACK), 'refused', 'should refuse one in a folder of claims, from a path in none')
+	test.equal(of(undefined, TRACK), 'refused', 'also from a value that is not a path')
+	test.equal(of('files/hg38/ooo/t.bw', TRACK), 'refused', 'should refuse one in the folder of another dataset')
+	test.equal(of('files/hg19/ppp/t.bw', TRACK), 'refused', 'also of a dataset with that name of another genome')
+	test.equal(of(TRACK, 'files/hg38/PPP/u.bw'), 'refused', 'should refuse one in a folder only in another spelling')
+	test.equal(of(TRACK, 'files/hg38/two/in/t.bw'), 'refused', 'should refuse one in folders of two datasets')
+	test.equal(of('files/hg38/two/in/t.bw', 'files/hg38/two/t.bw'), 'refused', 'also from a path in such folders')
+	// the requested path of a request without a dataset is not looked at for its spelling here
+	test.equal(
+		of('files/hg38/PPP/t.bw', TRACK),
+		'same',
+		'should take the dataset of a requested path in another spelling'
+	)
+	clearDsClaims()
+	test.equal(of(pub, TRACK), 'unclaimed', 'should say so after the claims are cleared')
 	test.end()
 })

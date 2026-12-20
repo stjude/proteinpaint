@@ -7,7 +7,7 @@ import { getEntryClaims } from './claims.ts'
 
 /*
 A path under serverconfig.tpmasterdir that is in a data folder of the claims of a dataset, see claims.ts, for
-a request that names a dataset, see checkTpPath() in fileRequest.ts.
+a request that names a dataset, and for the path on disk of a link, see checkTpPath() in fileRequest.ts.
 
 The claims of every dataset entry of serverconfig are read, also of one that is not loaded. Only the folders
 of claims count here: a data folder that a dataset has without claims is not looked at, and a path that is
@@ -51,6 +51,16 @@ export type RequestClaim =
 	/** not a path of the dataset of the request */
 	| { path: 'refused' }
 
+/** What the claims say of the path on disk of a link, for a request without a dataset: onDisk says which
+ * of these objects it is */
+export type LinkClaim =
+	/** in no data folder of claims */
+	| { onDisk: 'unclaimed' }
+	/** in a data folder of the claims of the one dataset whose claims also have the path of the request */
+	| { onDisk: 'same' }
+	/** in a data folder of claims, and not a path of the dataset of the path of the request */
+	| { onDisk: 'refused' }
+
 /**
  What the claims say of a path for the dataset that a request names, or that a saved session names.
 
@@ -86,6 +96,24 @@ export function getRequestClaim(
 export function isRefusedByClaims(file: unknown, serverconfig: any): boolean {
 	const claims = getPathClaims(file, serverconfig)
 	return claims.claimedBy == 'several' || (claims.claimedBy == 'one' && claims.dataset.spelling == 'folded')
+}
+
+/**
+ What the claims say of the path on disk of a link, for a request that names no dataset: a path on disk in a
+ data folder of claims is the file of a link only from a path in a data folder of the same dataset.
+
+ file: the path of the request
+ onDisk: that path as it is on disk, with links resolved
+ serverconfig: as for getRequestClaim()
+*/
+export function getLinkClaim(file: unknown, onDisk: unknown, serverconfig: any): LinkClaim {
+	const target = getPathClaims(onDisk, serverconfig)
+	if (target.claimedBy == 'none') return { onDisk: 'unclaimed' }
+	if (target.claimedBy == 'several' || target.dataset.spelling == 'folded') return { onDisk: 'refused' }
+	const source = getPathClaims(file, serverconfig)
+	if (source.claimedBy != 'one') return { onDisk: 'refused' }
+	const same = source.dataset.genome == target.dataset.genome && source.dataset.dslabel == target.dataset.dslabel
+	return { onDisk: same ? 'same' : 'refused' }
 }
 
 /**
