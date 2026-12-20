@@ -2,6 +2,7 @@ import jsonwebtoken from 'jsonwebtoken'
 import { jwtSignOpts, jwtVerifyOpts } from './auth.jwtOptions.ts'
 import { getApplicableSecret } from './auth.demoToken.ts'
 import pm from 'picomatch'
+import { isIPv6 } from 'node:net'
 
 // The auth session store is a two-level Map keyed by [dslabel][sessionId]. Both keys are
 // request-controlled (dslabel from req.query/JWT payloads, sessionId from getSessionId()'s
@@ -147,19 +148,61 @@ export function assertStringOrUndefined(value, name) {
 		throw Object.assign(new Error(`invalid ${name}: must be a string`), { status: 400 })
 }
 
-// return the value for the key in obj that best matches a client-supplied value, from the most to the
-// least specific key: an exact key first, then a glob pattern key, then the '*' wildcard. A glob key
-// takes precedence over '*', so that a config like { '*': forbidden, '*.example.org': jwt } requires
-// a login for the matching embedders and forbids all others. The same order is used for dslabel keys
-// in Auth.getMatchedDsEntries().
+// return the entry of a route for the embedder of a request, from the most to the least specific key: a key
+// of the same host first, then a pattern key, then the '*' wildcard. A pattern key takes precedence over
+// '*', so that a config like { '*': forbidden, '*.example.org': jwt } requires a login for the matching
+// embedders and forbids all others.
+//
+// The embedder and each key are compared as hosts in one spelling, see getEmbedderHost(). A request
+// without an embedder gets the '*' entry. Throws for an embedder that is not a host, and for a key that is
+// not '*', a host or a pattern of hosts.
 export function getMatchedEntry(obj, value) {
 	assertStringOrUndefined(value, 'embedder')
 	if (!obj) return
-	if (typeof value == 'string' && Object.hasOwn(obj, value)) return obj[value]
-	for (const pattern in obj) {
-		if (pattern != '*' && patternMatches(value, pattern)) return obj[pattern]
+	if (!value) return obj['*']
+	const host = getEmbedderHost(value)
+	if (host === undefined)
+		throw Object.assign(new Error('invalid embedder: must be the name of a host'), { status: 400 })
+	let patternKey
+	for (const key of Object.keys(obj)) {
+		if (key == '*') continue
+		const keyHost = getEmbedderHost(key, true)
+		if (keyHost === undefined)
+			throw Object.assign(new Error('a key of the credentials cannot be read as a host'), { status: 500 })
+		if (keyHost === host) return obj[key]
+		if (patternKey === undefined && keyHost.includes('*') && isMatchNoCase(host, keyHost)) patternKey = key
 	}
-	return obj['*']
+	return obj[patternKey === undefined ? '*' : patternKey]
+}
+
+// the embedder of a request that does not give one: the host of its Host header, in the one spelling of
+// getEmbedderHost(), or undefined when the header is missing or is not a host
+export function getHostHeaderEmbedder(req): string | undefined {
+	return getEmbedderHost(req.get?.('host'))
+}
+
+// the characters of a host, of its port, of an address in brackets, and '*' of a pattern
+const hostChars = /^[a-z0-9._\-:[\]*]+$/i
+
+// Returns a host in the one spelling that hosts are compared in: without letter case, without a port and
+// without one dot at its end; an address is as the URL parser writes it, in brackets when it is IPv6.
+// Returns undefined for a value that is not a host. This is used for the embedder of a request and, with
+// isKey, for an embedder key of the credentials, so that the two are read in the same way: only a key
+// may have '*', which makes it a pattern of hosts.
+export function getEmbedderHost(value, isKey = false): string | undefined {
+	if (typeof value != 'string' || !hostChars.test(value)) return
+	if (!isKey && value.includes('*')) return
+	let hostname
+	try {
+		// the URL parser reads the host and its port; an IPv6 address without brackets is not a host to it
+		hostname = new URL(`http://${isIPv6(value) ? `[${value}]` : value}`).hostname
+	} catch (_) {
+		return
+	}
+	const host = hostname.endsWith('.') ? hostname.slice(0, -1) : hostname
+	// the URL parser takes an empty part between dots
+	if (host.split('.').includes('')) return
+	return host
 }
 
 // Same precedence as getMatchedEntry() (exact, then glob), but tests two forms of a single

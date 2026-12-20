@@ -187,13 +187,18 @@ function runScenario(sc: Scenario) {
 		test.deepEqual(chat.body.samples, [], `should not return matched samples from omnisearch`)
 
 		if (sc.slashEmbedder) {
+			// an embedder that is not the name of a host
 			const res = await post(server, '/termdb/chat', omnisearchBody(sc.slashEmbedder))
-			test.deepEqual(res.body.samples, [], `should not return omnisearch samples for embedder='${sc.slashEmbedder}'`)
+			test.deepEqual(
+				[res.status, res.body.samples],
+				[400, undefined],
+				`should respond with 400 to omnisearch for embedder='${sc.slashEmbedder}'`
+			)
 			const list = await get(server, '/termdb', sampleRequests(baseFor(sc.slashEmbedder)).getsamplelist)
-			test.equal(
-				list.body.filter?.(s => 'name' in s).length,
-				0,
-				`should not include sample names in getsamplelist=1 for embedder='${sc.slashEmbedder}'`
+			test.deepEqual(
+				[list.status, Array.isArray(list.body)],
+				[400, false],
+				`should respond with 400 to getsamplelist=1 for embedder='${sc.slashEmbedder}'`
 			)
 		}
 

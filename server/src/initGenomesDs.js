@@ -521,9 +521,10 @@ export async function initGenomesDs(serverconfig, opts = {}) {
 				// do this check after trackedDatasets.push so that datasets with auth requirement
 				// but no provided creds can still be tracked with fatalError status, to be emitted
 				// in app.ts processTrackedDs() and inform user about missing creds via log and optional slack notification
-				if (ds.requiresAuthCred && !hasCredFor(ds.label, opts.credDslabels)) {
+				const credError = getCredError(ds, opts)
+				if (credError) {
 					ds.init.status = 'fatalError'
-					ds.init.fatalError = `${ds.label} ds.requiresAuthCred is true but no credential provided`
+					ds.init.fatalError = credError
 					delete g.datasets[ds.label] // do not keep reference to this dataset since it will not be loaded
 					removeGeneratedPaths(getListSource(ds))
 					continue
@@ -572,6 +573,15 @@ export async function initGenomesDs(serverconfig, opts = {}) {
 	if (!dslabelFilter) checkUnmatchedNegatedEntries()
 	checkListEntriesOfDataDirs(serverconfig)
 	return trackedDatasets
+}
+
+// returns the reason that a dataset is not loaded for its credentials, or an empty string
+function getCredError(ds, opts) {
+	if (ds.requiresAuthCred && !hasCredFor(ds.label, opts.credDslabels))
+		return `${ds.label} ds.requiresAuthCred is true but no credential provided`
+	if (hasCredFor(ds.label, opts.unreadableCredDslabels))
+		return `${ds.label}: an embedder key of its credentials is not '*', a host or a pattern of hosts`
+	return ''
 }
 
 // the init status of a dataset that failed and is not retried, as set by mayRetryInit()

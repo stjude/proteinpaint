@@ -46,6 +46,7 @@ const datasets: { label: string; extra?: string; init?: any }[] = [
 	{ label: 'loaded' },
 	{ label: 'failed' },
 	{ label: 'noCredential', extra: 'requiresAuthCred: true,' },
+	{ label: 'unreadableCredKey' },
 	{ label: 'retryExhausted', init: { retryMax: 1, retryDelay: 30 } },
 	{ label: 'retryFatal', init: { retryMax: 3, retryDelay: 30 } }
 ]
@@ -160,7 +161,7 @@ tape('initGenomesDs() fills the generated path list', async test => {
 		// an entry from before the call, such as of an earlier call in the same process
 		setGeneratedPaths('initPathListSpec:before', ['initPathListSpec/before.gz'])
 
-		const tracked = await initGenomesDs(config, { credDslabels: [] })
+		const tracked = await initGenomesDs(config, { credDslabels: [], unreadableCredDslabels: ['unreadable*'] })
 		const g = genomes[genomeName]
 		const status = (label: string) => tracked.find(ds => ds.label == label)?.init?.status
 
@@ -187,6 +188,15 @@ tape('initGenomesDs() fills the generated path list', async test => {
 			isGeneratedPath(dsFile('noCredential')),
 			'should remove the entries of a dataset that lacks a credential'
 		)
+
+		test.equal(
+			status('unreadableCredKey'),
+			'fatalError',
+			'should not load the dataset whose credentials have a key that is not read as a host'
+		)
+		test.notOk(initCalls.unreadableCredKey, 'should not run its init')
+		test.notOk(!!g.datasets.unreadableCredKey, 'should not keep the dataset')
+		test.notOk(isGeneratedPath(dsFile('unreadableCredKey')), 'should remove the entries of that dataset')
 
 		// datasets that are tried again; the retries are not awaited by initGenomesDs()
 		for (const label of ['retryExhausted', 'retryFatal']) {

@@ -1,4 +1,10 @@
-import { normalizeReqPath, getNonStringAuthParam, getCredSessionEntry, getStringArray } from './Auth.ts'
+import {
+	normalizeReqPath,
+	getNonStringAuthParam,
+	getCredSessionEntry,
+	getStringArray,
+	getEmbedderHost
+} from './Auth.ts'
 import { getTpFileMiddleware } from './tpFile.ts'
 
 // these server routes should not be protected by default,
@@ -49,6 +55,13 @@ export function setAuthMiddleware(app, genomes, authApi, auth) {
 		if (invalidParam) {
 			res.status(400)
 			res.send({ error: `invalid ${invalidParam}: must be a string` })
+			return
+		}
+		// an embedder is compared with the credentials as a host, see getEmbedderHost(); this is checked for
+		// every route, so that a route handler is not called with an embedder that is not one
+		if (req.query.embedder && getEmbedderHost(req.query.embedder) === undefined) {
+			res.status(400)
+			res.send({ error: 'invalid embedder: must be the name of a host' })
 			return
 		}
 

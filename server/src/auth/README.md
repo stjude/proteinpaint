@@ -48,6 +48,11 @@ object, so that other code that imports serverconfig cannot read them.
   datasets that do not match another key.
   An embedder that does not match any `embedderPattern` key of a route is forbidden, so a catch-all
   `'*': { type: 'forbidden' }` entry is not required.
+  An `embedderPattern` key is `'*'`, a host, or a pattern of hosts with `*`, such as `'*.example.org'`. The
+  embedder of a request and the key are compared as hosts: without letter case, without a port and without
+  a dot at the end. A request with an embedder that is not a host gets an error. A dataset whose
+  credentials have another kind of key is not loaded, and the server does not start with such a key under
+  the `'*'` dslabel key.
   A key that starts with `#` is treated as a comment and ignored.
 - `routePattern`: `'termdb'` allows a public view of aggregated data, `'*'` or `'/**'` protects all routes,
   `'burden'` is for the cumulative burden app.
