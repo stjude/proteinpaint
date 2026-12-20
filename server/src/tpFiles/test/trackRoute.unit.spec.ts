@@ -39,7 +39,7 @@ Tests:
 	each path of a request is checked, and a value that is not set is skipped
 	the track routes have the tpFile middleware, and answer a request with a dataset by its checks
 	a route of tracks by name: a request with a dataset is for a track of that dataset
-	a route of tracks by name: a request without a dataset is for a file that no dataset declares
+	a route of tracks by name: a request without a dataset is for a file of no dataset with a login
 	a route of tracks by name: the login of a request for a dataset is as on a route under termdb
 	the LD track route reads a track of a dataset by its name
 
@@ -535,7 +535,7 @@ tape('a route of tracks by name: a request with a dataset is for a track of that
 	test.end()
 })
 
-tape('a route of tracks by name: a request without a dataset is for a file that no dataset declares', async test => {
+tape('a route of tracks by name: a request without a dataset is for a file of no dataset with a login', async test => {
 	const cred = { type: 'jwt', secret, headerKey: 'x-ds-access-token', cookieId: 'cookie-termdb', route: 'termdb' }
 	const ctx = setup({ B: { termdb: { '*': cred } } })
 	try {
@@ -568,7 +568,7 @@ tape('a route of tracks by name: a request without a dataset is for a file that 
 		}
 		// also not with entries of the path list for the files of the datasets, as a host may have them
 		serverconfig.whiteListPaths = ['free/', 'a/', 'b/']
-		for (const file of ['a/ld.gz', 'b/ld.gz', 'a/gbtk/1.gz', 'b/gbtk/1.gz', 'a/m.json']) {
+		for (const file of ['a/ld.gz', 'b/ld.gz', 'b/gbtk/1.gz', 'a/m.json']) {
 			test.equal(
 				await callNamed(ctx, { genome, file }, { cookies }),
 				notAvailable,
@@ -580,6 +580,18 @@ tape('a route of tracks by name: a request without a dataset is for a file that 
 				`should not for ${file} with an empty dslabel`
 			)
 		}
+		// a track file of the dataset without a login, and not of the one with a login
+		for (const q of [
+			{ genome, file: 'a/gbtk/1.gz' },
+			{ genome, dslabel: '', file: 'a/gbtk/1.gz' }
+		]) {
+			test.equal(await callNamed(ctx, q), 'customTrack', `should call it for ${JSON.stringify(q)}`)
+		}
+		test.equal(
+			await callNamed(ctx, { genome, file: 'b/gbtk/1.gz' }),
+			notAvailable,
+			'should not call it for a track file of the dataset with a login, without its session'
+		)
 	} finally {
 		ctx.done()
 	}
