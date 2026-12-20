@@ -23,7 +23,8 @@ pathCheck "client", and a path that the dataset adds during its init. It is decl
 sent by the termdb/file route.
 
 A dataset also declares its data folders, as ds.dataDirs[], such as ["files/hg38/abc"]: the folders under
-tpmasterdir that hold its files. The dataDirs[] of its entry in serverconfig are added to them. Every file
+tpmasterdir that hold its files. The dataDirs[] of its entry in serverconfig are added to them. For a dataset
+that has claims, see claims.ts, the data folders are the dataDirs[] of the claims instead. Every file
 under a data folder is a file of the dataset, also one that no key declares, and is sent only when a key
 declares it. A data folder is not an entry of the path list. What a link inside a data folder points to, at
 another place under tpmasterdir, is not part of the data folder.
@@ -125,6 +126,8 @@ const pathsOnDisk = new Map<string, string | undefined>()
 	.chrs[]       optional, the chromosome names by which a {chr} template is expanded
 	.dataDirs     optional, the dataDirs of the dataset entry of serverconfig: its folders are added to
 	              those of ds.dataDirs[], and it is checked in the same way
+	.claimsDataDirs  optional, the dataDirs of the claims of the dataset, see claims.ts: the data folders
+	              are then these only, and neither ds.dataDirs[] nor .dataDirs is read
 
  Throws for a cohort.massSessionDirs that is not an array of { dir } objects, or that has a folder which the
  key table did not give as a session folder, such as for a type of dataset that the key is not read for. It
@@ -135,7 +138,7 @@ const pathsOnDisk = new Map<string, string | undefined>()
 export function setDsTpFiles(
 	ds: any,
 	result: DsFileKeysResult | undefined,
-	opts: { tpmasterdir?: string; chrs?: string[]; dataDirs?: unknown } = {}
+	opts: { tpmasterdir?: string; chrs?: string[]; dataDirs?: unknown; claimsDataDirs?: string[] } = {}
 ) {
 	const declared: Declared[] = []
 	let tpOnDisk: string | undefined
@@ -169,10 +172,13 @@ export function setDsTpFiles(
 		if (!dataDirs.includes(path)) dataDirs.push(path)
 		return true
 	}
-	for (const [name, value] of [
-		['dataDirs', ds.dataDirs],
-		['dataDirs of its entry in serverconfig', opts.dataDirs]
-	] as [string, unknown][]) {
+	const stated: [string, unknown][] = opts.claimsDataDirs
+		? [['dataDirs of its claims', opts.claimsDataDirs]]
+		: [
+				['dataDirs', ds.dataDirs],
+				['dataDirs of its entry in serverconfig', opts.dataDirs]
+		  ]
+	for (const [name, value] of stated) {
 		if (value === undefined) continue
 		let valid = Array.isArray(value)
 		for (const dir of Array.isArray(value) ? value : [value]) {

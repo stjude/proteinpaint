@@ -1,4 +1,4 @@
-import type { Mds3 } from '#types'
+import type { Mds3, DsClaims } from '#types'
 
 /*
 the "test mule" for the type of termdb dataset using server-side sqlite3 db
@@ -58,20 +58,25 @@ const mafFilter = {
 	terms: mafFields
 }
 
+// what this file states for the dataset entry that uses it, by the name of its genome and of the entry: every
+// file of this dataset is in this folder. See DsClaims
+export const claims: DsClaims = {
+	'hg38-test/TermdbTest': { dataDirs: ['files/hg38/TermdbTest'], shares: [], requiresAuthCred: false }
+}
+
 // export a function to allow reuse of this dataset without causing conflicts
 // for the different use cases in runtime/tests
 /*
 	name: optional, the name of the folder of the data files of this dataset, under <tp>/files/hg38/. The
 	  default is "TermdbTest". A dataset that reuses this one with other settings, such as protected.test.ts,
-	  gives the name of its own copy of the folder, so that no file is declared by both datasets.
+	  gives the name of its own copy of the folder, so that no file is declared by both datasets, and states
+	  that folder in the claims of its own file.
 	  Only a string is used: the server calls this function with other arguments.
 */
 export default function (name?: unknown): Mds3 {
 	const dir = `files/hg38/${typeof name == 'string' && /^[A-Za-z0-9_-]+$/.test(name) ? name : 'TermdbTest'}`
 	return {
 		isMds3: true,
-		// every file of this dataset is in this folder
-		dataDirs: [dir],
 		isSupportedChartOverride: {
 			runChart2: () => true,
 			frequencyChart: () => true,

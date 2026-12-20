@@ -1,0 +1,340 @@
+import fs from 'fs'
+import path from 'path'
+import type { DsShare } from '#types'
+
+/*
+The claims of the datasets of serverconfig.genomes[].datasets[]: what a dataset file states, as its named
+export "claims", for each dataset entry that uses the file. See DsClaims in shared/types/src/dataset.ts.
+
+	export const claims = {
+		'hg38/ABC': {
+			dataDirs: ['files/hg38/abc'],
+			shares: [{ path: 'files/hg38/abc/demo', with: '*' }],
+			requiresAuthCred: false
+		}
+	}
+
+- a key is the name of the genome and of the dataset entry, joined by a slash, so that a file that several
+  entries use states the claims of each one
+- dataDirs[]: the folders, relative to tpmasterdir, that hold the files of the dataset; required, may be empty
+- shares[]: optional; path is a file or folder under a folder of dataDirs, as written; with is '*' or a list
+  of names; onlyIfProtected is an optional boolean. Only kept here: no request reads a share
+- requiresAuthCred: optional boolean, false when missing; read with ds.requiresAuthCred when the dataset is
+  loaded, see initGenomesDs.js
+
+serverconfig.claimsOverride has the same form. Each property that it has for a key replaces that property of
+the export of the dataset file, and the result is checked as claims; it also gives claims to an entry whose
+file has no export.
+
+readDsClaims() reads the claims of every entry before any dataset is loaded, also of an entry that is
+skipped or filtered out: it imports the dataset file, and does not call a function that the file exports.
+The export is the named export of the file; for a .cjs file, it is the property "claims" of module.exports.
+The claims are kept per entry object of serverconfig, see getEntryClaims():
+
+- a dataset file without the export, and no key in claimsOverride: the entry has no claims, and its data
+  folders are found as before, see registry.ts and unloadedDatasets.ts
+- claims that are stated: the data folders of the entry are those of the claims, loaded or not. The dataset
+  is not loaded when its object or its serverconfig entry also has dataDirs, see getDataDirsError()
+- claims that are not usable, or an export that has no key for the entry: the dataset is not loaded
+- a dataset file that cannot be imported: reported; the dataset is not loaded, as before
+*/
+
+/** The claims of a dataset entry: claims says which of these objects it is */
+export type EntryClaims =
+	/** the dataset file has no export, and claimsOverride has no key for the entry */
+	| { claims: 'none' }
+	/** folders and share paths are without a trailing slash */
+	| { claims: 'stated'; dataDirs: string[]; shares: DsShare[]; requiresAuthCred: boolean }
+	/** the export or claimsOverride cannot be used for the entry */
+	| { claims: 'invalid'; reason: string }
+	/** the dataset file could not be imported */
+	| { claims: 'unreadable'; reason: string }
+
+/** the result of a check: of says which of these objects it is */
+type Checked<T> = { of: 'value'; value: T } | { of: 'error'; error: string }
+
+/** the export of a dataset file: export says which of these objects it is */
+type FileExport = { export: 'missing' } | { export: 'found'; value: unknown } | { export: 'unreadable'; reason: string }
+
+type ImportFile = (file: string) => Promise<any>
+
+// dataset entry of serverconfig => its claims
+let claimsByEntry = new WeakMap<object, EntryClaims>()
+
+const claimsProperties = ['dataDirs', 'shares', 'requiresAuthCred']
+const shareProperties = ['path', 'with', 'onlyIfProtected']
+
+/**
+ Reads the claims of every dataset entry of serverconfig. To be called before the datasets are loaded.
+
+ serverconfig: with genomes[].datasets[], binpath and optionally claimsOverride
+ importFile: optional, in place of the dynamic import of a dataset file
+
+ Throws for a claimsOverride that is not an object, or that has a key which is not genome/name.
+ Returns the messages that it logged.
+*/
+export async function readDsClaims(serverconfig: any, importFile: ImportFile = f => import(f)): Promise<string[]> {
+	clearDsClaims()
+	const override = getOverride(serverconfig)
+	const exports = new Map<string, FileExport>()
+	const warnings: string[] = []
+	const infos: string[] = []
+	const usedKeys = new Set<string>()
+	for (const { genome, entry } of dsEntries(serverconfig)) {
+		const key = `${genome}/${entry.name}`
+		const overrideValue = Object.hasOwn(override, key) ? override[key] : undefined
+		if (overrideValue !== undefined) usedKeys.add(key)
+		let claims: EntryClaims
+		try {
+			const file = getDsFile(entry.jsfile, serverconfig)
+			if (!exports.has(file)) exports.set(file, await readExport(file, importFile))
+			claims = getClaims(key, exports.get(file) as FileExport, overrideValue)
+		} catch (e) {
+			claims = { claims: 'unreadable', reason: reasonOf(e) }
+		}
+		claimsByEntry.set(entry, claims)
+		if (claims.claims == 'unreadable') {
+			warnings.push(`${key}: the claims of ${entry.jsfile} cannot be read: ${claims.reason}`)
+		} else if (claims.claims == 'invalid') {
+			warnings.push(`${key}: ${claims.reason}`)
+		} else if (claims.claims == 'stated' && isPlainObject(overrideValue)) {
+			infos.push(`${key}: ${Object.keys(overrideValue).join(', ') || 'nothing'} from serverconfig.claimsOverride`)
+		}
+	}
+	for (const key of Object.keys(override)) {
+		if (!usedKeys.has(key)) warnings.push(`serverconfig.claimsOverride: "${key}" is not a dataset of serverconfig`)
+	}
+	for (const message of warnings) console.warn(`!!! ${message}`)
+	for (const message of infos) console.log(message)
+	return [...warnings, ...infos]
+}
+
+/**
+ The claims of a dataset entry, as read by readDsClaims().
+
+ entry: the entry object of serverconfig.genomes[].datasets[], and not a copy of it
+*/
+export function getEntryClaims(entry: unknown): EntryClaims {
+	const claims = entry && typeof entry == 'object' ? claimsByEntry.get(entry) : undefined
+	return claims || { claims: 'none' }
+}
+
+/**
+ The reason that a dataset with claims is not loaded for a dataDirs outside of its claims, or an empty string.
+
+ ds: the dataset object, after the updateAttr of its entry
+ entry: the dataset entry of serverconfig
+*/
+export function getDataDirsError(ds: any, entry: any, claims: EntryClaims): string {
+	if (claims.claims != 'stated') return ''
+	const places: string[] = []
+	if (ds?.dataDirs !== undefined) places.push('its dataset object')
+	if (entry?.dataDirs !== undefined) places.push('its entry in serverconfig')
+	if (!places.length) return ''
+	const dirs = places.join(' and of ')
+	return `${ds?.label || entry?.name}: dataDirs of ${dirs} must be removed, since the dataset has claims`
+}
+
+/**
+ The file of a dataset entry: under the current working directory when it is there, such as a dataset
+ directory that is mounted into a container, and otherwise under serverconfig.binpath.
+
+ exists: optional, in place of fs.existsSync()
+*/
+export function getDsFile(
+	jsfile: string,
+	serverconfig: any,
+	exists: (file: string) => boolean = fs.existsSync
+): string {
+	const overrideFile = path.join(process.cwd(), jsfile)
+	return exists(overrideFile) ? overrideFile : path.join(serverconfig.binpath, jsfile)
+}
+
+/** Removes the claims that were read, such as in a test */
+export function clearDsClaims() {
+	claimsByEntry = new WeakMap()
+}
+
+/**
+ Checks a value as the claims of one dataset entry. Each property and each item of a list is read once,
+ and what was read is what is checked and returned.
+
+ Returns the claims with folders and share paths without a trailing slash, or what is wrong with the value.
+*/
+export function checkClaims(
+	value: unknown
+): Checked<{ dataDirs: string[]; shares: DsShare[]; requiresAuthCred: boolean }> {
+	if (!isPlainObject(value)) return error('must be an object')
+	const claims = { ...value }
+	const unknown = Object.keys(claims).find(k => !claimsProperties.includes(k))
+	if (unknown !== undefined) {
+		return error(`has the property "${unknown}", which is not one of ${claimsProperties.join(', ')}`)
+	}
+	const dirs = copyList(claims.dataDirs)
+	if (!dirs || !dirs.every(isDataDir)) {
+		return error('dataDirs must be an array of folders relative to tpmasterdir, such as ["files/hg38/abc"]')
+	}
+	if (claims.requiresAuthCred !== undefined && typeof claims.requiresAuthCred != 'boolean') {
+		return error('requiresAuthCred must be true or false')
+	}
+	const dataDirs = [...new Set((dirs as string[]).map(stripSlashes))]
+	const shares: DsShare[] = []
+	if (claims.shares !== undefined) {
+		const list = copyList(claims.shares)
+		if (!list || !list.every(isPlainObject)) return error('shares must be an array of objects')
+		for (const share of list) {
+			const checked = checkShare({ ...(share as object) }, dataDirs)
+			if (checked.of == 'error') return checked
+			shares.push(checked.value)
+		}
+	}
+	return { of: 'value', value: { dataDirs, shares, requiresAuthCred: claims.requiresAuthCred === true } }
+}
+
+// the claimsOverride of serverconfig, with a key per genome and name
+function getOverride(serverconfig: any): { [key: string]: unknown } {
+	const override = serverconfig?.claimsOverride
+	if (override === undefined) return {}
+	if (!isPlainObject(override)) throw 'serverconfig.claimsOverride must be an object'
+	for (const key of Object.keys(override)) {
+		const names = key.split('/')
+		if (names.length != 2 || !names[0] || !names[1]) {
+			throw `serverconfig.claimsOverride: "${key}" must be the name of a genome and of a dataset, such as "hg38/ABC"`
+		}
+	}
+	return override
+}
+
+// the export "claims" of a dataset file: its named export; for a .cjs file, also the property of what the
+// import gives as the default export, which is module.exports. A property "claims" of the default export
+// of another file, such as of a dataset object, is not the export
+async function readExport(file: string, importFile: ImportFile): Promise<FileExport> {
+	try {
+		const ns = await importFile(file)
+		for (const exported of file.endsWith('.cjs') ? [ns, ns?.default] : [ns]) {
+			if (!exported || (typeof exported != 'object' && typeof exported != 'function')) continue
+			if (!Object.hasOwn(exported, 'claims')) continue
+			const value = exported.claims
+			if (value !== undefined) return { export: 'found', value }
+		}
+	} catch (e) {
+		return { export: 'unreadable', reason: reasonOf(e) }
+	}
+	return { export: 'missing' }
+}
+
+// the claims of one entry, from the export of its dataset file and from its value in claimsOverride
+function getClaims(key: string, fileExport: FileExport, override: unknown): EntryClaims {
+	if (fileExport.export == 'unreadable') return { claims: 'unreadable', reason: fileExport.reason }
+	if (fileExport.export == 'missing' && override === undefined) return { claims: 'none' }
+	try {
+		let stated: unknown
+		if (fileExport.export == 'found') {
+			if (!isPlainObject(fileExport.value)) {
+				return { claims: 'invalid', reason: 'the claims of its dataset file must be an object' }
+			}
+			if (Object.hasOwn(fileExport.value, key)) stated = fileExport.value[key]
+			else if (override === undefined) {
+				return { claims: 'invalid', reason: `the claims of its dataset file have no "${key}"` }
+			}
+		}
+		if (override !== undefined) {
+			if (!isPlainObject(override)) {
+				return { claims: 'invalid', reason: 'its value in claimsOverride must be an object' }
+			}
+			if (stated !== undefined && !isPlainObject(stated)) {
+				return { claims: 'invalid', reason: 'its claims: must be an object' }
+			}
+			stated = { ...(stated as object | undefined), ...override }
+		}
+		const checked = checkClaims(stated)
+		if (checked.of == 'error') return { claims: 'invalid', reason: `its claims: ${checked.error}` }
+		return { claims: 'stated', ...checked.value }
+	} catch (e) {
+		// such as a property that throws when it is read
+		return { claims: 'invalid', reason: `its claims cannot be read: ${reasonOf(e)}` }
+	}
+}
+
+// share: a copy of the object, so that each property is read once
+function checkShare(share: { [key: string]: unknown }, dataDirs: string[]): Checked<DsShare> {
+	const unknown = Object.keys(share).find(k => !shareProperties.includes(k))
+	if (unknown !== undefined) return error(`a share has the property "${unknown}"`)
+	if (typeof share.path != 'string') return error('the path of a share must be a string')
+	const sharedPath = stripSlashes(share.path)
+	// compared as written, on whole path segments
+	if (!isPlainPath(sharedPath) || !dataDirs.some(dir => sharedPath == dir || sharedPath.startsWith(dir + '/'))) {
+		return error(`the path "${share.path}" of a share must be a file or folder under a folder of dataDirs`)
+	}
+	const names = share.with === '*' ? '*' : copyList(share.with)
+	if (!names || (names !== '*' && !names.every(name => typeof name == 'string'))) {
+		return error(`"with" of the share of "${share.path}" must be "*" or an array of dataset names`)
+	}
+	if (share.onlyIfProtected !== undefined && typeof share.onlyIfProtected != 'boolean') {
+		return error(`onlyIfProtected of the share of "${share.path}" must be true or false`)
+	}
+	const checked: DsShare = { path: sharedPath, with: names as string[] | '*' }
+	if (share.onlyIfProtected !== undefined) checked.onlyIfProtected = share.onlyIfProtected
+	return { of: 'value', value: checked }
+}
+
+function error(error: string): { of: 'error'; error: string } {
+	return { of: 'error', error }
+}
+
+// the first line of what was thrown, for a message; also for a value that cannot be made a string
+function reasonOf(e: any): string {
+	try {
+		return String(typeof e?.message == 'string' ? e.message : e).split('\n')[0]
+	} catch (_) {
+		return 'an error that cannot be shown'
+	}
+}
+
+// each dataset entry of serverconfig with a name and a file, with its genome name
+function* dsEntries(serverconfig: any): Generator<{ genome: string; entry: any }> {
+	if (!Array.isArray(serverconfig?.genomes)) return
+	for (const g of serverconfig.genomes) {
+		if (typeof g?.name != 'string' || !g.name || !Array.isArray(g.datasets)) continue
+		for (const entry of g.datasets) {
+			if (!entry || typeof entry != 'object' || typeof entry.name != 'string' || !entry.name) continue
+			if (typeof entry.jsfile == 'string' && entry.jsfile) yield { genome: g.name, entry }
+		}
+	}
+}
+
+function isDataDir(dir: unknown): boolean {
+	return typeof dir == 'string' && isPlainPath(stripSlashes(dir))
+}
+
+// a relative path that names one file or folder in one way: no empty, "." or ".." segment
+function isPlainPath(p: unknown): p is string {
+	if (typeof p != 'string' || !p) return false
+	if (p.includes('\\') || p.includes('\0')) return false
+	return p.split('/').every(segment => segment !== '' && segment !== '.' && segment !== '..')
+}
+
+function stripSlashes(p: string): string {
+	return p.replace(/\/+$/, '')
+}
+
+// an object whose keys are its own: not an array, a Map, or an object that inherits entries
+function isPlainObject(o: unknown): o is { [key: string]: unknown } {
+	if (!o || typeof o != 'object') return false
+	const proto = Object.getPrototypeOf(o)
+	return proto === Object.prototype || proto === null
+}
+
+// a new array with the items of a list, each read once; undefined for a value that is not a list, or that
+// has a hole or another property
+function copyList(list: unknown): unknown[] | undefined {
+	if (!Array.isArray(list)) return
+	const length = list.length
+	if (Object.keys(list).length != length) return
+	const copy: unknown[] = []
+	for (let i = 0; i < length; i++) {
+		if (!Object.hasOwn(list, i)) return
+		copy.push(list[i])
+	}
+	return copy
+}
