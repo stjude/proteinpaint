@@ -1,6 +1,7 @@
 import fs from 'fs'
 import path from 'path'
 import type { DsShare } from '#types'
+import { foldSpelling } from './listEntries.js'
 
 /*
 The claims of the datasets of serverconfig.genomes[].datasets[]: what a dataset file states, as its named
@@ -37,6 +38,10 @@ The claims are kept per entry object of serverconfig, see getEntryClaims():
   is not loaded when its object or its serverconfig entry also has dataDirs, see getDataDirsError()
 - claims that are not usable, or an export that has no key for the entry: the dataset is not loaded
 - a dataset file that cannot be imported: reported; the dataset is not loaded, as before
+
+Two datasets whose claims have data folders that overlap, which is the same folder or one inside the other,
+are both not loaded, see getClaimsOverlapError(). Each keeps its claims, so a path in such a folder is in a
+data folder of more than one dataset, see pathDataset.ts.
 */
 
 /** The claims of a dataset entry: claims says which of these objects it is */
@@ -63,8 +68,15 @@ type FileExport =
 
 type ImportFile = (file: string) => Promise<any>
 
+/** a dataset entry of serverconfig with its genome name */
+type GenomeEntry = { genome: string; entry: any }
+/** such an entry whose claims are stated, with its data folders */
+type StatedEntry = GenomeEntry & { dataDirs: string[] }
+
 // dataset entry of serverconfig => its claims
 let claimsByEntry = new WeakMap<object, EntryClaims>()
+// the dataset entries of serverconfig that are not loaded for the data folders of their claims
+let overlapEntries = new WeakSet<object>()
 
 const claimsProperties = ['dataDirs', 'shares', 'requiresAuthCred']
 const shareProperties = ['path', 'with', 'onlyIfProtected']
@@ -85,6 +97,8 @@ export async function readDsClaims(serverconfig: any, importFile: ImportFile = f
 	const warnings: string[] = []
 	const infos: string[] = []
 	const usedKeys = new Set<string>()
+	const entries: GenomeEntry[] = []
+	const stated: StatedEntry[] = []
 	for (const { genome, entry } of dsEntries(serverconfig)) {
 		const key = `${genome}/${entry.name}`
 		const overrideValue = Object.hasOwn(override, key) ? override[key] : undefined
@@ -98,6 +112,8 @@ export async function readDsClaims(serverconfig: any, importFile: ImportFile = f
 			claims = { claims: 'unreadable', reason: reasonOf(e) }
 		}
 		claimsByEntry.set(entry, claims)
+		entries.push({ genome, entry })
+		if (claims.claims == 'stated') stated.push({ genome, entry, dataDirs: claims.dataDirs })
 		if (claims.claims == 'unreadable') {
 			warnings.push(`${key}: the claims of ${entry.jsfile} cannot be read: ${claims.reason}`)
 		} else if (claims.claims == 'invalid') {
@@ -109,6 +125,7 @@ export async function readDsClaims(serverconfig: any, importFile: ImportFile = f
 	for (const key of Object.keys(override)) {
 		if (!usedKeys.has(key)) warnings.push(`serverconfig.claimsOverride: "${key}" is not a dataset of serverconfig`)
 	}
+	warnings.push(...setClaimsOverlaps(stated, entries))
 	for (const message of warnings) console.warn(`!!! ${message}`)
 	for (const message of infos) console.log(message)
 	return [...warnings, ...infos]
@@ -122,6 +139,19 @@ export async function readDsClaims(serverconfig: any, importFile: ImportFile = f
 export function getEntryClaims(entry: unknown): EntryClaims {
 	const claims = entry && typeof entry == 'object' ? claimsByEntry.get(entry) : undefined
 	return claims || { claims: 'none' }
+}
+
+/**
+ The reason that a dataset entry is not loaded for the data folders of its claims, or an empty string: a
+ folder of its claims is the same as, is in, or is above a folder of the claims of another dataset, also of
+ one that is skipped or filtered out; or another entry with its genome and name has such a folder. As found
+ by readDsClaims(), which logs the folders and the other datasets: the reason does not name them.
+
+ entry: the entry object of serverconfig.genomes[].datasets[], and not a copy of it
+*/
+export function getClaimsOverlapError(entry: unknown): string {
+	if (!entry || typeof entry != 'object' || !overlapEntries.has(entry)) return ''
+	return 'the data folders of its claims overlap those of another dataset, see the messages of the server'
 }
 
 /**
@@ -158,6 +188,7 @@ export function getDsFile(
 /** Removes the claims that were read, such as in a test */
 export function clearDsClaims() {
 	claimsByEntry = new WeakMap()
+	overlapEntries = new WeakSet()
 }
 
 /**
@@ -208,6 +239,45 @@ function getOverride(serverconfig: any): { [key: string]: unknown } {
 		}
 	}
 	return override
+}
+
+// Keeps the entries that are not loaded since their data folders overlap those of another dataset, and
+// returns one message per such entry. Entries with the same genome and name are one dataset: they are not
+// compared, and none of them is loaded when one of them has such a folder. Folders are compared on whole
+// path segments, in one spelling for the names that a file system may take as the same.
+function setClaimsOverlaps(stated: StatedEntry[], entries: GenomeEntry[]): string[] {
+	const messages: string[] = []
+	const folded = stated.map(s => s.dataDirs.map(dir => foldSpelling(dir)))
+	const within = (a: string, b: string) => a == b || a.startsWith(b + '/')
+	const isSameDataset = (a: GenomeEntry, b: GenomeEntry) => a.genome == b.genome && a.entry.name == b.entry.name
+	const found: StatedEntry[] = []
+	for (const [i, a] of stated.entries()) {
+		// the first two folders that overlap, per other dataset
+		const others = new Map<string, string>()
+		for (const [j, b] of stated.entries()) {
+			if (isSameDataset(a, b)) continue
+			const id = `${b.genome}/${b.entry.name}`
+			if (others.has(id)) continue
+			for (const [k, dir] of folded[i].entries()) {
+				const m = folded[j].findIndex(other => within(dir, other) || within(other, dir))
+				if (m == -1) continue
+				others.set(id, `its data folder "${a.dataDirs[k]}/" overlaps "${b.dataDirs[m]}/" of ${id}`)
+				break
+			}
+		}
+		if (!others.size) continue
+		const [first, ...more] = others.keys()
+		const reason = (others.get(first) as string) + (more.length ? `, and data folders of ${more.join(', ')}` : '')
+		overlapEntries.add(a.entry)
+		found.push(a)
+		messages.push(`${a.genome}/${a.entry.name} is not loaded: ${reason}`)
+	}
+	for (const e of entries) {
+		if (overlapEntries.has(e.entry) || !found.some(f => isSameDataset(e, f))) continue
+		overlapEntries.add(e.entry)
+		messages.push(`${e.genome}/${e.entry.name} is not loaded: another entry with its name has such a data folder`)
+	}
+	return messages
 }
 
 // the export "claims" of a dataset file: its named export; for a .cjs file, also the property of what the

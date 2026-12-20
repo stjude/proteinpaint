@@ -7,6 +7,8 @@ import { initGenomesDs, genomes, trackedDatasets } from '#src/initGenomesDs.js'
 import { clearGeneratedPaths } from '#src/tpFiles/pathList.ts'
 import { getDsDataDirs } from '#src/tpFiles/registry.ts'
 import { getEntryClaims } from '#src/tpFiles/claims.ts'
+import { getPathDataset } from '#src/tpFiles/pathDataset.ts'
+import { getDsInitStatus } from '#src/health.ts'
 
 /*
 Specs for how initGenomesDs() reads the claims of the dataset entries of serverconfig, see tpFiles/claims.ts,
@@ -157,7 +159,15 @@ tape('initGenomesDs() loads the datasets by the claims of their entries', async 
 		},
 		{ name: 'missing', jsfile: path.relative(process.cwd(), path.join(root, 'missing.mjs')), skip: true },
 		{ name: 'throws', jsfile: await write('throws.mjs', `throw Object.create(null)\n`) },
-		{ name: 'skipped', jsfile: await esm('skipped', { [key('skipped')]: { dataDirs: ['skipped/data'] } }), skip: true }
+		{ name: 'skipped', jsfile: await esm('skipped', { [key('skipped')]: { dataDirs: ['skipped/data'] } }), skip: true },
+		// claims with data folders that overlap: of two entries that are loaded, and of one with a skipped entry
+		{ name: 'outer', jsfile: await esm('outer', { [key('outer')]: { dataDirs: ['outer/data'] } }) },
+		{ name: 'inner', jsfile: await esm('inner', { [key('inner')]: { dataDirs: ['outer/data/inner/'] } }) },
+		{ name: 'onSkipped', jsfile: await esm('onSkipped', { [key('onSkipped')]: { dataDirs: ['skipped'] } }) },
+		// two entries with one name, of which the first has such a folder and the second has no claims
+		{ name: 'pair', jsfile: await esm('pairFirst', { [key('pair')]: { dataDirs: ['pair/data'] } }) },
+		{ name: 'pair', jsfile: await write('pairSecond.mjs', `export default ${functionText('pairSecond')}\n`) },
+		{ name: 'onPair', jsfile: await esm('onPair', { [key('onPair')]: { dataDirs: ['pair/data/in'] } }) }
 	]
 	entries.find(e => e.name == 'entryDirs').jsfile = entries.find(e => e.name == 'stated').jsfile
 
@@ -179,15 +189,16 @@ tape('initGenomesDs() loads the datasets by the claims of their entries', async 
 	console.warn = (...args) => warnings.push(args.join(' '))
 	let tracked: any[] = []
 	let error: unknown
+	let specConfig: any
 	try {
-		const config = {
+		const config = (specConfig = {
 			...serverconfig,
 			tpmasterdir: tp,
 			whiteListPaths: [],
 			claimsOverride: { [key('override')]: { dataDirs: ['override/data'] } },
 			features: { ...serverconfig.features, skip_checkDependenciesAndVersions: true, dslabelFilter: undefined },
 			genomes: [{ name: genomeName, file: await write('genome.mjs', genomeFileText()), datasets: entries }]
-		}
+		})
 		tracked = await initGenomesDs(config, { credDslabels: ['hasCred'], unreadableCredDslabels: [] })
 	} catch (e) {
 		error = e
@@ -202,6 +213,7 @@ tape('initGenomesDs() loads the datasets by the claims of their entries', async 
 	}
 	const dirs = (name: string) => getDsDataDirs(tracked.filter(ds => ds.label == name).pop() || {}).dirs
 	const loaded = (name: string) => !!genomes[genomeName]?.datasets?.[name]
+	const jsfileEntry = (name: string) => entries.find(e => e.name == name)
 	try {
 		test.equal(error, undefined, 'should not throw for a dataset file that throws a value that is not an error')
 
@@ -291,6 +303,63 @@ tape('initGenomesDs() loads the datasets by the claims of their entries', async 
 		test.notOk(
 			called.includes('skipped') || called.includes('twiceSkipped'),
 			'should not call the function of a skipped entry'
+		)
+		const jsfile = (name: string) => entries.find(e => e.name == name).jsfile
+		const id = (name: string) => `${genomeName}/${name}`
+		const overlap = 'the data folders of its claims overlap those of another dataset, see the messages of the server'
+		test.deepEqual(
+			['outer', 'inner', 'onSkipped'].map(status),
+			['outer', 'inner', 'onSkipped'].map(name => `fatalError did not load ${jsfile(name)}: ${overlap}`),
+			'should load neither of two entries whose claims have data folders that overlap, also when one is skipped'
+		)
+		test.notOk(
+			['outer', 'inner', 'onSkipped'].some(name => called.includes(name) || loaded(name)),
+			'should not call the function of such a dataset file, and not keep such a dataset'
+		)
+		test.deepEqual(
+			tracked.filter(ds => ds.label == 'pair' || ds.label == 'onPair').map(ds => ds.init.fatalError),
+			[jsfile('pair'), entries.filter(e => e.name == 'pair')[1].jsfile, jsfile('onPair')].map(
+				file => `did not load ${file}: ${overlap}`
+			),
+			'should load no entry of a name when one entry of that name has such a folder'
+		)
+		test.notOk(
+			['pairFirst', 'pairSecond', 'onPair'].some(name => called.includes(name)) || loaded('pair') || loaded('onPair'),
+			'should not call the functions of their files, and not keep a dataset of that name'
+		)
+		test.deepEqual(
+			['outer', 'inner', 'onSkipped', 'skipped'].map(name => getEntryClaims(jsfileEntry(name)).claims),
+			['stated', 'stated', 'stated', 'stated'],
+			'should keep the claims of such an entry'
+		)
+		const notLoaded = (name: string) => ({
+			by: 'dataDirs',
+			genome: genomeName,
+			dslabel: name,
+			loaded: false,
+			spelling: 'asWritten'
+		})
+		test.deepEqual(
+			getPathDataset('outer/data/inner/a.txt', specConfig, genomes),
+			{ datasets: 'several', all: [notLoaded('outer'), notLoaded('inner')] },
+			'should find both datasets for a path in the folder of both'
+		)
+		test.deepEqual(
+			warnings.filter(w => w.includes('overlaps')).map(w => w.split(' is not loaded:')[0]),
+			['skipped', 'outer', 'inner', 'onSkipped', 'pair', 'onPair'].map(name => `!!! ${id(name)}`),
+			'should report each such entry when the claims are read, in the order of the entries, also one that is skipped'
+		)
+		test.deepEqual(
+			getDsInitStatus()
+				.dsInitStatus.filter(d => ['outer', 'inner', 'onSkipped', 'stated'].includes(d.label))
+				.map(d => [d.label, d.init.status]),
+			[
+				['stated', 'done'],
+				['outer', 'fatalError'],
+				['inner', 'fatalError'],
+				['onSkipped', 'fatalError']
+			],
+			'should give such an entry as failed to the health check'
 		)
 		test.equal(
 			warnings.filter(w => w.includes('cannot be read') && !w.includes('its dataset file')).length,

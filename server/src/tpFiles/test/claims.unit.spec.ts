@@ -4,6 +4,7 @@ import {
 	readDsClaims,
 	getEntryClaims as claimsOfEntry,
 	getDataDirsError,
+	getClaimsOverlapError,
 	getDsFile,
 	clearDsClaims,
 	checkClaims
@@ -30,6 +31,9 @@ Tests:
 	readDsClaims(): claimsOverride replaces the properties that it has
 	readDsClaims(): a claimsOverride that cannot be used
 	readDsClaims(): entries with the same genome and name
+	readDsClaims(): data folders that overlap
+	readDsClaims(): data folders that overlap, for entries with one name or one key
+	a path in data folders that overlap
 	readDsClaims(): the dataset files of the test datasets
 	getDsFile() finds a dataset file under the working directory or under binpath
 	getDataDirsError() names a dataDirs outside of the claims
@@ -774,6 +778,243 @@ tape('readDsClaims(): entries with the same genome and name', async test => {
 		{ claims: 'none' },
 		'should give no claims for a copy of an entry'
 	)
+	clearDsClaims()
+	test.end()
+})
+
+/** the reason that an entry of the serverconfig that was read last is not loaded for its data folders, or '' */
+function overlapOf(genome: string, name: string, index = 0): string {
+	const entries = lastConfig?.genomes?.find((g: any) => g.name == genome)?.datasets || []
+	return getClaimsOverlapError(entries.filter((e: any) => e?.name == name)[index])
+}
+
+/** a module whose export has the data folders of each key */
+const claimsOf = (dirs: { [key: string]: string[] }) => ({
+	claims: Object.fromEntries(Object.entries(dirs).map(([key, dataDirs]) => [key, { dataDirs }]))
+})
+
+const OVERLAP = 'the data folders of its claims overlap those of another dataset, see the messages of the server'
+
+/** the messages of a read about data folders that overlap, without their start */
+const overlapMessages = (messages: string[]) =>
+	messages.filter(m => m.includes(' is not loaded: ')).map(m => m.replace(' is not loaded: its data folder ', ': '))
+
+tape('readDsClaims(): data folders that overlap', async test => {
+	const modules = {
+		A: claimsOf({ 'hg38/A': ['files/one'] }),
+		B: claimsOf({ 'hg38/B': ['files/b', 'files/one/'] }),
+		Inner: claimsOf({ 'hg38/Inner': ['files/c/inner'] }),
+		Outer: claimsOf({ 'hg38/Outer': ['files/c'] }),
+		Cased: claimsOf({ 'hg38/Cased': ['files/D'] }),
+		Wide: claimsOf({ 'hg38/Wide': ['files/ｄ/x'] }),
+		Alone: claimsOf({ 'hg38/Alone': ['files/onely', 'files/on', 'files/e'] }),
+		Empty: claimsOf({ 'hg38/Empty': [] }),
+		Plain: { default: {} },
+		Bad: { claims: { 'hg38/Bad': { dataDirs: 'files/one' } } }
+	}
+	const names = Object.keys(modules)
+	const serverconfig = config([
+		...names.map(name => entry(name)),
+		// without claims, with the dataDirs of the entry
+		{ name: 'ByEntry', jsfile: './dataset/Plain.js', dataDirs: ['files/one'] }
+	])
+	const messages = await read(serverconfig, modules)
+	test.deepEqual(
+		overlapMessages(messages),
+		[
+			'hg38/A: "files/one/" overlaps "files/one/" of hg38/B',
+			'hg38/B: "files/one/" overlaps "files/one/" of hg38/A',
+			'hg38/Inner: "files/c/inner/" overlaps "files/c/" of hg38/Outer',
+			'hg38/Outer: "files/c/" overlaps "files/c/inner/" of hg38/Inner',
+			'hg38/Cased: "files/D/" overlaps "files/ｄ/x/" of hg38/Wide',
+			'hg38/Wide: "files/ｄ/x/" overlaps "files/D/" of hg38/Cased'
+		],
+		'should log a message for each entry with a folder that is the same as, in or above a folder of another ' +
+			'one, on whole path segments and without regard to letter case or to the compatibility form'
+	)
+	test.deepEqual(
+		names.filter(name => overlapOf('hg38', name)),
+		['A', 'B', 'Inner', 'Outer', 'Cased', 'Wide'],
+		'should give a reason for each such entry, and for no other'
+	)
+	test.equal(overlapOf('hg38', 'A'), OVERLAP, 'should give a reason that names no folder and no dataset')
+	test.equal(overlapOf('hg38', 'ByEntry'), '', 'should not compare the dataDirs of an entry without claims')
+	test.deepEqual(
+		['A', 'B', 'Inner'].map(name => {
+			const claims = getEntryClaims('hg38', name)
+			return claims.claims == 'stated' && claims.dataDirs
+		}),
+		[['files/one'], ['files/b', 'files/one'], ['files/c/inner']],
+		'should keep the claims of such an entry'
+	)
+	test.equal(getClaimsOverlapError({ ...serverconfig.genomes[0].datasets[0] }), '', 'should give none for a copy')
+	test.equal(getClaimsOverlapError(undefined), '', 'should give none for a value that is not an entry')
+
+	// entries with skip, another genome, more than two datasets, and claimsOverride
+	const several = {
+		tpmasterdir: '/tp',
+		binpath: '/bin',
+		genomes: [
+			{ name: 'hg38', datasets: [entry('A'), entry('Skipped', { skip: true }), entry('Wide'), entry('Moved')] },
+			{ name: 'hg19', datasets: [entry('Other')] }
+		],
+		claimsOverride: { 'hg38/Moved': { dataDirs: ['files/one/moved'] } }
+	}
+	const severalMessages = await read(several, {
+		A: claimsOf({ 'hg38/A': ['files/a', 'files/one'] }),
+		Skipped: claimsOf({ 'hg38/Skipped': ['files/a/skipped'] }),
+		Wide: claimsOf({ 'hg38/Wide': ['files'] }),
+		Moved: claimsOf({ 'hg38/Moved': ['files2/moved'] }),
+		Other: claimsOf({ 'hg19/Other': ['files/one/other'] })
+	})
+	test.deepEqual(
+		overlapMessages(severalMessages),
+		[
+			'hg38/A: "files/a/" overlaps "files/a/skipped/" of hg38/Skipped, ' +
+				'and data folders of hg38/Wide, hg38/Moved, hg19/Other',
+			'hg38/Skipped: "files/a/skipped/" overlaps "files/a/" of hg38/A, and data folders of hg38/Wide',
+			'hg38/Wide: "files/" overlaps "files/a/" of hg38/A, and data folders of hg38/Skipped, hg38/Moved, hg19/Other',
+			'hg38/Moved: "files/one/moved/" overlaps "files/one/" of hg38/A, and data folders of hg38/Wide',
+			'hg19/Other: "files/one/other/" overlaps "files/one/" of hg38/A, and data folders of hg38/Wide'
+		],
+		'should compare an entry to one that is skipped, to one of another genome, and to the folders that ' +
+			'claimsOverride gives and not to those that it replaced, and name each other dataset'
+	)
+	test.ok(
+		overlapOf('hg38', 'A') && overlapOf('hg38', 'Skipped') && overlapOf('hg19', 'Other'),
+		'should give a reason for each of them'
+	)
+
+	// read again without the overlap
+	await read(config([entry('A')]), { A: claimsOf({ 'hg38/A': ['files/one'] }) })
+	test.equal(overlapOf('hg38', 'A'), '', 'should give no reason once the claims are read again')
+	clearDsClaims()
+	test.end()
+})
+
+tape('readDsClaims(): data folders that overlap, for entries with one name or one key', async test => {
+	// two entries with one genome and name are one dataset
+	const sameEntries = () => [
+		{ name: 'Same', jsfile: './dataset/First.js', skip: true },
+		{ name: 'Same', jsfile: './dataset/Second.js' },
+		{ name: 'Same', jsfile: './dataset/Plain.js' },
+		entry('Third')
+	]
+	const messages = await read(config(sameEntries()), {
+		First: claimsOf({ 'hg38/Same': ['files/one'] }),
+		Second: claimsOf({ 'hg38/Same': ['files/one', 'files/two'] }),
+		Plain: { default: {} },
+		Third: claimsOf({ 'hg38/Third': ['files/three'] })
+	})
+	test.deepEqual(
+		[0, 1, 2].map(i => overlapOf('hg38', 'Same', i)).concat(overlapOf('hg38', 'Third')),
+		['', '', '', ''],
+		'should not compare two entries with the same genome and name'
+	)
+	test.deepEqual(messages, [], 'should log nothing for them')
+
+	const otherMessages = await read(config(sameEntries()), {
+		First: claimsOf({ 'hg38/Same': ['files/one'] }),
+		Second: claimsOf({ 'hg38/Same': ['files/two'] }),
+		Plain: { default: {} },
+		Third: claimsOf({ 'hg38/Third': ['files/two/three'] })
+	})
+	test.deepEqual(
+		[0, 1, 2].map(i => overlapOf('hg38', 'Same', i)).concat(overlapOf('hg38', 'Third')),
+		[OVERLAP, OVERLAP, OVERLAP, OVERLAP],
+		'should give a reason for every entry of a name when the folders of one of them overlap those of another ' +
+			'dataset, also for one without claims'
+	)
+	test.deepEqual(
+		otherMessages,
+		[
+			'hg38/Same is not loaded: its data folder "files/two/" overlaps "files/two/three/" of hg38/Third',
+			'hg38/Third is not loaded: its data folder "files/two/three/" overlaps "files/two/" of hg38/Same',
+			'hg38/Same is not loaded: another entry with its name has such a data folder',
+			'hg38/Same is not loaded: another entry with its name has such a data folder'
+		],
+		'should log the folders of the entry that has them, and a message for each other entry of the name'
+	)
+
+	// two datasets whose genome and name give one key: the genome a/b with c, and the genome a with b/c
+	const oneKey = {
+		tpmasterdir: '/tp',
+		binpath: '/bin',
+		genomes: [
+			{ name: 'a/b', datasets: [{ name: 'c', jsfile: './dataset/K.js' }] },
+			{ name: 'a', datasets: [{ name: 'b/c', jsfile: './dataset/K.js' }, entry('Free'), entry('Third')] }
+		]
+	}
+	const keyMessages = await read(oneKey, {
+		K: claimsOf({ 'a/b/c': ['files/k'] }),
+		Free: claimsOf({ 'a/Free': ['files/free'] }),
+		Third: claimsOf({ 'a/Third': ['files/k/third'] })
+	})
+	test.deepEqual(
+		[overlapOf('a/b', 'c'), overlapOf('a', 'b/c'), overlapOf('a', 'Free'), overlapOf('a', 'Third')],
+		[OVERLAP, OVERLAP, '', OVERLAP],
+		'should compare two datasets with one key as two datasets, and to a third one'
+	)
+	test.deepEqual(
+		overlapMessages(keyMessages),
+		[
+			'a/b/c: "files/k/" overlaps "files/k/" of a/b/c, and data folders of a/Third',
+			'a/b/c: "files/k/" overlaps "files/k/" of a/b/c, and data folders of a/Third',
+			'a/Third: "files/k/third/" overlaps "files/k/" of a/b/c'
+		],
+		'should log one message for each of them'
+	)
+	clearDsClaims()
+	test.end()
+})
+
+tape('a path in data folders that overlap', async test => {
+	clearTpFileRegistry()
+	clearGeneratedPaths()
+	// as the datasets of the folder "two": one claims it, and one claims it with a folder of its own
+	const serverconfig = config([entry('ZZZ'), entry('YYY'), entry('GGG')])
+	await read(serverconfig, {
+		ZZZ: claimsOf({ 'hg38/ZZZ': ['files/hg38/zzz', 'files/hg38/two'] }),
+		YYY: claimsOf({ 'hg38/YYY': ['files/hg38/two', 'files/hg38/xxx'] }),
+		GGG: claimsOf({ 'hg38/GGG': ['files/hg38/ggg'] })
+	})
+	// neither of the two is loaded, see initGenomesDs()
+	const genomes = { hg38: { datasets: {} } }
+	const found = (dslabel: string, spelling = 'asWritten') => ({
+		by: 'dataDirs',
+		genome: 'hg38',
+		dslabel,
+		loaded: false,
+		spelling
+	})
+	test.ok(overlapOf('hg38', 'ZZZ') && overlapOf('hg38', 'YYY'), 'should give a reason for both datasets')
+	test.equal(overlapOf('hg38', 'GGG'), '', 'should give none for the third one')
+	test.deepEqual(
+		getPathDataset('files/hg38/two/t.dat', serverconfig, genomes),
+		{ datasets: 'several', all: [found('ZZZ'), found('YYY')] },
+		'should find both datasets for a path in the folder of both'
+	)
+	test.deepEqual(
+		getPathDataset('files/hg38/TWO/t.dat', serverconfig, genomes),
+		{ datasets: 'several', all: [found('ZZZ', 'folded'), found('YYY', 'folded')] },
+		'should find both in another letter case'
+	)
+	test.deepEqual(
+		getPathDataset('files/hg38/zzz/t.dat', serverconfig, genomes),
+		{ datasets: 'one', dataset: found('ZZZ') },
+		'should find one dataset, which is not loaded, for a path in a folder of one of them'
+	)
+	test.deepEqual(
+		getPathDataset('files/hg38/xxx/t.dat', serverconfig, genomes),
+		{ datasets: 'one', dataset: found('YYY') },
+		'should find the other one for a path in its own folder'
+	)
+	for (const file of ['files/hg38/two/t.dat', 'files/hg38/zzz/t.dat', 'files/hg38/xxx/t.dat']) {
+		test.ok(
+			getUnloadedDatasetOfPath(file, serverconfig, genomes),
+			`should give a dataset that is not loaded for ${file}`
+		)
+	}
 	clearDsClaims()
 	test.end()
 })
