@@ -4,6 +4,9 @@ All notable changes to this project will be documented in this file.
 
 ## Unreleased
 
+General:
+- The dsCredentials entry type 'open' is no longer supported: the server stops at startup when an entry has that type; remove the entry, or replace it with a jwt, basic, or forbidden entry. An embedder that matches no entry of a route with entries is forbidden
+
 Features:
 - Added more tutorials for the about tab: launching the sample scatter, running a cox regression, creating and summarizing a custom variable, and launching the sample matrix.
 - Added a tutorial for the about tab: plotting a survival curve, reading it and comparing groups.
