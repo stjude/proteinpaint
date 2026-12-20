@@ -783,6 +783,47 @@ tape('middleware: rejects non-string auth query params with 400 before any crede
 	test.end()
 })
 
+tape('middleware: responds with 400 to an embedder that is not the name of a host, for every route', function (test) {
+	test.timeoutAfter(500)
+
+	const auth = makeAuth()
+	const mockAuthApi = {
+		getNonsensitiveInfo: () => ({ forbiddenRoutes: [], clientAuthResult: {} }),
+		mayAdjustFilter: () => {},
+		isUserLoggedIn: () => true
+	}
+	const call = (query, path) => {
+		const middleware = registerMiddleware(auth, mockAuthApi)
+		const req: any = { query, path, cookies: {}, headers: {} }
+		const res = makeMockRes()
+		let nextCalled = false
+		middleware(req, res, () => (nextCalled = true))
+		return { res, nextCalled }
+	}
+	for (const notHost of ['*', '*.example.org', 'a/b', 'https://emb.org', 'emb.org ', 'emb..org', '[']) {
+		for (const [query, path] of [
+			[{ dslabel, embedder: notHost }, '/termdb/matrix'],
+			[{ embedder: notHost }, '/genomes'],
+			[{ dslabel, embedder: notHost }, '/jwt-status'],
+			[{ dslabel, embedder: notHost }, '/dslogin'],
+			[{ embedder: notHost }, '/healthcheck']
+		] as [any, string][]) {
+			const { res, nextCalled } = call(query, path)
+			const label = `${path} with embedder='${notHost}'`
+			test.notOk(nextCalled, `should not call next() for ${label}`)
+			test.equal(res.statusCode, 400, `should set the status 400 for ${label}`)
+			test.match(String(res.sentData?.error), /invalid embedder/, `should name the embedder for ${label}`)
+		}
+	}
+	for (const host of ['', undefined, 'Emb.org:443', 'emb.org.', '[::1]:3000', '::1', '127.0.0.1']) {
+		for (const path of ['/genomes', '/jwt-status', '/healthcheck']) {
+			const { nextCalled } = call(host === undefined ? {} : { embedder: host }, path)
+			test.ok(nextCalled, `should call next() for ${path} with embedder='${host}'`)
+		}
+	}
+	test.end()
+})
+
 tape('middleware: does not hardcode protection for a termdb data route', function (test) {
 	test.timeoutAfter(500)
 

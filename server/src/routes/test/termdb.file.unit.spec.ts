@@ -1269,6 +1269,26 @@ tape('a dataset with a credential requires a session, however the file is reques
 			'should respond with status 401 for an embedder that is not a string'
 		)
 
+		// the embedder is compared as a host in one spelling
+		for (const embedder of ['PORTAL.org', 'portal.org:443', 'portal.org.', 'Portal.Org.:3000']) {
+			test.equal(
+				await answer(forbidden, { ...byPath('login/openSessions/s.json'), embedder }),
+				'200 massSession',
+				`should send a file of a folder with skipLogin for embedder='${embedder}'`
+			)
+			test.equal(
+				await answer(forbidden, { ...byName('Login'), embedder }, { cookies: login(forbidden, 'Login', 'termdb') }),
+				'200 matrixPlot',
+				`should send the file with a session for embedder='${embedder}'`
+			)
+		}
+		for (const embedder of ['*', '*.org', 'portal.org/x', 'https://portal.org', 'portal..org']) {
+			for (const query of [byPath('login/openSessions/s.json'), byName('Login')]) {
+				const res = await call(forbidden, { ...query, embedder }, { cookies: login(forbidden, 'Login', 'termdb') })
+				test.notEqual(res.statusCode, 200, `should not send for embedder='${embedder}': ${JSON.stringify(query)}`)
+			}
+		}
+
 		// a file of the folder with skipLogin that is reached by a link in a folder of another dataset
 		forbidden.link('open/sessions/toLoginOpen.json', '../../login/openSessions/s.json')
 		const linked = byDsPath('Open', 'open/sessions/toLoginOpen.json')

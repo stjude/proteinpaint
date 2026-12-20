@@ -1,7 +1,8 @@
 import tape from 'tape'
 import jsonwebtoken from 'jsonwebtoken'
 import { jwtSignOpts } from '../auth.jwtOptions.ts'
-import { AuthApi } from '#src/auth/AuthApi.ts'
+import { AuthApi, getEmbedderOfKey } from '#src/auth/AuthApi.ts'
+import { getMatchedEntry } from '#src/auth/Auth.ts'
 import { validateDsCredentials } from '#src/auth/auth.dsCredentials.ts'
 
 /*************************
@@ -1324,6 +1325,63 @@ tape('AuthApi.getHealth: sends a json content-type with the basic login request'
 			'should still send the basic authorization header'
 		) // pragma: allowlist secret
 		test.deepEqual(result.errors, [], 'should not report an error when the login route responds with status ok')
+	} finally {
+		globalThis.fetch = originalFetch
+	}
+	test.end()
+})
+
+tape(
+	'AuthApi.getHealth: the login request has an embedder that matches the key of the credential',
+	async function (test) {
+		test.timeoutAfter(500)
+
+		const keys = ['*', '*.example.org', 'Portal.example.org:443']
+		const route = Object.fromEntries(keys.map(key => [key, { type: 'basic', authRoute: '/dslogin', password: key }]))
+		const authApi = new AuthApi({ [dslabel]: { termdb: route } }, makeMockApp(), {}, { port: 3000, cachedir: '/tmp' })
+		const originalFetch = globalThis.fetch
+		const embedders: any[] = []
+		globalThis.fetch = (async (_url: any, init: any) => {
+			embedders.push(JSON.parse(init.body).embedder)
+			return { json: async () => ({ status: 'ok' }) }
+		}) as any
+		try {
+			await authApi.getHealth()
+		} finally {
+			globalThis.fetch = originalFetch
+		}
+		test.deepEqual(
+			embedders,
+			[undefined, 'x.example.org', 'Portal.example.org:443'],
+			`should send no embedder for the '*' key, a host of a pattern key, and a host key as it is`
+		)
+		for (const [i, key] of keys.entries())
+			test.equal(
+				getMatchedEntry(route, embedders[i]),
+				route[key],
+				`should send an embedder that gets the entry of '${key}'`
+			)
+		test.equal(getEmbedderOfKey('*'), undefined, `should return undefined for the '*' key`)
+		test.end()
+	}
+)
+
+tape('AuthApi.getHealth: a pattern key is not checked when its request would get another entry', async function (test) {
+	test.timeoutAfter(500)
+
+	const basic = password => ({ type: 'basic', authRoute: '/dslogin', password })
+	const route = { '*.example.org': basic('a'), 'x.example.org': basic('b') }
+	const authApi = new AuthApi({ [dslabel]: { termdb: route } }, makeMockApp(), {}, { port: 3000, cachedir: '/tmp' })
+	const originalFetch = globalThis.fetch
+	const sent: any[] = []
+	globalThis.fetch = (async (_url: any, init: any) => {
+		sent.push([JSON.parse(init.body).embedder, init.headers.authorization])
+		return { json: async () => ({ status: 'ok' }) }
+	}) as any
+	try {
+		const result: any = await authApi.getHealth()
+		test.deepEqual(sent, [['x.example.org', `Basic ${btoa('b')}`]], 'should send only the request of the host key')
+		test.deepEqual(result.errors, [], 'should not report an error for the pattern key')
 	} finally {
 		globalThis.fetch = originalFetch
 	}

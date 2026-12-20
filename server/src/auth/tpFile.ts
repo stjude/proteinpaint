@@ -1,5 +1,5 @@
 import pm from 'picomatch'
-import { stripBasepath } from './Auth.ts'
+import { stripBasepath, getHostHeaderEmbedder } from './Auth.ts'
 import { getSharedTpFiles, getDsDeclaration, type TpFileDataset, type DsDeclaration } from '../tpFiles/registry.ts'
 import type { TpFileLogin, TpFileLoginResult } from '../tpFiles/fileRequest.ts'
 
@@ -280,6 +280,6 @@ function sentWithoutLogin(declaration: DsDeclaration): boolean {
 // the query of a request, with the dataset that the server confirmed and the embedder of the request
 function getDsQuery(req, dataset: TpFileDataset) {
 	const query = { ...req.query, genome: dataset.genome, dslabel: dataset.dslabel }
-	if (!query.embedder) query.embedder = req.get?.('host')?.split(':')[0]
+	if (!query.embedder) query.embedder = getHostHeaderEmbedder(req)
 	return query
 }

@@ -1,5 +1,9 @@
 import tape from 'tape'
-import { validateDsCredentials, getCorsCredEmbedders } from '#src/auth/auth.dsCredentials.ts'
+import {
+	validateDsCredentials,
+	getCorsCredEmbedders,
+	getDslabelsWithUnreadableKey
+} from '#src/auth/auth.dsCredentials.ts'
 import { getMatchedEntry } from '#src/auth/Auth.ts'
 
 /*************************
@@ -215,7 +219,7 @@ tape('validateDsCredentials: unlisted embedders are forbidden by default', async
 	const creds: any = {
 		testDs: {
 			termdb: { 'viz.example.org': { type: 'jwt', secret } },
-			burden: { '{,sub.}pp.example.org': { type: 'basic', secret } },
+			burden: { '*.pp.example.org': { type: 'basic', secret } },
 			explicit: { 'pp.example.org': { type: 'basic', secret }, '*': { type: 'jwt', secret } },
 			empty: {}
 		}
@@ -235,7 +239,7 @@ tape('validateDsCredentials: unlisted embedders are forbidden by default', async
 
 	test.equal(getMatchedEntry(ds.termdb, 'viz.example.org')?.type, 'jwt', 'should match a listed exact embedder')
 	test.equal(getMatchedEntry(ds.burden, 'sub.pp.example.org')?.type, 'basic', 'should match a listed glob embedder')
-	for (const embedder of ['other.example.org', 'ash.pp.example.org', '', undefined]) {
+	for (const embedder of ['other.example.org', 'pp.example.org', '', undefined]) {
 		test.equal(getMatchedEntry(ds.burden, embedder)?.type, 'forbidden', `should forbid embedder=${embedder}`)
 	}
 	test.equal(
@@ -245,7 +249,7 @@ tape('validateDsCredentials: unlisted embedders are forbidden by default', async
 	)
 	test.deepEqual(
 		[...getCorsCredEmbedders(creds)].sort(),
-		['*', 'pp.example.org', 'viz.example.org', '{,sub.}pp.example.org'].sort(),
+		['*', 'pp.example.org', 'viz.example.org', '*.pp.example.org'].sort(),
 		`should not add the forbidden '*' entries as credentialed CORS embedders`
 	)
 	test.end()
@@ -408,6 +412,77 @@ tape('validateDsCredentials: forbidden type is accepted without error', async fu
 	} catch (e) {
 		test.fail(`should not throw: ${e}`)
 	}
+	test.end()
+})
+
+tape('validateDsCredentials: an embedder key is read as a host', async function (test) {
+	test.timeoutAfter(500)
+
+	const genomes = { hg38: { datasets: { testDs: {} } } }
+	const creds: any = {
+		testDs: {
+			termdb: {
+				'Viz.Example.org:443': { type: 'jwt', secret },
+				'*.pp.example.org.': { type: 'basic', secret },
+				'[2001:db8::5]': { type: 'jwt', secret },
+				'*': { type: 'forbidden' }
+			}
+		}
+	}
+	const credEmbedders = await validateDsCredentials(creds, genomes)
+	test.deepEqual(
+		Object.keys(creds.testDs.termdb),
+		['Viz.Example.org:443', '*.pp.example.org.', '[2001:db8::5]', '*'],
+		'should keep each key as it was entered'
+	)
+	test.equal(credEmbedders.size, 4, 'should return each key')
+	test.equal(getMatchedEntry(creds.testDs.termdb, 'viz.example.org')?.type, 'jwt', 'should match a key with a port')
+	test.equal(getMatchedEntry(creds.testDs.termdb, 'a.pp.example.org')?.type, 'basic', 'should match a pattern key')
+	test.equal(getMatchedEntry(creds.testDs.termdb, '2001:db8::5')?.type, 'jwt', 'should match an address key')
+
+	for (const key of ['{,sub.}pp.example.org', 'https://viz.example.org', 'viz.example.org/', 'viz example.org', '']) {
+		const withKey = (): any => ({ testDs: { termdb: { [key]: { type: 'jwt', secret } } } })
+		try {
+			await validateDsCredentials(withKey(), genomes)
+			test.fail(`should throw for the key '${key}'`)
+		} catch (e) {
+			test.match(String(e), /the embedder key must be '\*', a host or a pattern of hosts/, `should throw for '${key}'`)
+		}
+		try {
+			await validateDsCredentials({ '*': { '*': { [key]: { type: 'jwt', secret } } } } as any, genomes)
+			test.fail(`should throw for the key '${key}' of the '*' dslabel`)
+		} catch (e) {
+			test.match(String(e), /dsCredentials\[\*\]\[\/\*\*\]/, `should throw for '${key}' of the '*' dslabel`)
+		}
+		// the credentials of a dataset that is not loaded are removed, and not checked
+		const unloaded: any = { otherDs: withKey().testDs }
+		await validateDsCredentials(unloaded, genomes)
+		test.deepEqual(unloaded, {}, `should not throw for '${key}' of a dataset that is not loaded`)
+	}
+	test.end()
+})
+
+tape('getDslabelsWithUnreadableKey()', function (test) {
+	test.timeoutAfter(500)
+
+	const ok = { type: 'jwt', secret }
+	const creds: any = {
+		readable: { termdb: { 'viz.example.org': ok, 'A.example.org:443': ok, '*.example.org': ok, '*': ok } },
+		oneRoute: { termdb: { 'viz.example.org': ok }, burden: { 'viz.example.org/x': ok } },
+		'glob*': { '*': { '{a,b}.example.org': ok } },
+		legacyJwt: { type: 'jwt', headerKey: 'x', embedders: { 'viz example.org': { secret } } },
+		legacyLogin: { type: 'login', password: secret },
+		'#comment': { termdb: { 'a/b': ok } },
+		'*': { '*': { 'a/b': ok } },
+		notAnObject: 'x'
+	}
+	test.deepEqual(
+		getDslabelsWithUnreadableKey(creds),
+		['oneRoute', 'glob*', 'legacyJwt'],
+		`should return the dslabel keys, as entered, that have a key that is not '*', a host or a pattern of hosts`
+	)
+	test.deepEqual(getDslabelsWithUnreadableKey({}), [], 'should return an empty list for no credentials')
+	test.deepEqual(getDslabelsWithUnreadableKey(undefined), [], 'should return an empty list for undefined')
 	test.end()
 })
 

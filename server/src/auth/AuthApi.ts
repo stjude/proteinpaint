@@ -2,7 +2,14 @@ import jsonwebtoken from 'jsonwebtoken'
 import { jwtVerifyOpts } from './auth.jwtOptions.ts'
 import { getApplicableSecret } from './auth.demoToken.ts'
 import { type AuthInterface, type ProtectedRouteMiddlewares } from '../auth.ts'
-import { Auth, assertStringOrUndefined, getCredSessionEntry, getStringArray, getMatchedEntry } from './Auth.ts'
+import {
+	Auth,
+	assertStringOrUndefined,
+	getCredSessionEntry,
+	getStringArray,
+	getMatchedEntry,
+	getHostHeaderEmbedder
+} from './Auth.ts'
 import { setAuthMiddleware, getProtectedRouteMiddlewares, getSampleLogin, isForcedOpenRoute } from './AuthMiddleWare.ts'
 import { setAuthRoutes } from './AuthRoutes.ts'
 import { reportSharedTpFiles } from './tpFile.ts'
@@ -167,7 +174,7 @@ export class AuthApi implements AuthInterface {
 		try {
 			// only string values count, since a request body may have an object at these keys
 			const pick = key => [req.query?.[key], req.body?.[key]].find(v => typeof v == 'string')
-			const q = { embedder: pick('embedder') || req.get('host')?.split(':')[0], dslabel: pick('dslabel') }
+			const q = { embedder: pick('embedder') || getHostHeaderEmbedder(req), dslabel: pick('dslabel') }
 			const cred = getMatchedEntry(this.#serverWideCred['/**'], q.embedder)
 			if (!cred) return true
 			if (cred.type == 'forbidden') {
@@ -231,7 +238,7 @@ export class AuthApi implements AuthInterface {
 			}
 		}
 		const dsAuth: any[] = []
-		const embedder = req.query.embedder || req.get('host')?.split(':')[0] // do not include port number
+		const embedder = req.query.embedder || getHostHeaderEmbedder(req) // without the port number
 		// report the credentials for each concrete loaded dslabel, instead of the dsCredentials key pattern
 		// that matched it, since clients look up dsAuth entries by the exact dslabel, and the login routes
 		// and sessions are also tracked by the exact dslabel
@@ -293,7 +300,7 @@ export class AuthApi implements AuthInterface {
 	getNonsensitiveInfo(req) {
 		if (!req.query.dslabel) throw 'req.query.dslabel missing'
 		if (!req.query.embedder) {
-			req.query.embedder = req.get('host')?.split(':')[0]
+			req.query.embedder = getHostHeaderEmbedder(req)
 			if (!req.query.embedder) throw 'req.query.embedder missing'
 		}
 
@@ -410,6 +417,9 @@ export class AuthApi implements AuthInterface {
 							if (res?.status != 'ok') errors.push(keys)
 						}
 					} else if (cred.type == 'basic') {
+						const embedder = getEmbedderOfKey(embedderHostPattern)
+						// not checked: a pattern key whose host for this request gets the entry of another key
+						if (getMatchedEntry(this.#auth.creds[dslabelPattern][routePattern], embedder) !== cred) continue
 						try {
 							const res = await fetch(`http://localhost:${port}${cred.authRoute}`, {
 								method: 'POST',
@@ -419,7 +429,7 @@ export class AuthApi implements AuthInterface {
 								},
 								body: JSON.stringify({
 									dslabel: dslabelPattern,
-									embedder: embedderHostPattern,
+									embedder,
 									route: cred.route
 								})
 							}).then(r => r.json())
@@ -508,4 +518,10 @@ export class AuthApi implements AuthInterface {
 		// must be nested so that the auth filter is joined to the whole root filter
 		else q.filter = { type: 'tvslst', join: 'and', lst: [authFilter, q.filter] } // prepend the auth filter using an 'and' operator
 	}
+}
+
+// returns an embedder that matches an embedder key of the credentials, for a request of the health check:
+// none for the '*' key, which is the entry of a request without an embedder, and a host of a pattern key
+export function getEmbedderOfKey(key: string): string | undefined {
+	return key == '*' ? undefined : key.replaceAll('*', 'x')
 }

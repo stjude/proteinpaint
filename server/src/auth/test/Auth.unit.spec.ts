@@ -4,6 +4,9 @@ import { jwtSignOpts, getCredJwtVerifyOpts } from '../auth.jwtOptions.ts'
 import {
 	Auth,
 	getMatchedEntry,
+	getEmbedderHost,
+	getMatchedEntryForEither,
+	getHostHeaderEmbedder,
 	getNonStringAuthParam,
 	getCredSessionEntry,
 	getOriginFromHeaders,
@@ -240,7 +243,7 @@ tape('getRouteCred: exact keys take precedence over glob and wildcard keys', fun
 		'should prefer a glob dslabel key over the wildcard dslabel key'
 	)
 	test.equal(
-		auth.getRouteCred('otherDs', ['termdb'], 'a/b'),
+		auth.getRouteCred('otherDs', ['termdb'], 'other.org'),
 		wildcardCred,
 		'should fall back to the wildcard dslabel and embedder keys'
 	)
@@ -348,12 +351,182 @@ tape('getMatchedEntry: exact, then glob, then wildcard key precedence', function
 	test.equal(getMatchedEntry(obj, 'portal.example.org'), 'exact', 'should prefer an exact key')
 	test.equal(getMatchedEntry(obj, 'other.example.org'), 'glob', 'should prefer a glob key over the wildcard key')
 	test.equal(getMatchedEntry(obj, 'other.org'), 'wildcard', 'should fall back to the wildcard key')
-	test.equal(getMatchedEntry(obj, 'a/b'), 'wildcard', 'should fall back to the wildcard key for a value with a slash')
+	test.equal(getMatchedEntry(obj, ''), 'wildcard', 'should use the wildcard key for an empty value')
 	test.equal(
 		getMatchedEntry({ '*.example.org': 'glob' }, 'other.org'),
 		undefined,
 		'should return undefined with no match'
 	)
+	test.end()
+})
+
+tape('getMatchedEntry: the embedder is compared as a host in one spelling', function (test) {
+	test.timeoutAfter(500)
+
+	const obj = {
+		'*': 'wildcard',
+		'*.example.org': 'pattern',
+		'emb.org': 'host',
+		'2001:db8::5': 'address'
+	}
+	for (const embedder of ['emb.org', 'EMB.org', 'emb.org.', 'emb.org:443', 'emb.org:', 'Emb.Org.:8080'])
+		test.equal(getMatchedEntry(obj, embedder), 'host', `should match the host key for embedder='${embedder}'`)
+	for (const embedder of ['a.example.org', 'A.Example.ORG', 'a.b.example.org:3000', 'a.example.org.'])
+		test.equal(getMatchedEntry(obj, embedder), 'pattern', `should match the pattern key for embedder='${embedder}'`)
+	for (const embedder of ['2001:db8::5', '[2001:db8::5]', '[2001:DB8::5]:443', '2001:db8:0:0:0:0:0:5'])
+		test.equal(getMatchedEntry(obj, embedder), 'address', `should match the address key for embedder='${embedder}'`)
+	for (const embedder of ['example.org', 'emb.org.example.com', '2001:db8::7', '[2001:db8::7]', '127.0.0.1'])
+		test.equal(getMatchedEntry(obj, embedder), 'wildcard', `should use the wildcard key for embedder='${embedder}'`)
+	test.end()
+})
+
+tape('getMatchedEntry: a key is compared as a host in one spelling', function (test) {
+	test.timeoutAfter(500)
+
+	const obj = {
+		'EMB.org:443': 'host',
+		'*.Example.org.': 'pattern',
+		'[2001:DB8::5]': 'address',
+		'*': 'wildcard'
+	}
+	test.equal(getMatchedEntry(obj, 'emb.org'), 'host', 'should match a host key with letter case and a port')
+	test.equal(getMatchedEntry(obj, 'emb.org:3000'), 'host', 'should match that key for another port')
+	test.equal(getMatchedEntry(obj, 'a.example.org'), 'pattern', 'should match a pattern key with letter case and a dot')
+	test.equal(getMatchedEntry(obj, '2001:db8::5'), 'address', 'should match an address key in brackets')
+	test.equal(
+		getMatchedEntry({ 'EMB.org': 'first', 'emb.org': 'second' }, 'emb.org'),
+		'first',
+		'should use the first of two keys of one host'
+	)
+	test.equal(
+		getMatchedEntry({ '*.example.org': 'pattern', 'A.example.org': 'host' }, 'a.example.org'),
+		'host',
+		'should prefer a host key over a pattern key that is listed first'
+	)
+	for (const key of ['{a,b}.example.org', 'https://emb.org', 'emb.org/x', 'emb org', 'emb..org', '[2001:db8::*]', ''])
+		test.throws(
+			() => getMatchedEntry({ [key]: 'entry', '*': 'wildcard' }, 'other.org'),
+			/cannot be read as a host/,
+			`should throw for the key '${key}'`
+		)
+	test.end()
+})
+
+tape('getMatchedEntry: an embedder that is not a host', function (test) {
+	test.timeoutAfter(500)
+
+	const obj = { '*': 'wildcard', '*.example.org': 'pattern', 'emb.org': 'host' }
+	const notHosts = [
+		'*',
+		'*.example.org',
+		'emb.*',
+		'https://emb.org',
+		'emb.org/',
+		'a/b',
+		'emb.org ',
+		' emb.org',
+		'em\tb.org',
+		'emb.org:443.',
+		'emb.org:port',
+		'emb.org:99999',
+		'.emb.org',
+		'emb..org',
+		'emb.org..',
+		'.',
+		'user@emb.org',
+		'emb.org?x',
+		'emb.org#x',
+		'emb%2eorg',
+		'[emb.org]',
+		'[2001:db8::5',
+		'2001:db8::5]',
+		'2001:db8::5:443:1:2:3:4',
+		'['
+	]
+	for (const embedder of notHosts) {
+		try {
+			getMatchedEntry(obj, embedder)
+			test.fail(`should throw for embedder='${embedder}'`)
+		} catch (e: any) {
+			test.equal(e.status, 400, `should throw with the status 400 for embedder='${embedder}'`)
+		}
+	}
+	test.equal(getMatchedEntry(undefined, 'a/b'), undefined, 'should return undefined without entries')
+	test.end()
+})
+
+tape('getEmbedderHost: one spelling of a host', function (test) {
+	test.timeoutAfter(500)
+
+	const spellings: [string, string | undefined, string | undefined][] = [
+		// value, as the embedder of a request, as a key
+		['emb.org', 'emb.org', 'emb.org'],
+		['EMB.Org.:443', 'emb.org', 'emb.org'],
+		['localhost', 'localhost', 'localhost'],
+		['a_b.emb.org', 'a_b.emb.org', 'a_b.emb.org'],
+		['127.0.0.1:3000', '127.0.0.1', '127.0.0.1'],
+		['::1', '[::1]', '[::1]'],
+		['[0:0:0:0:0:0:0:1]:3000', '[::1]', '[::1]'],
+		['*.Emb.org', undefined, '*.emb.org'],
+		['a*.emb.org:443', undefined, 'a*.emb.org'],
+		['emb..org', undefined, undefined],
+		['*..org', undefined, undefined],
+		['emb.org/x', undefined, undefined],
+		['', undefined, undefined]
+	]
+	for (const [value, host, keyHost] of spellings) {
+		test.equal(getEmbedderHost(value), host, `should return ${host} for the embedder '${value}'`)
+		test.equal(getEmbedderHost(value, true), keyHost, `should return ${keyHost} for the key '${value}'`)
+	}
+	for (const value of [undefined, null, 1, ['emb.org'], { host: 'emb.org' }])
+		test.equal(getEmbedderHost(value), undefined, `should return undefined for ${JSON.stringify(value)}`)
+	test.end()
+})
+
+tape('getMatchedEntryForEither: the keys are compared as hosts in one spelling', function (test) {
+	test.timeoutAfter(500)
+
+	const obj = { '*': 'wildcard', '*.Example.org': 'pattern', 'Portal.example.org:443': 'host' }
+	test.equal(
+		getMatchedEntryForEither(obj, 'portal.example.org', 'portal.example.org'),
+		'host',
+		'should match a host key that has letter case and a port'
+	)
+	test.equal(
+		getMatchedEntryForEither(obj, 'portal.example.org', 'portal.example.org:3000'),
+		'host',
+		'should match that key for a host with another port'
+	)
+	test.equal(
+		getMatchedEntryForEither(obj, 'a.example.org', 'a.example.org:3000'),
+		'pattern',
+		'should match a pattern key'
+	)
+	test.equal(getMatchedEntryForEither(obj, 'other.org', 'other.org'), undefined, `should not match the '*' key`)
+	test.equal(getMatchedEntryForEither(obj, '*', '*'), undefined, 'should not match a value that is not a host')
+	test.equal(getMatchedEntryForEither(obj, undefined, 'portal.example.org:3000'), 'host', 'should use the second form')
+	test.end()
+})
+
+tape('getHostHeaderEmbedder()', function (test) {
+	test.timeoutAfter(500)
+
+	const withHost = (host?: string) => ({ get: (key: string) => (key.toLowerCase() == 'host' ? host : undefined) })
+	const hosts: [string | undefined, string | undefined][] = [
+		['localhost:3000', 'localhost'],
+		['PP.Example.org', 'pp.example.org'],
+		['pp.example.org.:443', 'pp.example.org'],
+		['127.0.0.1:3000', '127.0.0.1'],
+		['[::1]:3000', '[::1]'],
+		['[2001:DB8::5]', '[2001:db8::5]'],
+		['*', undefined],
+		['a/b', undefined],
+		['', undefined],
+		[undefined, undefined]
+	]
+	for (const [host, embedder] of hosts)
+		test.equal(getHostHeaderEmbedder(withHost(host)), embedder, `should return ${embedder} for the header '${host}'`)
+	test.equal(getHostHeaderEmbedder({}), undefined, 'should return undefined for a request without get()')
 	test.end()
 })
 

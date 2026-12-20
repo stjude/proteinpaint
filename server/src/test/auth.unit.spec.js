@@ -514,10 +514,10 @@ tape(`sample-level access without a session`, async test => {
 		false,
 		`should not display sample ids for a sample-bearing handler that is not selected by q.for`
 	)
-	test.equal(
-		authApi.canDisplaySampleIds(getReq({ embedder: 'a/b' }, '/termdb/chat'), ds),
-		false,
-		`should not display sample ids on /termdb/chat for an embedder with a slash`
+	test.throws(
+		() => authApi.canDisplaySampleIds(getReq({ embedder: 'a/b' }, '/termdb/chat'), ds),
+		/invalid embedder/,
+		`should throw on /termdb/chat for an embedder with a slash`
 	)
 	test.equal(
 		authApi.isUserLoggedIn(getReq({ for: 'convertSampleId' }), ds, true),
@@ -529,11 +529,18 @@ tape(`sample-level access without a session`, async test => {
 		true,
 		`should not require a session for convertSampleId on an open-access dataset`
 	)
-	for (const embedder of ['localhost', 'a/b', 'a.b/c/d']) {
+	for (const embedder of ['localhost', 'other.org', 'a.b.other.org:3000']) {
 		test.equal(
 			authApi.getRequiredCredForDsEmbedder('ds200', embedder)?.length,
 			1,
 			`should find the wildcard termdb credential for embedder='${embedder}'`
+		)
+	}
+	for (const embedder of ['a/b', 'a.b/c/d']) {
+		test.throws(
+			() => authApi.getRequiredCredForDsEmbedder('ds200', embedder),
+			/invalid embedder/,
+			`should throw for embedder='${embedder}'`
 		)
 	}
 	test.equal(

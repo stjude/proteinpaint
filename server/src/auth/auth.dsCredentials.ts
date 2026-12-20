@@ -1,10 +1,10 @@
 import { addDemoTokenCred } from './auth.demoToken.ts'
 import { getCredJwtVerifyOpts } from './auth.jwtOptions.ts'
-import { patternMatches } from './Auth.ts'
+import { patternMatches, getEmbedderHost } from './Auth.ts'
 
 // NOTES:
 // 1. list keys in the desired matching order, for example, the catch-all '*' pattern should be entered last
-// 2. glob pattern: '*', '!', etc
+// 2. a dslabel key may be a glob pattern: '*', '!', etc; an embedder key is '*', a host, or a pattern of hosts with '*'
 
 export type ServerConfigDsCredentials = {
 	[dslabelPattern: string]: {
@@ -172,6 +172,9 @@ export async function validateDsCredentials(creds: ServerConfigDsCredentials, ge
 				console.log(`dsCredentials[${dslabel}][${serverRoute}]: unlisted embedders are forbidden`)
 			}
 			for (const embedderHost in route) {
+				// in the app, a dataset with such a key is not loaded, see getDslabelsWithUnreadableKey(), and its
+				// credentials are removed above; this is for a key of the '*' dslabel, which applies to every request
+				if (!isReadableEmbedderKey(embedderHost)) throw getUnreadableKeyError(dslabel, serverRoute, embedderHost)
 				credEmbedders.add(embedderHost)
 
 				// create a copy from the original in case it's shared across different dslabels/routes/embedders,
@@ -252,6 +255,31 @@ export function getCorsCredEmbedders(creds: ServerConfigDsCredentials) {
 		}
 	}
 	return embedders
+}
+
+/*
+	Returns the dslabel keys of the credentials, as they were entered, that have an embedder key that is not
+	'*', a host or a pattern of hosts, see getEmbedderHost(): a dataset that matches such a dslabel key is not
+	loaded, since its credentials cannot be matched to the embedder of a request. The '*' dslabel key is not
+	returned: it is not of a dataset, and validateDsCredentials() throws for such a key in it.
+*/
+export function getDslabelsWithUnreadableKey(creds): string[] {
+	const dslabels: string[] = []
+	for (const [dslabel, ds] of Object.entries<any>(creds || {})) {
+		if (dslabel == '*' || dslabel[0] == '#' || !ds || typeof ds != 'object') continue
+		// a route key, or the embedders key of the legacy format
+		const routes = Object.values<any>(ds).filter(route => route && typeof route == 'object')
+		if (routes.some(route => !Object.keys(route).every(isReadableEmbedderKey))) dslabels.push(dslabel)
+	}
+	return dslabels
+}
+
+function isReadableEmbedderKey(key: string): boolean {
+	return key == '*' || getEmbedderHost(key, true) !== undefined
+}
+
+function getUnreadableKeyError(dslabel: string, route: string, embedderHost: string) {
+	return `dsCredentials[${dslabel}][${route}][${embedderHost}]: the embedder key must be '*', a host or a pattern of hosts`
 }
 
 // Throws for an entry of the type 'open', which was supported before. This is checked for every entry as it

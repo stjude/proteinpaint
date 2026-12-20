@@ -2,6 +2,7 @@ import jsonwebtoken from 'jsonwebtoken'
 import { jwtSignOpts, jwtVerifyOpts } from './auth.jwtOptions.ts'
 import { getApplicableSecret } from './auth.demoToken.ts'
 import pm from 'picomatch'
+import { isIPv6 } from 'node:net'
 
 // The auth session store is a two-level Map keyed by [dslabel][sessionId]. Both keys are
 // request-controlled (dslabel from req.query/JWT payloads, sessionId from getSessionId()'s
@@ -118,12 +119,14 @@ export function parseOrigin(value, mustBeSerializedOrigin) {
 	}
 }
 
-// a dsCredentials embedder key is matched with the same case-insensitive glob semantics
-// as used for auth, so that a key like '*.example.org' also gets credentialed CORS headers
+// an embedder key of the credentials is compared with the host of an origin as in getMatchedEntry(), so that
+// a key like '*.example.org' also gets credentialed CORS headers
 export function isCredEmbedder(origin, pattern) {
-	return (
-		pattern == '*' || (!!origin && (patternMatches(origin.hostname, pattern) || patternMatches(origin.host, pattern)))
-	)
+	if (pattern == '*') return true
+	const host = getEmbedderHost(origin?.host)
+	if (host === undefined) return false
+	const match = getKeyMatch(pattern, host)
+	return match == 'host' || match == 'pattern'
 }
 
 // client-supplied query parameters that are used to resolve dsCredentials entries. A non-string value,
@@ -147,36 +150,92 @@ export function assertStringOrUndefined(value, name) {
 		throw Object.assign(new Error(`invalid ${name}: must be a string`), { status: 400 })
 }
 
-// return the value for the key in obj that best matches a client-supplied value, from the most to the
-// least specific key: an exact key first, then a glob pattern key, then the '*' wildcard. A glob key
-// takes precedence over '*', so that a config like { '*': forbidden, '*.example.org': jwt } requires
-// a login for the matching embedders and forbids all others. The same order is used for dslabel keys
-// in Auth.getMatchedDsEntries().
+// return the entry of a route for the embedder of a request, from the most to the least specific key: a key
+// of the same host first, then a pattern key, then the '*' wildcard. A pattern key takes precedence over
+// '*', so that a config like { '*': forbidden, '*.example.org': jwt } requires a login for the matching
+// embedders and forbids all others.
+//
+// The embedder and each key are compared as hosts in one spelling, see getEmbedderHost(). A request
+// without an embedder gets the '*' entry. Throws for an embedder that is not a host, and for a key that is
+// not '*', a host or a pattern of hosts.
 export function getMatchedEntry(obj, value) {
 	assertStringOrUndefined(value, 'embedder')
 	if (!obj) return
-	if (typeof value == 'string' && Object.hasOwn(obj, value)) return obj[value]
-	for (const pattern in obj) {
-		if (pattern != '*' && patternMatches(value, pattern)) return obj[pattern]
-	}
-	return obj['*']
+	if (!value) return obj['*']
+	const host = getEmbedderHost(value)
+	if (host === undefined)
+		throw Object.assign(new Error('invalid embedder: must be the name of a host'), { status: 400 })
+	const key = getMatchedKey(obj, host)
+	return obj[key === undefined ? '*' : key]
 }
 
-// Same precedence as getMatchedEntry() (exact, then glob), but tests two forms of a single
-// value -- such as an origin's hostname and its host, which includes a non-default port --
-// together at each precedence tier, so a resolution using one form alone cannot select a
-// less specific entry than the other form would have matched at a higher tier. The first
-// form is tried ahead of the second at each tier when the two differ. Unlike getMatchedEntry(),
-// a bare '*' entry is not matched, since every caller of this function uses it to resolve a
-// specific value rather than to decide whether any value at all is acceptable.
+// returns the key of obj that matches a host in the one spelling of getEmbedderHost(): a key of the same
+// host first, then the first pattern key; the '*' key is not matched. Throws for a key that is not '*',
+// a host or a pattern of hosts.
+function getMatchedKey(obj, host: string): string | undefined {
+	let patternKey
+	for (const key of Object.keys(obj)) {
+		if (key == '*') continue
+		const match = getKeyMatch(key, host)
+		if (match == 'unreadable')
+			throw Object.assign(new Error('a key of the credentials cannot be read as a host'), { status: 500 })
+		if (match == 'host') return key
+		if (match == 'pattern' && patternKey === undefined) patternKey = key
+	}
+	return patternKey
+}
+
+type KeyMatch = 'host' | 'pattern' | 'none' | 'unreadable'
+
+// how an embedder key of the credentials, other than '*', matches a host in the one spelling
+function getKeyMatch(key: string, host: string): KeyMatch {
+	const keyHost = getEmbedderHost(key, true)
+	if (keyHost === undefined) return 'unreadable'
+	if (keyHost === host) return 'host'
+	return keyHost.includes('*') && isMatchNoCase(host, keyHost) ? 'pattern' : 'none'
+}
+
+// the embedder of a request that does not give one: the host of its Host header, in the one spelling of
+// getEmbedderHost(), or undefined when the header is missing or is not a host
+export function getHostHeaderEmbedder(req): string | undefined {
+	return getEmbedderHost(req.get?.('host'))
+}
+
+// the characters of a host, of its port, of an address in brackets, and '*' of a pattern
+const hostChars = /^[a-z0-9._\-:[\]*]+$/i
+
+// Returns a host in the one spelling that hosts are compared in: without letter case, without a port and
+// without one dot at its end; an address is as the URL parser writes it, in brackets when it is IPv6.
+// Returns undefined for a value that is not a host. This is used for the embedder of a request and, with
+// isKey, for an embedder key of the credentials, so that the two are read in the same way: only a key
+// may have '*', which makes it a pattern of hosts.
+export function getEmbedderHost(value, isKey = false): string | undefined {
+	if (typeof value != 'string' || !hostChars.test(value)) return
+	if (!isKey && value.includes('*')) return
+	let hostname
+	try {
+		// the URL parser reads the host and its port; an IPv6 address without brackets is not a host to it
+		hostname = new URL(`http://${isIPv6(value) ? `[${value}]` : value}`).hostname
+	} catch (_) {
+		return
+	}
+	const host = hostname.endsWith('.') ? hostname.slice(0, -1) : hostname
+	// the URL parser takes an empty part between dots
+	if (host.split('.').includes('')) return
+	return host
+}
+
+// Same precedence as getMatchedEntry() (a host key, then a pattern key), for two forms of a single value,
+// such as the hostname of an origin and its host, which includes a non-default port: both are the same host
+// in the one spelling of getEmbedderHost(), and the second form is used when the first is not a host.
+// Unlike getMatchedEntry(), a bare '*' entry is not matched, since every caller of this function uses it to
+// resolve a specific value rather than to decide whether any value at all is acceptable.
 export function getMatchedEntryForEither(obj, value1, value2) {
 	if (!obj) return
-	if (typeof value1 == 'string' && value1 != '*' && Object.hasOwn(obj, value1)) return obj[value1]
-	if (typeof value2 == 'string' && value2 != '*' && value2 !== value1 && Object.hasOwn(obj, value2)) return obj[value2]
-	for (const pattern in obj) {
-		if (pattern == '*') continue
-		if (patternMatches(value1, pattern) || (value2 !== value1 && patternMatches(value2, pattern))) return obj[pattern]
-	}
+	const host = getEmbedderHost(value1) ?? getEmbedderHost(value2)
+	if (host === undefined) return
+	const key = getMatchedKey(obj, host)
+	return key === undefined ? undefined : obj[key]
 }
 
 // This is the "inner" private auth that's wrapped by AuthApi.
