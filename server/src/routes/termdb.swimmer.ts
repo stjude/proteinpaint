@@ -14,6 +14,8 @@ import type {
 import { filterSampleNamesByAccess } from '#src/termdb.sql.js'
 import { getData } from '#src/termdb.matrix.js'
 import { genomes } from '#src/initGenomesDs.js'
+import { protectedRoutes } from '#src/auth/protectedRoutes.ts'
+import { dsQueryRoute } from '#src/tpFiles/dsQueryRoute.ts'
 
 /*
 returns swimmer plot lanes (per-patient time intervals and point events) for the patients passing
@@ -34,6 +36,7 @@ export const payload: RoutePayload = {
 
 export const api: RouteApi = {
 	endpoint: 'termdb/swimmer',
+	middlewares: [protectedRoutes.tpFile],
 	methods: {
 		get: payload,
 		post: payload
@@ -44,7 +47,13 @@ export function hasSwimmerDs(genomes) {
 	return Object.values(genomes).some((g: any) => Object.values(g.datasets || {}).some((ds: any) => ds.queries?.swimmer))
 }
 
+// the lanes are read for a request that passes the checks of dsQueryRoute(), and then the rule of a
+// dataset that has queries.swimmer.checkDataAccess(), see getSwimmerLanes()
 export function init({ genomes }) {
+	return dsQueryRoute(genomes, ds => ds.queries?.swimmer, getSwimmer({ genomes }))
+}
+
+function getSwimmer({ genomes }) {
 	return async (req: any, res: any): Promise<void> => {
 		try {
 			const q: SwimmerRequest = req.query

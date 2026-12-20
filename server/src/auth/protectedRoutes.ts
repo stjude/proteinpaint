@@ -15,7 +15,8 @@ import { getAuthApiByApp, authApi, type ProtectedRouteMiddlewares } from '../aut
 	  for a logged-out request
 
 	tpFile: for the route that sends a file of a dataset as it is, gives the request the login check of a
-	  dataset, which the route requires for the dataset of the file before it reads the file
+	  dataset, which the route requires for the dataset of the file before it reads the file; also for a
+	  track route, and for a route of a query of a dataset, see tpFiles/trackRoute.ts and dsQueryRoute.ts
 
 	Each middleware delegates to the authApi that was set up for the request's express app,
 	and has a protectedRoute property with its name, which is emitted by augen.getProtectedRoutes().

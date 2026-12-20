@@ -5,6 +5,16 @@ import { handle_request_closure } from '#src/termdb.js'
 import * as ldRoute from '../termdb.mds3.ld.ts'
 import path from 'path'
 import serverconfig from '#src/serverconfig.js'
+import {
+	tpFileOf,
+	send as sendTo,
+	bearer,
+	termdbCred,
+	burdenCred,
+	loginRequired,
+	forbidden,
+	noLoginCheck
+} from '#src/tpFiles/test/dsQueryRequests.ts'
 
 const { validTermdbMds3LDRequest } = ldRoute
 
@@ -78,6 +88,7 @@ tape('LD route asks the access rule of the dataset before reading a track', asyn
 	}
 	// the route is set up when a loaded dataset has LD tracks
 	const route = withGenomes(_genomes, () => ldRoute.api.methods.post!.init!({ genomes: _genomes } as any))
+	const tpFile = tpFileOf(_genomes)
 	const send = async (__protected__: any = {}) => {
 		const query = {
 			genome: 'hg38-test',
@@ -91,7 +102,9 @@ tape('LD route asks the access rule of the dataset before reading a track', asyn
 			status: (code: number) => ((sent.status = code), res),
 			send: (value: any) => ((sent.body = value), res)
 		}
-		await route({ query }, res)
+		const req = { query }
+		tpFile(req, res, () => {})
+		await route(req, res)
 		return sent
 	}
 	const noLine = { status: 200, body: { lst: [] } }
@@ -113,6 +126,52 @@ tape('LD route asks the access rule of the dataset before reading a track', asyn
 		await send({ isUserLoggedIn: true }),
 		{ status: 200, body: { status: 400, error: 'unknown ld tk' } },
 		'keeps the status of the response for another error'
+	)
+	test.end()
+})
+
+tape('LD route asks for the session of a dataset with a credential and without an access rule', async test => {
+	const file = path.join(serverconfig.tpmasterdir, 'files/hg38/TermdbTest/TermdbTest_ITD.gz')
+	const datasets: any = {}
+	for (const dslabel of ['A', 'B']) datasets[dslabel] = { queries: { ld: { tracks: [{ name: 'ld', file }] } } }
+	const _genomes = { 'hg38-test': { chrlookup: { CHR17: { name: 'chr17', len: 83257441 } }, datasets } }
+	const route = withGenomes(_genomes, () => ldRoute.api.methods.post!.init!({ genomes: _genomes } as any))
+	const routePath = '/termdb/mds3/getLDdata'
+	const ask = (tpFile: any, dslabel: string, headers?: any, embedder?: string) => {
+		const m = { chr: 'chr17', pos: 7675100, ref: 'A', alt: 'T' }
+		const query = { genome: 'hg38-test', dslabel, ldtkname: 'ld', m, embedder, __protected__: {} }
+		return sendTo(route, tpFile, query, headers, routePath)
+	}
+	const noLine = [200, { lst: [] }]
+	test.equal((ldRoute.api.middlewares?.[0] as any)?.protectedRoute, 'tpFile', 'lists the tpFile middleware')
+
+	const tpFile = tpFileOf(_genomes, { B: { termdb: { '*': termdbCred } } })
+	test.deepEqual(await ask(tpFile, 'A'), noLine, 'reads the track of a dataset without a credential')
+	test.deepEqual(await ask(tpFile, 'B'), loginRequired, 'does not read the track without a session')
+	test.deepEqual(await ask(tpFile, 'B', bearer('B')), noLine, 'reads the track with a session')
+	test.deepEqual(await ask(undefined, 'A'), noLoginCheck, 'does not read a track without the middleware')
+
+	datasets.B.queries.ld.checkDataAccess = () => true
+	test.deepEqual(await ask(tpFile, 'B'), noLine, 'reads the track without a session when the rule allows')
+	datasets.B.queries.ld.checkDataAccess = () => false
+	test.deepEqual(
+		await ask(tpFile, 'B', bearer('B')),
+		[403, { status: 403, error: 'no access' }],
+		'does not read the track with a session when the rule denies'
+	)
+
+	const byEmbedder = tpFileOf(_genomes, { B: { termdb: { 'embedder.test': termdbCred, '*': { type: 'forbidden' } } } })
+	test.deepEqual(
+		await ask(byEmbedder, 'B', undefined, 'other.test'),
+		forbidden,
+		'does not ask the rule for an embedder that the dataset does not allow'
+	)
+	delete datasets.B.queries.ld.checkDataAccess
+	const otherRoute = tpFileOf(_genomes, { B: { burden: { '*': burdenCred } } })
+	test.deepEqual(
+		await ask(otherRoute, 'B', bearer('B')),
+		forbidden,
+		'does not read the track of a dataset with a credential for another route only'
 	)
 	test.end()
 })

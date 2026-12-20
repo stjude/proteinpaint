@@ -6,8 +6,19 @@ import {
 	getLaneValues,
 	isLaneRequested,
 	getTimeReference,
-	shiftTimeline
+	shiftTimeline,
+	api,
+	init
 } from '../termdb.swimmer.ts'
+import {
+	tpFileOf,
+	send,
+	bearer,
+	termdbCred,
+	burdenCred,
+	loginRequired,
+	forbidden
+} from '#src/tpFiles/test/dsQueryRequests.ts'
 
 /**
  * Table of contents — swimmer unit tests
@@ -36,6 +47,9 @@ import {
  *
  * shiftTimeline()
  *   • moves time 0 to the reference event, null without that event
+ *
+ * the route
+ *   • asks for the session of a dataset with a credential and without an access rule
  */
 
 tape('\n', function (test) {
@@ -223,5 +237,46 @@ tape('shiftTimeline() moves time 0 to the reference event, null without that eve
 	)
 	test.equal(d.points[1].time, 140, 'source data unchanged')
 	test.equal(shiftTimeline(d, 'Death'), null, 'lane without the event')
+	test.end()
+})
+
+tape('the route asks for the session of a dataset with a credential and without an access rule', async function (test) {
+	const datasets: any = {}
+	for (const dslabel of ['A', 'B']) {
+		datasets[dslabel] = {
+			cohort: { termdb: { q: { id2sampleName: (id: number) => `s${id}`, id2descendantIds: () => [] } } },
+			queries: { swimmer: { data: new Map([['p1', { sampleId: 1, ranges: [], points: [] }]]) } }
+		}
+	}
+	const genomes = { g: { datasets } }
+	const route = init({ genomes })
+	const ask = (tpFile: any, dslabel: string, headers?: any, embedder?: string) =>
+		send(route, tpFile, { genome: 'g', dslabel, embedder }, headers)
+	const lanes = [200, { lanes: [{ sample: 'p1', sampleId: 1, ranges: [], points: [] }] }]
+	test.equal((api.middlewares?.[0] as any)?.protectedRoute, 'tpFile', 'should list the tpFile middleware')
+
+	const tpFile = tpFileOf(genomes, { B: { termdb: { '*': termdbCred } } })
+	test.deepEqual(await ask(tpFile, 'A'), lanes, 'should respond with the lanes of a dataset without a credential')
+	test.deepEqual(await ask(tpFile, 'B'), loginRequired, 'should not respond with the lanes without a session')
+	test.deepEqual(await ask(tpFile, 'B', bearer('B')), lanes, 'should respond with the lanes with a session')
+
+	datasets.B.queries.swimmer.checkDataAccess = () => true
+	test.deepEqual(await ask(tpFile, 'B'), lanes, 'should respond without a session when the rule allows')
+	datasets.B.queries.swimmer.checkDataAccess = () => false
+	test.deepEqual(await ask(tpFile, 'B', bearer('B')), [404, 'no access'], 'should not with a session when it denies')
+
+	const byEmbedder = tpFileOf(genomes, { B: { termdb: { 'embedder.test': termdbCred, '*': { type: 'forbidden' } } } })
+	test.deepEqual(
+		await ask(byEmbedder, 'B', undefined, 'other.test'),
+		forbidden,
+		'should not ask the rule for an embedder that the dataset does not allow'
+	)
+	delete datasets.B.queries.swimmer.checkDataAccess
+	const otherRoute = tpFileOf(genomes, { B: { burden: { '*': burdenCred } } })
+	test.deepEqual(
+		await ask(otherRoute, 'B', bearer('B')),
+		forbidden,
+		'should not respond with the lanes of a dataset with a credential for another route only'
+	)
 	test.end()
 })

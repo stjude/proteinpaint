@@ -57,7 +57,7 @@ async function getBrainImage(query: BrainImagingRequest, genomes: any, plane: st
 		// dataset-level access rule (e.g. sign-in required)
 		if (!q.checkDataAccess(query)) throw 'no access'
 	}
-	// else: no ds-supplied checker, allow access
+	// else: no ds-supplied checker; the route has asked for the login of the dataset, see tpFiles/dsQueryRoute.ts
 	const ref = q.references[query.refKey]
 	if (!ref) throw 'invalid refKey'
 	/* mirror mode, when the cutoff is given: the right-sided lateralized tumors are mirrored onto the left
