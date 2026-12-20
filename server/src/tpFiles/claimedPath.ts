@@ -75,7 +75,19 @@ export function getRequestClaim(
 	hasCredential: () => boolean,
 	serverconfig: any
 ): RequestClaim {
-	const claims = getPathClaims(file, serverconfig)
+	return toRequestClaim(getPathClaims(file, serverconfig), file, dataset, hasCredential)
+}
+
+/**
+ As getRequestClaim(), with the claims of the path as getPathClaims() gives them: for a path that is looked
+ up for more than one dataset, so that the claims are read once.
+*/
+export function toRequestClaim(
+	claims: PathClaims,
+	file: unknown,
+	dataset: { genome: string; dslabel: string },
+	hasCredential: () => boolean
+): RequestClaim {
 	if (claims.claimedBy == 'none') return { path: 'unclaimed' }
 	if (claims.claimedBy == 'several' || claims.dataset.spelling == 'folded') return { path: 'refused' }
 	const { genome, dslabel, shares } = claims.dataset

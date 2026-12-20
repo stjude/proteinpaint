@@ -1423,15 +1423,26 @@ tape('a request with a dataset: a link to a path in a data folder of the claims 
 	// R declares two session folders of Y; T declares one of them, as sent without its login
 	const r = makeDs('r')
 	r.cohort.massSessionDirs.push({ dir: 'y/sessions' }, { dir: 'y/s2' })
+	// and a session folder of its own and one of Y, both as sent without a login, which R does not have
+	r.cohort.massSessionDirs.push({ dir: 'r/open', skipLogin: true }, { dir: 'y/s3', skipLogin: true })
 	const t = makeDs('t')
 	t.cohort.massSessionDirs.push({ dir: 'y/s2', skipLogin: true })
 	const ctx = setup({
 		datasets: { R: r, X: makeDs('x'), Y: makeDs('y'), T: t, U: u },
-		files: [...['r', 'x', 'y', 't', 'u'].flatMap(dsFiles), 'x/t.gz', 'x/u.gz', 'y/t.gz', 'y/third.gz', 'y/s2/s.json'],
+		files: [
+			...['r', 'x', 'y', 't', 'u'].flatMap(dsFiles),
+			'x/t.gz',
+			'x/u.gz',
+			'y/t.gz',
+			'y/third.gz',
+			'y/s2/s.json',
+			'y/s3/s.json'
+		],
 		links: {
 			'u/gbtk/ly.gz': '../../y/gbtk/1.gz',
 			'r/sessions/a.json': '../../y/sessions/s.json',
 			'r/sessions/b.json': '../../y/s2/s.json',
+			'r/open/c.json': '../../y/s3/s.json',
 			// paths that R declares as one track file
 			'r/lx.gz': '../x/t.gz',
 			'r/ly.gz': '../y/t.gz',
@@ -1487,6 +1498,12 @@ tape('a request with a dataset: a link to a path in a data folder of the claims 
 			await dsSent(ctx, 'R', 'r/sessions/b.json'),
 			cannotRead,
 			'should not when a third dataset with a login, which the folder is shared with as well, declares it'
+		)
+		test.equal(await dsSent(ctx, 'R', 'y/s3/s.json'), 'massSession', 'should send a shared session by its own path')
+		test.equal(
+			await dsSent(ctx, 'R', 'r/open/c.json'),
+			cannotRead,
+			'should not send it as a link from a folder that is sent without a login, also for a dataset without one'
 		)
 		for (const share of [
 			{ path: 'x', with: '*', onlyIfProtected: true },

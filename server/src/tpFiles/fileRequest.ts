@@ -9,7 +9,14 @@ import { checkListEntries } from './listedPath.js'
 import { encodings, isTpFileKind } from './kinds.ts'
 import { getDsDeclaration, getDeclaringDatasets, type TpFileDataset, type DsDeclaration } from './registry.ts'
 import { getUnloadedDatasetOfPath } from './unloadedDatasets.ts'
-import { getRequestClaim, getLinkClaim, type RequestClaim } from './claimedPath.ts'
+import {
+	getRequestClaim,
+	toRequestClaim,
+	getPathClaims,
+	getLinkClaim,
+	type RequestClaim,
+	type PathClaims
+} from './claimedPath.ts'
 
 /*
 A request of the termdb/file route, see routes/termdb.file.ts: from the request to the content of one file
@@ -483,8 +490,10 @@ function checkLogin(
 	// the datasets are compared by what each declares, also for a path that the dataset of the request
 	// declares as sent without its login and that is sent only with it, see skipsLogin()
 	const withLogin = login.has(dataset) && !isDeclaredWithoutLogin(declaration, claim)
+	// the claims of the path are read once, for all of the other datasets
+	const pathClaims = others.length ? getPathClaims(file, serverconfig) : undefined
 	for (const other of others) {
-		if (otherNeedsLogin(other, file, login) != withLogin) throw notAvailable()
+		if (otherNeedsLogin(other, file, pathClaims as PathClaims, login) != withLogin) throw notAvailable()
 		// a path that both send with a login: not when only one of the two has a credential for the route and
 		// the embedder of the request, since the login of the other one is then not one that a session passes
 		if (withLogin && login.asks(dataset) != login.asks(other)) throw notAvailable()
@@ -503,9 +512,10 @@ function checkLogin(
 
 // True when a dataset that is compared with the one of a request has a login and does not send the path
 // without it, see isDeclaredWithoutLogin(): by what the claims say of the path for that dataset
-function otherNeedsLogin(other: TpFileDataset, file: string, login: TpFileLogin): boolean {
+// pathClaims: the claims of the path, see getPathClaims()
+function otherNeedsLogin(other: TpFileDataset, file: string, pathClaims: PathClaims, login: TpFileLogin): boolean {
 	if (!login.has(other)) return false
-	const claim = getRequestClaim(file, other, () => true, serverconfig)
+	const claim = toRequestClaim(pathClaims, file, other, () => true)
 	return !isDeclaredWithoutLogin(getDsDeclaration(other.ds, file), claim)
 }
 
@@ -669,7 +679,9 @@ function checkDsPathOnDisk(
 	genomes: any
 ) {
 	const { dataset, declaration } = request
-	const claim = getRequestClaim(onDisk, dataset, () => login.has(dataset), serverconfig)
+	// the claims of the path on disk are read once, for the dataset of the request and for the other datasets
+	const pathClaims = getPathClaims(onDisk, serverconfig)
+	const claim = toRequestClaim(pathClaims, onDisk, dataset, () => login.has(dataset))
 	if (claim.path == 'own' || claim.path == 'shared') checkClaimedPathOnDisk(onDisk, claim, request)
 	// not a path of another dataset, of more than one dataset, or of one in another spelling
 	else if (claim.path == 'refused') throw cannotRead()
@@ -684,7 +696,7 @@ function checkDsPathOnDisk(
 		}
 		// the dataset whose claims share the path on disk is not compared, as for the requested path
 		else if (claim.path == 'shared' && d.genome == claim.by.genome && d.dslabel == claim.by.dslabel) continue
-		else if (otherNeedsLogin(d, onDisk, login) || login.forbids(d)) throw cannotRead()
+		else if (otherNeedsLogin(d, onDisk, pathClaims, login) || login.forbids(d)) throw cannotRead()
 		// as for the path of the request: a track file is a track file of every dataset that declares it
 		else if (declaration.as == 'track' && onDiskDeclaration.as != 'track') throw cannotRead()
 	}
@@ -706,6 +718,8 @@ function checkClaimedPathOnDisk(
 ) {
 	const { dataset, declaration } = request
 	if (request.claim.path == 'unclaimed') throw cannotRead()
+	// also for a dataset without a login: a path that it declares as sent without one is not the path of a
+	// link to a shared path
 	if (claim.path == 'shared' && skipsLogin(declaration, request.claim)) throw cannotRead()
 	if (!isSameDeclarationAndFolder(getDsDeclaration(dataset.ds, onDisk), declaration)) throw cannotRead()
 }
