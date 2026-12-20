@@ -5,6 +5,8 @@ import {
 	getEntryClaims as claimsOfEntry,
 	getDataDirsError,
 	getClaimsOverlapError,
+	getDsEntryErrors,
+	getClaimedDirOverlaps,
 	getDsFile,
 	clearDsClaims,
 	checkClaims
@@ -33,6 +35,9 @@ Tests:
 	readDsClaims(): entries with the same genome and name
 	readDsClaims(): data folders that overlap
 	readDsClaims(): data folders that overlap, for entries with one name or one key
+	getDsEntryErrors(): claims that are not usable, and a dataset file that cannot be imported
+	getDsEntryErrors(): the names of the entries, and entries with one genome and name
+	getClaimedDirOverlaps() finds the list entries that are a data folder of claims, or are under or above one
 	a path in data folders that overlap
 	readDsClaims(): the dataset files of the test datasets
 	getDsFile() finds a dataset file under the working directory or under binpath
@@ -64,6 +69,11 @@ function importer(modules: { [name: string]: any }) {
 	}
 	return { importFile, imported }
 }
+
+/** the last message of readDsClaims() when the entries cannot be relied on, for a number of reasons */
+const notAnswered = (reasons: number) =>
+	`requests for files under tpmasterdir are answered with status 500: the dataset entries of serverconfig ` +
+	`cannot be relied on, see the ${reasons} message${reasons > 1 ? 's' : ''} above. Correct them and restart the server`
 
 /** runs fn without the messages that it logs */
 async function quiet<T>(fn: () => Promise<T>): Promise<T> {
@@ -340,7 +350,8 @@ tape('readDsClaims(): the export of a dataset file, by genome and name', async t
 		messages,
 		[
 			'hg38/B: the claims of its dataset file have no "hg38/B"',
-			'mm10/A: the claims of its dataset file have no "mm10/A"'
+			'mm10/A: the claims of its dataset file have no "mm10/A"',
+			notAnswered(2)
 		],
 		'should report the entries that have no key'
 	)
@@ -378,11 +389,9 @@ tape('readDsClaims(): an entry that is skipped or filtered out, and entries of o
 		'should import a file once, from binpath when it is not in the working directory'
 	)
 
-	// entries that cannot be loaded are passed over: the loader reports them
-	const messages = await read(config([{ name: 'NoFile' }, { jsfile: './dataset/NoName.js' }, null, entry('Loaded')]), {
-		Loaded: {}
-	})
-	test.deepEqual(messages, [], 'should pass over an entry without a name or without a file')
+	// an entry without a file is passed over: the loader reports it
+	const messages = await read(config([{ name: 'NoFile' }, entry('Loaded')]), { Loaded: {} })
+	test.deepEqual(messages, [], 'should pass over an entry without a file')
 	clearDsClaims()
 	test.end()
 })
@@ -459,7 +468,7 @@ tape('readDsClaims(): an export that cannot be used', async test => {
 		],
 		'should give the reason for each entry'
 	)
-	test.equal(messages.length, 6, 'should report each entry')
+	test.equal(messages.length, 7, 'should report each entry, and that requests for files are not answered')
 	test.equal(messages[0], 'hg38/List: the claims of its dataset file must be an object', 'should name the entry')
 	clearDsClaims()
 	test.end()
@@ -475,7 +484,10 @@ tape('readDsClaims(): a dataset file that cannot be imported', async test => {
 	)
 	test.deepEqual(
 		messages,
-		["hg38/Gone: the claims of ./dataset/Gone.js cannot be read: Cannot find module '/bin/dataset/Gone.js'"],
+		[
+			"hg38/Gone: the claims of ./dataset/Gone.js cannot be read: Cannot find module '/bin/dataset/Gone.js'",
+			notAnswered(1)
+		],
 		'should report the entry'
 	)
 	test.equal(getEntryClaims('hg38', 'Here').claims, 'stated', 'should read the claims of the other entries')
@@ -588,7 +600,7 @@ tape('readDsClaims(): values that change or throw when they are read', async tes
 		'should not accept claims with a property that throws when it is read'
 	)
 	test.equal(getEntryClaims('hg38', 'Fine').claims, 'stated', 'should read the claims of another entry of that file')
-	test.equal(messages.length, 1, 'should report the entry')
+	test.deepEqual(messages.slice(1), [notAnswered(1)], 'should report the entry')
 	clearDsClaims()
 	test.end()
 })
@@ -893,7 +905,7 @@ tape('readDsClaims(): data folders that overlap', async test => {
 })
 
 tape('readDsClaims(): data folders that overlap, for entries with one name or one key', async test => {
-	// two entries with one genome and name are one dataset
+	// two entries with one genome and name are not compared with each other
 	const sameEntries = () => [
 		{ name: 'Same', jsfile: './dataset/First.js', skip: true },
 		{ name: 'Same', jsfile: './dataset/Second.js' },
@@ -911,7 +923,8 @@ tape('readDsClaims(): data folders that overlap, for entries with one name or on
 		['', '', '', ''],
 		'should not compare two entries with the same genome and name'
 	)
-	test.deepEqual(messages, [], 'should log nothing for them')
+	const threeEntries = 'the dataset "Same" of the genome "hg38" has 3 entries in serverconfig'
+	test.deepEqual(messages, [threeEntries, notAnswered(1)], 'should log no data folder for them')
 
 	const otherMessages = await read(config(sameEntries()), {
 		First: claimsOf({ 'hg38/Same': ['files/one'] }),
@@ -921,19 +934,19 @@ tape('readDsClaims(): data folders that overlap, for entries with one name or on
 	})
 	test.deepEqual(
 		[0, 1, 2].map(i => overlapOf('hg38', 'Same', i)).concat(overlapOf('hg38', 'Third')),
-		[OVERLAP, OVERLAP, OVERLAP, OVERLAP],
-		'should give a reason for every entry of a name when the folders of one of them overlap those of another ' +
-			'dataset, also for one without claims'
+		['', OVERLAP, '', OVERLAP],
+		'should give a reason for the entry whose folders overlap those of another dataset, and not for the other ' +
+			'entries with its name'
 	)
 	test.deepEqual(
 		otherMessages,
 		[
 			'hg38/Same is not loaded: its data folder "files/two/" overlaps "files/two/three/" of hg38/Third',
 			'hg38/Third is not loaded: its data folder "files/two/three/" overlaps "files/two/" of hg38/Same',
-			'hg38/Same is not loaded: another entry with its name has such a data folder',
-			'hg38/Same is not loaded: another entry with its name has such a data folder'
+			threeEntries,
+			notAnswered(1)
 		],
-		'should log the folders of the entry that has them, and a message for each other entry of the name'
+		'should log the folders of the entry that has them'
 	)
 
 	// two datasets whose genome and name give one key: the genome a/b with c, and the genome a with b/c
@@ -970,6 +983,259 @@ tape('readDsClaims(): data folders that overlap, for entries with one name or on
 	clearDsClaims()
 	test.end()
 })
+
+tape('getDsEntryErrors(): claims that are not usable, and a dataset file that cannot be imported', async test => {
+	clearDsClaims()
+	test.deepEqual(getDsEntryErrors(), [], 'should give nothing before the claims are read')
+
+	const fine = { claims: { 'hg38/Fine': { dataDirs: [DIR] } } }
+	await read(config([entry('Fine'), entry('Plain'), entry('Empty', { skip: true })]), {
+		Fine: fine,
+		Plain: { default: {} },
+		Empty: { claims: { 'hg38/Empty': { dataDirs: [] } } }
+	})
+	test.deepEqual(getDsEntryErrors(), [], 'should give nothing for claims that are stated, and for a file without them')
+
+	// each with another entry whose claims are stated
+	const share = (s: any) => ({ dataDirs: [DIR], shares: s })
+	const unusable: [string, any][] = [
+		['dataDirs that starts with a slash', { dataDirs: [`/${DIR}`] }],
+		['dataDirs with a "." folder', { dataDirs: [`./${DIR}`] }],
+		['dataDirs as a string', { dataDirs: DIR }],
+		['claims without dataDirs', {}],
+		['dataDirs with an empty folder', { dataDirs: [''] }],
+		// eslint-disable-next-line no-sparse-arrays
+		['a list of folders with a hole', { dataDirs: [, DIR] }],
+		['requiresAuthCred that is not a boolean', { dataDirs: [DIR], requiresAuthCred: 0 }],
+		['"with" as a string', share([{ path: DIR, with: 'OOO' }])],
+		['shares that are not a list', share({ path: DIR, with: '*' })],
+		// eslint-disable-next-line no-sparse-arrays
+		['shares with a hole', share([, { path: DIR, with: ['OOO'] }])],
+		['onlyIfProtected that is not a boolean', share([{ path: DIR, with: ['OOO'], onlyIfProtected: 0 }])],
+		['a property that is not known', { dataDirs: [DIR], other: 1 }],
+		['a share outside of the data folders', share([{ path: 'files/hg38', with: '*' }])]
+	]
+	for (const [name, claims] of unusable) {
+		for (const skip of [false, true]) {
+			await read(config([entry('Fine'), entry('Bad', { skip })]), {
+				Fine: fine,
+				Bad: { claims: { 'hg38/Bad': claims } }
+			})
+			test.equal(getEntryClaims('hg38', 'Bad').claims, 'invalid', `should not use ${name}`)
+			test.equal(getDsEntryErrors().length, 1, `should give a reason for ${name}${skip ? ', of a skipped entry' : ''}`)
+		}
+	}
+	test.match(getDsEntryErrors()[0], /^hg38\/Bad: its claims: /, 'should give the message of the entry as the reason')
+
+	await read(config([entry('Fine'), entry('Other')]), { Fine: fine, Other: fine })
+	test.deepEqual(
+		getDsEntryErrors(),
+		['hg38/Other: the claims of its dataset file have no "hg38/Other"'],
+		'should give a reason for an entry whose name is not a key of the export of its file'
+	)
+	await read(config([entry('Fine'), entry('Bad')], { claimsOverride: { 'hg38/Bad': [] } }), { Fine: fine, Bad: {} })
+	test.equal(getDsEntryErrors().length, 1, 'should give a reason for a value of claimsOverride that is not usable')
+
+	for (const more of [{}, { skip: true }]) {
+		await read(
+			config([entry('Fine'), entry('Gone', more)], more.skip ? {} : { features: { dslabelFilter: ['Fine'] } }),
+			{
+				Fine: fine
+			}
+		)
+		test.deepEqual(
+			getDsEntryErrors(),
+			["hg38/Gone: the claims of ./dataset/Gone.js cannot be read: Cannot find module '/bin/dataset/Gone.js'"],
+			`should give a reason for a dataset file that cannot be imported, of an entry that is ` +
+				(more.skip ? 'skipped' : 'filtered out')
+		)
+	}
+
+	const messages = await read(config([entry('Fine'), entry('Gone'), entry('Bad')]), { Fine: fine, Bad: { claims: 7 } })
+	test.equal(getDsEntryErrors().length, 2, 'should give a reason per entry')
+	test.deepEqual(
+		messages,
+		[...getDsEntryErrors(), notAnswered(2)],
+		'should log each reason, and then that requests are not answered'
+	)
+	const errors = getDsEntryErrors()
+	errors.length = 0
+	test.equal(getDsEntryErrors().length, 2, 'should give a copy of the reasons')
+	await quiet(() =>
+		readDsClaims(config([entry('Fine')], { claimsOverride: 7 }), importer({ Fine: fine }).importFile).catch(() => {})
+	)
+	test.deepEqual(
+		getDsEntryErrors(),
+		['the dataset entries of serverconfig were not read'],
+		'should give a reason when the entries were not read to the end'
+	)
+
+	await read(config([entry('Fine')]), { Fine: fine })
+	test.deepEqual(getDsEntryErrors(), [], 'should give nothing once the claims are read again without such an entry')
+	await read(config([entry('Gone')]), {})
+	clearDsClaims()
+	test.deepEqual(getDsEntryErrors(), [], 'should give nothing once the claims are removed')
+	test.end()
+})
+
+tape('getDsEntryErrors(): the names of the entries, and entries with one genome and name', async test => {
+	const modules = { A: {}, B: {}, a: {} }
+	const errorsOf = async (genomes: any[]) => {
+		await read({ tpmasterdir: '/tp', binpath: '/bin', genomes }, modules)
+		return getDsEntryErrors()
+	}
+	const genome = (name: any, datasets: any[]) => ({ name, datasets })
+	const notOneName = (name: string, g = '"hg38"') =>
+		`the dataset ${name} of the genome ${g}: the name of a dataset and of its genome must be one name, without a slash`
+
+	test.deepEqual(
+		await errorsOf([genome('hg38', [entry('A'), entry('B', { skip: true })]), genome('hg19', [entry('A')])]),
+		[],
+		'should give nothing for entries with a name each, also with one name under two genomes'
+	)
+	test.deepEqual(
+		await errorsOf([genome('hg38', [entry('A'), entry('a')])]),
+		[],
+		'should take names in other letter case as two names'
+	)
+
+	const noName = ['a dataset entry of the genome "hg38" has no name']
+	for (const [what, item] of [
+		['without a name', { jsfile: './dataset/A.js' }],
+		['without a name, that is skipped', { jsfile: './dataset/A.js', skip: true }],
+		['with an empty name', { name: '', jsfile: './dataset/A.js' }],
+		['with a name that is not a string', { name: 7, jsfile: './dataset/A.js' }],
+		['that is not an object', null]
+	] as [string, any][]) {
+		test.deepEqual(
+			await errorsOf([genome('hg38', [entry('A'), item])]),
+			noName,
+			`should give a reason for an entry ${what}`
+		)
+	}
+
+	for (const name of ['a/b', 'a\u2100b', 'a\uff0fb', '.', '..', 'a\\b', 'a\0b']) {
+		for (const skip of [false, true]) {
+			test.deepEqual(
+				await errorsOf([genome('hg38', [entry('A'), { name, jsfile: './dataset/B.js', skip }])]),
+				[notOneName(JSON.stringify(name))],
+				`should give a reason for the name ${JSON.stringify(name)}${skip ? ' of a skipped entry' : ''}`
+			)
+		}
+	}
+	test.deepEqual(
+		await errorsOf([genome('a/b', [entry('A')])]),
+		[notOneName('"A"', '"a/b"')],
+		'should give a reason for an entry of a genome whose name has a slash'
+	)
+	for (const datasets of [[], undefined]) {
+		test.deepEqual(
+			await errorsOf([genome('a/b', datasets as any), genome('hg38', [entry('A')])]),
+			['the genome "a/b": the name of a genome must be one name, without a slash'],
+			'should give a reason for a genome without a dataset entry whose name has a slash'
+		)
+	}
+	test.deepEqual(
+		await errorsOf([genome('hg19', []), genome('hg38', [entry('A')])]),
+		[],
+		'should give nothing for a genome without a dataset entry'
+	)
+	test.deepEqual(
+		await errorsOf([genome('hg38', [entry('A', { noFile: 1, jsfile: undefined }), { name: 'x/y' }])]),
+		[notOneName('"x/y"')],
+		'should read the name of an entry without a dataset file'
+	)
+
+	const twoEntries = ['the dataset "A" of the genome "hg38" has 2 entries in serverconfig']
+	test.deepEqual(
+		await errorsOf([genome('hg38', [entry('A'), entry('A')])]),
+		twoEntries,
+		'should give a reason for two entries with one genome and name'
+	)
+	test.deepEqual(
+		await errorsOf([genome('hg38', [entry('A', { skip: true }), entry('B'), entry('A')])]),
+		twoEntries,
+		'should give it when one of the two is skipped'
+	)
+	test.deepEqual(
+		await errorsOf([genome('hg38', [entry('A')]), genome('hg38', [entry('A')])]),
+		twoEntries,
+		'should give it for entries of two genomes with one name'
+	)
+	test.deepEqual(
+		await errorsOf([
+			genome('a/b', [{ name: 'c', jsfile: './dataset/A.js' }]),
+			genome('a', [{ name: 'b/c', jsfile: './dataset/A.js' }])
+		]),
+		[notOneName('"c"', '"a/b"'), notOneName('"b/c"', '"a"')],
+		'should not take two datasets whose names give one key as one dataset'
+	)
+	clearDsClaims()
+	test.end()
+})
+
+tape(
+	'getClaimedDirOverlaps() finds the list entries that are a data folder of claims, or are under or above one',
+	async test => {
+		const serverconfig = config([
+			entry('Skipped', { skip: true }),
+			entry('Filtered'),
+			entry('Loaded'),
+			entry('Plain', { dataDirs: ['files/hg38/plain'] }),
+			entry('Bad'),
+			entry('Empty')
+		])
+		await read(serverconfig, {
+			Skipped: claimsOf({ 'hg38/Skipped': ['files/hg38/skipped', 'other/skipped'] }),
+			Filtered: claimsOf({ 'hg38/Filtered': ['files/hg38/Filtered'] }),
+			Loaded: claimsOf({ 'hg38/Loaded': ['files/hg38/loaded'] }),
+			Plain: { default: {} },
+			Bad: { claims: { 'hg38/Bad': { dataDirs: 'files/hg38/bad' } } },
+			Empty: claimsOf({ 'hg38/Empty': [] })
+		})
+		const found = (entries: any[], c = serverconfig) =>
+			getClaimedDirOverlaps(entries, c).map(o => `${o.entry} ${o.genome}/${o.dslabel} ${o.dir}`)
+
+		test.deepEqual(
+			found(['files/hg38/skipped']),
+			['files/hg38/skipped hg38/Skipped files/hg38/skipped'],
+			'should find a data folder'
+		)
+		test.deepEqual(
+			found(['files/hg38/skipped/']),
+			['files/hg38/skipped/ hg38/Skipped files/hg38/skipped'],
+			'also with a trailing slash'
+		)
+		test.deepEqual(found(['files/hg38/skipped/a/b.txt']).length, 1, 'should find a path under a data folder')
+		test.deepEqual(
+			found(['files']),
+			[
+				'files hg38/Skipped files/hg38/skipped',
+				'files hg38/Filtered files/hg38/Filtered',
+				'files hg38/Loaded files/hg38/loaded'
+			],
+			'should find a folder above data folders, once per dataset, with its first such folder'
+		)
+		test.deepEqual(found(['other', 'files/hg38/loaded']).length, 2, 'should find every entry')
+		test.deepEqual(found(['FILES/HG38/filtered/x']).length, 1, 'should compare without regard to letter case')
+		test.deepEqual(found(['./files//hg38/skipped']).length, 1, 'should compare an entry as a path of the list')
+		test.deepEqual(found(['/tp/files/hg38/skipped']).length, 1, 'should find an absolute entry under tpmasterdir')
+		test.deepEqual(found(['files/hg38/skip', 'files/hg38/skipped2', 'file']), [], 'should compare whole path segments')
+		test.deepEqual(
+			found(['files/hg38/plain', 'files/hg38/bad', 'files/hg38/Empty', 'elsewhere']),
+			[],
+			'should not find a folder of an entry without claims, with claims that are not usable, or with no folder'
+		)
+		test.deepEqual(found([7, '', undefined]), [], 'should pass over a value that is not an entry')
+		const twice = config([entry('Skipped', { skip: true }), entry('Skipped')])
+		await read(twice, { Skipped: claimsOf({ 'hg38/Skipped': ['files/hg38/skipped'] }) })
+		test.deepEqual(found(['files'], twice).length, 1, 'should give a dataset of two entries once')
+		test.deepEqual(found(['files'], {}), [], 'should find nothing without dataset entries')
+		clearDsClaims()
+		test.deepEqual(found(['files']), [], 'should find nothing once the claims are removed')
+		test.end()
+	}
+)
 
 tape('a path in data folders that overlap', async test => {
 	clearTpFileRegistry()
@@ -1056,7 +1322,7 @@ tape('readDsClaims(): the dataset files of the test datasets', async test => {
 	)
 	test.deepEqual(
 		messages,
-		['hg38-test/Other: the claims of its dataset file have no "hg38-test/Other"'],
+		['hg38-test/Other: the claims of its dataset file have no "hg38-test/Other"', notAnswered(1)],
 		'should report an entry of termdb.test.ts under another name'
 	)
 	clearDsClaims()

@@ -236,12 +236,6 @@ tape('getRequestClaim(): the datasets that a share names', async test => {
 	)
 	test.deepEqual(await claimFor(with_([])), refused, 'should not share with an empty list')
 	test.deepEqual(await claimFor(with_(['*'])), refused, 'should not read "*" in a list as every dataset')
-	// a name with a slash could be read as a genome and a name
-	for (const dataset of [ds('x/B'), ds('c', 'a/b'), ds('b/c', 'a')]) {
-		const by = JSON.stringify(dataset)
-		test.deepEqual(await claimFor(with_(['x/B', 'a/b/c']), dataset), refused, `should not share by a name with ${by}`)
-		test.deepEqual(await claimFor(with_('*'), dataset), sharedByPPP, `should share by "*" with ${by}`)
-	}
 	test.deepEqual(await claimFor(with_(['x/B']), ds('B', 'x')), sharedByPPP, 'should share with the dataset B of x')
 	clearDsClaims()
 	test.end()

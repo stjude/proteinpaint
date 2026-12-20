@@ -1,5 +1,6 @@
 import { type AuthInterface } from '../auth.ts'
 import { getTpFileMiddleware } from './tpFile.ts'
+import { reportDsDataDirs } from '../tpFiles/unloadedDatasets.ts'
 
 // will be used when there is no active serverconfig.dsCredentials entry;
 // use a literal object to represent a singleton instance, as there are no
@@ -17,7 +18,9 @@ export const AuthApiOpen: AuthInterface = {
 		tpFile: getTpFileMiddleware()
 	}),
 
-	maySetAuthRoutes(app) {
+	maySetAuthRoutes(app, genomes, _basepath, serverconfig) {
+		// the datasets are loaded by now; as in AuthApi, without a dataset that is reported for its credentials
+		if (genomes && serverconfig) reportDsDataDirs(serverconfig, genomes)
 		app.use(function setQueryProtectedProps(req, res, next) {
 			const sessionid = req.cookies.sessionid // can be undefined
 			req.query.__protected__ = Object.freeze({ sessionid })

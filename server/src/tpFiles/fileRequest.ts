@@ -10,6 +10,7 @@ import { encodings, isTpFileKind } from './kinds.ts'
 import { getDsDeclaration, getDeclaringDatasets, type TpFileDataset, type DsDeclaration } from './registry.ts'
 import { getUnloadedDatasetOfPath } from './unloadedDatasets.ts'
 import { toRequestClaim, getPathClaims, getLinkClaim, type RequestClaim, type PathClaims } from './claimedPath.ts'
+import { getDsEntryErrors } from './claims.ts'
 
 /*
 A request of the termdb/file route, see routes/termdb.file.ts: from the request to the content of one file
@@ -322,6 +323,8 @@ export async function checkTpPath(
 	login: TpFileLogin | undefined
 ): Promise<CheckedTpFile | CheckedTrackFile> {
 	if (!isTpFileLogin(login)) throw fail(500, 'cannot read file')
+	// no request passes while the dataset entries of serverconfig cannot be relied on, see claims.ts
+	if (getDsEntryErrors().length) throw fail(500, 'cannot read file')
 	// the dataset of a request is the one that is loaded under its genome and label, which the login is for
 	if (check.resolved.by != 'path' && !isLoadedDataset(genomes, check.resolved.dataset)) throw notAvailable()
 	switch (check.use) {

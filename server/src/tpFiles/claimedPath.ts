@@ -18,8 +18,8 @@ For a path in such a folder, the dataset of the request is one of
 - a dataset that the claims of that dataset share the path with, see DsShare in shared/types/src/dataset.ts:
     - path: the path of the request is this file, or is under this folder, as written
     - with: '*' for every dataset that a request names; the name of a dataset of the same genome as the
-      dataset that shares; or genome/name, for a dataset of any genome. A dataset whose genome or name has
-      a slash is named only by '*'
+      dataset that shares; or genome/name, for a dataset of any genome. checkTpPath() passes no
+      request when the name of a genome or of a dataset entry has a slash, see getDsEntryErrors() in claims.ts
     - onlyIfProtected: only with a dataset that has a credential
 - any other dataset: the path is not a path of that dataset
 
@@ -157,13 +157,10 @@ export function getPathClaims(file: unknown, serverconfig: any): PathClaims {
 	return { claimedBy: 'one', dataset: found[0] }
 }
 
-// a name is of a dataset of the genome of the dataset that shares; genome/name is of a dataset of any genome.
-// A dataset whose genome or name has a slash is named only by '*': a name of a list could be read as another
-// dataset
+// a name is of a dataset of the genome of the dataset that shares; genome/name is of a dataset of any genome
 function isNamedBy(share: DsShare, genome: string, dataset: { genome: string; dslabel: string }): boolean {
 	if (share.with === '*') return true
 	if (!Array.isArray(share.with)) return false
-	if (dataset.genome.includes('/') || dataset.dslabel.includes('/')) return false
 	if (share.with.includes(`${dataset.genome}/${dataset.dslabel}`)) return true
 	return dataset.genome == genome && share.with.includes(dataset.dslabel)
 }

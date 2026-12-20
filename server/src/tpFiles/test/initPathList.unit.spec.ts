@@ -461,6 +461,14 @@ tape('initGenomesDs() throws for an entry in, or above, a data folder of a datas
 	}
 	const own = { name: 'own', jsfile: ownFile }
 	const plain = { name: 'plain', jsfile: plainFile }
+	// datasets whose data folders are in the claims of their files
+	const claimsText = (label: string, dir: string) =>
+		dsFileText({ label }) + `export const claims = { '${name}/${label}': { dataDirs: ['${dir}'] } }\n`
+	const claimed = { name: 'claimed', jsfile: await write('claimed.mjs', claimsText('claimed', 'claimed/data')) }
+	const claimedIn = {
+		name: 'claimedIn',
+		jsfile: await write('claimedIn.mjs', claimsText('claimedIn', 'claimed/data/in'))
+	}
 	const message = (...pairs: string[]) =>
 		`serverconfig.whiteListPaths: ${pairs.join(
 			', '
@@ -504,7 +512,14 @@ tape('initGenomesDs() throws for an entry in, or above, a data folder of a datas
 			invalidFree: await run(['free/'], [{ name: 'invalid', jsfile: invalidFile, dataDirs: ['more/invalid'] }, plain]),
 			invalidStatus: trackedDatasets
 				.filter(ds => !savedTracked.includes(ds) && ds.label == 'invalid')
-				.map(ds => `${ds.init?.status} ${ds.init?.fatalError}`)
+				.map(ds => `${ds.init?.status} ${ds.init?.fatalError}`),
+			// the data folders of claims count for a dataset that is not loaded
+			claimedLoaded: await run(['claimed/data/'], [claimed, plain]),
+			claimedSkipped: await run(['claimed/data/x/'], [{ ...claimed, skip: true }, plain]),
+			claimedFiltered: await run(['claimed/'], [claimed, plain], ['plain']),
+			claimedOverlap: await run(['claimed/data/in/x/'], [claimed, claimedIn, plain]),
+			claimedOverlapStatus: [status('claimed'), status('claimedIn')],
+			claimedFree: await run(['free/', 'claimed/other/'], [{ ...claimed, skip: true }, plain])
 		}
 	} finally {
 		console.log = log
@@ -551,6 +566,35 @@ tape('initGenomesDs() throws for an entry in, or above, a data folder of a datas
 		'should throw for the folder that can be read from a dataDirs that is not an array'
 	)
 	test.equal(results.invalidFree, undefined, 'should not throw for other entries then')
+	test.equal(
+		results.claimedLoaded,
+		message(pair('claimed/data/', 'claimed/data', 'claimed')),
+		'should throw once for a data folder of the claims of a loaded dataset'
+	)
+	test.equal(
+		results.claimedSkipped,
+		message(pair('claimed/data/x/', 'claimed/data', 'claimed')),
+		'should throw for an entry under a data folder of the claims of a dataset that is skipped'
+	)
+	test.equal(
+		results.claimedFiltered,
+		message(pair('claimed/', 'claimed/data', 'claimed')),
+		'should throw for an entry above a data folder of the claims of a dataset that is filtered out'
+	)
+	test.match(
+		results.claimedOverlapStatus.join(' '),
+		/^fatalError .*overlap.* fatalError .*overlap/,
+		'should not load datasets whose claims overlap'
+	)
+	test.equal(
+		results.claimedOverlap,
+		message(
+			pair('claimed/data/in/x/', 'claimed/data', 'claimed'),
+			pair('claimed/data/in/x/', 'claimed/data/in', 'claimedIn')
+		),
+		'should throw for the data folders of the claims of such datasets'
+	)
+	test.equal(results.claimedFree, undefined, 'should not throw for an entry outside of the data folders of claims')
 	test.equal(
 		results.filteredOther,
 		message(pair('own/data/', 'own/data', 'own')),
