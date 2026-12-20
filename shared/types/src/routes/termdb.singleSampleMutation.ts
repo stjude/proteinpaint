@@ -49,6 +49,15 @@ type ValidResponse = {
 	}
 }
 
-export type TermdbSingleSampleMutationResponse = ErrorResponse | ValidResponse
+/** an error, e.g. { status: 400, error: 'no mutation data for this sample' } */
+type InvalidResponse = ErrorResponse & {
+	/** only for a sample without mutation data, on a dataset that tells the assayed samples of each data type
+	(ds.assayAvailability.byDt): the dt values of the genomic alteration assays (snvindel, cnv, sv, fusion, itd) that
+	the sample has, so that a sample that was assayed and has no alteration can be told from one that was not
+	assayed. Empty when the sample has none of these assays */
+	assayDts?: number[]
+}
+
+export type TermdbSingleSampleMutationResponse = InvalidResponse | ValidResponse
 
 // TODO: write payload examples to help with automated testing and documentation, for non-prod use only

@@ -9,6 +9,8 @@ import {
 	api,
 	payload,
 	canGetSampleMutations,
+	getAssayDts,
+	NoSampleMutationData,
 	validate_query_singleSampleMutation
 } from '../termdb.singleSampleMutation.ts'
 
@@ -19,6 +21,8 @@ Tests:
 	canGetSampleMutations(): the dataset hook decides, for a listed sample
 	canGetSampleMutations(): a dataset with getAdditionalFilter(), for a listed sample
 	termdb/singleSampleMutation: responses
+	getAssayDts(): the genomic alteration assays of a sample
+	termdb/singleSampleMutation: a sample without mutation data
 	the folder getter: a sample without a readable file
 */
 
@@ -254,6 +258,127 @@ tape('termdb/singleSampleMutation: responses', async test => {
 	test.end()
 })
 
+/** ds.assayAvailability.byDt as mds3.init.js fills it, with the assayed samples by id: snvindel by origin, of which
+somatic is split by sample type; fusion by sample type; cnv as one term; and gene expression, not an alteration assay */
+function mkByDt() {
+	const leaf = (...ids: number[]) => ({ yesSamples: new Set(ids), noSamples: new Set() })
+	return {
+		1: { byOrigin: { germline: leaf(41), somatic: { bySampleType: { 2: leaf(), 3: leaf(42) } } } },
+		2: { bySampleType: { 2: leaf(41) } },
+		4: leaf(41, 42),
+		3: leaf(41, 42, 43)
+	}
+}
+
+tape('getAssayDts(): the genomic alteration assays of a sample', test => {
+	const ds: any = {
+		...mkDs(),
+		sampleName2Id: new Map([
+			['S41', 41],
+			['S42', 42],
+			['S43', 43]
+		]),
+		assayAvailability: { byDt: mkByDt() }
+	}
+	test.deepEqual(getAssayDts(ds, 'S41'), [1, 4, 2], 'should list the dts of a sample assayed by origin and sample type')
+	test.deepEqual(getAssayDts(ds, 'S42'), [1, 4], 'should list a dt of an origin that is split by sample type')
+	test.deepEqual(getAssayDts(ds, 'S43'), [], 'should not list a dt that is not of a genomic alteration')
+	test.deepEqual(getAssayDts(ds, 'unknown'), [], 'should list none for a sample that the dataset does not have')
+	test.deepEqual(getAssayDts(ds, '41'), [], 'should not take a sample name as a sample id')
+	test.equal(getAssayDts(mkDs(), 'S41'), undefined, 'should be undefined for a ds without assay availability')
+	test.equal(
+		getAssayDts({ ...mkDs(), assayAvailability: { file: 'f', assays: [] } }, 'S41'),
+		undefined,
+		'should be undefined for a ds with assay availability that is not by dt'
+	)
+	// a dataset that keeps the assayed samples by name
+	const byName = { assayAvailability: { byDt: { 4: { yesSamples: new Set(['case1']) } } } }
+	test.deepEqual(getAssayDts(byName, 'case1'), [4], 'should list the dt of a sample that is kept by its name')
+	test.end()
+})
+
+tape('termdb/singleSampleMutation: a sample without mutation data', async test => {
+	await ensureOpenAuth()
+	const noData = async () => {
+		throw new NoSampleMutationData()
+	}
+	const mkNoDataDs = (termdb: any, ds: any = {}) => ({
+		...mkDs(termdb),
+		queries: { singleSampleMutation: { get: noData } },
+		...ds
+	})
+	const assayAvailability = { byDt: mkByDt() }
+	const datasets = {
+		assays: mkNoDataDs({ displaySampleIds: true }, { assayAvailability }),
+		noAssays: mkNoDataDs({ displaySampleIds: true }),
+		noDisplay: mkNoDataDs({ displaySampleIds: false }, { assayAvailability }),
+		hook: mkNoDataDs({ canGetSingleSampleData: () => true }, { assayAvailability }),
+		failing: {
+			...mkDs({ displaySampleIds: true }),
+			queries: {
+				singleSampleMutation: {
+					get: async () => {
+						throw 'cannot get the data'
+					}
+				}
+			},
+			assayAvailability
+		}
+	}
+	for (const n in genomes) delete genomes[n]
+	genomes.hg38 = { datasets }
+	try {
+		const handler = (payload.init as any)({ genomes })
+		const send = async (dslabel: string, sample: string) => {
+			const res = mkRes()
+			await handler(mkReq(sample, { dslabel }), res)
+			return res
+		}
+		const error = 'no mutation data for this sample'
+
+		const assayed = await send('assays', 'S41')
+		test.deepEqual(
+			assayed.data,
+			{ status: 400, error, assayDts: [1, 4, 2] },
+			'should respond with the error and the assays of the sample'
+		)
+		test.equal(assayed.statusCode, 200, 'should respond with the default HTTP status')
+		test.deepEqual(
+			(await send('assays', 'S43')).data,
+			{ status: 400, error, assayDts: [] },
+			'should respond with no assay for a sample without a genomic alteration assay'
+		)
+		test.deepEqual(
+			(await send('noAssays', 'S41')).data,
+			{ status: 400, error },
+			'should respond without the assays for a ds without assay availability'
+		)
+		test.deepEqual(
+			(await send('failing', 'S41')).data,
+			{ status: 400, error: 'cannot get the data' },
+			'should respond without the assays for another error of the getter'
+		)
+		test.equal(
+			(await send('noDisplay', 'S41')).data.assayDts,
+			undefined,
+			'should not respond with the assays of a sample to a denied request'
+		)
+		test.equal(
+			(await send('hook', 'S42')).data.assayDts,
+			undefined,
+			'should not respond with the assays of a sample that the request does not list'
+		)
+		test.deepEqual(
+			(await send('hook', 'S41')).data.assayDts,
+			[1, 4, 2],
+			'should respond with the assays of a sample that the request lists'
+		)
+	} finally {
+		for (const n in genomes) delete genomes[n]
+	}
+	test.end()
+})
+
 tape('the folder getter: a sample without a readable file', async test => {
 	const tpmasterdir = serverconfig.tpmasterdir
 	const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'singleSampleMutation-'))
@@ -273,12 +398,14 @@ tape('the folder getter: a sample without a readable file', async test => {
 
 		// tape also writes with console.log(), so the results are checked after it is restored
 		const errors: any = {}
+		const noData: any = {}
 		console.log = (...args) => logged.push(args.join(' '))
 		for (const sample of ['missing', 'notJson', 'isDir']) {
 			try {
 				await get({ sample })
 			} catch (e: any) {
 				errors[sample] = e?.message || e
+				noData[sample] = e instanceof NoSampleMutationData
 			}
 		}
 		console.log = consoleLog
@@ -288,6 +415,10 @@ tape('the folder getter: a sample without a readable file', async test => {
 				'no mutation data for this sample',
 				`should throw the same message for sample='${sample}'`
 			)
+		test.ok(
+			['missing', 'notJson', 'isDir'].every(sample => noData[sample]),
+			'should throw each as a sample without mutation data'
+		)
 		test.equal(logged.length, 3, 'should log each error')
 		test.ok(
 			logged.every(l => l.startsWith('singleSampleMutation of ds, sample=')),

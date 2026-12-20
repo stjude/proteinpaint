@@ -2,6 +2,8 @@ import { Menu } from '#dom'
 import { getOutlierTool } from './sampleView.outliers.ts'
 import { getBrainImagingSampleSet } from '../getBrainImagingSampleSet.ts'
 import { dofetch3 } from '#common/dofetch'
+import { dt2label } from '#shared/common.js'
+import { TilePlaceholder } from '../tileCard.ts'
 import { getCombinedTermFilter, getNormalRoot } from '#filter'
 import { fetchFacetData } from '../gb/trackLst.ts'
 import {
@@ -33,8 +35,8 @@ import {
  *
  * One tile per tool that can show a sample's data, enabled by the
  * dataset's termdbConfig (.queries, .sampleView, .scatterplots, .termCollections). A tool loads its data once (null: no
- * data), then draws a cover of the tool on the card and, when the tile is
- * expanded, the full tool from the same data (faces: sampleView.faces.ts)
+ * data; a TilePlaceholder: no data, and a note on a greyed card), then draws a cover of the tool on the card and,
+ * when the tile is expanded, the full tool from the same data (faces: sampleView.faces.ts)
  *********************************************************************/
 
 export type Sample = {
@@ -74,8 +76,9 @@ type ToolBase = {
 }
 
 export type SampleTool<T = any> = ToolBase & {
-	/** resolves to null when there is no data: the tile is then left out */
-	load: (samples: Sample[], ctx: ToolContext) => Promise<T | null>
+	/** resolves to null when there is no data: the tile is then left out; or to a TilePlaceholder, when the tile
+	 * is to tell why there is none: it is then a greyed card with the note */
+	load: (samples: Sample[], ctx: ToolContext) => Promise<T | TilePlaceholder | null>
 	/** `active` is the sample chosen in the switcher, one of `samples` for a patient-level tool */
 	renderFace: (face: any, data: T, samples: Sample[], ctx: ToolContext, active: Sample) => void | Promise<void>
 	renderExpanded: (holder: any, data: T, samples: Sample[], ctx: ToolContext, active: Sample) => void | Promise<void>
@@ -101,8 +104,10 @@ export function getSampleTools(termdbConfig: any): SampleTool[] {
 			scope: 'sample',
 			load: async ([sample], ctx) => {
 				try {
-					const data = await getSampleMutations(sample, ctx)
-					return data.mlst.length ? data : null
+					const mutations = await getSampleMutations(sample, ctx)
+					// a sample that was assayed and has no mutation data is told so, instead of leaving the tile out
+					if (mutations.kind == 'assayed') return new TilePlaceholder(getAssayedNote(mutations.assayDts))
+					return mutations.data.mlst.length ? mutations.data : null
 				} catch (e) {
 					// as before the tiles, a sample without a mutation file is reported as an error by the route
 					console.error(e)
@@ -142,7 +147,9 @@ export function getSampleTools(termdbConfig: any): SampleTool[] {
 			// the events of the disco plot, of which the server ranks the driver events first
 			load: async ([sample], ctx) => {
 				try {
-					const data = await getSampleMutations(sample, ctx)
+					const mutations = await getSampleMutations(sample, ctx)
+					if (mutations.kind == 'assayed') return null
+					const data = mutations.data
 					return data.mlst.length && data.driverRank ? data : null
 				} catch (_e) {
 					// reported by the disco tool, which loads the same data
@@ -713,12 +720,18 @@ function toSsgqSample(sample: Sample) {
 	return { sample_id: sample.sampleName }
 }
 
-/** the sample argument of plot.disco.js */
+/** what termdb/singleSampleMutation has of a sample:
+ * - events: its response with the mutations of the sample (mlst[], which may be empty)
+ * - assayed: the sample has no mutation data, and the dataset tells that it has genomic alteration assays, of these
+ *   dt values (assayDts[] of the response): it was assayed, and no alteration was found */
+export type SampleMutations = { kind: 'events'; data: any } | { kind: 'assayed'; assayDts: number[] }
+
 /** the pending termdb/singleSampleMutation requests of sample view, by app and sample, which the tools that show the
  * mutations of a sample (disco, drivers) share: their loads start in the same render, and each keeps the data */
-const mutationRequests = new WeakMap<object, Map<string, Promise<any>>>()
+const mutationRequests = new WeakMap<object, Map<string, Promise<SampleMutations>>>()
 
-function getSampleMutations(sample: Sample, ctx: ToolContext): Promise<any> {
+/** rejects with the error of the response, but for a sample without mutation data that has assays */
+function getSampleMutations(sample: Sample, ctx: ToolContext): Promise<SampleMutations> {
 	let requests = mutationRequests.get(ctx.app)
 	if (!requests) {
 		requests = new Map()
@@ -727,9 +740,11 @@ function getSampleMutations(sample: Sample, ctx: ToolContext): Promise<any> {
 	const key = ctx.vocab.dslabel + '\t' + sample.sampleName
 	let request = requests.get(key)
 	if (!request) {
-		request = import('../plot.disco.js').then(({ getSingleSampleMutation }) =>
-			getSingleSampleMutation(ctx.termdbConfig, ctx.vocab.dslabel, toDiscoSample(sample), ctx.genome)
-		)
+		request = import('../plot.disco.js')
+			.then(({ fetchSingleSampleMutation }) =>
+				fetchSingleSampleMutation(ctx.termdbConfig, ctx.vocab.dslabel, toDiscoSample(sample), ctx.genome)
+			)
+			.then(toSampleMutations)
 		// a later load, e.g. after the filter changes, makes a new request
 		const pending = requests
 		request.finally(() => pending.delete(key)).catch(() => {})
@@ -738,6 +753,22 @@ function getSampleMutations(sample: Sample, ctx: ToolContext): Promise<any> {
 	return request
 }
 
+/** classifies a termdb/singleSampleMutation response; throws its error, see getSampleMutations() */
+export function toSampleMutations(response: any): SampleMutations {
+	if (response.error) {
+		if (response.assayDts?.length) return { kind: 'assayed', assayDts: response.assayDts }
+		throw response.error
+	}
+	if (!Array.isArray(response.mlst)) throw 'data.mlst is not array'
+	return { kind: 'events', data: response }
+}
+
+/** the note of the disco tile of a sample that was assayed and has no mutation data, with the names of its assays */
+export function getAssayedNote(assayDts: number[]): string {
+	return `No alterations found. Assayed for: ${assayDts.map(dt => dt2label[dt] || `dt ${dt}`).join(', ')}`
+}
+
+/** the sample argument of plot.disco.js */
 function toDiscoSample(sample: Sample) {
 	return { sample_id: sample.sampleName }
 }
