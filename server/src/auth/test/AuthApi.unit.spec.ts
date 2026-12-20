@@ -1366,6 +1366,28 @@ tape(
 	}
 )
 
+tape('AuthApi.getHealth: a pattern key is not checked when its request would get another entry', async function (test) {
+	test.timeoutAfter(500)
+
+	const basic = password => ({ type: 'basic', authRoute: '/dslogin', password })
+	const route = { '*.example.org': basic('a'), 'x.example.org': basic('b') }
+	const authApi = new AuthApi({ [dslabel]: { termdb: route } }, makeMockApp(), {}, { port: 3000, cachedir: '/tmp' })
+	const originalFetch = globalThis.fetch
+	const sent: any[] = []
+	globalThis.fetch = (async (_url: any, init: any) => {
+		sent.push([JSON.parse(init.body).embedder, init.headers.authorization])
+		return { json: async () => ({ status: 'ok' }) }
+	}) as any
+	try {
+		const result: any = await authApi.getHealth()
+		test.deepEqual(sent, [['x.example.org', `Basic ${btoa('b')}`]], 'should send only the request of the host key')
+		test.deepEqual(result.errors, [], 'should not report an error for the pattern key')
+	} finally {
+		globalThis.fetch = originalFetch
+	}
+	test.end()
+})
+
 tape('AuthApi.mayAdjustFilter: returns early when ds has no getAdditionalFilter', function (test) {
 	test.timeoutAfter(500)
 	test.plan(1)

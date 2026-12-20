@@ -130,6 +130,11 @@ tape('isCredEmbedder()', test => {
 		'should match a hostname for an origin with a port'
 	)
 	test.equal(isCredEmbedder(undefined, '*.example.org'), false, 'should not match a glob pattern without an origin')
+	for (const key of ['Portal.Example.org', 'portal.example.org:443', 'portal.example.org:8080', 'portal.example.org.'])
+		test.equal(isCredEmbedder(origin, key), true, `should match the key '${key}' of the same host`)
+	test.equal(isCredEmbedder(new URL('http://[::1]:3000'), '::1'), true, 'should match an address key without brackets')
+	for (const key of ['{a,portal}.example.org', 'https://portal.example.org', ''])
+		test.equal(isCredEmbedder(origin, key), false, `should not match the key '${key}'`)
 	test.end()
 })
 

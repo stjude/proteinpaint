@@ -417,6 +417,9 @@ export class AuthApi implements AuthInterface {
 							if (res?.status != 'ok') errors.push(keys)
 						}
 					} else if (cred.type == 'basic') {
+						const embedder = getEmbedderOfKey(embedderHostPattern)
+						// not checked: a pattern key whose host for this request gets the entry of another key
+						if (getMatchedEntry(this.#auth.creds[dslabelPattern][routePattern], embedder) !== cred) continue
 						try {
 							const res = await fetch(`http://localhost:${port}${cred.authRoute}`, {
 								method: 'POST',
@@ -426,7 +429,7 @@ export class AuthApi implements AuthInterface {
 								},
 								body: JSON.stringify({
 									dslabel: dslabelPattern,
-									embedder: getEmbedderOfKey(embedderHostPattern),
+									embedder,
 									route: cred.route
 								})
 							}).then(r => r.json())

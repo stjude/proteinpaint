@@ -119,12 +119,14 @@ export function parseOrigin(value, mustBeSerializedOrigin) {
 	}
 }
 
-// a dsCredentials embedder key is matched with the same case-insensitive glob semantics
-// as used for auth, so that a key like '*.example.org' also gets credentialed CORS headers
+// an embedder key of the credentials is compared with the host of an origin as in getMatchedEntry(), so that
+// a key like '*.example.org' also gets credentialed CORS headers
 export function isCredEmbedder(origin, pattern) {
-	return (
-		pattern == '*' || (!!origin && (patternMatches(origin.hostname, pattern) || patternMatches(origin.host, pattern)))
-	)
+	if (pattern == '*') return true
+	const host = getEmbedderHost(origin?.host)
+	if (host === undefined) return false
+	const match = getKeyMatch(pattern, host)
+	return match == 'host' || match == 'pattern'
 }
 
 // client-supplied query parameters that are used to resolve dsCredentials entries. A non-string value,
@@ -163,16 +165,34 @@ export function getMatchedEntry(obj, value) {
 	const host = getEmbedderHost(value)
 	if (host === undefined)
 		throw Object.assign(new Error('invalid embedder: must be the name of a host'), { status: 400 })
+	const key = getMatchedKey(obj, host)
+	return obj[key === undefined ? '*' : key]
+}
+
+// returns the key of obj that matches a host in the one spelling of getEmbedderHost(): a key of the same
+// host first, then the first pattern key; the '*' key is not matched. Throws for a key that is not '*',
+// a host or a pattern of hosts.
+function getMatchedKey(obj, host: string): string | undefined {
 	let patternKey
 	for (const key of Object.keys(obj)) {
 		if (key == '*') continue
-		const keyHost = getEmbedderHost(key, true)
-		if (keyHost === undefined)
+		const match = getKeyMatch(key, host)
+		if (match == 'unreadable')
 			throw Object.assign(new Error('a key of the credentials cannot be read as a host'), { status: 500 })
-		if (keyHost === host) return obj[key]
-		if (patternKey === undefined && keyHost.includes('*') && isMatchNoCase(host, keyHost)) patternKey = key
+		if (match == 'host') return key
+		if (match == 'pattern' && patternKey === undefined) patternKey = key
 	}
-	return obj[patternKey === undefined ? '*' : patternKey]
+	return patternKey
+}
+
+type KeyMatch = 'host' | 'pattern' | 'none' | 'unreadable'
+
+// how an embedder key of the credentials, other than '*', matches a host in the one spelling
+function getKeyMatch(key: string, host: string): KeyMatch {
+	const keyHost = getEmbedderHost(key, true)
+	if (keyHost === undefined) return 'unreadable'
+	if (keyHost === host) return 'host'
+	return keyHost.includes('*') && isMatchNoCase(host, keyHost) ? 'pattern' : 'none'
 }
 
 // the embedder of a request that does not give one: the host of its Host header, in the one spelling of
@@ -205,21 +225,17 @@ export function getEmbedderHost(value, isKey = false): string | undefined {
 	return host
 }
 
-// Same precedence as getMatchedEntry() (exact, then glob), but tests two forms of a single
-// value -- such as an origin's hostname and its host, which includes a non-default port --
-// together at each precedence tier, so a resolution using one form alone cannot select a
-// less specific entry than the other form would have matched at a higher tier. The first
-// form is tried ahead of the second at each tier when the two differ. Unlike getMatchedEntry(),
-// a bare '*' entry is not matched, since every caller of this function uses it to resolve a
-// specific value rather than to decide whether any value at all is acceptable.
+// Same precedence as getMatchedEntry() (a host key, then a pattern key), for two forms of a single value,
+// such as the hostname of an origin and its host, which includes a non-default port: both are the same host
+// in the one spelling of getEmbedderHost(), and the second form is used when the first is not a host.
+// Unlike getMatchedEntry(), a bare '*' entry is not matched, since every caller of this function uses it to
+// resolve a specific value rather than to decide whether any value at all is acceptable.
 export function getMatchedEntryForEither(obj, value1, value2) {
 	if (!obj) return
-	if (typeof value1 == 'string' && value1 != '*' && Object.hasOwn(obj, value1)) return obj[value1]
-	if (typeof value2 == 'string' && value2 != '*' && value2 !== value1 && Object.hasOwn(obj, value2)) return obj[value2]
-	for (const pattern in obj) {
-		if (pattern == '*') continue
-		if (patternMatches(value1, pattern) || (value2 !== value1 && patternMatches(value2, pattern))) return obj[pattern]
-	}
+	const host = getEmbedderHost(value1) ?? getEmbedderHost(value2)
+	if (host === undefined) return
+	const key = getMatchedKey(obj, host)
+	return key === undefined ? undefined : obj[key]
 }
 
 // This is the "inner" private auth that's wrapped by AuthApi.

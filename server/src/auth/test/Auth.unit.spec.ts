@@ -5,6 +5,7 @@ import {
 	Auth,
 	getMatchedEntry,
 	getEmbedderHost,
+	getMatchedEntryForEither,
 	getHostHeaderEmbedder,
 	getNonStringAuthParam,
 	getCredSessionEntry,
@@ -479,6 +480,31 @@ tape('getEmbedderHost: one spelling of a host', function (test) {
 	}
 	for (const value of [undefined, null, 1, ['emb.org'], { host: 'emb.org' }])
 		test.equal(getEmbedderHost(value), undefined, `should return undefined for ${JSON.stringify(value)}`)
+	test.end()
+})
+
+tape('getMatchedEntryForEither: the keys are compared as hosts in one spelling', function (test) {
+	test.timeoutAfter(500)
+
+	const obj = { '*': 'wildcard', '*.Example.org': 'pattern', 'Portal.example.org:443': 'host' }
+	test.equal(
+		getMatchedEntryForEither(obj, 'portal.example.org', 'portal.example.org'),
+		'host',
+		'should match a host key that has letter case and a port'
+	)
+	test.equal(
+		getMatchedEntryForEither(obj, 'portal.example.org', 'portal.example.org:3000'),
+		'host',
+		'should match that key for a host with another port'
+	)
+	test.equal(
+		getMatchedEntryForEither(obj, 'a.example.org', 'a.example.org:3000'),
+		'pattern',
+		'should match a pattern key'
+	)
+	test.equal(getMatchedEntryForEither(obj, 'other.org', 'other.org'), undefined, `should not match the '*' key`)
+	test.equal(getMatchedEntryForEither(obj, '*', '*'), undefined, 'should not match a value that is not a host')
+	test.equal(getMatchedEntryForEither(obj, undefined, 'portal.example.org:3000'), 'host', 'should use the second form')
 	test.end()
 })
 
