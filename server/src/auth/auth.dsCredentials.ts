@@ -274,6 +274,26 @@ export function getDslabelsWithUnreadableKey(creds): string[] {
 	return dslabels
 }
 
+/*
+	Returns the dslabel keys of the credentials, as they were entered, that have no embedder entry under any
+	route: {}, or only empty route objects such as { burden: {} }. A dataset that matches such a dslabel key is
+	not loaded. A legacy entry without a route key is reshaped to one with an embedder entry, see
+	mayReshapeDsCredentials(). The '*' dslabel key is not returned: it is not of a dataset, and
+	validateDsCredentials() throws for it.
+*/
+export function getDslabelsWithoutEmbedder(creds): string[] {
+	const dslabels: string[] = []
+	for (const [dslabel, ds] of Object.entries<any>(creds || {})) {
+		if (dslabel == '*' || dslabel[0] == '#' || !ds || typeof ds != 'object' || ds.type == 'login') continue
+		// a route key, or the embedders key of the legacy format; headerKey is not a route
+		const routes = Object.entries<any>(ds).filter(
+			([key, route]) => key != 'headerKey' && route && typeof route == 'object'
+		)
+		if (!routes.some(([, route]) => Object.keys(route).length)) dslabels.push(dslabel)
+	}
+	return dslabels
+}
+
 function isReadableEmbedderKey(key: string): boolean {
 	return key == '*' || getEmbedderHost(key, true) !== undefined
 }

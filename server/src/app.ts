@@ -12,7 +12,7 @@ import serverconfig, { lockServerconfig } from './serverconfig.js'
 import { genomes, initGenomesDs } from './initGenomesDs.js'
 import { setAppMiddlewares, jsonErrorHandler } from './app.middlewares.js'
 import { getAuthApi, extractValidatedCreds, hasServerWideCred } from './auth.ts'
-import { getDslabelsWithUnreadableKey } from './auth/auth.dsCredentials.ts'
+import { getDslabelsWithUnreadableKey, getDslabelsWithoutEmbedder } from './auth/auth.dsCredentials.ts'
 import { sendMessageToSlack, getSlackHashFile } from './postOnSlack.ts'
 import { routeFiles } from './app.routes.js'
 import { setPythonBinPath } from '@sjcrh/proteinpaint-python'
@@ -47,7 +47,8 @@ export async function launch() {
 		const validatedCreds = await extractValidatedCreds(serverconfig)
 		const trackedDatasets = await initGenomesDs(serverconfig, {
 			credDslabels: Object.keys(validatedCreds),
-			unreadableCredDslabels: getDslabelsWithUnreadableKey(validatedCreds)
+			unreadableCredDslabels: getDslabelsWithUnreadableKey(validatedCreds),
+			noEmbedderCredDslabels: getDslabelsWithoutEmbedder(validatedCreds)
 		})
 		// the cache path is not kept in serverconfig, so that code which runs later cannot read it from there, see
 		// hideCachedir in serverconfig.js; the route, dataset, and other modules that use it are loaded by now,

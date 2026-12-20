@@ -2,7 +2,8 @@ import tape from 'tape'
 import {
 	validateDsCredentials,
 	getCorsCredEmbedders,
-	getDslabelsWithUnreadableKey
+	getDslabelsWithUnreadableKey,
+	getDslabelsWithoutEmbedder
 } from '#src/auth/auth.dsCredentials.ts'
 import { getMatchedEntry } from '#src/auth/Auth.ts'
 
@@ -483,6 +484,39 @@ tape('getDslabelsWithUnreadableKey()', function (test) {
 	)
 	test.deepEqual(getDslabelsWithUnreadableKey({}), [], 'should return an empty list for no credentials')
 	test.deepEqual(getDslabelsWithUnreadableKey(undefined), [], 'should return an empty list for undefined')
+	test.end()
+})
+
+tape('getDslabelsWithoutEmbedder()', function (test) {
+	test.timeoutAfter(500)
+
+	const ok = { type: 'jwt', secret }
+	const creds: any = {
+		empty: {},
+		emptyRoute: { burden: {} },
+		emptyRoutes: { termdb: {}, burden: {}, headerKey: 'x' },
+		headerKeyObject: { termdb: {}, headerKey: { x: 1 } },
+		notRoutes: { termdb: [], burden: null },
+		oneFilledRoute: { termdb: {}, burden: { 'viz.example.org': ok } },
+		filled: { '*': { '*': ok } },
+		onlyForbidden: { termdb: { '*': { type: 'forbidden' } } },
+		legacyJwtRoute: { type: 'jwt', embedders: {}, termdb: { '*': ok } },
+		'glob*': {},
+		'filledGlob*': { termdb: { '*': ok } },
+		legacyJwt: { type: 'jwt', headerKey: 'x', embedders: { 'viz.example.org': { secret } } },
+		legacyJwtEmpty: { type: 'jwt', headerKey: 'x', embedders: {} },
+		legacyNoRoute: { type: 'login', password: secret },
+		'#comment': {},
+		'*': {},
+		notAnObject: 'x'
+	}
+	test.deepEqual(
+		getDslabelsWithoutEmbedder(creds),
+		['empty', 'emptyRoute', 'emptyRoutes', 'headerKeyObject', 'notRoutes', 'glob*', 'legacyJwtEmpty'],
+		'should return the dslabel keys, as entered, that have no embedder entry under any route'
+	)
+	test.deepEqual(getDslabelsWithoutEmbedder({}), [], 'should return an empty list for no credentials')
+	test.deepEqual(getDslabelsWithoutEmbedder(undefined), [], 'should return an empty list for undefined')
 	test.end()
 })
 
