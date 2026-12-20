@@ -37,10 +37,11 @@ show that this dataset declares the path, before the login of the dataset is ask
 
 /** The login of a dataset for one request, as given by the tpFile middleware, see auth/tpFile.ts */
 export type TpFileLogin = {
-	/** whether the request has a valid session for each credential that the dataset requires for this route */
+	/** whether the request has a valid session for each credential that the dataset requires for this route;
+	 * not ok for a dataset that has a login, when none of its credentials applies to the request */
 	require(dataset: TpFileDataset): TpFileLoginResult
-	/** true when the dataset has a credential for this route that requires a login, for at least one embedder;
-	 * the same for every request */
+	/** true when the dataset has a credential, for any route and for at least one embedder; the same for
+	 * every request */
 	has(dataset: TpFileDataset): boolean
 	/** true when the dataset has a credential for this route and the embedder of the request, which require()
 	 * then checks */
@@ -261,7 +262,7 @@ export async function checkTpFileRequest(
     A path that the dataset of the request sends only with its login, and that another dataset declares
     without such a login, or the reverse, is not sent. A path that both send without a login is not sent for
     an embedder that the other dataset does not allow. A path that both send only with a login is not sent
-    for an embedder for which only the other dataset has a credential.
+    when only one of the two has a credential for the route and the embedder of the request.
  3. the login of the dataset; when the dataset declares the path as sent without it, only that the dataset
     allows the embedder of the request
  4. the path as it is on disk, see checkPathOnDisk(); a track file is a regular file
@@ -392,9 +393,9 @@ function checkLogin(dataset: TpFileDataset, file: string, declaration: DsDeclara
 	for (const other of getDeclaringDatasets(file)) {
 		if (other.ds === dataset.ds) continue
 		if (needsLogin(other, file, login) != withLogin) throw notAvailable()
-		// a path that both send with a login: not when only the other dataset has a credential for the
-		// embedder of the request, since the login of the dataset of the request then asks for nothing
-		if (withLogin && !login.asks(dataset) && login.asks(other)) throw notAvailable()
+		// a path that both send with a login: not when only one of the two has a credential for the route and
+		// the embedder of the request, since the login of the other one is then not one that a session passes
+		if (withLogin && login.asks(dataset) != login.asks(other)) throw notAvailable()
 		// a path that both send without a login: not for an embedder that the other dataset does not allow;
 		// an embedder that the dataset of the request does not allow gets the answer of that dataset, below
 		if (!withLogin && !login.forbids(dataset) && login.forbids(other)) throw notAvailable()
@@ -415,7 +416,7 @@ function checkLogin(dataset: TpFileDataset, file: string, declaration: DsDeclara
 	For a request without a dataset, for a path that datasets declare: the path is sent or read without a
 	login only when no dataset that declares it has one. So every dataset that declares it
 	- is loaded: a dataset that is not loaded is not asked for its login
-	- has no credential for this route, for any embedder, and none for the embedder of the request
+	- has no credential, for any route or embedder
 	and the path is in no data folder of a dataset that is not loaded.
 
 	declaring: the datasets that declare the path, see getDeclaringDatasets(); at least one
@@ -505,7 +506,8 @@ function formatOfKind(kind: TpFileKind): TpFileFormat {
 }
 
 // true when the dataset has a login and does not declare the file as sent without it; the login is then
-// asked for when the dataset has a credential for the embedder of the request, see TpFileLogin
+// asked for when the dataset has a credential for the route and the embedder of the request, and the file
+// is not sent when it has none, see TpFileLogin
 function needsLogin(dataset: TpFileDataset, file: string, login: TpFileLogin): boolean {
 	const declaration = getDsDeclaration(dataset.ds, file)
 	return login.has(dataset) && !(declaration.as == 'download' && declaration.skipLogin)

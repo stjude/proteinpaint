@@ -14,11 +14,12 @@ that the registry confirmed, before a file is sent or read. Without this middlew
 login check, and no file is read.
 
 The login of a dataset for such a route: a valid session for each credential that the dataset has for the
-request's embedder and that applies to the route, see getDsCreds().
+request's embedder and that applies to the route, see getDsCreds(). A dataset that has a credential, for any
+route, has a login: its file is not sent or read for a request to which none of its credentials applies.
 */
 
-// the path of the termdb/file route, without the basepath: for the checks that are not for a request, and
-// for the session check of the termdb credential, see getSessionPath()
+// the path of the termdb/file route, without the basepath: for the session check of the termdb credential,
+// see getSessionPath()
 const routePath = '/termdb/file'
 
 // the login check of a request; only the middleware sets it
@@ -26,6 +27,14 @@ const loginByReq = new WeakMap<object, TpFileLogin>()
 
 // the login values of q.__protected__ of a request, for a dataset; only the middleware sets it
 const loginInfoByReq = new WeakMap<object, (dataset: TpFileDataset) => object>()
+
+// the answer of requireDsLogin() for a dataset with credentials, none of which applies to the route and the
+// embedder of the request: as for an embedder that a credential does not allow, see AuthMiddleWare.ts
+const noCredential: TpFileLoginResult = Object.freeze({
+	ok: false,
+	status: 403,
+	error: 'no credentials set up for this embedder'
+})
 
 // for a server without credentials: no dataset requires a login
 const openLogin: TpFileLogin = Object.freeze({
@@ -52,7 +61,7 @@ export function getTpFileMiddleware(auth?, checkSession?, getLoginInfo?) {
 			auth
 				? Object.freeze({
 						require: (dataset: TpFileDataset) => requireDsLogin(auth, req, dataset, checkSession),
-						has: (dataset: TpFileDataset) => dsHasLogin(auth, dataset.dslabel, req.path),
+						has: (dataset: TpFileDataset) => dsHasLogin(auth, dataset.dslabel),
 						asks: (dataset: TpFileDataset) => dsAsksLogin(auth, req, dataset),
 						forbids: (dataset: TpFileDataset) => dsForbidsEmbedder(auth, req, dataset)
 				  })
@@ -97,8 +106,8 @@ export function getDsProtected(req: any, dataset: TpFileDataset): object {
 	the login would depend on which dataset a request names. The two datasets need separate files or folders.
 	Not reported, since it depends on the embedder of a request: a path that both send without a login, which
 	the route does not send for an embedder that one of the two does not allow; and a path that both send
-	only with a login, which the route does not send for an embedder for which only the other dataset has a
-	credential.
+	only with a login, which the route does not send when only one of the two has a credential for the route
+	and the embedder of a request.
 
 	auth: the Auth instance
 	returns the messages
@@ -106,7 +115,7 @@ export function getDsProtected(req: any, dataset: TpFileDataset): object {
 export function reportSharedTpFiles(auth): string[] {
 	const messages = new Set<string>()
 	const needsLogin = (d: TpFileDataset, path: string) =>
-		dsHasLogin(auth, d.dslabel, routePath) && !sentWithoutLogin(getDsDeclaration(d.ds, path))
+		dsHasLogin(auth, d.dslabel) && !sentWithoutLogin(getDsDeclaration(d.ds, path))
 	for (const { path, dataset, other } of getSharedTpFiles()) {
 		if (needsLogin(dataset, path) == needsLogin(other, path)) continue
 		messages.add(
@@ -122,15 +131,18 @@ export function reportSharedTpFiles(auth): string[] {
 	Checks the session of a request for a dataset that the server confirmed, which may differ from the
 	dataset that the request names, or the request may name none.
 
-	returns { ok: true } if the dataset has no credential for the request's embedder that applies to the
-	route, or the request has a valid session for each of them, as checkSession() requires; otherwise
-	{ ok: false } with the status and the error of the response
+	returns { ok: true } if the dataset has no credential, for any route, or the request has a valid session
+	for each credential of the dataset for the request's embedder that applies to the route, as checkSession()
+	requires; otherwise { ok: false } with the status and the error of the response, which for a dataset with
+	credentials of which none applies are those of an embedder that a credential does not allow
 */
 function requireDsLogin(auth, req, dataset: TpFileDataset, checkSession): TpFileLoginResult {
 	try {
 		// the query of the request, with the confirmed dataset; the request is not changed
 		const query = getDsQuery(req, dataset)
-		for (const cred of getDsCreds(auth, query, req.path)) {
+		const creds = getDsCreds(auth, query, req.path)
+		if (!creds.length && dsHasLogin(auth, dataset.dslabel)) return noCredential
+		for (const cred of creds) {
 			const dsReq = Object.create(req, {
 				query: { value: query },
 				path: { value: getSessionPath(auth, cred, req.path) }
@@ -188,17 +200,15 @@ function getLoginInfoReq(auth, req, dataset: TpFileDataset) {
 }
 
 /*
-	true if the dataset has, under a route key that applies to the route, a credential for at least one
-	embedder; or if that cannot be determined. It does not depend on the embedder of a request, so that it is
-	the same when the server starts and for every request.
+	true if the dataset has, under any route key, a credential for at least one embedder; or if that cannot
+	be determined. It does not depend on the route or on the embedder of a request, so that it is the same
+	when the server starts and for every request.
 */
-function dsHasLogin(auth, dslabel: string, reqPath: string): boolean {
+function dsHasLogin(auth, dslabel: string): boolean {
 	try {
 		for (const ds of auth.getMatchedDsEntries(dslabel)) {
-			for (const routeKey of Object.keys(ds)) {
-				const route = ds[routeKey]
-				if (!route || typeof route != 'object' || !routeKeyApplies(auth, dslabel, routeKey, reqPath)) continue
-				if (Object.keys(route).length) return true
+			for (const route of Object.values<any>(ds)) {
+				if (route && typeof route == 'object' && Object.keys(route).length) return true
 			}
 		}
 		return false
