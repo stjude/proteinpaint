@@ -1346,8 +1346,8 @@ tape('every credential of a dataset that applies to the route requires a session
 		}
 	}
 
-	// open termdb data and a credential for all routes
-	let ctx = openAndLogin({ termdb: { '*': { type: 'open' } }, '/**': { '*': cred('/**') } })
+	// a termdb key without entries, and a credential for all routes
+	let ctx = openAndLogin({ termdb: {}, '/**': { '*': cred('/**') } })
 	try {
 		for (const query of requests) {
 			test.equal(
@@ -1585,12 +1585,13 @@ tape('a path of a dataset with a login and of one without is not sent', async te
 		ctx.done()
 	}
 
-	// two datasets with the same paths; one has a credential for one embedder only, and is open for the others
-	const openForOthers = { termdb: { 'a.org': cred('termdb'), '*': { type: 'open' } } }
+	// two datasets with the same paths; one has a credential for one embedder only, and none for the others,
+	// as in credentials that were not validated: validateDsCredentials() adds a forbidden '*' entry
+	const forOneEmbedder = { termdb: { 'a.org': cred('termdb') } }
 	ctx = setup({
 		datasets: { Login: makeDs('login'), Other: makeDs('login') },
 		files: dsFiles('login', 'Login'),
-		creds: { Login: openForOthers, Other: { termdb: { '*': cred('termdb') } } }
+		creds: { Login: forOneEmbedder, Other: { termdb: { '*': cred('termdb') } } }
 	})
 	try {
 		for (const query of [byName('Login'), byDsPath('Login', 'login/sessions/s.json'), byPath('login/sessions/s.json')])
@@ -1617,7 +1618,7 @@ tape('a path of a dataset with a login and of one without is not sent', async te
 	ctx = setup({
 		datasets: { Login: makeDs('login'), Other: makeDs('login') },
 		files: dsFiles('login', 'Login'),
-		creds: { Login: openForOthers, Other: { termdb: { 'b.org': cred('termdb'), '*': { type: 'open' } } } }
+		creds: { Login: forOneEmbedder, Other: { termdb: { 'b.org': cred('termdb') } } }
 	})
 	try {
 		test.equal(

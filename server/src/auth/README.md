@@ -36,7 +36,7 @@ object, so that other code that imports serverconfig cannot read them.
 {
   [dslabelPattern]: {
     [routePattern]: {
-      [embedderPattern]: { type: 'jwt' | 'basic' | 'forbidden' | 'open', ... }
+      [embedderPattern]: { type: 'jwt' | 'basic' | 'forbidden', ... }
     }
   }
 }
@@ -47,12 +47,14 @@ object, so that other code that imports serverconfig cannot read them.
   will not start. The `'*'` dslabel key is the server-wide credential, see below, and is not a default for
   datasets that do not match another key.
   An embedder that does not match any `embedderPattern` key of a route is forbidden, so a catch-all
-  `'*': { type: 'forbidden' }` entry is not required. To allow other embedders, add `'*': { type: 'open' }`.
+  `'*': { type: 'forbidden' }` entry is not required.
   A key that starts with `#` is treated as a comment and ignored.
 - `routePattern`: `'termdb'` allows a public view of aggregated data, `'*'` or `'/**'` protects all routes,
   `'burden'` is for the cumulative burden app.
 - `type: 'jwt'`: `secret`, and optionally `dsnames`, `headerKey`, `processor`, `demoToken`, `jwtAlgorithms`.
 - `type: 'basic'`: `secret`, or the legacy `password`.
+- The type `open` is no longer supported: the server will not start with an entry of that type. Remove the
+  entry, or replace it with a `jwt`, `basic`, or `forbidden` entry.
 
 ### JWT signing algorithms
 
@@ -74,7 +76,7 @@ The `'*'` dslabel entry applies to every request, except the login routes such a
 `/dslogin`, and replaces the legacy `serverconfig.jwt` option, which now stops the server at startup.
 For example, `{ "*": { "*": { "portal.example.org": { "type": "jwt", "secret": "..." } } } }`.
 
-- It must have only a `'*'` route, and only `jwt`, `forbidden`, or `open` credentials that use the default
+- It must have only a `'*'` route, and only `jwt` or `forbidden` credentials that use the default
   `x-ds-access-token` header, otherwise the server will not start. The client sends this header on its first
   request, before it could learn another header name, and the CORS preflight allows a fixed list of headers.
 - A request passes with a valid embedder token in the `x-ds-access-token` header, or with an active session

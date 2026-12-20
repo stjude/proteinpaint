@@ -220,8 +220,8 @@ tape('a path of a dataset with a login', async test => {
 		tracks: { A: ['shared/t.gz', 'a/own.gz'], P: ['shared/t.gz'] },
 		creds: {
 			P: { termdb: { '*': jwt } },
-			// a login for one embedder only
-			E: { termdb: { 'portal.org': jwt, '*': { type: 'open' } } },
+			// a login for one embedder only, as in credentials that were not validated
+			E: { termdb: { 'portal.org': jwt } },
 			// a credential of another route that applies to every route
 			R: { '/**': { '*': jwt } }
 		}

@@ -143,6 +143,11 @@ tape('AuthApi constructor: rejects a * entry that the server-wide check cannot a
 	const cases = [
 		[`a route other than '*'`, { '*': { termdb: { [embedder]: { type: 'jwt', secret } } } }, /only a '\*' route/],
 		['a basic credential', { '*': { '*': { [embedder]: { type: 'basic', secret } } } }, /credential types/],
+		[
+			'a credential of the type open',
+			{ '*': { '*': { [embedder]: { type: 'jwt', secret }, '*': { type: 'open' } } } },
+			/type 'open' is no longer supported/
+		],
 		['an entry without routes', { '*': {} }, /at least one embedder entry/],
 		['a route without embedders', { '*': { '*': {} } }, /at least one embedder entry/],
 		[
@@ -159,6 +164,16 @@ tape('AuthApi constructor: rejects a * entry that the server-wide check cannot a
 			test.match(String(e), message as RegExp, `should throw for ${label}`)
 		}
 	}
+	test.end()
+})
+
+tape('AuthApi constructor: rejects a * entry of the type open in credentials that were not validated', function (test) {
+	const creds = { '*': { '/**': { [embedder]: { type: 'jwt', secret }, '*': { type: 'open' } } } }
+	test.throws(
+		() => new AuthApi(creds, makeMockApp(), genomes, { port: 3000, cachedir: '/tmp' }),
+		/supports only the credential types jwt and forbidden/,
+		'should throw for the type open'
+	)
 	test.end()
 })
 
@@ -179,10 +194,11 @@ tape('server-wide middleware: embedder entries', async function (test) {
 	test.equal(forbidden.res.statusCode, 403, 'should respond with 403 for an unlisted embedder')
 
 	const { authApi: authApi1 } = await makeAuthApi({
-		'*': { '*': { [embedder]: { type: 'jwt', secret }, '*': { type: 'open' } } }
+		'*': { '*': { [embedder]: { type: 'jwt', secret }, '*': { type: 'jwt', secret } } }
 	})
-	const open = check(getMiddleware(authApi1), { query: { embedder: 'other.example.org' } })
-	test.ok(open.nextCalled, `should call next() for an embedder that matches an open entry`)
+	const other = check(getMiddleware(authApi1), { query: { embedder: 'other.example.org' } })
+	test.notOk(other.nextCalled, `should not call next() without a token for an embedder that matches a jwt '*' entry`)
+	test.equal(other.res.statusCode, 401, `should respond with 401 for an embedder that matches a jwt '*' entry`)
 	test.end()
 })
 

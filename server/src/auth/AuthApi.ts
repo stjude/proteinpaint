@@ -95,8 +95,8 @@ export class AuthApi implements AuthInterface {
 			// validateDsCredentials() also checks this, but AuthApi may be given credentials that it did not validate
 			if (!creds.length) throw `dsCredentials['*'] must have at least one embedder entry in its '*' route`
 			for (const cred of creds) {
-				if (!['jwt', 'forbidden', 'open'].includes(cred.type))
-					throw `dsCredentials['*'] supports only the credential types jwt, forbidden, and open`
+				if (!['jwt', 'forbidden'].includes(cred.type))
+					throw `dsCredentials['*'] supports only the credential types jwt and forbidden`
 				// the first request is sent before the client can learn a custom header name,
 				// and the CORS preflight allows only a fixed list of header names
 				if (cred.headerKey && cred.headerKey.toLowerCase() != 'x-ds-access-token')
@@ -169,7 +169,7 @@ export class AuthApi implements AuthInterface {
 			const pick = key => [req.query?.[key], req.body?.[key]].find(v => typeof v == 'string')
 			const q = { embedder: pick('embedder') || req.get('host')?.split(':')[0], dslabel: pick('dslabel') }
 			const cred = getMatchedEntry(this.#serverWideCred['/**'], q.embedder)
-			if (!cred || cred.type == 'open') return true
+			if (!cred) return true
 			if (cred.type == 'forbidden') {
 				res.status(403).send({ error: 'no credentials set up for this embedder' })
 				return false
@@ -302,7 +302,7 @@ export class AuthApi implements AuthInterface {
 		const routeKeys = this.#auth.getMatchedRouteKeys(req.query.dslabel)
 		// no checks for this ds, is open access
 		if (!routeKeys.length) return { forbiddenRoutes, clientAuthResult: {} }
-		// a cred without a secret, such as type 'forbidden', cannot have a session, and an open route has no cred
+		// a cred without a secret, such as type 'forbidden', cannot have a session
 		let activeSession
 		for (const k of routeKeys) {
 			const routeCred = this.#auth.getRouteCred(req.query.dslabel, [k], req.query.embedder)
@@ -326,8 +326,7 @@ export class AuthApi implements AuthInterface {
 		assertStringOrUndefined(embedder, 'embedder')
 
 		const requiredCred: any[] = []
-		// use the same resolver as request handling, so that only the matched cred of each route is listed;
-		// getRouteCred() returns undefined for an open cred, which does not require a login
+		// use the same resolver as request handling, so that only the matched cred of each route is listed
 		for (const route of this.#auth.getMatchedRouteKeys(dslabel)) {
 			const cred = this.#auth.getRouteCred(dslabel, [route], embedder)
 			if (cred) requiredCred.push({ route, type: cred.type, headerKey: cred.headerKey })

@@ -26,7 +26,7 @@ export type ServerConfigDsCredentials = {
       todo: may support other route patterns as needed
 
       An embedder that does not match any embedderPattern key of a route is forbidden,
-      unless there is a catch-all '*' key, such as {'*': {type: 'open'}}.
+      unless there is a catch-all '*' key.
 		*/
 		[routePattern: string]: {
 			[embedderPattern: string]: BasicCredEntry | JwtCredEntry
@@ -94,12 +94,13 @@ type JwtCredEntry = {
 // 	and server/src/auth/README.md; it replaces the legacy serverconfig.jwt option
 // 	'*': {
 // 		'*': { // only the '*' route is supported, since it applies to every request
-// 			'viz.stjude.cloud': { type: 'jwt', secret: '...' } // only jwt, forbidden, or open, with the default headerKey
+// 			'viz.stjude.cloud': { type: 'jwt', secret: '...' } // only jwt or forbidden, with the default headerKey
 // 		}
 // 	}
 // }
 
 export async function validateDsCredentials(creds: ServerConfigDsCredentials, genomes?: { [genomeName: string]: any }) {
+	checkCredTypes(creds)
 	mayReshapeDsCredentials(creds)
 	const key = 'secrets' // to prevent a detect-secrets hook issue
 	if (typeof creds[key] == 'string') {
@@ -165,7 +166,7 @@ export async function validateDsCredentials(creds: ServerConfigDsCredentials, ge
 		for (const serverRoute of Object.keys(ds)) {
 			const route = ds[serverRoute]
 			// an embedder that does not match any listed embedder key is forbidden, so that a catch-all
-			// {'*': {type: 'forbidden'}} entry is not required; use {'*': {type: 'open'}} to allow other embedders
+			// {'*': {type: 'forbidden'}} entry is not required
 			if (route && typeof route == 'object' && Object.keys(route).length && !Object.hasOwn(route, '*')) {
 				route['*'] = { type: 'forbidden' }
 				console.log(`dsCredentials[${dslabel}][${serverRoute}]: unlisted embedders are forbidden`)
@@ -207,7 +208,7 @@ export async function validateDsCredentials(creds: ServerConfigDsCredentials, ge
 						const keyPath = `dsCredentials[${dslabel}][${serverRoute}][${embedderHost}]`
 						cred.jwtVerifyOpts = getCredJwtVerifyOpts(cred.jwtAlgorithms, keyPath)
 					}
-				} else if (cred.type != 'forbidden' && cred.type != 'open') {
+				} else if (cred.type != 'forbidden') {
 					throw `unknown cred.type='${cred.type}' for dsCredentials[${dslabel}][${embedderHost}][${serverRoute}]`
 				}
 				if (cred.type != 'jwt' && cred.jwtAlgorithms !== undefined)
@@ -251,6 +252,32 @@ export function getCorsCredEmbedders(creds: ServerConfigDsCredentials) {
 		}
 	}
 	return embedders
+}
+
+// Throws for an entry of the type 'open', which was supported before. This is checked for every entry as it
+// was entered, before a legacy format is reshaped: also for an entry that is not used, such as of a dataset
+// that is not loaded, and for an entry under the embedders key of the legacy format; except under a dslabel
+// key that starts with '#', which is a comment
+function checkCredTypes(creds) {
+	for (const [dslabel, ds] of Object.entries<any>(creds)) {
+		if (dslabel[0] == '#' || !ds || typeof ds != 'object') continue
+		// a route key, or the embedders key of the legacy format
+		for (const [key, entries] of Object.entries<any>(ds)) {
+			if (!entries || typeof entries != 'object') continue
+			for (const [embedderHost, cred] of Object.entries<any>(entries)) {
+				if (cred?.type == 'open') throw getOpenTypeError(dslabel, key, embedderHost)
+			}
+		}
+	}
+}
+
+// the error for an entry of the type 'open', by the keys of the entry as it was entered
+function getOpenTypeError(dslabel: string, key: string, embedderHost: string) {
+	return (
+		`dsCredentials[${dslabel}][${key}][${embedderHost}]: the credential type 'open' is no longer supported. ` +
+		`Remove this entry, or replace it with an entry of a supported type, see server/src/auth/README.md. ` +
+		`When other entries remain in its route, an embedder that matches none of them is forbidden.`
+	)
 }
 
 type LegacyDsCredentials = {

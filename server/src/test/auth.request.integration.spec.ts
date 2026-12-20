@@ -41,8 +41,6 @@ type Scenario = {
 	allRoutes?: boolean
 	/** an embedder that does not match any credential key, so the dataset is forbidden for it */
 	unlistedEmbedder?: string
-	/** an embedder that matches a '*': {type: 'open'} key, so the dataset is open access for it */
-	openEmbedder?: string
 	/** an embedder with a slash, which a glob '*' alone does not match */
 	slashEmbedder?: string
 }
@@ -70,10 +68,10 @@ const scenarios: Scenario[] = [
 		allRoutes: true
 	},
 	{
-		name: 'exact embedder key with an open wildcard embedder',
-		dsCredentials: { [dslabel]: { termdb: { 'portal.example.org': jwtCred, '*': { type: 'open' } } } },
+		name: 'exact embedder key',
+		dsCredentials: { [dslabel]: { termdb: { 'portal.example.org': jwtCred } } },
 		embedder: 'portal.example.org',
-		openEmbedder: 'other.org'
+		unlistedEmbedder: 'other.org'
 	}
 ]
 
@@ -226,29 +224,6 @@ function runScenario(sc: Scenario) {
 				unlistedMutations.body.mlst,
 				undefined,
 				`should not return mutations from termdb/singleSampleMutation for embedder='${sc.unlistedEmbedder}'`
-			)
-		}
-		if (sc.openEmbedder) {
-			// a '*': {type: 'open'} key does not require a login, so sample names are displayed without a session
-			const list = await get(server, '/termdb', sampleRequests(baseFor(sc.openEmbedder)).getsamplelist)
-			test.ok(
-				list.body.length && list.body.every(s => 'name' in s),
-				`should include sample names for embedder='${sc.openEmbedder}' that matches an open wildcard embedder key`
-			)
-			const openSingle = await get(server, '/termdb/singleSampleData', singleSampleDataQuery(baseFor(sc.openEmbedder)))
-			test.deepEqual(
-				termValues(openSingle.body),
-				expectedTermValues,
-				`should return term values from termdb/singleSampleData for embedder='${sc.openEmbedder}'`
-			)
-			const openMutations = await get(
-				server,
-				'/termdb/singleSampleMutation',
-				singleSampleMutationQuery(baseFor(sc.openEmbedder))
-			)
-			test.ok(
-				openMutations.body.mlst?.length,
-				`should return mutations from termdb/singleSampleMutation for embedder='${sc.openEmbedder}'`
 			)
 		}
 		test.end()
