@@ -581,6 +581,8 @@ function getCredError(ds, opts) {
 		return `${ds.label} ds.requiresAuthCred is true but no credential provided`
 	if (hasCredFor(ds.label, opts.unreadableCredDslabels))
 		return `${ds.label}: an embedder key of its credentials is not '*', a host or a pattern of hosts`
+	if (hasCredFor(ds.label, opts.noEmbedderCredDslabels))
+		return `${ds.label}: its credentials have no embedder entry, add one under a route or remove the entry`
 	return ''
 }
 

@@ -54,6 +54,8 @@ object, so that other code that imports serverconfig cannot read them.
   A pattern is of host names: a key with `*` that ends in a number, such as `'127.0.*.1'`, is not one.
   A dataset whose credentials have another kind of key is not loaded, and the server does not start with such a key under
   the `'*'` dslabel key.
+  A dataset whose credentials have no embedder entry under any route, such as `{}` or `{ burden: {} }`, is not
+  loaded: add an entry under a route, or remove the dataset's entry.
   A key that starts with `#` is treated as a comment and ignored.
 - `routePattern`: `'termdb'` allows a public view of aggregated data, `'*'` or `'/**'` protects all routes,
   `'burden'` is for the cumulative burden app.
