@@ -216,7 +216,7 @@ tape('validateDsCredentials: unlisted embedders are forbidden by default', async
 		testDs: {
 			termdb: { 'viz.example.org': { type: 'jwt', secret } },
 			burden: { '{,sub.}pp.example.org': { type: 'basic', secret } },
-			open: { 'pp.example.org': { type: 'basic', secret }, '*': { type: 'open' } },
+			explicit: { 'pp.example.org': { type: 'basic', secret }, '*': { type: 'jwt', secret } },
 			empty: {}
 		}
 	}
@@ -230,7 +230,7 @@ tape('validateDsCredentials: unlisted embedders are forbidden by default', async
 	test.equal(ds.burden['*']?.type, 'forbidden', `should add a forbidden '*' entry to a route with a glob embedder key`)
 	test.equal(ds.burden['*'].dslabel, 'testDs', `should set dslabel on the added '*' entry`)
 	test.equal(ds.burden['*'].route, 'burden', `should set route on the added '*' entry`)
-	test.equal(ds.open['*'].type, 'open', `should keep an explicit '*' entry`)
+	test.equal(ds.explicit['*'].type, 'jwt', `should keep an explicit '*' entry`)
 	test.deepEqual(ds.empty, {}, 'should not add an entry to a route without embedder keys')
 
 	test.equal(getMatchedEntry(ds.termdb, 'viz.example.org')?.type, 'jwt', 'should match a listed exact embedder')
@@ -239,9 +239,9 @@ tape('validateDsCredentials: unlisted embedders are forbidden by default', async
 		test.equal(getMatchedEntry(ds.burden, embedder)?.type, 'forbidden', `should forbid embedder=${embedder}`)
 	}
 	test.equal(
-		getMatchedEntry(ds.open, 'other.example.org')?.type,
-		'open',
-		`should allow an unlisted embedder with '*': open`
+		getMatchedEntry(ds.explicit, 'other.example.org')?.type,
+		'jwt',
+		`should match an unlisted embedder with an explicit '*' entry`
 	)
 	test.deepEqual(
 		[...getCorsCredEmbedders(creds)].sort(),
@@ -325,7 +325,7 @@ tape('getCorsCredEmbedders: keeps an embedder that is not forbidden for every ro
 
 	const creds: any = {
 		testDs: {
-			termdb: { '*': { type: 'open' } },
+			termdb: { '*': { type: 'jwt', secret } },
 			burden: { '*': { type: 'forbidden' } }
 		},
 		otherDs: {
@@ -411,25 +411,72 @@ tape('validateDsCredentials: forbidden type is accepted without error', async fu
 	test.end()
 })
 
-tape('validateDsCredentials: open type is accepted without error', async function (test) {
+tape('validateDsCredentials: open type throws an error', async function (test) {
 	test.timeoutAfter(500)
-	test.plan(1)
 
-	const creds: any = {
-		testDs: {
-			termdb: {
-				'*': {
-					type: 'open'
-				}
+	const genomes = { hg38: { datasets: { testDs: {} } } }
+	const cases: [string, any, RegExp][] = [
+		[
+			`a '*' entry`,
+			{ testDs: { termdb: { '*': { type: 'open' } } } },
+			/dsCredentials\[testDs\]\[termdb\]\[\*\]: the credential type 'open' is no longer supported/
+		],
+		[
+			`a '*' entry next to a jwt entry`,
+			{ testDs: { termdb: { 'viz.example.org': { type: 'jwt', secret }, '*': { type: 'open' } } } },
+			/dsCredentials\[testDs\]\[termdb\]\[\*\]: the credential type 'open'/
+		],
+		[
+			'an entry of one embedder',
+			{ testDs: { burden: { 'viz.example.org': { type: 'open' } } } },
+			/dsCredentials\[testDs\]\[burden\]\[viz\.example\.org\]: the credential type 'open'/
+		],
+		[
+			'an entry of the all-routes key',
+			{ testDs: { '*': { '*': { type: 'open' } } } },
+			/dsCredentials\[testDs\]\[\*\]\[\*\]: the credential type 'open'/
+		],
+		[
+			`an entry of the '/**' key next to a '*' key`,
+			{ testDs: { '/**': { '*': { type: 'open' } }, '*': { '*': { type: 'jwt', secret } } } },
+			/dsCredentials\[testDs\]\[\/\*\*\]\[\*\]: the credential type 'open'/
+		],
+		[
+			'an entry of a dataset that is not loaded',
+			{ otherDs: { termdb: { '*': { type: 'open' } } } },
+			/dsCredentials\[otherDs\]\[termdb\]\[\*\]: the credential type 'open'/
+		],
+		[
+			'an entry of the legacy embedders format',
+			{ testDs: { type: 'jwt', embedders: { 'viz.example.org': { type: 'open' } } } },
+			/dsCredentials\[testDs\]\[termdb\]\[viz\.example\.org\]: the credential type 'open'/
+		],
+		[
+			'an entry of a glob dslabel key',
+			{ 'test*': { termdb: { '*': { type: 'open' } } } },
+			/dsCredentials\[test\*\]\[termdb\]\[\*\]: the credential type 'open'/
+		],
+		[
+			`an entry of the '*' dslabel key`,
+			{ '*': { '*': { 'viz.example.org': { type: 'jwt', secret }, '*': { type: 'open' } } } },
+			/dsCredentials\[\*\]\[\*\]\[\*\]: the credential type 'open'/
+		]
+	]
+	for (const [label, creds, expected] of cases) {
+		for (const args of [[structuredClone(creds), genomes], [structuredClone(creds)]] as [any, any?][]) {
+			const withGenomes = args.length > 1 ? 'with' : 'without'
+			try {
+				await validateDsCredentials(...args)
+				test.fail(`should throw for ${label}, ${withGenomes} the genomes argument`)
+			} catch (e) {
+				test.match(String(e), expected, `should throw for ${label}, ${withGenomes} the genomes argument`)
 			}
 		}
 	}
-	try {
-		await validateDsCredentials(creds, { hg38: { datasets: { testDs: {} } } })
-		test.pass('should not throw for open type')
-	} catch (e) {
-		test.fail(`should not throw: ${e}`)
-	}
+
+	const commented: any = { '#testDs': { termdb: { '*': { type: 'open' } } } }
+	await validateDsCredentials(commented, genomes)
+	test.deepEqual(commented, {}, `should not throw for an entry under a dslabel key that starts with '#'`)
 	test.end()
 })
 

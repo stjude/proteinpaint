@@ -188,9 +188,9 @@ function getLoginInfoReq(auth, req, dataset: TpFileDataset) {
 }
 
 /*
-	true if the dataset has, under a route key that applies to the route, a credential that is not open
-	access, for at least one embedder; or if that cannot be determined. It does not depend on the embedder of a
-	request, so that it is the same when the server starts and for every request.
+	true if the dataset has, under a route key that applies to the route, a credential for at least one
+	embedder; or if that cannot be determined. It does not depend on the embedder of a request, so that it is
+	the same when the server starts and for every request.
 */
 function dsHasLogin(auth, dslabel: string, reqPath: string): boolean {
 	try {
@@ -198,7 +198,7 @@ function dsHasLogin(auth, dslabel: string, reqPath: string): boolean {
 			for (const routeKey of Object.keys(ds)) {
 				const route = ds[routeKey]
 				if (!route || typeof route != 'object' || !routeKeyApplies(auth, dslabel, routeKey, reqPath)) continue
-				if (Object.values<any>(route).some(cred => cred?.type != 'open')) return true
+				if (Object.keys(route).length) return true
 			}
 		}
 		return false
@@ -231,8 +231,7 @@ function dsForbidsEmbedder(auth, req, dataset: TpFileDataset): boolean {
 	The credentials that a file of a dataset requires, each of which needs a valid session:
 	- the credential of each route key that applies to the route, see routeKeyApplies(). Each route key is
 	  looked up by itself, since a lookup of several keys ends at the first key that has an entry for the
-	  embedder, also when that entry is open access: a dataset with open termdb data and a credential for
-	  all routes still requires that credential, and a dataset with both requires both.
+	  embedder: a dataset with a termdb credential and a credential for all routes requires both.
 	- the credential that the app-level middleware requires for the path of the request and this dataset,
 	  see Auth.getRequiredCred(): that middleware only runs it for the dataset that a request names.
 

@@ -273,27 +273,28 @@ tape('getRequiredCred: checks lower-precedence dslabel entries for a route', fun
 	test.end()
 })
 
-tape('getRouteCred: an open entry is treated as no credential', function (test) {
+tape('getRouteCred: returns the matched entry of any type', function (test) {
 	test.timeoutAfter(500)
 
 	const listedCred = makeCred()
+	const forbiddenCred = { type: 'forbidden' }
 	const creds = {
 		[dslabel]: {
-			termdb: { [embedder]: listedCred, '*': { type: 'open' } },
-			burden: { '*': { type: 'open' } }
+			termdb: { [embedder]: listedCred, '*': forbiddenCred },
+			burden: { '*': forbiddenCred }
 		}
 	}
 	const auth = new Auth(creds, {}, {}, { port: 3000 })
 	test.equal(auth.getRouteCred(dslabel, ['termdb'], embedder), listedCred, 'should return a listed cred')
 	test.equal(
 		auth.getRouteCred(dslabel, ['termdb'], 'other.org'),
-		undefined,
-		'should return undefined for an open entry'
+		forbiddenCred,
+		`should return the '*' entry for an unlisted embedder`
 	)
 	test.equal(
 		auth.getRequiredCred({ dslabel, embedder: 'other.org' }, '/burden'),
-		undefined,
-		'should not require a cred for a route with an open entry'
+		forbiddenCred,
+		`should require the '*' entry of a route for an unlisted embedder`
 	)
 	test.end()
 })

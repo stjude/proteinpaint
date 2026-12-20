@@ -866,7 +866,7 @@ tape('AuthApi.getRequiredCredForDsEmbedder: matches wildcard embedder pattern', 
 	test.end()
 })
 
-tape('AuthApi: an open wildcard embedder entry does not require a login', function (test) {
+tape('AuthApi: an entry of the type open, in credentials that were not validated, requires a login', function (test) {
 	test.timeoutAfter(500)
 
 	const creds: any = {
@@ -881,10 +881,10 @@ tape('AuthApi: an open wildcard embedder entry does not require a login', functi
 	const authApi = new AuthApi(creds, makeMockApp(), genomes, { port: 3000, cachedir: '/tmp' })
 	const req: any = { query: { dslabel, embedder: 'other-embedder' }, path: '/termdb', headers: {}, cookies: {} }
 
-	test.equal(
-		authApi.getRequiredCredForDsEmbedder(dslabel, 'other-embedder'),
-		undefined,
-		'should not return an open entry as a required credential'
+	test.deepEqual(
+		authApi.getRequiredCredForDsEmbedder(dslabel, 'other-embedder')?.map(c => `${c.route}=${c.type}`),
+		['termdb=open'],
+		'should return the entry as a required credential'
 	)
 	test.equal(
 		authApi
@@ -895,11 +895,11 @@ tape('AuthApi: an open wildcard embedder entry does not require a login', functi
 		'should only return the listed credential for a listed embedder'
 	)
 	test.deepEqual(
-		authApi.getDsAuth({ ...req, get: () => 'other-embedder' }),
-		[],
-		'should not include an open entry in dsAuth'
+		authApi.getDsAuth({ ...req, get: () => 'other-embedder' }).map(a => `${a.route}=${a.type}:${a.insession}`),
+		['termdb=open:false'],
+		'should include the entry in dsAuth, as not in session'
 	)
-	test.equal(authApi.isUserLoggedIn(req, { label: dslabel }, true), true, 'should not require a session')
+	test.equal(authApi.isUserLoggedIn(req, { label: dslabel }, true), false, 'should require a session')
 	test.end()
 })
 
@@ -913,11 +913,11 @@ tape('AuthApi.getRequiredCredForDsEmbedder: only lists the matched cred of each 
 	}
 
 	// the generated forbidden '*' entry
-	const authApi0 = await getAuthApi({ [dslabel]: { termdb: { 'portal.example.org': { type: 'open' } } } })
-	test.equal(
-		authApi0.getRequiredCredForDsEmbedder(dslabel, 'portal.example.org'),
-		undefined,
-		'should not list a generated forbidden entry for an embedder with an open entry'
+	const authApi0 = await getAuthApi({ [dslabel]: { termdb: { 'portal.example.org': { type: 'jwt', secret } } } })
+	test.deepEqual(
+		authApi0.getRequiredCredForDsEmbedder(dslabel, 'portal.example.org')?.map(c => `${c.route}=${c.type}`),
+		['termdb=jwt'],
+		'should not list a generated forbidden entry for a listed embedder'
 	)
 	test.deepEqual(
 		authApi0.getRequiredCredForDsEmbedder(dslabel, 'other.example.org')?.map(c => `${c.route}=${c.type}`),
@@ -927,12 +927,12 @@ tape('AuthApi.getRequiredCredForDsEmbedder: only lists the matched cred of each 
 
 	// an explicit jwt '*' entry
 	const authApi1 = await getAuthApi({
-		[dslabel]: { termdb: { 'portal.example.org': { type: 'open' }, '*': { type: 'jwt', secret } } }
+		[dslabel]: { termdb: { 'portal.example.org': { type: 'forbidden' }, '*': { type: 'jwt', secret } } }
 	})
-	test.equal(
-		authApi1.getRequiredCredForDsEmbedder(dslabel, 'portal.example.org'),
-		undefined,
-		`should not list an explicit '*' entry for an embedder with an open entry`
+	test.deepEqual(
+		authApi1.getRequiredCredForDsEmbedder(dslabel, 'portal.example.org')?.map(c => `${c.route}=${c.type}`),
+		['termdb=forbidden'],
+		`should not list an explicit '*' entry for a listed embedder`
 	)
 	test.deepEqual(
 		authApi1.getRequiredCredForDsEmbedder(dslabel, 'other.example.org')?.map(c => `${c.route}=${c.type}`),
@@ -949,7 +949,7 @@ tape('AuthApi: session lookup with an authorization header skips a cred without 
 	const creds: any = {
 		[dslabel]: {
 			termdb: { 'portal.example.org': { type: 'jwt', secret } },
-			burden: { '*': { type: 'open' } }
+			burden: { '*': { type: 'forbidden' } }
 		}
 	}
 	await validateDsCredentials(creds, genomes)
@@ -966,7 +966,7 @@ tape('AuthApi: session lookup with an authorization header skips a cred without 
 		const dsAuth = authApi.getDsAuth(req)
 		test.deepEqual(
 			dsAuth.map(a => `${a.route}=${a.type}:${a.insession}`),
-			['termdb=forbidden:false'],
+			['termdb=forbidden:false', 'burden=forbidden:false'],
 			'should report a forbidden route as not in session'
 		)
 	} catch (e) {
@@ -976,7 +976,7 @@ tape('AuthApi: session lookup with an authorization header skips a cred without 
 	try {
 		test.deepEqual(
 			authApi.getNonsensitiveInfo(req),
-			{ forbiddenRoutes: ['termdb'], clientAuthResult: {} },
+			{ forbiddenRoutes: ['termdb', 'burden'], clientAuthResult: {} },
 			'should return empty session metadata when no matched cred has a secret'
 		)
 	} catch (e) {

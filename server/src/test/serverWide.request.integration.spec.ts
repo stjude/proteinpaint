@@ -25,11 +25,10 @@ const headerKey = 'x-ds-access-token'
 const genome = 'hg38-test'
 const dslabel = 'TermdbTest'
 const embedder = 'portal.example.org'
-const openEmbedder = 'open.example.org'
 const base = `genome=${genome}&dslabel=${dslabel}&embedder=${embedder}`
 
 const dsCredentials = {
-	'*': { '*': { [embedder]: { type: 'jwt', secret }, [openEmbedder]: { type: 'open' } } },
+	'*': { '*': { [embedder]: { type: 'jwt', secret } } },
 	// a dataset credential with another secret, to establish a dataset session
 	[dslabel]: { termdb: { [embedder]: { type: 'jwt', secret: dsSecret } } }
 }
@@ -56,6 +55,20 @@ tape('server-wide credential: the server does not start with a credential that i
 			'a * entry with a basic credential',
 			{ dsCredentials: { '*': { '*': { [embedder]: { type: 'basic', secret } } } } },
 			/credential types/
+		],
+		[
+			'a * entry with a credential of the type open',
+			{ dsCredentials: { '*': { '*': { [embedder]: { type: 'jwt', secret }, '*': { type: 'open' } } } } },
+			/type 'open' is no longer supported/
+		],
+		[
+			'a dataset entry with a credential of the type open',
+			{
+				dsCredentials: {
+					[dslabel]: { termdb: { [embedder]: { type: 'jwt', secret: dsSecret }, '*': { type: 'open' } } }
+				}
+			},
+			/type 'open' is no longer supported/
 		],
 		[
 			'a * entry with a route other than *',
@@ -121,8 +134,6 @@ tape('server-wide credential: embedder entries', async test => {
 	const noEmbedder = await get('/genomes', '', { [headerKey]: sign() })
 	test.equal(noEmbedder.status, 403, `should respond with 403 for a request host that is not listed`)
 
-	const open = await get('/genomes', `embedder=${openEmbedder}`)
-	test.equal(open.status, 200, `should respond with 200 for an embedder of an open entry, without a token`)
 	test.end()
 })
 
