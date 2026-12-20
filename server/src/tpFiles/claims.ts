@@ -19,7 +19,7 @@ export "claims", for each dataset entry that uses the file. See DsClaims in shar
   entries use states the claims of each one
 - dataDirs[]: the folders, relative to tpmasterdir, that hold the files of the dataset; required, may be empty
 - shares[]: optional; path is a file or folder under a folder of dataDirs, as written; with is '*' or a list
-  of names; onlyIfProtected is an optional boolean. Only kept here: no request reads a share
+  of names; onlyIfProtected is an optional boolean. Read for a request by claimedPath.ts
 - requiresAuthCred: optional boolean, false when missing; read with ds.requiresAuthCred when the dataset is
   loaded, see initGenomesDs.js
 
