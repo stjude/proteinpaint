@@ -5,6 +5,13 @@ import { guessSsmid } from '#shared/mds3tk.js'
 import { print_snv, printSvPair, cnv2str } from './itemtable'
 import { convertUnits } from '#shared/helpers.js'
 import { testIdPrefix } from './skewer.render.shapes'
+import {
+	getSampleNameDisplay,
+	getSampleNameLink,
+	getSampleNameCell,
+	renderSampleName,
+	mayOfferDisco
+} from '#plots/sampleView/sampleName.ts'
 
 /*
 ********************** EXPORTED
@@ -19,6 +26,7 @@ getSamples()
 displaySampleTable()
 	call this function to render one or multiple samples
 	calls make_singleSampleTable() or renderTable()
+	the name of a sample is a button to open sample view, a link or text, see #plots/sampleView/sampleName.ts
 
 samples2columnsRows()
 
@@ -84,15 +92,14 @@ export async function displaySampleTable(samples, args) {
 	if (samples.length == 1) {
 		return await make_singleSampleTable(samples[0], args)
 	}
-	const [columns, rows] = await samples2columnsRows(samples, args.tk)
+	const [columns, rows] = await samples2columnsRows(samples, args.tk, args.block)
 	const params = { rows, columns, div: args.div, resize: rows.length > 10, dataTestId: testIdPrefix + 'sampletable' }
 	//if (args.maxWidth) params.maxWidth = args.maxWidth
 	//if (args.maxHeight) params.maxHeight = args.maxHeight
 
 	params.columnButtons = []
-	if (args.tk.mds.termdbConfig.queries?.singleSampleMutation) {
-		const width = window.innerWidth
-		const height = screen.height
+	const termdbConfig = args.tk.mds.termdbConfig
+	if (mayOfferDisco(getSampleNameDisplay(termdbConfig), termdbConfig)) {
 		const colButton = {
 			text: 'Disco',
 			dataTestId: testIdPrefix + 'sample-table-disco-button',
@@ -110,32 +117,6 @@ export async function displaySampleTable(samples, args) {
 			}
 		}
 		params.columnButtons.push(colButton)
-	}
-
-	if (args.tk.mds.termdbConfig.queries?.singleSampleGenomeQuantification) {
-		for (const k in args.tk.mds.termdbConfig.queries.singleSampleGenomeQuantification) {
-			const btn = {
-				text: k,
-				dataTestId: `${testIdPrefix}${k}-button`,
-				callback: async (event, i) => {
-					const sandbox = newSandboxDiv(args.tk.newChartHolder || args.block.holder0)
-					sandbox.header.text(samples[i].sample_id)
-
-					await (
-						await import('#plots/plot.ssgq.js')
-					).plotSingleSampleGenomeQuantification(
-						args.tk.mds,
-						args.tk.mds.label,
-						k,
-						samples[i],
-						sandbox.body.append('div').style('margin', '20px'),
-						args.block.genome,
-						args.block.usegm?.name
-					)
-				}
-			}
-			params.columnButtons.push(btn)
-		}
 	}
 
 	if (args.tk.allow2selectSamples) {
@@ -270,22 +251,15 @@ function twDisplayValueFromSample(s, tw) {
 }
 
 /*
-print name of a single sample
+print name of a single sample: a button to open sample view, a link or text
 optional mutation from this sample may be provided, for showing along with disco launched from the button clicking to maintain context
 */
 function printSampleName(sample, tk, div, block, thisMutation) {
-	// print sample name in a div, if applicable, generate a hyper link using the sample name
-	const temp = tk.mds.termdbConfig?.urlTemplates?.sample
-	if (temp) {
-		const a = div.append('a')
-		a.attr('href', temp.base + (sample[temp.namekey] || sample.sample_id))
-		a.attr('target', '_blank')
-		a.text(sample.sample_id)
-		a.style('word-break', 'break-word')
-	} else {
-		// class name for testing
-		div.append('span').attr('class', 'pp_mds3_singleSampleNameSpan').text(sample.sample_id)
-	}
+	const display = getSampleNameDisplay(tk.mds.termdbConfig)
+	const link = getSampleNameLink(display, sample, sample.sample_id, () => openSampleView(tk, block, sample))
+	const name = renderSampleName(div, sample.sample_id, link)
+	// class name for testing
+	if (link.kind == 'text') name.attr('class', 'pp_mds3_singleSampleNameSpan')
 
 	const extraRow = div.append('div') // row under sample name to show optional info about the sample
 
@@ -305,7 +279,7 @@ function printSampleName(sample, tk, div, block, thisMutation) {
 		if (tk.allow2selectSamples.class) btn.attr('class', tk.allow2selectSamples.class)
 	}
 
-	if (tk.mds.termdbConfig.queries?.singleSampleMutation) {
+	if (mayOfferDisco(display, tk.mds.termdbConfig)) {
 		// make disco button
 		extraRow
 			.append('button')
@@ -317,32 +291,41 @@ function printSampleName(sample, tk, div, block, thisMutation) {
 				await createDiscoInSandbox(tk, block, sample, thisMutation)
 			})
 	}
+}
 
-	if (tk.mds.termdbConfig.queries?.singleSampleGenomeQuantification) {
-		for (const k in tk.mds.termdbConfig.queries.singleSampleGenomeQuantification) {
-			extraRow
-				.append('button')
-				.text(k)
-				.on('click', async () => {
-					const sandbox = newSandboxDiv(tk.newChartHolder || block.holder0)
-					sandbox.header.text(sample.sample_id)
-					await (
-						await import('#plots/plot.ssgq.js')
-					).plotSingleSampleGenomeQuantification(
-						tk.mds,
-						tk.mds.label,
-						k,
-						sample,
-						sandbox.body.append('div').style('margin', '20px'),
-						block.genome,
-						block.usegm?.name
-						/* to pass current gene name to launch ssgb at that gene
-						do not use thisMutation.gene, as "gene" is not guaranteed attribute on mutations
-						*/
-					)
-				})
-		}
+/*
+open a sample in sample view
+a track of a mass plot is given tk.openSampleView(), to add the plot to that mass app
+any other track gets a mass app of its own, without a header, above the block: its sample view plots are added to it
+*/
+async function openSampleView(tk, block, sample) {
+	// hide tooltips where this may have been launched, so they won't block
+	tk.itemtip.hide()
+	tk.menutip.hide()
+	const viewSample = { sampleName: sample.sample_id }
+	if (tk.openSampleView) return tk.openSampleView(viewSample)
+	try {
+		if (!tk.sampleViewApp) tk.sampleViewApp = initSampleViewApp(tk, block)
+		const app = await tk.sampleViewApp
+		await app.dispatch({ type: 'plot_create', config: { chartType: 'sampleView', sample: viewSample } })
+	} catch (e) {
+		delete tk.sampleViewApp
+		window.alert('Cannot open sample view: ' + (e.message || e))
+		if (e.stack) console.log(e.stack)
 	}
+}
+
+async function initSampleViewApp(tk, block) {
+	const { appInit } = await import('#mass/app')
+	return await appInit({
+		genome: block.genome,
+		holder: (tk.newChartHolder || block.holder0).insert('div', ':first-child'),
+		state: {
+			vocab: { genome: block.genome.name, dslabel: tk.dslabel },
+			nav: { header_mode: 'hidden' },
+			plots: []
+		}
+	})
 }
 
 async function createDiscoInSandbox(tk, block, sample, thisMutation) {
@@ -384,8 +367,10 @@ async function createDiscoInSandbox(tk, block, sample, thisMutation) {
 
  samples with multiple variants must have been grouped to the same sample obj
 
+ block: to open sample view from the name of a sample; not needed when the rows are not rendered
+
  */
-export async function samples2columnsRows(samples, tk) {
+export async function samples2columnsRows(samples, tk, block) {
 	// detect if these columns appear in the samples
 	const has_caseAccess = samples.some(i => 'caseIsOpenAccess' in i),
 		has_ssm = samples.some(i => i.ssm_id) || samples.some(i => i.ssm_id_lst),
@@ -436,22 +421,18 @@ export async function samples2columnsRows(samples, tk) {
 
 	///////////////// fill in rows[]
 
+	const display = getSampleNameDisplay(tk.mds.termdbConfig)
+
 	for (const sample of samples) {
 		// create one row[] for each sample
 		// elements are by the same order as columns[]
-		const row = [{ value: sample.sample_id }]
+		const link = getSampleNameLink(display, sample, sample.sample_id, () => openSampleView(tk, block, sample))
+		const row = [getSampleNameCell(sample.sample_id, link)]
 
 		// generate list of ssm
 		// so as to show per-ssm data in consistent order
 		let ssm_id_lst = sample.ssm_id_lst
 		if (!ssm_id_lst && sample.ssm_id) ssm_id_lst = [sample.ssm_id]
-
-		{
-			const temp = tk.mds.termdbConfig?.urlTemplates?.sample
-			if (temp) {
-				row[0].url = temp.base + (sample[temp.namekey] || sample.sample_id)
-			}
-		}
 
 		if (has_caseAccess) {
 			// has_caseAccess is true when ANY sample carries the flag, so a sample lacking it must

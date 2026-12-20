@@ -649,14 +649,28 @@ export async function testClickOnSsm(m, test, tk) {
 }
 
 export async function testSingletonItemtipButtons(test, tk) {
+	// a dataset with sample view shows the name of the sample as a button that opens it, and no Disco button
+	const hasSampleView = Object.values(tk.mds.termdbConfig.supportedChartTypes || {}).some(types =>
+		types.includes('sampleView')
+	)
 	{
-		if (tk.mds.termdbConfig.queries?.singleSampleMutation) {
+		const selector = '[data-testid="sjpp-samplename-sampleview-btn"]'
+		if (hasSampleView && tk.mds.termdbConfig.variant2samples) {
+			const btn = await detectOne({ elem: tk.itemtip.dnode, selector })
+			test.ok(btn, 'sample name is a button to open sample view, when the dataset supports sample view')
+		} else {
+			const btn = await detectZero({ elem: tk.itemtip.dnode, selector })
+			test.ok(!btn, 'sample name is not a button, when the dataset does not support sample view')
+		}
+	}
+	{
+		if (tk.mds.termdbConfig.queries?.singleSampleMutation && !hasSampleView) {
 			const btn = await detectOne({
 				elem: tk.itemtip.dnode,
 				selector: '[data-testid="sjpp-mds3tk-disc-table-disco-button"]'
 			})
 			// both custom & native tk have mds.queries
-			test.ok(btn, 'Disco button made when mds.queries.singleSampleMutation is present')
+			test.ok(btn, 'Disco button made when mds.queries.singleSampleMutation is present, without sample view')
 			btn.dispatchEvent(new Event('click'))
 			// TODO detect disco showing in new sandbox
 		} else {
@@ -664,7 +678,7 @@ export async function testSingletonItemtipButtons(test, tk) {
 				elem: tk.itemtip.dnode,
 				selector: '[data-testid="sjpp-mds3tk-disc-table-disco-button"]'
 			})
-			test.ok(!btn, 'Disco button not made when mds.queries.singleSampleMutation is not present')
+			test.ok(!btn, 'Disco button not made when mds.queries.singleSampleMutation is not present, or with sample view')
 		}
 	}
 	{
@@ -682,7 +696,6 @@ export async function testSingletonItemtipButtons(test, tk) {
 			test.ok(!btn, 'Select Sample button not made when tk.allow2selectSamples is not provided')
 		}
 	}
-	// no need to test buttons from singleSampleGenomeQuantification, it will be replaced
 }
 
 export function getHolder() {

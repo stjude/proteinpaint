@@ -459,6 +459,15 @@ export function renderTable({
 						.attr('target', '_blank')
 						// prevent reverse tabnabbing: the opened page must not get window.opener, nor the referrer
 						.attr('rel', 'noopener noreferrer')
+				} else if (cell.button) {
+					// the click of a <button> is not a click of the row, see clickHandler above
+					const { onClick, title, dataTestId } = cell.button
+					td.append('button')
+						.attr('title', title || null)
+						.attr('data-testid', dataTestId || null)
+						.style('white-space', 'normal')
+						.text(cell.value ?? '')
+						.on('click', (event: MouseEvent) => onClick(event))
 				} else if (cell.html) {
 					td.html(cell.html)
 				} else if ('value' in cell) {

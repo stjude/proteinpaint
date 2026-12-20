@@ -247,7 +247,8 @@ export function setInteractivity(self: any) {
 			plot,
 			bins,
 			start: rangeStart,
-			end: rangeStop
+			end: rangeStop,
+			tip: self.dom.sampletabletip
 		})
 		return ls
 	}

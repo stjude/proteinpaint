@@ -1,8 +1,15 @@
 import type { AppApi } from '#rx'
 import { TermTypes, type TermWrapper, type NumericBin } from '#types'
 import type { AnnotatedSampleData, AnnotatedSampleEntry } from '../../types/termdb'
-import type { TableColumn, TableRow } from '#dom'
+import type { TableColumn, TableRow, Menu } from '#dom'
 import { getGroupFilterEntry } from '../../mass/groups.js'
+import { getCurrentCohortChartTypes } from '#mass/charts'
+import {
+	getSampleNameDisplay,
+	getSampleNameLink,
+	getSampleNameCell,
+	openSampleView
+} from '#plots/sampleView/sampleName.ts'
 import {
 	isNumericTerm,
 	roundValueAuto,
@@ -39,6 +46,8 @@ type ListSamplesOpts = {
 	bins?: ScopedBins
 	start?: number | null | undefined
 	end?: number | null | undefined
+	/** the menu that shows the table of setTableData(), hidden when a sample is opened in sample view */
+	tip?: Menu
 }
 
 /** Constructs the list sample argument needed for the server request.
@@ -63,6 +72,7 @@ export class ListSamples {
 	useRange: boolean = false
 	start?: number | null
 	end?: number | null
+	tip?: Menu
 
 	/*******************
 	 * Created objects *
@@ -83,6 +93,7 @@ export class ListSamples {
 		this.termfilter = opts.termfilter
 		this.plot = opts.plot
 		this.bins = opts.bins || {}
+		this.tip = opts.tip
 
 		this.t1 = opts.term
 		this.t2 = opts.term2 || null
@@ -289,18 +300,23 @@ export class ListSamples {
 
 		//Formatting rows
 		const rows: { value: string | number }[][] = []
-		const urlTemplate = this.app.vocabApi.termdbConfig?.urlTemplates?.sample
+		// the name of a sample is a button to open sample view, a link or text
+		const display = getSampleNameDisplay(
+			this.app.vocabApi.termdbConfig,
+			getCurrentCohortChartTypes(this.app.getState())
+		)
 
 		const samples: AnnotatedSampleEntry[] = []
 		for (const s of Object.values(data.lst)) {
 			const filterSample = this.mayFilterGVSample(s)
 			if (filterSample) continue
 			const sampleId = typeof s.sample === 'string' ? s.sample : String(s.sample)
-			const row: any[] = [{ value: data.refs.bySampleId[sampleId].label }]
-			if (urlTemplate) {
-				// sample url template is defined, use it to format sample name as url
-				row[0].url = urlTemplate.base + (s[urlTemplate.namekey] || s.sample)
-			}
+			const sampleName = data.refs.bySampleId[sampleId].label
+			const link = getSampleNameLink(display, s, s.sample, () => {
+				this.tip?.hide()
+				openSampleView(this.app, { sampleId: s.sample, sampleName })
+			})
+			const row: any[] = [getSampleNameCell(sampleName, link)]
 			const term1Sample = s[this.t1.$id!]
 			if (term1Sample) {
 				/** Forcing 'value' property because ts requires explicit property access

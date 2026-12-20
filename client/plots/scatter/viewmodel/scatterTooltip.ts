@@ -4,6 +4,13 @@ import { pointer } from 'd3-selection'
 import type { Scatter } from '../scatter'
 import { table2col, shapesArray, escapeHtml, DataPointInteractions, type ActionMenuItem } from '#dom'
 import { getCategoryValue, getTwName, buildSampleTableData } from './scatterSampleTable'
+import {
+	getSampleNameDisplay,
+	getSampleNameLink,
+	renderSampleName,
+	mayOfferDisco,
+	type SampleNameDisplay
+} from '../../sampleView/sampleName.ts'
 
 /** Forgiveness margin around each dot's rendered edge, in SCREEN px. Kept in screen units
  * so the grab area feels the same at any zoom — in serie-local units it would inflate along
@@ -187,7 +194,7 @@ export class ScatterTooltip {
 			renderSingleHoverTooltip: (s, container) => this.renderSampleRows(s, chart, container),
 			buildMultiHitTableData: dots => this.buildTableData(dots, chart),
 			getActions: s => this.getActions(s),
-			renderSingleHitInfo: (s, container) => this.renderSampleRows(s, chart, container),
+			renderSingleHitInfo: (s, container) => this.renderSampleRows(s, chart, container, true),
 			getRowKey: s => s.sample || s.cellId || String(s.sampleId ?? `${s.x},${s.y}`)
 		})
 		dpi.attach()
@@ -214,8 +221,9 @@ export class ScatterTooltip {
 	}
 
 	/** Two-column detail view of one sample, shared by the hover tooltip and the click
-	 * action menu. */
-	renderSampleRows(sample, chart, container) {
+	 * action menu. inClickMenu: the name of a sample with actions is then a button that opens
+	 * sample view, or a link, see sampleName.ts; the hover tooltip cannot be clicked. */
+	renderSampleRows(sample, chart, container, inClickMenu = false) {
 		const config = this.scatter.config
 		const table = table2col({
 			holder: container.append('div'),
@@ -237,7 +245,32 @@ export class ScatterTooltip {
 		if ('info' in sample) for (const [k, v] of Object.entries(sample.info)) table.addRow(k, v)
 		// single-cell samples only carry .sampleId (the cell id), not .sample/.cellId
 		const name = sample.sample || sample.cellId || sample.sampleId
-		if (name != null && name !== '') table.addRow(this.scatter.settings.itemLabel, name)
+		if (name == null || name === '') return
+		if (!inClickMenu || !this.hasSampleActions(sample)) {
+			table.addRow(this.scatter.settings.itemLabel, name)
+			return
+		}
+		const [tdlabel, td] = table.addRow()
+		tdlabel.text(this.scatter.settings.itemLabel)
+		const link = getSampleNameLink(this.getSampleNameDisplay(), sample, name, () => {
+			this.byChart.get(chart.id)?.clickMenu.hide()
+			this.scatter.interactivity.openSampleView(sample)
+		})
+		renderSampleName(td, String(name), link)
+	}
+
+	getSampleNameDisplay(): SampleNameDisplay {
+		const state = this.scatter.state
+		return getSampleNameDisplay(state.termdbConfig, state.currentCohortChartTypes)
+	}
+
+	/** Whether a dot is a sample that sample-specific actions apply to. Reference-cloud dots carry
+	 * no mutation data, so none apply to them; the actions are also for cohort samples only, and
+	 * not in the single cell plot. A cohort dot from a request not authorized to display sample ids
+	 * has no sampleId (the server dropped it), so every sample-specific action is gated when the
+	 * real id is absent — it would submit nothing / build an empty filter. */
+	hasSampleActions(sample): boolean {
+		return !(sample.isRef || sample.sampleId == null || this.scatter.config.singleCellPlot)
 	}
 
 	/** A color/shape term row, drawn with the dot's own glyph so the tooltip matches the plot. */
@@ -299,24 +332,17 @@ export class ScatterTooltip {
 		const interactivity = this.scatter.interactivity
 		const actions: ActionMenuItem[] = []
 
-		// reference-cloud dots carry no mutation data, so none of these apply to them; the plots below are
-		// also for cohort samples only, and not in the single cell plot. A cohort dot from a request not
-		// authorized to display sample ids has no sampleId (the server dropped it), so gate every
-		// sample-specific action when the real id is absent — it would submit nothing / build an empty filter.
-		if (sample.isRef || sample.sampleId == null || config.singleCellPlot) return actions
+		if (!this.hasSampleActions(sample)) return actions
 
 		// the gene may be carried by either term — the old tooltip offered Lollipop from
 		// whichever of the color/shape rows happened to be a geneVariant
 		const geneTW = [config.colorTW, config.shapeTW].find(tw => tw?.term.type == 'geneVariant')
 		if (geneTW) actions.push({ label: 'Lollipop', onClick: () => interactivity.openLollipop(geneTW.term.name) })
 
-		const queries = this.scatter.state.termdbConfig.queries
-		if (this.scatter.state.currentCohortChartTypes.includes('sampleView'))
-			actions.push({ label: 'Sample view', onClick: () => interactivity.openSampleView(sample) })
-		if (queries?.singleSampleMutation)
+		// sample view, when supported, is opened from the name of the sample (see renderSampleRows()),
+		// and has the plots of one sample: disco is an action only without it
+		if (mayOfferDisco(this.getSampleNameDisplay(), this.scatter.state.termdbConfig))
 			actions.push({ label: 'Disco', onClick: () => interactivity.openDiscoPlot(sample) })
-		if (queries?.singleSampleGenomeQuantification)
-			actions.push({ label: 'Met Array', onClick: () => interactivity.openMetArray(sample) })
 		return actions
 	}
 

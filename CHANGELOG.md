@@ -8,6 +8,7 @@ General:
 - The dsCredentials entry type 'open' is no longer supported: the server stops at startup when an entry has that type; remove the entry, or replace it with a jwt, basic, or forbidden entry. An embedder that matches no entry of a route with entries is forbidden
 
 Features:
+- The name of a sample in a click menu or in a table of samples (mutation track, the sample list of a bar, violin or box plot, sample scatter, matrix) is a button that opens the sample in sample view, in a dataset with sample view; the separate buttons of the plots of one sample, such as Disco, are then not shown, as these are tiles of sample view. In a dataset without sample view, the name is a link when the dataset has a url of a sample, and the Disco button is shown as before
 - Sample view: the disco plot tile of a sample that was assayed for genomic alterations and has none is shown as a blank tile that names its assays, instead of being left out
 - Added more tutorials for the about tab: launching the sample scatter, running a cox regression, creating and summarizing a custom variable, and launching the sample matrix.
 - Added a tutorial for the about tab: plotting a survival curve, reading it and comparing groups.

@@ -63,6 +63,7 @@ click non-group bar to add filter
 click custom subcondition group bar to add filter SKIPPED NO LONGER SUPPORTED
 click custom categorical group bar to add filter
 click bar to add as group
+click bar to list samples: the name of a sample opens sample view
 click overlay bar segment to hide the overlay value
 hover and click overlay bar segment to show the term rows
 numeric exclude range
@@ -2002,6 +2003,63 @@ tape('click overlay bar segment to hide the overlay value', function (test) {
 		test.false(visible.includes(dataId), 'should not render bar segments for the hidden overlay value')
 		const errorbar = bar.app.Inner.dom.holder.select('.sja_errorbar').node()
 		test.notOk(errorbar?.innerText, 'should not show an error after hiding an overlay value')
+		if (test['_ok']) bar.app.destroy()
+		test.end()
+	}
+})
+
+tape('click bar to list samples: the name of a sample opens sample view', function (test) {
+	test.timeoutAfter(10000)
+
+	runpp({
+		state: {
+			plots: [{ chartType: 'barchart', term: { id: 'diaggrp' } }]
+		},
+		barchart: {
+			callbacks: {
+				'postRender.test': runTests
+			}
+		}
+	})
+
+	async function runTests(barchart) {
+		barchart.on('postRender.test', null)
+		const bar = barchart.Inner
+		const barDiv = bar.dom.barDiv.node()
+		await detectOne({ elem: barDiv, selector: '.pp-bars-svg' })
+
+		const rect = barDiv.querySelector('.bars-cell rect')
+		const { seriesId } = rect.__data__
+		rect.dispatchEvent(new Event('click', { bubbles: true }))
+		await detectLst({ elem: bar.app.tip.d.node(), selector: '.sja_menuoption', count: 1, matchAs: '>=' })
+		const listOpt = bar.app.tip.dnode.querySelector(`[data-testid="sjpp-barchart-list-samples-${seriesId}"]`)
+		test.ok(listOpt, 'should show a menu option to list the samples of the clicked bar')
+		if (!listOpt) return test.end()
+
+		// the table is in a menu of its own
+		const table = await detectOne({
+			elem: document.body,
+			selector: '[data-testid="sjpp-listsampletable"]',
+			trigger: () => listOpt.dispatchEvent(new Event('click', { bubbles: true }))
+		})
+		// TermdbTest supports sample view
+		const rows: HTMLElement[] = Array.from(table.querySelectorAll('tbody tr'))
+		const buttons = rows.map(tr => tr.querySelector('td button') as HTMLButtonElement)
+		test.ok(rows.length && buttons.every(b => b?.textContent), 'the name of each listed sample is a button')
+		const menuDiv = table.closest('.sja_menu_div') as HTMLElement
+
+		const button = buttons[0]
+		await detectGte({
+			elem: bar.app.Inner.dom.holder.node(),
+			selector: '[data-testid="sjpp-sampleview-switcher"]',
+			count: 1,
+			trigger: () => button.click()
+		})
+		const plot = bar.app.getState().plots.find(p => p.chartType == 'sampleView')
+		test.equal(plot?.sample?.sampleName, button.textContent, 'a click of the name opens the sample in sample view')
+		test.ok(Number.isInteger(Number(plot?.sample?.sampleId ?? NaN)), 'with the id of the sample')
+		test.equal(menuDiv?.style.display, 'none', 'and hides the menu of the table')
+
 		if (test['_ok']) bar.app.destroy()
 		test.end()
 	}

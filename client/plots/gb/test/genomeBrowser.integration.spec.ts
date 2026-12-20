@@ -6,6 +6,7 @@ import { getFilter_agedx, getFilter_Hodgkin } from '../../../test/testdata/data'
 /*******************
  Tests:
     protein mode
+    protein mode: the name of a sample of the variant track opens sample view
     genomic mode
     add variants track
     facet table without facet twlst
@@ -48,6 +49,61 @@ tape('protein mode', (test: any) => {
 		const rects = await detectGt({ elem: proteinTk, selector: 'rect' })
 		test.ok(rects, 'Should have rect elements in protein track')
 		if (test._ok) gb.Inner.app.destroy()
+		test.end()
+	}
+})
+
+tape('protein mode: the name of a sample of the variant track opens sample view', (test: any) => {
+	test.timeoutAfter(20000)
+
+	runpp({
+		state: {
+			plots: [
+				{
+					chartType: 'genomeBrowser',
+					geneSearchResult: { geneSymbol: 'TP53' },
+					// show the variant track
+					snvindel: { shown: true }
+				}
+			]
+		},
+		genomeBrowser: { callbacks: { 'postRender.test': runTests } }
+	})
+
+	async function runTests(gb) {
+		gb.on('postRender.test', null)
+		const app = gb.Inner.app
+		await detectOne({ elem: gb.Inner.dom.blockHolder.node(), selector: '.sja_Block_div' })
+		// the track has loaded when it has the label of its samples
+		let tk
+		for (let i = 0; i < 100 && !tk?.leftlabels?.doms?.samples; i++) {
+			await sleep(100)
+			tk = gb.Inner.blockInstance?.tklst.find(t => t.type == 'mds3')
+		}
+
+		// list the samples of the track
+		tk.leftlabels.doms.samples.node().dispatchEvent(new Event('click'))
+		const option = await detectOne({ elem: tk.menutip.dnode, selector: '.sja_mds3_slb_sampletablebtn' })
+		option.dispatchEvent(new Event('click'))
+		const table = await detectOne({ elem: tk.menutip.dnode, selector: '[data-testid="sjpp-mds3tk-sampletable"]' })
+		const nameButton = table.querySelector('tbody tr td button')
+		test.ok(nameButton?.textContent, 'the name of a sample is a button')
+
+		await detectOne({
+			elem: app.Inner.dom.holder.node(),
+			selector: '[data-testid="sjpp-sampleview-switcher"]',
+			trigger: () => nameButton.click()
+		})
+		test.deepEqual(
+			app
+				.getState()
+				.plots.filter(p => p.chartType == 'sampleView')
+				.map(p => p.sample),
+			[{ sampleName: nameButton.textContent }],
+			'a click of the name opens the sample in sample view, as a plot of the mass app of the genome browser'
+		)
+		test.notOk(tk.sampleViewApp, 'and not in a mass app of the track')
+		if (test._ok) app.destroy()
 		test.end()
 	}
 })

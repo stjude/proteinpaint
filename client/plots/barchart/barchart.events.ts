@@ -22,6 +22,13 @@ import {
 	addNewGroup,
 	isGroupsDisabled
 } from '#mass/groups'
+import { getCurrentCohortChartTypes } from '#mass/charts'
+import {
+	getSampleNameDisplay,
+	getSampleNameLink,
+	getSampleNameCell,
+	openSampleView
+} from '#plots/sampleView/sampleName.ts'
 
 /* an option in the bar click menu */
 type MenuOption = {
@@ -659,16 +666,19 @@ export async function listSamples(arg, seriesId, dataId, chartId) {
 	const term0isSurv = self.config.term0?.term.type == 'survival'
 	const termdbmclass = self.app.vocabApi.termdbConfig?.mclass
 	const notRenderedVals = new Set()
+	// the name of a sample is a button to open sample view, a link or text
+	const display = getSampleNameDisplay(self.app.vocabApi.termdbConfig, getCurrentCohortChartTypes(self.app.getState()))
+	// the menu that shows the table, hidden when a sample is opened in sample view
+	let menu: Menu | undefined = tip
 	for (const sample of data.lst) {
 		const pass = mayFilterByGeneVariant(sample, self, geneVariant)
 		if (!pass) continue
 		const sampleName = data.refs.bySampleId[sample.sample].label
-		const row: TableRow = [{ value: sampleName }]
-		const urlTemplate = self.app.vocabApi.termdbConfig?.urlTemplates?.sample
-		if (urlTemplate) {
-			// sample url template is defined, use it to format sample name as url
-			row[0].url = urlTemplate.base + (sample[urlTemplate.namekey] || sample.sample)
-		}
+		const link = getSampleNameLink(display, sample, sample.sample, () => {
+			menu?.hide()
+			openSampleView(self.app, { sampleId: sample.sample, sampleName })
+		})
+		const row: TableRow = [getSampleNameCell(sampleName, link)]
 		const t1entry = sample[self.config.term.$id]
 		if (!t1entry) continue
 		/** Don't show hidden values in the results
@@ -767,7 +777,7 @@ export async function listSamples(arg, seriesId, dataId, chartId) {
 		div = tip.d
 		tip.clear().show(event.clientX, event.clientY, false)
 	} else {
-		const menu = new Menu({ padding: '5px' })
+		menu = new Menu({ padding: '5px' })
 		menu.show(event.clientX, event.clientY, false)
 		div = menu.d.append('div')
 	}

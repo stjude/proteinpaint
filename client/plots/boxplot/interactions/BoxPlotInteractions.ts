@@ -4,6 +4,7 @@ import type { RenderedPlot } from '../view/RenderedPlot'
 import type { TdbBoxplot } from '../BoxPlot.ts'
 import { ListSamples } from '#dom/summary/ListSamples'
 import { joinToFilterUiRoot } from '#filter'
+import type { Menu } from '#dom'
 
 export class BoxPlotInteractions {
 	app: MassAppApi
@@ -63,7 +64,8 @@ export class BoxPlotInteractions {
 		})
 	}
 
-	initListSamples(plot: any) {
+	/** tip: the menu that shows the table of the samples, see ListSamples */
+	initListSamples(plot: any, tip?: Menu) {
 		const state = this.app.getState()
 		const plotConfig = this.getPlotConfig()
 		const config = structuredClone(plotConfig)
@@ -87,14 +89,15 @@ export class BoxPlotInteractions {
 			plot,
 			bins,
 			start,
-			end
+			end,
+			tip
 		})
 		return sampleList
 	}
 
 	/** Option from box plot label to show the samples in a table within the tooltip. */
-	async listSamples(plot: any) {
-		const sampleList = this.initListSamples(plot)
+	async listSamples(plot: any, tip?: Menu) {
+		const sampleList = this.initListSamples(plot, tip)
 		const data = await sampleList.getData()
 		const [rows, columns, samples] = sampleList.setTableData(data)
 		return [rows, columns, samples]
