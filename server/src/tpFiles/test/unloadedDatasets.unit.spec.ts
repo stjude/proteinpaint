@@ -374,6 +374,18 @@ tape('getAllDataDirs() lists the data folders of every dataset, as written', tes
 		[{ genome: 'g', dslabel: 'S', loaded: false, dirs: ['files/s1', 'files/s2'] }],
 		'should list two entries with one name once, with the folders of both'
 	)
+	reset()
+	// registered twice: with a data folder and then not loaded, and without one and loaded
+	loaded('R', 'files/r', ['files/r'])
+	const second = loaded('R', 'files/r')
+	test.deepEqual(
+		getAllDataDirs(config([{ name: 'R', jsfile: 'r.js' }]), {
+			g: { datasets: { R: second, K: loaded('K', 'files/k') } }
+		}),
+		[{ genome: 'g', dslabel: 'R', loaded: true, dirs: ['files/r'] }],
+		'should list a dataset that is registered twice as loaded when the loaded one has no data folder'
+	)
+	reset()
 	test.deepEqual(
 		report(twice, {}).messages.filter(m => m.includes('overlap')),
 		[],

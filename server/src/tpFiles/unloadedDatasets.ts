@@ -63,7 +63,8 @@ export function getUnloadedDatasetsAsWritten(serverconfig: any, genomes: any): U
  Every dataset with its data folders, once per genome and label: the registered ones, loaded or not, see
  registry.ts, and the datasets of serverconfig whose files are not known and that have dataDirs[] in their
  entry. The folders of datasets with the same genome and label are taken together,
- such as of two entries of serverconfig with one name.
+ such as of two entries of serverconfig with one name, or of a dataset that is registered twice: it is then
+ loaded when one of the two is, also one without a data folder.
 */
 export function getAllDataDirs(serverconfig: any, genomes: any): DsDataDirs[] {
 	const all: DsDataDirs[] = []
@@ -80,7 +81,7 @@ export function getAllDataDirs(serverconfig: any, genomes: any): DsDataDirs[] {
 	for (const d of getUnloadedDatasetsAsWritten(serverconfig, genomes)) {
 		if (d.by == 'dataDirs') add({ genome: d.genome, dslabel: d.dslabel, loaded: false, dirs: d.dirs })
 	}
-	return all
+	return all.filter(d => d.dirs.length)
 }
 
 /**

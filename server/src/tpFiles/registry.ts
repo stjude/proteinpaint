@@ -268,11 +268,12 @@ export function getDsDataDirs(ds: object): { dirs?: string[]; incomplete: boolea
 	return { dirs: r?.dataDirs.length ? r.dataDirs : undefined, incomplete: !r || !!r.incomplete }
 }
 
-/** Every registered dataset that has a data folder, loaded or not, with its data folders as written */
+/** Every registered dataset, loaded or not, with its data folders as written: none for one without */
 export function getDataDirsOfDatasets(): { dataset: TpFileDataset; dirs: string[] }[] {
-	return [...registrations.values()]
-		.filter(r => r.dataDirs.length)
-		.map(r => ({ dataset: { genome: r.genome, dslabel: r.dslabel, ds: r.ds }, dirs: r.dataDirs }))
+	return [...registrations.values()].map(r => ({
+		dataset: { genome: r.genome, dslabel: r.dslabel, ds: r.ds },
+		dirs: r.dataDirs
+	}))
 }
 
 /**
