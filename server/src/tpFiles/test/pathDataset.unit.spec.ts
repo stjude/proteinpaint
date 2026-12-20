@@ -192,6 +192,22 @@ tape('datasets with the same genome and label', test => {
 			`should find a dataset by a folder of each of its entries: ${file}`
 		)
 	}
+	test.deepEqual(
+		getPathDataset('files/N/x', config([entry('N', { skip: true }), entry('N', { skip: true })]), genomesOf({})),
+		byName('N'),
+		'should find a dataset once by its name, for two entries with that name'
+	)
+	// registered and then not loaded, with another entry of the same name that has another folder
+	register('R', ['files/r1'])
+	const twoEntries = config([entry('R'), entry('R', { skip: true, dataDirs: ['files/r2'] })])
+	for (const file of ['files/r1/x', 'files/r2/x']) {
+		test.deepEqual(
+			getPathDataset(file, twoEntries, genomesOf({})),
+			one('R', false),
+			`should find a registered dataset also by a folder of another entry with its name: ${file}`
+		)
+	}
+	reset()
 	// registered twice: once and then not loaded, and once loaded
 	register('A', ['files/a', 'files/a1'])
 	const a = register('A', ['files/a', 'files/a2'])

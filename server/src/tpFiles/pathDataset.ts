@@ -76,9 +76,10 @@ function getByName(file: string, serverconfig: any, genomes: any): FolderDataset
 	const folders = foldSpelling(file).split('/').slice(0, -1)
 	const found: FolderDataset[] = []
 	for (const d of getUnloadedDatasetsAsWritten(serverconfig, genomes)) {
-		if (d.by == 'name' && folders.includes(foldSpelling(d.dslabel))) {
-			found.push({ by: 'name', genome: d.genome, dslabel: d.dslabel })
-		}
+		if (d.by != 'name' || !folders.includes(foldSpelling(d.dslabel))) continue
+		// once for two entries of serverconfig with one name
+		if (found.some(f => f.genome == d.genome && f.dslabel == d.dslabel)) continue
+		found.push({ by: 'name', genome: d.genome, dslabel: d.dslabel })
 	}
 	return found
 }
