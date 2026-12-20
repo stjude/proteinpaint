@@ -47,6 +47,8 @@ In a commit message, branch name, or PR text, but not in a diff, each all-caps w
 name is also checked for a term from a line that starts with `caps:` in either terms file. These are words that
 stand out in all caps and are associated with security, even when the lowercase word is fine, so reword the text
 or remove the all-caps word.
+A term from a line that starts with `text:` is matched like the other terms, but only in a commit message, branch
+name, or PR text, and not in a diff: for a word that the code uses, and that a title or a branch name should not.
 Set `SKIP_TEXT_CHECK=1` to skip the check, such as when the fix is already deployed to prod.
 
 ### scan-secrets.sh
