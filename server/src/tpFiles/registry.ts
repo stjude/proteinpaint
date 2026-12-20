@@ -249,6 +249,16 @@ export function getDsDeclaredPaths(ds: object): string[] {
 	return [...new Set((registrations.get(ds)?.declared || []).filter(d => d.as != 'dataDir').map(d => d.path))]
 }
 
+/** The paths that a dataset added during its init, such as the files of its tracks, as written and relative
+to tpmasterdir, without those that it also declares under a key or as a data folder */
+export function getDsAddedPaths(ds: object): string[] {
+	const r = registrations.get(ds)
+	if (!r) return []
+	const declared = new Set(r.declared.map(d => d.path))
+	const added = [...getGeneratedPaths(getListSource(ds)), ...(addedPaths.get(ds) || [])]
+	return [...new Set(added.map(entry => entry.replace(/\/$/, '')))].filter(path => !declared.has(path))
+}
+
 /**
  The data folders of a dataset, as written and relative to tpmasterdir: undefined for a dataset that is not
  registered or has no data folder. incomplete is true when the keys of the dataset were not all read.

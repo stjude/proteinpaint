@@ -1,7 +1,7 @@
 import fs from 'fs'
 import { toListEntry } from './pathList.ts'
 import { foldSpelling } from './listEntries.js'
-import { getDsDataDirs, getDsDeclaredPaths, getDataDirsOfDatasets } from './registry.ts'
+import { getDsDataDirs, getDsDeclaredPaths, getDsAddedPaths, getDataDirsOfDatasets } from './registry.ts'
 
 /*
 The data folders of the datasets of serverconfig.genomes[].datasets[], for the termdb/file route, see
@@ -108,7 +108,8 @@ export function getUnloadedDatasetOfPath(file: string, serverconfig: any, genome
  - a dataDirs value of serverconfig that is not usable
  - a loaded dataset that declares a path outside of its dataDirs[], which then do not name all of its data
  - the loaded datasets that declare paths and have no dataDirs[], in one line
- - a loaded dataset that has credentials and declares a path outside of its data folders, or has none
+ - a loaded dataset that has credentials and declares a path outside of its data folders, or has none; with
+   the paths that it added during its init
  - each pair of datasets, loaded or not, whose data folders overlap: the same folder, or one inside the other
 
  The datasets that are not loaded are reported last, in one line that is not a warning: such a dataset was
@@ -151,13 +152,14 @@ export function reportDsDataDirs(
 		const { dirs } = getDsDataDirs(ds)
 		const paths = getDsDeclaredPaths(ds)
 		const lower = (dirs || []).map(dir => dir.toLowerCase())
-		const outside = paths.filter(
-			p => !lower.some(dir => p.toLowerCase() == dir || p.toLowerCase().startsWith(dir + '/'))
-		)
-		if (outside.length && hasCredentialsEntry(hasCredentials, entry.name)) {
+		const isOutside = (p: string) => !lower.some(dir => p.toLowerCase() == dir || p.toLowerCase().startsWith(dir + '/'))
+		const outside = paths.filter(isOutside)
+		// with the paths that the dataset added during its init
+		const allOutside = [...outside, ...getDsAddedPaths(ds).filter(isOutside)]
+		if (allOutside.length && hasCredentialsEntry(hasCredentials, entry.name)) {
 			messages.push(
-				`${id} has credentials, and ${outside.length} of its paths are outside of its data folders, ` +
-					`such as "${outside[0]}"`
+				`${id} has credentials, and ${allOutside.length} of its paths are outside of its data folders, ` +
+					`such as "${allOutside[0]}"`
 			)
 		}
 		if (!dirs) {

@@ -4,7 +4,7 @@ import os from 'os'
 import path from 'path'
 import { walkDsFileKeys } from '#src/tpFiles/dsFileKeys.ts'
 import { clearGeneratedPaths } from '#src/tpFiles/pathList.ts'
-import { setDsTpFiles, clearTpFileRegistry } from '#src/tpFiles/registry.ts'
+import { setDsTpFiles, addDsDeclaredPaths, clearTpFileRegistry } from '#src/tpFiles/registry.ts'
 import {
 	getUnloadedDatasets,
 	getUnloadedDatasetsAsWritten,
@@ -491,6 +491,20 @@ tape('reportDsDataDirs() reports a dataset with credentials and paths outside of
 		3,
 		'should not throw, and report the dataset, when its credentials cannot be determined'
 	)
+
+	reset()
+	// a dataset whose key paths are in its data folder, and that adds paths during its init
+	const tracks = loaded('Tracks', 'files/tracks', ['files/tracks'])
+	const one = config([{ name: 'Tracks', jsfile: 'x.js' }])
+	const loadedOne = { g: { datasets: { Tracks: tracks } } }
+	test.deepEqual(report(one, loadedOne, () => true).messages, [], 'should report nothing while all are inside')
+	addDsDeclaredPaths(tracks, ['files/tracks/a.bw', 'files/tracks', 'other/b.bw', 'other/dir/'])
+	test.deepEqual(
+		report(one, loadedOne, () => true).messages,
+		['g/Tracks has credentials, and 2 of its paths are outside of its data folders, such as "other/b.bw"'],
+		'should report the paths outside that the dataset added during its init'
+	)
+	test.deepEqual(report(one, loadedOne).messages, [], 'should not report them without the function')
 	reset()
 	test.end()
 })

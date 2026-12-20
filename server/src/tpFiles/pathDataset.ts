@@ -1,6 +1,6 @@
 import { foldSpelling } from './listEntries.js'
 import { toListEntry } from './pathList.ts'
-import { getAllDataDirs, getUnloadedDatasetsAsWritten } from './unloadedDatasets.ts'
+import { getAllDataDirs, getUnloadedDatasetsAsWritten, type DsDataDirs } from './unloadedDatasets.ts'
 
 /*
 The dataset whose data folder holds a path under serverconfig.tpmasterdir.
@@ -31,8 +31,8 @@ export type FolderDataset =
 	 * spelling is 'folded' when the path is in a data folder only without regard to letter case or to the
 	 * Unicode compatibility form, see foldSpelling() */
 	| { by: 'dataDirs'; genome: string; dslabel: string; loaded: boolean; spelling: FolderSpelling }
-	/** a dataset of serverconfig whose files are not known, see unloadedDatasets.ts, and whose entry has no
-	 * dataDirs[]: by a folder of the path that has its name. It is not loaded, or is loaded with keys that
+	/** a dataset of serverconfig whose files are not known, see unloadedDatasets.ts, and that has no data
+	 * folder: by a folder of the path that has its name. It is not loaded, or is loaded with keys that
 	 * were not all read. */
 	| { by: 'name'; genome: string; dslabel: string }
 
@@ -48,8 +48,9 @@ type FolderSpelling = 'asWritten' | 'folded'
 export function getPathDataset(file: unknown, serverconfig: any, genomes: any): PathDataset {
 	const path = toListEntry(file)
 	if (!path) return { datasets: 'none' }
-	let found = getByDataDirs(path, serverconfig, genomes)
-	if (!found.length) found = getByName(path, serverconfig, genomes)
+	const withDataDirs = getAllDataDirs(serverconfig, genomes)
+	let found = getByDataDirs(path, withDataDirs)
+	if (!found.length) found = getByName(path, withDataDirs, serverconfig, genomes)
 	if (!found.length) return { datasets: 'none' }
 	if (found.length == 1) return { datasets: 'one', dataset: found[0] }
 	return { datasets: 'several', all: found }
@@ -60,10 +61,10 @@ export function isSameOrUnder(file: string, dir: string): boolean {
 	return file == dir || file.startsWith(dir + '/')
 }
 
-function getByDataDirs(file: string, serverconfig: any, genomes: any): FolderDataset[] {
+function getByDataDirs(file: string, withDataDirs: DsDataDirs[]): FolderDataset[] {
 	const folded = foldSpelling(file)
 	const found: FolderDataset[] = []
-	for (const { genome, dslabel, loaded, dirs } of getAllDataDirs(serverconfig, genomes)) {
+	for (const { genome, dslabel, loaded, dirs } of withDataDirs) {
 		if (!dirs.some(dir => isSameOrUnder(folded, foldSpelling(dir)))) continue
 		const spelling = dirs.some(dir => isSameOrUnder(file, dir)) ? 'asWritten' : 'folded'
 		found.push({ by: 'dataDirs', genome, dslabel, loaded, spelling })
@@ -71,14 +72,15 @@ function getByDataDirs(file: string, serverconfig: any, genomes: any): FolderDat
 	return found
 }
 
-function getByName(file: string, serverconfig: any, genomes: any): FolderDataset[] {
+// not a dataset that has a data folder, such as by another entry of serverconfig with its name
+function getByName(file: string, withDataDirs: DsDataDirs[], serverconfig: any, genomes: any): FolderDataset[] {
 	// the folders of the path, without the name of the file
 	const folders = foldSpelling(file).split('/').slice(0, -1)
 	const found: FolderDataset[] = []
 	for (const d of getUnloadedDatasetsAsWritten(serverconfig, genomes)) {
 		if (d.by != 'name' || !folders.includes(foldSpelling(d.dslabel))) continue
 		// once for two entries of serverconfig with one name
-		if (found.some(f => f.genome == d.genome && f.dslabel == d.dslabel)) continue
+		if ([...found, ...withDataDirs].some(f => f.genome == d.genome && f.dslabel == d.dslabel)) continue
 		found.push({ by: 'name', genome: d.genome, dslabel: d.dslabel })
 	}
 	return found
