@@ -249,17 +249,22 @@ function setClaimsOverlaps(stated: StatedEntry[], entries: GenomeEntry[]): strin
 	const messages: string[] = []
 	const folded = stated.map(s => s.dataDirs.map(dir => foldSpelling(dir)))
 	const within = (a: string, b: string) => a == b || a.startsWith(b + '/')
+	// the genome and name of an entry as one string, which differs for two datasets with one joined name
+	const pairOf = (e: GenomeEntry) => JSON.stringify([e.genome, e.entry.name])
+	const pairs = stated.map(pairOf)
 	const isSameDataset = (a: GenomeEntry, b: GenomeEntry) => a.genome == b.genome && a.entry.name == b.entry.name
 	const found: StatedEntry[] = []
 	for (const [i, a] of stated.entries()) {
 		// the other datasets, once per genome and name, each with the first two folders that overlap
 		const others: { dataset: StatedEntry; folders: string }[] = []
+		const seen = new Set([pairs[i]])
 		for (const [j, b] of stated.entries()) {
-			if (isSameDataset(a, b) || others.some(o => isSameDataset(o.dataset, b))) continue
+			if (seen.has(pairs[j])) continue
 			for (const [k, dir] of folded[i].entries()) {
 				const m = folded[j].findIndex(other => within(dir, other) || within(other, dir))
 				if (m == -1) continue
 				others.push({ dataset: b, folders: `its data folder "${a.dataDirs[k]}/" overlaps "${b.dataDirs[m]}/"` })
+				seen.add(pairs[j])
 				break
 			}
 		}
