@@ -1,6 +1,7 @@
 import fs from 'fs'
 import { toListEntry } from './pathList.ts'
-import { getDsDataDirs, getDsDeclaredPaths } from './registry.ts'
+import { foldSpelling } from './listEntries.js'
+import { getDsDataDirs, getDsDeclaredPaths, getDsAddedPaths, getDataDirsOfDatasets } from './registry.ts'
 
 /*
 The data folders of the datasets of serverconfig.genomes[].datasets[], for the termdb/file route, see
@@ -21,11 +22,15 @@ Folder names are compared without regard to letter case, which only refuses more
 
 /** A dataset whose files are not known: by says how its data folders are found */
 type UnloadedDataset =
-	/** by the usable folders of the dataDirs[] of its serverconfig entry, in lower case and without a
-	 * trailing slash */
+	/** by the usable folders of the dataDirs[] of its serverconfig entry, without a trailing slash; in lower
+	 * case, except from getUnloadedDatasetsAsWritten() */
 	| { by: 'dataDirs'; genome: string; dslabel: string; dirs: string[] }
 	/** without such folders: by every folder that has the name of the dataset */
 	| { by: 'name'; genome: string; dslabel: string }
+
+/** A dataset with its data folders, as written and without a trailing slash; loaded is true for the dataset
+ * that is loaded now under its genome and label */
+export type DsDataDirs = { genome: string; dslabel: string; loaded: boolean; dirs: string[] }
 
 // tpmasterdir as it is on disk when it was first asked for, kept for the last value that could be resolved
 const onDisk: { tpmasterdir?: string; path?: string } = {}
@@ -37,14 +42,47 @@ const onDisk: { tpmasterdir?: string; path?: string } = {}
  genomes: the genomes of the server, with their loaded datasets
 */
 export function getUnloadedDatasets(serverconfig: any, genomes: any): UnloadedDataset[] {
+	return getUnloadedDatasetsAsWritten(serverconfig, genomes).map(d =>
+		d.by == 'dataDirs' ? { ...d, dirs: d.dirs.map(dir => dir.toLowerCase()) } : d
+	)
+}
+
+/** As getUnloadedDatasets(), with the data folders as they are written */
+export function getUnloadedDatasetsAsWritten(serverconfig: any, genomes: any): UnloadedDataset[] {
 	const unloaded: UnloadedDataset[] = []
 	for (const { genome, entry } of dsEntries(serverconfig)) {
 		if (isLoaded(genomes, genome, entry.name)) continue
-		const dirs = getDataDirs(entry, serverconfig.tpmasterdir)?.map(dir => dir.toLowerCase())
+		const dirs = getDataDirs(entry, serverconfig.tpmasterdir)
 		if (dirs) unloaded.push({ by: 'dataDirs', genome, dslabel: entry.name, dirs })
 		else unloaded.push({ by: 'name', genome, dslabel: entry.name })
 	}
 	return unloaded
+}
+
+/**
+ Every dataset with its data folders, once per genome and label: the registered ones, loaded or not, see
+ registry.ts, and the datasets of serverconfig that have dataDirs[] in their entry. The folders of datasets with the same genome and label are taken together,
+ such as of two entries of serverconfig with one name, or of a dataset that is registered twice: it is then
+ loaded when one of the two is, also one without a data folder.
+*/
+export function getAllDataDirs(serverconfig: any, genomes: any): DsDataDirs[] {
+	const all: DsDataDirs[] = []
+	const add = (d: DsDataDirs) => {
+		const same = all.find(a => a.genome == d.genome && a.dslabel == d.dslabel)
+		if (!same) return all.push({ ...d, dirs: [...d.dirs] })
+		same.loaded ||= d.loaded
+		for (const dir of d.dirs) if (!same.dirs.includes(dir)) same.dirs.push(dir)
+	}
+	for (const { dataset, dirs } of getDataDirsOfDatasets()) {
+		const loaded = getLoaded(genomes, dataset.genome, dataset.dslabel) === dataset.ds
+		add({ genome: dataset.genome, dslabel: dataset.dslabel, loaded, dirs })
+	}
+	// of every entry, also one of a loaded dataset: another entry with its name may have other folders
+	for (const { genome, entry } of dsEntries(serverconfig)) {
+		const dirs = getDataDirs(entry, serverconfig.tpmasterdir)
+		if (dirs) add({ genome, dslabel: entry.name, loaded: false, dirs })
+	}
+	return all.filter(d => d.dirs.length)
 }
 
 /**
@@ -72,13 +110,23 @@ export function getUnloadedDatasetOfPath(file: string, serverconfig: any, genome
  - a dataDirs value of serverconfig that is not usable
  - a loaded dataset that declares a path outside of its dataDirs[], which then do not name all of its data
  - the loaded datasets that declare paths and have no dataDirs[], in one line
+ - a loaded dataset that has credentials and declares a path outside of its data folders, or has none; with
+   the paths that it added during its init
+ - each pair of datasets, loaded or not, whose data folders overlap: the same folder, or one inside the other
 
  The datasets that are not loaded are reported last, in one line that is not a warning: such a dataset was
  skipped or filtered out, which is as intended, or its file did not load, which has its own messages.
 
+ hasCredentials: optional, (dslabel) => true for a dataset that has an entry in the credentials of the server;
+   without it, no dataset is reported for its credentials
+
  Returns the messages.
 */
-export function reportDsDataDirs(serverconfig: any, genomes: any): string[] {
+export function reportDsDataDirs(
+	serverconfig: any,
+	genomes: any,
+	hasCredentials?: (dslabel: string) => boolean
+): string[] {
 	const messages: string[] = []
 	const notLoaded: string[] = []
 	const noDataDirs: string[] = []
@@ -105,18 +153,26 @@ export function reportDsDataDirs(serverconfig: any, genomes: any): string[] {
 		const ds = getLoaded(genomes, genome, entry.name)
 		const { dirs } = getDsDataDirs(ds)
 		const paths = getDsDeclaredPaths(ds)
+		const lower = (dirs || []).map(dir => dir.toLowerCase())
+		const isOutside = (p: string) => !lower.some(dir => p.toLowerCase() == dir || p.toLowerCase().startsWith(dir + '/'))
+		const outside = paths.filter(isOutside)
+		// with the paths that the dataset added during its init
+		const allOutside = [...outside, ...getDsAddedPaths(ds).filter(isOutside)]
+		if (allOutside.length && hasCredentialsEntry(hasCredentials, entry.name)) {
+			messages.push(
+				`${id} has credentials, and ${allOutside.length} of its paths are outside of its data folders, ` +
+					`such as "${allOutside[0]}"`
+			)
+		}
 		if (!dirs) {
 			if (paths.length) noDataDirs.push(id)
 			continue
 		}
-		const lower = dirs.map(dir => dir.toLowerCase())
-		const outside = paths.filter(
-			p => !lower.some(dir => p.toLowerCase() == dir || p.toLowerCase().startsWith(dir + '/'))
-		)
 		if (outside.length) {
 			messages.push(`${id}: dataDirs does not have ${outside.length} of its paths, such as "${outside[0]}"`)
 		}
 	}
+	messages.push(...getDataDirOverlapMessages(serverconfig, genomes))
 	if (noDataDirs.length) {
 		messages.push(
 			`datasets without dataDirs (${noDataDirs.length}): ${noDataDirs.join(', ')}. ` +
@@ -132,6 +188,38 @@ export function reportDsDataDirs(serverconfig: any, genomes: any): string[] {
 		messages.push(message)
 	}
 	return messages
+}
+
+// one message per pair of datasets whose data folders overlap, with the first two such folders. Folders are
+// compared on whole path segments, in one spelling for the names that a file system may take as the same
+function getDataDirOverlapMessages(serverconfig: any, genomes: any): string[] {
+	const messages: string[] = []
+	const within = (a: string, b: string) => a == b || a.startsWith(b + '/')
+	const all = getAllDataDirs(serverconfig, genomes).map(d => ({ ...d, folded: d.dirs.map(foldSpelling) }))
+	for (const [i, a] of all.entries()) {
+		for (const b of all.slice(i + 1)) {
+			for (const [j, dir] of a.folded.entries()) {
+				const k = b.folded.findIndex(other => within(dir, other) || within(other, dir))
+				if (k == -1) continue
+				messages.push(
+					`${a.genome}/${a.dslabel} and ${b.genome}/${b.dslabel} have data folders that overlap: ` +
+						`"${a.dirs[j]}/" and "${b.dirs[k]}/"`
+				)
+				break
+			}
+		}
+	}
+	return messages
+}
+
+// true for a dataset that has credentials, or when that cannot be determined; false without the function
+function hasCredentialsEntry(hasCredentials: ((dslabel: string) => boolean) | undefined, dslabel: string): boolean {
+	if (!hasCredentials) return false
+	try {
+		return hasCredentials(dslabel) !== false
+	} catch (_) {
+		return true
+	}
 }
 
 // each dataset entry of serverconfig with a name, with its genome name

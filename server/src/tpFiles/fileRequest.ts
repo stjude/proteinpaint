@@ -77,13 +77,17 @@ export type TpPathCheck =
 	/** a file that a route reads a part of, such as a track route */
 	| { use: 'track'; resolved: ResolvedTrackFile }
 
+/** The path of a file that passed checkTpPath(), relative to tpmasterdir: as the request has it, and as it
+ * is on disk, with links resolved. The two are the same for a path that is not a link. */
+export type TpPath = { asWritten: string; onDisk: string }
+
 /** A track file that passed checkTpPath(): from is as in CheckedTpFile, for a result of either use */
-export type CheckedTrackFile = { from: 'track'; file: string }
+export type CheckedTrackFile = { from: 'track'; file: string; path: TpPath }
 
 /** A request of the termdb/file route that passed checkTpPath(): from says which of these objects it is */
 export type CheckedTpFile =
 	/** the file, which is still to be read, and the kind as which it is sent */
-	| { from: 'file'; file: string; kind: TpFileKind }
+	| { from: 'file'; file: string; kind: TpFileKind; path: TpPath }
 	/** a saved session that was read to know its dataset: its content */
 	| { from: 'session'; json: any }
 
@@ -361,9 +365,14 @@ async function checkFilePath(resolved: ResolvedTpFile, genomes: any, login: TpFi
 	}
 	if (!isTpFileKind(kind)) throw notAvailable()
 
-	await checkPathOnDisk(file, dataset ? { of: 'dataset', dataset, declaration } : { of: 'path', open }, login, genomes)
+	const tpPath = await checkPathOnDisk(
+		file,
+		dataset ? { of: 'dataset', dataset, declaration } : { of: 'path', open },
+		login,
+		genomes
+	)
 
-	return session ? { from: 'session', json: session.json } : { from: 'file', file, kind }
+	return session ? { from: 'session', json: session.json } : { from: 'file', file, kind, path: tpPath }
 }
 
 // the checks of checkTpPath() for a track file, which may have an extension that is not sent as a whole file
@@ -399,10 +408,15 @@ async function checkTrackPath(
 		checkLogin(dataset, file, declaration, login)
 	}
 
-	await checkPathOnDisk(file, dataset ? { of: 'dataset', dataset, declaration } : { of: 'path', open }, login, genomes)
-	if (!(await isRegularFile(file))) throw cannotRead()
+	const tpPath = await checkPathOnDisk(
+		file,
+		dataset ? { of: 'dataset', dataset, declaration } : { of: 'path', open },
+		login,
+		genomes
+	)
+	if (!(await isRegularFile(tpPath))) throw cannotRead()
 
-	return { from: 'track', file }
+	return { from: 'track', file, path: tpPath }
 }
 
 // For a path that the dataset of a request declares: the other datasets that declare the path, and then
@@ -562,10 +576,12 @@ function isSessionFile(declaration: DsDeclaration): boolean {
 	folder of a dataset that is not loaded. The response is the one for a file that does not exist.
 	Last, the path on disk is compared to the entries of serverconfig.whiteListPaths[], as readTpFile() does
 	for a file that it reads: a negated entry also applies to it, with the response of readTpFile().
+	Returns the path as written and on disk: the path on disk is resolved here, once for a request.
 */
-async function checkPathOnDisk(file: string, request: PathRequest, login: TpFileLogin, genomes: any) {
+async function checkPathOnDisk(file: string, request: PathRequest, login: TpFileLogin, genomes: any): Promise<TpPath> {
 	const onDisk = await getPathOnDisk(file)
-	if (onDisk == file) return
+	const tpPath: TpPath = { asWritten: file, onDisk }
+	if (onDisk == file) return tpPath
 	const declaring = getDeclaringDatasets(onDisk)
 	switch (request.of) {
 		case 'dataset':
@@ -576,6 +592,7 @@ async function checkPathOnDisk(file: string, request: PathRequest, login: TpFile
 			break
 	}
 	if (checkListEntries(onDisk) === false) throw fail(400, 'illegal file path')
+	return tpPath
 }
 
 // the path on disk of a request with a dataset, see checkPathOnDisk()
@@ -618,9 +635,9 @@ function checkOpenPathOnDisk(
 }
 
 // true for a path that is a regular file, with links resolved
-async function isRegularFile(file: string): Promise<boolean> {
+async function isRegularFile(tpPath: TpPath): Promise<boolean> {
 	try {
-		return (await fs.promises.stat(path.resolve(serverconfig.tpmasterdir, file))).isFile()
+		return (await fs.promises.stat(path.resolve(serverconfig.tpmasterdir, tpPath.asWritten))).isFile()
 	} catch (_) {
 		return false
 	}

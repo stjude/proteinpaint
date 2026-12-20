@@ -2268,10 +2268,14 @@ tape('the checks of a request do not read the file, except a session that names 
 		// no file is read with this limit, so a result is one of the checks alone
 		serverconfig.maxTpFileBytes = 0
 		const tooLarge = { kind: 'error', status: 413, error: 'file is too large' }
+		const same = (file: string) => ({ asWritten: file, onDisk: file })
 		const cases: [TpFileRequest, any][] = [
-			[byName('A'), { from: 'file', file: 'a/m.json', kind: 'matrixPlot' }],
-			[byDsPath('A', 'a/sessions/s.json'), { from: 'file', file: 'a/sessions/s.json', kind: 'massSession' }],
-			[byPath('free/x.txt', 'text'), { from: 'file', file: 'free/x.txt', kind: 'text' }]
+			[byName('A'), { from: 'file', file: 'a/m.json', kind: 'matrixPlot', path: same('a/m.json') }],
+			[
+				byDsPath('A', 'a/sessions/s.json'),
+				{ from: 'file', file: 'a/sessions/s.json', kind: 'massSession', path: same('a/sessions/s.json') }
+			],
+			[byPath('free/x.txt', 'text'), { from: 'file', file: 'free/x.txt', kind: 'text', path: same('free/x.txt') }]
 		]
 		for (const [query, expected] of cases) {
 			const resolved = resolveTpFileRequest(query, ctx.genomes)
