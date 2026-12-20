@@ -226,7 +226,8 @@ export async function validate_query_singleSampleMutation(ds: any, _genome: any)
 				// the caller gets the same message for all of them
 				const detail = e instanceof SyntaxError ? 'the file is not valid JSON' : e?.message || e
 				console.log(`singleSampleMutation of ${ds.label}, sample='${sample}':`, detail)
-				throw new NoSampleMutationData()
+				if (typeof e == 'string' && e.startsWith('No such file or directory ')) throw new NoSampleMutationData()
+				throw 'no mutation data for this sample'
 			}
 			// caller (e.g. GRIN2) may only want a subset of dt; drop the rest before returning.
 			// skipDt is a server-internal Set; guard with instanceof so a malformed client-sent value
