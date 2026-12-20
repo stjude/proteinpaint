@@ -934,19 +934,21 @@ tape('readDsClaims(): data folders that overlap, for entries with one name or on
 	})
 	test.deepEqual(
 		[0, 1, 2].map(i => overlapOf('hg38', 'Same', i)).concat(overlapOf('hg38', 'Third')),
-		['', OVERLAP, '', OVERLAP],
-		'should give a reason for the entry whose folders overlap those of another dataset, and not for the other ' +
-			'entries with its name'
+		[OVERLAP, OVERLAP, OVERLAP, OVERLAP],
+		'should give a reason for every entry of a name when the folders of one of them overlap those of another ' +
+			'dataset, also for one without claims'
 	)
 	test.deepEqual(
 		otherMessages,
 		[
 			'hg38/Same is not loaded: its data folder "files/two/" overlaps "files/two/three/" of hg38/Third',
 			'hg38/Third is not loaded: its data folder "files/two/three/" overlaps "files/two/" of hg38/Same',
+			'hg38/Same is not loaded: another entry with its name has such a data folder',
+			'hg38/Same is not loaded: another entry with its name has such a data folder',
 			threeEntries,
 			notAnswered(1)
 		],
-		'should log the folders of the entry that has them'
+		'should log the folders of the entry that has them, and a message for each other entry of the name'
 	)
 
 	// two datasets whose genome and name give one key: the genome a/b with c, and the genome a with b/c

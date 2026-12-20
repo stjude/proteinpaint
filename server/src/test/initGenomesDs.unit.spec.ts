@@ -318,14 +318,15 @@ tape('initGenomesDs() loads the datasets by the claims of their entries', async 
 		)
 		test.deepEqual(
 			tracked.filter(ds => ds.label == 'pair' || ds.label == 'onPair').map(ds => ds.init.fatalError),
-			[`did not load ${jsfile('pair')}: ${overlap}`, undefined, `did not load ${jsfile('onPair')}: ${overlap}`],
-			'should not load the entry that has such a folder, of two entries with one name'
+			[jsfile('pair'), entries.filter(e => e.name == 'pair')[1].jsfile, jsfile('onPair')].map(
+				file => `did not load ${file}: ${overlap}`
+			),
+			'should load no entry of a name when one entry of that name has such a folder'
 		)
 		test.notOk(
-			['pairFirst', 'onPair'].some(name => called.includes(name)) || loaded('onPair'),
-			'should not call the function of the file of such an entry'
+			['pairFirst', 'pairSecond', 'onPair'].some(name => called.includes(name)) || loaded('pair') || loaded('onPair'),
+			'should not call the functions of their files, and not keep a dataset of that name'
 		)
-		test.ok(called.includes('pairSecond') && loaded('pair'), 'should load the other entry of that name')
 		test.deepEqual(
 			getDsEntryErrors().map(e =>
 				e.replace(/^.*\/([^/:]+): the claims of .* cannot be read: .*$/, '$1 cannot be read')
