@@ -229,8 +229,8 @@ function hasCredentialsEntry(hasCredentials: ((dslabel: string) => boolean) | un
 	}
 }
 
-// each dataset entry of serverconfig with a name, with its genome name
-function* dsEntries(serverconfig: any): Generator<{ genome: string; entry: any }> {
+/** each dataset entry of serverconfig with a name, with its genome name */
+export function* dsEntries(serverconfig: any): Generator<{ genome: string; entry: any }> {
 	if (!Array.isArray(serverconfig?.genomes)) return
 	for (const g of serverconfig.genomes) {
 		if (typeof g?.name != 'string' || !Array.isArray(g.datasets)) continue

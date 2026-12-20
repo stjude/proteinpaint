@@ -9,6 +9,7 @@ import { checkListEntries } from './listedPath.js'
 import { encodings, isTpFileKind } from './kinds.ts'
 import { getDsDeclaration, getDeclaringDatasets, type TpFileDataset, type DsDeclaration } from './registry.ts'
 import { getUnloadedDatasetOfPath } from './unloadedDatasets.ts'
+import { getRequestClaim, isRefusedByClaims, type RequestClaim } from './claimedPath.ts'
 
 /*
 A request of the termdb/file route, see routes/termdb.file.ts: from the request to the content of one file
@@ -283,6 +284,10 @@ export async function checkTpFileRequest(
       the path is loaded and has no login, see getOpenDatasets(), and each of them declares the path for
       this use. For the termdb/file route, all as the same kind, which is the format of the request, see
       kindOfOpenDatasets(). Any other such request is not answered.
+    - a request with a dataset, or a session that names one, for a path in a data folder of the claims of a
+      dataset, see claimedPath.ts: the dataset is the one of those claims, or one that those claims share the
+      path with; the dataset that shares a path is then not compared with the dataset of the request, below,
+      and the path is sent only with the login of the dataset of the request
     A track file that another dataset declares, but not as a track file, is not read.
     A path that the dataset of the request sends only with its login, and that another dataset declares
     without such a login, or the reverse, is not sent. A path that both send without a login is not sent for
@@ -356,12 +361,13 @@ async function checkFilePath(resolved: ResolvedTpFile, genomes: any, login: TpFi
 	}
 
 	if (dataset) {
+		const claim = checkRequestClaim(dataset, file, login)
 		declaration = getDsDeclaration(dataset.ds, file)
 		if (declaration.as != 'download') throw notAvailable()
 		kind = declaration.kind
 		if (resolved.by == 'name' && kind != resolved.kind) throw notAvailable()
 		if (session && kind != 'massSession') throw notAvailable()
-		checkLogin(dataset, file, declaration, login)
+		checkLogin(dataset, skipsLogin(declaration, claim), login, getOtherDeclaringDatasets(dataset, file, claim), file)
 	}
 	if (!isTpFileKind(kind)) throw notAvailable()
 
@@ -399,13 +405,13 @@ async function checkTrackPath(
 		}
 	} else {
 		dataset = resolved.dataset
+		const claim = checkRequestClaim(dataset, file, login)
 		declaration = getDsDeclaration(dataset.ds, file)
 		if (declaration.as != 'track') throw notAvailable()
 		// a path that another dataset declares is a track file of that dataset as well
-		for (const other of getDeclaringDatasets(file)) {
-			if (other.ds !== dataset.ds && getDsDeclaration(other.ds, file).as != 'track') throw notAvailable()
-		}
-		checkLogin(dataset, file, declaration, login)
+		const others = getOtherDeclaringDatasets(dataset, file, claim)
+		if (others.some(other => getDsDeclaration(other.ds, file).as != 'track')) throw notAvailable()
+		checkLogin(dataset, skipsLogin(declaration, claim), login, others, file)
 	}
 
 	const tpPath = await checkPathOnDisk(
@@ -419,12 +425,46 @@ async function checkTrackPath(
 	return { from: 'track', file, path: tpPath }
 }
 
-// For a path that the dataset of a request declares: the other datasets that declare the path, and then
-// the login of the dataset. Throws a TpFileFailure.
-function checkLogin(dataset: TpFileDataset, file: string, declaration: DsDeclaration, login: TpFileLogin) {
-	const withLogin = needsLogin(dataset, file, login)
-	for (const other of getDeclaringDatasets(file)) {
-		if (other.ds === dataset.ds) continue
+// What the claims of the datasets say of a path for the dataset of a request, see claimedPath.ts. Throws a
+// TpFileFailure for a path in a data folder of claims that is not a path of that dataset.
+function checkRequestClaim(dataset: TpFileDataset, file: string, login: TpFileLogin): RequestClaim {
+	const claim = getRequestClaim(file, dataset, () => login.has(dataset), serverconfig)
+	if (claim.path == 'refused') throw notAvailable()
+	return claim
+}
+
+// The datasets besides the one of the request that declare the path, and that are compared with it: not
+// the dataset whose claims share the path with the dataset of the request.
+function getOtherDeclaringDatasets(dataset: TpFileDataset, file: string, claim: RequestClaim): TpFileDataset[] {
+	return getDeclaringDatasets(file).filter(other => {
+		if (other.ds === dataset.ds) return false
+		return claim.path != 'shared' || other.genome != claim.by.genome || other.dslabel != claim.by.dslabel
+	})
+}
+
+// True when the dataset of a request declares the path as sent without its login. Not for a path that the
+// claims of another dataset share with it: such a path is sent only with the login of the dataset.
+function skipsLogin(declaration: DsDeclaration, claim: RequestClaim): boolean {
+	return claim.path != 'shared' && declaration.as == 'download' && declaration.skipLogin
+}
+
+/*
+	For a path that the dataset of a request declares: the other datasets that declare the path, and then
+	the login of the dataset.
+
+	skipLogin: see skipsLogin()
+	others: see getOtherDeclaringDatasets()
+	Throws a TpFileFailure.
+*/
+function checkLogin(
+	dataset: TpFileDataset,
+	skipLogin: boolean,
+	login: TpFileLogin,
+	others: TpFileDataset[],
+	file: string
+) {
+	const withLogin = login.has(dataset) && !skipLogin
+	for (const other of others) {
 		if (needsLogin(other, file, login) != withLogin) throw notAvailable()
 		// a path that both send with a login: not when only one of the two has a credential for the route and
 		// the embedder of the request, since the login of the other one is then not one that a session passes
@@ -433,7 +473,7 @@ function checkLogin(dataset: TpFileDataset, file: string, declaration: DsDeclara
 		// an embedder that the dataset of the request does not allow gets the answer of that dataset, below
 		if (!withLogin && !login.forbids(dataset) && login.forbids(other)) throw notAvailable()
 	}
-	if (declaration.as == 'download' && declaration.skipLogin) {
+	if (skipLogin) {
 		// without the login of the dataset, but not for an embedder that the dataset does not allow; as
 		// the 401 below, this answer says that the file is a file of the dataset
 		if (login.forbids(dataset)) throw fail(403, 'no credentials set up for this embedder')
@@ -573,7 +613,9 @@ function isSessionFile(declaration: DsDeclaration): boolean {
 	  getOpenDatasets(), each in the same way as the requested path
 	- when another dataset declares it, for a track file: it must be a track file of that dataset as well
 	A path on disk that no dataset declares is sent, unless it is outside of the data directory, or in a data
-	folder of a dataset that is not loaded. The response is the one for a file that does not exist.
+	folder of a dataset that is not loaded. For a request with a dataset, a path on disk that the claims of the
+	datasets make a path of no dataset is not sent, see isRefusedByClaims(). The response is the one for a file
+	that does not exist.
 	Last, the path on disk is compared to the entries of serverconfig.whiteListPaths[], as readTpFile() does
 	for a file that it reads: a negated entry also applies to it, with the response of readTpFile().
 	Returns the path as written and on disk: the path on disk is resolved here, once for a request.
@@ -604,6 +646,8 @@ function checkDsPathOnDisk(
 	genomes: any
 ) {
 	const { dataset, declaration } = request
+	// not from data folders of the claims of more than one dataset, or of one in another spelling
+	if (isRefusedByClaims(onDisk, serverconfig)) throw cannotRead()
 	// not from a data folder of a dataset that is not loaded, which may be known only by the name of the
 	// dataset as a folder: a path that the dataset of the request declares is its own
 	const isOwn = declaring.some(d => d.ds === dataset.ds)
