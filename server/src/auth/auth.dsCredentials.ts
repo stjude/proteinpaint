@@ -263,15 +263,19 @@ function checkCredTypes(creds) {
 		for (const [serverRoute, route] of Object.entries<any>(ds)) {
 			if (!route || typeof route != 'object') continue
 			for (const [embedderHost, cred] of Object.entries<any>(route)) {
-				if (cred?.type != 'open') continue
-				throw (
-					`dsCredentials[${dslabel}][${serverRoute}][${embedderHost}]: the credential type 'open' is no longer supported. ` +
-					`Remove this entry, or replace it with an entry of a supported type, see server/src/auth/README.md. ` +
-					`When other entries remain in its route, an embedder that matches none of them is forbidden.`
-				)
+				if (cred?.type == 'open') throw getOpenTypeError(dslabel, serverRoute, embedderHost)
 			}
 		}
 	}
+}
+
+// the error for an entry of the type 'open', by the keys of the entry as it was entered
+function getOpenTypeError(dslabel: string, routeKey: string, embedderHost: string) {
+	return (
+		`dsCredentials[${dslabel}][${routeKey}][${embedderHost}]: the credential type 'open' is no longer supported. ` +
+		`Remove this entry, or replace it with an entry of a supported type, see server/src/auth/README.md. ` +
+		`When other entries remain in its route, an embedder that matches none of them is forbidden.`
+	)
 }
 
 type LegacyDsCredentials = {
@@ -313,6 +317,8 @@ function mayReshapeDsCredentials(creds: LegacyDsCredentials) {
 		} else if (cred.type == 'jwt') {
 			// known format where type: 'jwt' does not have the login properties above
 			for (const hostName in cred.embedders) {
+				// checked here for each embedder, since only one of the embedders is kept below
+				if (cred.embedders[hostName]?.type == 'open') throw getOpenTypeError(dslabel, 'embedders', hostName)
 				cred.termdb = {
 					[hostName]: Object.assign({ type: cred.type }, cred.embedders[hostName])
 				}

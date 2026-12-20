@@ -449,7 +449,17 @@ tape('validateDsCredentials: open type throws an error', async function (test) {
 		[
 			'an entry of the legacy embedders format',
 			{ testDs: { type: 'jwt', embedders: { 'viz.example.org': { type: 'open' } } } },
-			/dsCredentials\[testDs\]\[termdb\]\[viz\.example\.org\]: the credential type 'open'/
+			/dsCredentials\[testDs\]\[embedders\]\[viz\.example\.org\]: the credential type 'open'/
+		],
+		[
+			'an entry of the legacy embedders format, before an entry of another embedder',
+			{
+				testDs: {
+					type: 'jwt',
+					embedders: { 'viz.example.org': { type: 'open' }, 'pp.example.org': { type: 'jwt', secret } }
+				}
+			},
+			/dsCredentials\[testDs\]\[embedders\]\[viz\.example\.org\]: the credential type 'open'/
 		],
 		[
 			'an entry of a glob dslabel key',
