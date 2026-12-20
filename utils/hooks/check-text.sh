@@ -14,7 +14,8 @@
 # or ../../../security-triage/text-check-terms.txt relative to this directory.
 #
 # Each line is checked, and also each pair of consecutive lines, for a term that is wrapped onto the next line.
-# In the text mode, each all-caps word is also checked for a term from a line that starts with caps:.
+# In the text mode, each all-caps word is also checked for a term from a line that starts with caps:,
+# and the text is also checked for the terms from the lines that start with text:.
 #
 # Set SKIP_TEXT_CHECK=1 to skip the check, such as when the fix is already deployed to prod.
 
@@ -90,7 +91,9 @@ PATTERNS=$(mktemp)
 CAPS=$(mktemp)
 trap 'rm -f "$PATTERNS" "$CAPS"' EXIT
 ALLPATTERNS=$(cat "$DIR/text-check-patterns.txt" "$TERMS" 2>/dev/null | grep -v -E '^[[:space:]]*(#|$)')
-printf '%s\n' "$ALLPATTERNS" | grep -v '^caps:' > "$PATTERNS"
+printf '%s\n' "$ALLPATTERNS" | grep -v -E '^(caps|text):' > "$PATTERNS"
+# a text: term is only for a commit message, branch name, or PR text, and not for a diff
+if [[ "$MODE" == "text" ]]; then printf '%s\n' "$ALLPATTERNS" | sed -n 's/^text://p' >> "$PATTERNS"; fi
 printf '%s\n' "$ALLPATTERNS" | sed -n 's/^caps://p' > "$CAPS"
 grep -i -E -f "$PATTERNS" < /dev/null > /dev/null 2>&1
 STATUS=$?

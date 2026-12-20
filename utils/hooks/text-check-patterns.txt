@@ -70,3 +70,7 @@ caps:enforce
 caps:encrypt
 caps:read_?only
 caps:(^|_)(csp|cors|jwt|tls|ssl|acl)(_|$)
+
+# A line that starts with text: is a term that is only matched in a commit message, branch name, or PR
+# text, but not in a diff: for a word that the code uses, and that a title or a branch name should not.
+# There is no such term here; one may be in the private terms file.
