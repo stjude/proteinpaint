@@ -462,6 +462,17 @@ tape('validateDsCredentials: open type throws an error', async function (test) {
 			/dsCredentials\[testDs\]\[embedders\]\[viz\.example\.org\]: the credential type 'open'/
 		],
 		[
+			'a termdb entry next to the legacy embedders format',
+			{
+				testDs: {
+					type: 'jwt',
+					termdb: { '*': { type: 'open' } },
+					embedders: { 'pp.example.org': { type: 'jwt', secret } }
+				}
+			},
+			/dsCredentials\[testDs\]\[termdb\]\[\*\]: the credential type 'open'/
+		],
+		[
 			'an entry of a glob dslabel key',
 			{ 'test*': { termdb: { '*': { type: 'open' } } } },
 			/dsCredentials\[test\*\]\[termdb\]\[\*\]: the credential type 'open'/
@@ -484,7 +495,10 @@ tape('validateDsCredentials: open type throws an error', async function (test) {
 		}
 	}
 
-	const commented: any = { '#testDs': { termdb: { '*': { type: 'open' } } } }
+	const commented: any = {
+		'#testDs': { termdb: { '*': { type: 'open' } } },
+		'#legacyDs': { type: 'jwt', embedders: { 'viz.example.org': { type: 'open' } } }
+	}
 	await validateDsCredentials(commented, genomes)
 	test.deepEqual(commented, {}, `should not throw for an entry under a dslabel key that starts with '#'`)
 	test.end()

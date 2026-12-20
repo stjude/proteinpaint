@@ -100,8 +100,8 @@ type JwtCredEntry = {
 // }
 
 export async function validateDsCredentials(creds: ServerConfigDsCredentials, genomes?: { [genomeName: string]: any }) {
-	mayReshapeDsCredentials(creds)
 	checkCredTypes(creds)
+	mayReshapeDsCredentials(creds)
 	const key = 'secrets' // to prevent a detect-secrets hook issue
 	if (typeof creds[key] == 'string') {
 		throw (
@@ -255,24 +255,26 @@ export function getCorsCredEmbedders(creds: ServerConfigDsCredentials) {
 }
 
 // Throws for an entry of the type 'open', which was supported before. This is checked for every entry as it
-// was entered, also for an entry that is not used, such as of a dataset that is not loaded; except under a
-// dslabel key that starts with '#', which is a comment
+// was entered, before a legacy format is reshaped: also for an entry that is not used, such as of a dataset
+// that is not loaded, and for an entry under the embedders key of the legacy format; except under a dslabel
+// key that starts with '#', which is a comment
 function checkCredTypes(creds) {
 	for (const [dslabel, ds] of Object.entries<any>(creds)) {
 		if (dslabel[0] == '#' || !ds || typeof ds != 'object') continue
-		for (const [serverRoute, route] of Object.entries<any>(ds)) {
-			if (!route || typeof route != 'object') continue
-			for (const [embedderHost, cred] of Object.entries<any>(route)) {
-				if (cred?.type == 'open') throw getOpenTypeError(dslabel, serverRoute, embedderHost)
+		// a route key, or the embedders key of the legacy format
+		for (const [key, entries] of Object.entries<any>(ds)) {
+			if (!entries || typeof entries != 'object') continue
+			for (const [embedderHost, cred] of Object.entries<any>(entries)) {
+				if (cred?.type == 'open') throw getOpenTypeError(dslabel, key, embedderHost)
 			}
 		}
 	}
 }
 
 // the error for an entry of the type 'open', by the keys of the entry as it was entered
-function getOpenTypeError(dslabel: string, routeKey: string, embedderHost: string) {
+function getOpenTypeError(dslabel: string, key: string, embedderHost: string) {
 	return (
-		`dsCredentials[${dslabel}][${routeKey}][${embedderHost}]: the credential type 'open' is no longer supported. ` +
+		`dsCredentials[${dslabel}][${key}][${embedderHost}]: the credential type 'open' is no longer supported. ` +
 		`Remove this entry, or replace it with an entry of a supported type, see server/src/auth/README.md. ` +
 		`When other entries remain in its route, an embedder that matches none of them is forbidden.`
 	)
@@ -317,8 +319,6 @@ function mayReshapeDsCredentials(creds: LegacyDsCredentials) {
 		} else if (cred.type == 'jwt') {
 			// known format where type: 'jwt' does not have the login properties above
 			for (const hostName in cred.embedders) {
-				// checked here for each embedder, since only one of the embedders is kept below
-				if (cred.embedders[hostName]?.type == 'open') throw getOpenTypeError(dslabel, 'embedders', hostName)
 				cred.termdb = {
 					[hostName]: Object.assign({ type: cred.type }, cred.embedders[hostName])
 				}
