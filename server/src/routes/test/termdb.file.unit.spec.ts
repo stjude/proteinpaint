@@ -1331,15 +1331,42 @@ tape('every credential of a dataset that applies to the route requires a session
 		}
 	}
 
-	// a credential of another route does not apply
+	// a credential of another route does not apply: the dataset has a login, and none for this route
+	const noCredential = '403 no credentials set up for this embedder'
 	for (const route of ['burden', '/burden/**', '/termdb/matrix', '/textfile']) {
 		const ctx = openAndLogin({ [route]: { '*': cred(route) } })
 		try {
-			for (const query of requests)
+			for (const query of requests) {
+				const label = `${JSON.stringify(query)} with only a credential under "${route}"`
+				test.equal(await answer(ctx, query), noCredential, `should respond with status 403: ${label}`)
 				test.equal(
-					(await call(ctx, query)).statusCode,
-					200,
-					`should not require a session for a credential under "${route}": ${JSON.stringify(query)}`
+					await answer(ctx, query, { cookies: login(ctx, 'Login', route) }),
+					noCredential,
+					'also with the session of that credential'
+				)
+				ctx.auth.sessions.clear()
+			}
+			test.equal(
+				await answer(ctx, byPath('login/m.json')),
+				notAvailable,
+				`should not send a file of the dataset without a dataset, with only a credential under "${route}"`
+			)
+			test.equal(
+				await answer(ctx, byDsPath('Open', 'login/m.json')),
+				notAvailable,
+				'nor for the dataset without a credential'
+			)
+			for (const query of [byDsPath('Login', 'login/openSessions/s.json'), byPath('login/openSessions/s.json')])
+				test.equal(
+					await answer(ctx, query),
+					'200 massSession',
+					`should send a file of a folder with skipLogin: ${JSON.stringify(query)}`
+				)
+			for (const query of [byName('Open'), byDsPath('Open', 'open/m.json'), byPath('open/m.json')])
+				test.equal(
+					await answer(ctx, query),
+					'200 matrixPlot',
+					`should send a file of the dataset without a credential: ${JSON.stringify(query)}`
 				)
 		} finally {
 			ctx.done()
@@ -1623,8 +1650,8 @@ tape('a path of a dataset with a login and of one without is not sent', async te
 	try {
 		test.equal(
 			await answer(ctx, { ...byName('Login'), embedder: 'e.org' }),
-			'200 matrixPlot',
-			'should send a path for an embedder for which neither dataset has a credential'
+			'403 no credentials set up for this embedder',
+			'should not send a path for an embedder for which neither dataset has a credential'
 		)
 	} finally {
 		ctx.done()
@@ -1716,6 +1743,45 @@ tape('a path of a dataset with a login and of one without is not sent', async te
 			['g/Open: "both/login"', 'g/Login: "both/login"'],
 			'should report only the folder that is not sent'
 		)
+	} finally {
+		ctx.done()
+	}
+
+	// a dataset with a credential of the route, and one, Other, with only a credential of another route
+	ctx = setup({
+		datasets: { Open: makeDs('open'), Login: shared('login'), Other: shared('other') },
+		files: { ...files, ...dsFiles('open', 'Open'), ...dsFiles('login', 'Login'), ...dsFiles('other', 'Other') },
+		creds: { Login: { termdb: { '*': cred('termdb') } }, Other: { burden: { '*': cred('burden') } } }
+	})
+	try {
+		const cookies = { ...login(ctx, 'Login', 'termdb'), ...login(ctx, 'Other', 'burden') }
+		for (const query of [
+			byName('Login', 'shared'),
+			byName('Other', 'shared'),
+			byDsPath('Login', 'shared/m.json'),
+			byPath('shared/m.json'),
+			byPath('shared/sessions/login.json'),
+			byPath('shared/sessions/other.json')
+		])
+			test.equal(
+				await answer(ctx, query, { cookies }),
+				notAvailable,
+				`should not send a path of both, with the sessions: ${JSON.stringify(query)}`
+			)
+		test.equal(
+			await answer(ctx, byName('Login'), { cookies }),
+			'200 matrixPlot',
+			'should send a file of only the first'
+		)
+		// a file of the dataset Other by a link in a folder of another dataset
+		ctx.link('open/sessions/toOther.json', '../../other/sessions/s.json')
+		ctx.link('login/sessions/toOther.json', '../../other/sessions/s.json')
+		for (const dslabel of ['Open', 'Login'])
+			test.equal(
+				await answer(ctx, byDsPath(dslabel, `${dslabel.toLowerCase()}/sessions/toOther.json`), { cookies }),
+				cannotRead,
+				`should not send a file of the second by a link of ${dslabel}`
+			)
 	} finally {
 		ctx.done()
 	}
@@ -2406,6 +2472,31 @@ tape('a track file of a dataset with a credential requires a session', async tes
 		}
 	} finally {
 		ctx.done()
+	}
+
+	// a dataset whose only credential is of a route that is not a track route
+	const other = setup({
+		datasets: { Open: makeTrackDs('open'), Login: makeTrackDs('login') },
+		creds: { Login: { burden: { '*': cred('burden') } } },
+		files: { ...trackDsFiles('open', 'Open'), ...trackDsFiles('login', 'Login') }
+	})
+	try {
+		for (const cookies of [{}, login(other, 'Login', 'burden')]) {
+			test.equal(
+				await track(other, 'login/gbtk/1.gz', 'Login', cookies),
+				'403 no credentials set up for this embedder',
+				'should respond with status 403 for a dataset with only a credential of another route'
+			)
+			test.equal(
+				await track(other, 'login/gbtk/1.gz', undefined, cookies),
+				notAvailable,
+				'should not allow its track file without a dataset'
+			)
+		}
+		test.equal(await track(other, 'open/gbtk/1.gz', 'Open'), 'ok', 'should allow a track file of the other dataset')
+		test.equal(await track(other, 'open/gbtk/1.gz'), 'ok', 'also without a dataset')
+	} finally {
+		other.done()
 	}
 	test.end()
 })

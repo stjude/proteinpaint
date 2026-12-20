@@ -215,19 +215,29 @@ tape('a path of a dataset with a login', async test => {
 	// with a plot file and a track file of the dataset without a login
 	p.cohort.matrixplots.plots.push({ name: 'shared', file: 'a/m.json' })
 	const ctx = setup({
-		datasets: { A: makeDs('a'), P: p, E: makeDs('e'), R: makeDs('r') },
-		files: [...dsFiles('a'), ...dsFiles('p'), ...dsFiles('e'), ...dsFiles('r'), 'shared/t.gz', 'a/own.gz'],
+		datasets: { A: makeDs('a'), P: p, E: makeDs('e'), R: makeDs('r'), N: makeDs('n') },
+		files: [
+			...dsFiles('a'),
+			...dsFiles('p'),
+			...dsFiles('e'),
+			...dsFiles('r'),
+			...dsFiles('n'),
+			'shared/t.gz',
+			'a/own.gz'
+		],
 		tracks: { A: ['shared/t.gz', 'a/own.gz'], P: ['shared/t.gz'] },
 		creds: {
 			P: { termdb: { '*': jwt } },
 			// a login for one embedder only, as in credentials that were not validated
 			E: { termdb: { 'portal.org': jwt } },
 			// a credential of another route that applies to every route
-			R: { '/**': { '*': jwt } }
+			R: { '/**': { '*': jwt } },
+			// only a credential of a route that is not one of these routes
+			N: { burden: { '*': jwt } }
 		}
 	})
 	try {
-		for (const dir of ['p', 'e', 'r']) {
+		for (const dir of ['p', 'e', 'r', 'n']) {
 			test.equal(await track(ctx, `${dir}/gbtk/1.gz`), notAvailable, `should not allow the track file of ${dir}`)
 			test.equal(await sent(ctx, `${dir}/m.json`), notAvailable, `should not send the file of ${dir}`)
 		}
