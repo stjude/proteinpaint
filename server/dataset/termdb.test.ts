@@ -17,7 +17,7 @@ Files are hosted at the specified locations under tp/
 
 NOTE: genome/hg38.test.js 
                 - uses copyDataFilesFromRepo2Tp() to create <tp>/files/hg38/TermdbTest
-                  dir files or symlink, if the <tp> dir is writable
+                  dir files, as copies, if the <tp> dir is writable
                 - will add a ProtectedTest entry as needed, to simplify the setup of 
                                 serverconfig dataset entries in local dev and github CI
 */
@@ -70,6 +70,8 @@ export default function (name?: unknown): Mds3 {
 	const dir = `files/hg38/${typeof name == 'string' && /^[A-Za-z0-9_-]+$/.test(name) ? name : 'TermdbTest'}`
 	return {
 		isMds3: true,
+		// every file of this dataset is in this folder
+		dataDirs: [dir],
 		isSupportedChartOverride: {
 			runChart2: () => true,
 			frequencyChart: () => true,

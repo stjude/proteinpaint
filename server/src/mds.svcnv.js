@@ -1628,6 +1628,8 @@ function mdssvcnv_exit_getsample4disco(req, res, gn, ds) {
 	// the file name is looked up by the sample name in the dataset's list of sample files
 	const f0 = ds.singlesamplemutationjson.samples[samplename]
 	if (!f0) return res.send({ error: 'no data' })
+	// the value of the dataset is a path relative to tpmasterdir
+	if (utils.illegalpath(f0, false, false)) return res.send({ error: 'error getting data for this sample' })
 	const file = path.join(serverconfig.tpmasterdir, f0)
 	fs.readFile(file, { encoding: 'utf8' }, (err, data) => {
 		if (err) return res.send({ error: 'error getting data for this sample' })

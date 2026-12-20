@@ -36,7 +36,7 @@ const genome: Genome = {
 			label: 'MSigDB',
 			cohort: {
 				// NOTE: in the dev environment, sjpp/start.js is
-				// nest file under TermdbTest since the folder is auto symlinked
+				// nest file under TermdbTest since the folder is auto copied
 				db: { file: 'files/hg38/TermdbTest/msigdb/db' },
 				termdb: {
 					isGeneSetTermdb: true

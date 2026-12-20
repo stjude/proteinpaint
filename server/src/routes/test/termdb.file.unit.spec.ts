@@ -2711,6 +2711,23 @@ tape('the two test datasets declare no path in common', test => {
 		test.equal(fs.readFileSync(path.join(from, 'trackLst/facet.json'), 'utf8'), facet, 'should not change the source')
 		test.equal(copyTestDatasetFiles(tmp, repoTp), 0, 'should not copy it again')
 
+		// a file and a folder that the source no longer has
+		fs.rmSync(path.join(from, 'trackLst/a.bw'))
+		fs.rmSync(path.join(from, 'sub'), { recursive: true })
+		test.equal(copyTestDatasetFiles(tmp, repoTp), 0, 'should copy no file when the source has fewer files')
+		test.deepEqual(
+			listing(),
+			['db', 'sessions', 'sessions/own.json', 'trackLst', 'trackLst/facet.json'],
+			'should remove the copies of what the source no longer has, and keep its own session folder'
+		)
+		fs.rmSync(path.join(from, 'trackLst/facet.json'))
+		test.equal(copyTestDatasetFiles(tmp, repoTp), 0, 'should copy no file when the source has no track list')
+		test.deepEqual(
+			listing(),
+			['db', 'sessions', 'sessions/own.json', 'trackLst'],
+			'should remove the copy of a file that names files of the folder, when the source no longer has it'
+		)
+
 		// without the source, nothing is removed
 		fs.rmSync(to, { recursive: true })
 		fs.renameSync(from, path.join(tmp, 'files/hg38/moved'))

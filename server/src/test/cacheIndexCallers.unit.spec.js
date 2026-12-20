@@ -196,7 +196,7 @@ const routeCases = [
 		query: (url, indexURL) => ({
 			genome: 'hg38',
 			iscustom: 1,
-			file: 'files/hg38/TermdbTest/TermdbTest_ITD.gz',
+			file: 'files/hg38/customTracks/bed1.gz',
 			checkvcf: JSON.stringify({ url, indexURL }),
 			rglst: rglst()
 		})
@@ -208,7 +208,7 @@ const routeCases = [
 		query: (url, indexURL) => ({
 			genome: 'hg38',
 			iscustom: 1,
-			file: 'files/hg38/TermdbTest/TermdbTest_ITD.gz',
+			file: 'files/hg38/customTracks/bed1.gz',
 			checkexpressionrank: { url, indexURL },
 			rglst: rglst()
 		})
@@ -281,7 +281,7 @@ const configCallers = ['km.js', 'mds3.init.js']
 const libraryCallers = ['indexedFile.ts']
 
 // the files that this spec requests, which no loaded genome or dataset declares
-listSpecPaths('cacheIndexCallers', ['files/hg38/TermdbTest/TermdbTest_ITD.gz'])
+listSpecPaths('cacheIndexCallers', ['files/hg38/customTracks/bed1.gz'])
 
 tape('\n', async function (test) {
 	test.comment('-***- cache_index() caller specs -***-')

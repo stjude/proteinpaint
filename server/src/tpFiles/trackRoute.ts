@@ -5,16 +5,20 @@ import type { TpFileDataset } from './registry.ts'
 /*
 A track route: a route that reads a part of a file under serverconfig.tpmasterdir, by a path of the request,
 such as the bigwig track. The file of such a request is either a file of a dataset, such as a track file of
-a sample, or a file of no dataset, such as a custom track.
+a sample, or a file of no dataset, such as a custom track or a track of a genome.
 
 A track route
 - lists the protectedRoutes.tpFile middleware, which gives the request the login check of a dataset
 - makes its handler with checkedTrackRoute(), with a function that returns the values of the request that
   are such paths. This function is in the file of the route, so that the file says which values are checked.
 
-A request that names a dataset, with genome and dslabel, is for files of that dataset: each path is checked
-with checkTpPath() as a track file, before the handler of the route is called. A request without a dataset
-has only the checks of its handler.
+Each path is checked with checkTpPath() as a track file, before the handler of the route is called:
+- a request that names a dataset, with genome and dslabel, is for files of that dataset
+- a request without a dataset is for a custom track, see checkCustomTrackRequest()
+
+A route that takes such a path only for a custom track, such as a route of a dataset that also has a branch
+for a custom file, makes its handler with checkedPathRoute(): the function of the route returns the paths of
+that branch, which are checked as those of a request without a dataset, whatever the request names.
 
 A track route whose tracks of a dataset are requested by a name, and not by a path, such as the LD track,
 makes its handler with namedTrackRoute() instead. The dataset does not give the path of such a file to the
@@ -44,6 +48,22 @@ export function checkedTrackRoute(genomes: any, tpPathsOf: TpPathsOf, handler: H
 	return async function trackRoute(req, res, next) {
 		try {
 			await checkTrackRequest(req, genomes, tpPathsOf)
+		} catch (e: any) {
+			return sendFailure(res, e)
+		}
+		return handler(req, res, next)
+	}
+}
+
+/**
+ Returns the handler of a route whose paths are those of a custom track: the checks of
+ checkCustomTrackRequest(), and then the handler that is given. The arguments and the answer for a request
+ that does not pass are those of checkedTrackRoute().
+*/
+export function checkedPathRoute(genomes: any, tpPathsOf: TpPathsOf, handler: Handler): Handler {
+	return async function pathRoute(req, res, next) {
+		try {
+			await checkCustomTrackRequest(req, genomes, tpPathsOf)
 		} catch (e: any) {
 			return sendFailure(res, e)
 		}
@@ -102,9 +122,9 @@ export function namedTrackRoute(
 }
 
 /**
- The checks of a request without a dataset, of a route of namedTrackRoute(): each path of the request is a
- file that no dataset declares, or a track file that only datasets without a login declare, see
- checkTpPath(). Nothing is checked for a request without a path.
+ The checks of a request for a custom track, which is a request without a dataset, or a request of a route
+ of checkedPathRoute(): each path of the request is a file that no dataset declares, or a track file that
+ only datasets without a login declare, see checkTpPath(). Nothing is checked for a request without a path.
 
  req: with query, and with the login check of the tpFile middleware
  Throws a TpFileFailure.
@@ -113,23 +133,35 @@ export async function checkCustomTrackRequest(req: any, genomes: any, tpPathsOf:
 	const q = req.query
 	if (!q || typeof q != 'object') return
 	const files = tpPathsOf(q).filter(file => file !== undefined && file !== null && file !== '')
-	for (const file of files) {
-		// a value that is not a string is answered as a path that is not legal
-		const resolved = { by: 'path' as const, file: file as string }
-		await checkTpPath({ use: 'track', resolved }, genomes, getTpFileLogin(req))
-	}
+	for (const file of files) await checkRequestPath(req, genomes, file)
 }
 
 /**
- The checks of a request of a track route that names a dataset: each path of the request is a track file of
- that dataset, see checkTpPath(). Nothing is checked for a request without a dataset, or without a path.
+ The checks of one path of a request, as a path of a custom track, see checkCustomTrackRequest(): for a path
+ that the handler of a route reads only when the file is available, so that the path is not one of
+ tpPathsOf().
+
+ req: with the login check of the tpFile middleware
+ Throws a TpFileFailure.
+*/
+export async function checkRequestPath(req: any, genomes: any, file: unknown): Promise<void> {
+	// a value that is not a string is answered as a path that is not legal
+	const resolved = { by: 'path' as const, file: file as string }
+	await checkTpPath({ use: 'track', resolved }, genomes, getTpFileLogin(req))
+}
+
+/**
+ The checks of a request of a track route, see checkTpPath(): with a dataset, each path of the request is a
+ track file of that dataset; without one, the checks are those of checkCustomTrackRequest(). Nothing is
+ checked for a request without a path.
 
  req: with query, and with the login check of the tpFile middleware
  Throws a TpFileFailure.
 */
 export async function checkTrackRequest(req: any, genomes: any, tpPathsOf: TpPathsOf): Promise<void> {
 	const q = req.query
-	if (!q || typeof q != 'object' || !q.dslabel) return
+	if (!q || typeof q != 'object') return
+	if (!q.dslabel) return await checkCustomTrackRequest(req, genomes, tpPathsOf)
 	const files = tpPathsOf(q).filter(file => file !== undefined && file !== null && file !== '')
 	for (const file of files) {
 		const resolved = resolveTrackFile(file, q.genome, q.dslabel, genomes)
