@@ -322,7 +322,8 @@ function isPathKey(key: string): boolean {
 	return /file|folder|dir/i.test(key.replace(/profile/gi, ''))
 }
 // keys of the dataset root that are set by the server and refer to objects outside the dataset
-const skippedRootKeys = new Set(['genomeObj', '__fileKeys'])
+// claims: of a dataset object that is the module.exports of its file, read by tpFiles/claims.ts
+const skippedRootKeys = new Set(['genomeObj', '__fileKeys', 'claims'])
 const maxDepth = 20
 const maxVisited = 200000
 

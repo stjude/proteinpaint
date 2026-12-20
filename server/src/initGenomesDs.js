@@ -11,6 +11,7 @@ import { mds_init } from './mds.init.js'
 import * as mds3_init from './mds3.init.js'
 import { trackDsFileKeys } from './tpFiles/dsFileKeys.ts'
 import { removeGeneratedPaths, getListSource } from './tpFiles/pathList.ts'
+import { readDsClaims, getEntryClaims, getDataDirsError, getDsFile } from './tpFiles/claims.ts'
 import {
 	startPathList,
 	setDsListEntries,
@@ -228,6 +229,10 @@ export async function initGenomesDs(serverconfig, opts = {}) {
 
 	// the generated path list, and the negated entries of serverconfig.whiteListPaths[], see tpFiles/initPathList.js
 	startPathList(genomes, serverconfig)
+
+	// what the file of each dataset entry states as its claims, also of an entry that is not loaded, before
+	// any dataset is loaded; see tpFiles/claims.ts
+	await readDsClaims(serverconfig)
 
 	for (const genomename in genomes) {
 		/*
@@ -472,6 +477,10 @@ export async function initGenomesDs(serverconfig, opts = {}) {
 				if (dslabelFilter && !dslabelFilter?.includes(d.name)) continue
 				if (g.datasets[d.name]) throw genomename + ' has duplicate dataset name: ' + d.name
 				if (!d.jsfile) throw 'jsfile not available for dataset ' + d.name + ' of ' + genomename
+				// as read before the datasets are loaded; a dataset whose claims cannot be used is not loaded,
+				// and a function that its file exports is not called
+				const claims = getEntryClaims(d)
+				if (claims.claims == 'invalid') throw claims.reason
 
 				/*
 					When using a Docker container, the mounted app directory
@@ -480,8 +489,7 @@ export async function initGenomesDs(serverconfig, opts = {}) {
 					similarly named dataset js file that are part of the standard
 					Proteinpaint packaged files[] 
 				*/
-				const overrideFile = path.join(process.cwd(), d.jsfile)
-				const dsFile = fs.existsSync(overrideFile) ? overrideFile : path.join(serverconfig.binpath, d.jsfile)
+				const dsFile = getDsFile(d.jsfile, serverconfig)
 				const _ds = (await import(dsFile)).default
 				ds =
 					typeof _ds == 'function'
@@ -503,8 +511,15 @@ export async function initGenomesDs(serverconfig, opts = {}) {
 				// before init, to see the paths as the dataset file declares them; only logs, does not throw
 				const fileKeys = trackDsFileKeys(ds)
 				if (!fileKeys) dsNotListed()
-				// with the dataDirs of the serverconfig entry, which are added to those of the dataset file
-				const pathListWarnings = setDsListEntries(ds, g, fileKeys, d.dataDirs)
+				// with the dataDirs of the serverconfig entry, which are added to those of the dataset file; for a
+				// dataset with claims, the data folders are those of its claims only
+				const pathListWarnings = setDsListEntries(
+					ds,
+					g,
+					fileKeys,
+					d.dataDirs,
+					claims.claims == 'stated' ? claims.dataDirs : undefined
+				)
 
 				// populate possibly missing ds.init option values
 				// retryMax or retryDelay override may be specified without the other
@@ -521,7 +536,7 @@ export async function initGenomesDs(serverconfig, opts = {}) {
 				// do this check after trackedDatasets.push so that datasets with auth requirement
 				// but no provided creds can still be tracked with fatalError status, to be emitted
 				// in app.ts processTrackedDs() and inform user about missing creds via log and optional slack notification
-				const credError = getCredError(ds, opts)
+				const credError = getDataDirsError(ds, d, claims) || getCredError(ds, opts, claims)
 				if (credError) {
 					ds.init.status = 'fatalError'
 					ds.init.fatalError = credError
@@ -576,9 +591,14 @@ export async function initGenomesDs(serverconfig, opts = {}) {
 }
 
 // returns the reason that a dataset is not loaded for its credentials, or an empty string
-function getCredError(ds, opts) {
-	if (ds.requiresAuthCred && !hasCredFor(ds.label, opts.credDslabels))
-		return `${ds.label} ds.requiresAuthCred is true but no credential provided`
+// claims: of the dataset entry, see tpFiles/claims.ts; its requiresAuthCred is read as the one of the dataset
+function getCredError(ds, opts, claims) {
+	const requiresAuthCred = ds.requiresAuthCred || (claims?.claims == 'stated' && claims.requiresAuthCred)
+	if (requiresAuthCred && !hasCredFor(ds.label, opts.credDslabels)) {
+		return ds.requiresAuthCred
+			? `${ds.label} ds.requiresAuthCred is true but no credential provided`
+			: `${ds.label} requiresAuthCred of its claims is true but no credential provided`
+	}
 	if (hasCredFor(ds.label, opts.unreadableCredDslabels))
 		return `${ds.label}: an embedder key of its credentials is not '*', a host or a pattern of hosts`
 	return ''

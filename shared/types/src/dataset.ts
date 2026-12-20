@@ -3388,10 +3388,43 @@ type ViewMode = {
 }
 
 /*** types supporting Mds Dataset types ***/
+
+/** The named export "claims" of a dataset file: what the file states for each dataset entry of
+serverconfig.genomes[].datasets[] that uses it. A key is the name of the genome and of the entry, such as
+'hg38/ABC'.
+
+	export const claims: DsClaims = { 'hg38/ABC': { dataDirs: ['files/hg38/abc'] } }
+
+serverconfig.claimsOverride has the same keys: each property that it has for an entry replaces that property
+of the export, see server/src/tpFiles/claims.ts */
+export type DsClaims = { [genomeAndLabel: string]: DsClaimsEntry }
+
+export type DsClaimsEntry = {
+	/** the folders, relative to tpmasterdir, that hold the files of the dataset, such as ['files/hg38/abc'];
+	an empty list for a dataset that has no folder of its own */
+	dataDirs: string[]
+	/** files or folders under dataDirs, each with the datasets that it names; checked and kept by the
+	server, and not read for a request */
+	shares?: DsShare[]
+	/** as requiresAuthCred of the dataset; false when missing */
+	requiresAuthCred?: boolean
+}
+
+export type DsShare = {
+	/** a file or folder under a folder of dataDirs, relative to tpmasterdir */
+	path: string
+	/** '*', or a list of dataset names: the name of a dataset of the same genome, or genome/name */
+	with: string[] | '*'
+	/** an optional flag of the share */
+	onlyIfProtected?: boolean
+}
+
 type BaseMds = {
 	genome?: string //Not declared in TermdbTest
 	/** the folders, relative to tpmasterdir, that hold the files of the dataset, such as ['files/hg38/abc'];
-	the entry of the dataset in serverconfig.genomes[].datasets[] may add folders as dataDirs[] */
+	the entry of the dataset in serverconfig.genomes[].datasets[] may add folders as dataDirs[].
+	Not for a dataset whose file or serverconfig states claims, see DsClaims: the folders are then those of
+	the claims, and the dataset is not loaded with a dataDirs here or in its entry */
 	dataDirs?: string[]
 	assayAvailability?: Mds3AssayAvailability | Mds3AssayAvailabilityGet | LegacyAssayAvailability
 }

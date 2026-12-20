@@ -1,0 +1,311 @@
+import tape from 'tape'
+import fs from 'fs'
+import os from 'os'
+import path from 'path'
+import serverconfig from '#src/serverconfig.js'
+import { initGenomesDs, genomes, trackedDatasets } from '#src/initGenomesDs.js'
+import { clearGeneratedPaths } from '#src/tpFiles/pathList.ts'
+import { getDsDataDirs } from '#src/tpFiles/registry.ts'
+import { getEntryClaims } from '#src/tpFiles/claims.ts'
+
+/*
+Specs for how initGenomesDs() reads the claims of the dataset entries of serverconfig, see tpFiles/claims.ts,
+and loads a dataset by them.
+
+initGenomesDs() is called with a genome file and dataset files that this spec writes to a temporary folder,
+as tpFiles/test/initPathList.unit.spec.ts does: the files are imported as the server imports them.
+
+Tests:
+	initGenomesDs() loads the datasets by the claims of their entries
+*/
+
+const genomeName = 'initGenomesDsSpecGenome'
+
+function genomeFileText() {
+	return `export default {
+	species: 'human',
+	genomefile: 'NA',
+	defaultcoord: { chr: 'chr1', start: 1, stop: 100 },
+	majorchr: 'chr1 1000'
+}
+`
+}
+
+// the text of a dataset object; reading the key at the start of the init tells this spec
+const dsObjectText = (extra = '') => `{
+	${extra}
+	isMds3: true,
+	queries: { singleSampleGbtk: { spec: { folder: 'initGenomesDsSpec/bySample/', min: 0, max: 1 } } },
+	get fetchOptionsByHostpath() {
+		globalThis.__initGenomesDsSpec?.(this)
+		return undefined
+	}
+}`
+
+// a dataset file that exports a function, which tells this spec that it was called under a name
+const functionText = (name: string, extra = '') =>
+	`function () {
+	globalThis.__initGenomesDsSpecCalled?.('${name}')
+	return ${dsObjectText(extra)}
+}`
+
+const claimsText = (claims: any) => `export const claims = ${JSON.stringify(claims)}\n`
+
+tape('\n', function (test) {
+	test.comment('-***- initGenomesDs claims specs -***-')
+	test.end()
+})
+
+tape('initGenomesDs() loads the datasets by the claims of their entries', async test => {
+	const root = await fs.promises.mkdtemp(path.join(os.tmpdir(), 'initGenomesDsSpec-'))
+	const tp = path.join(root, 'tp')
+	await fs.promises.mkdir(tp)
+	// a genome or dataset file of serverconfig is relative to the working dir, or to the server package
+	const write = async (name: string, text: string) => {
+		const file = path.join(root, name)
+		await fs.promises.writeFile(file, text)
+		return path.relative(process.cwd(), file)
+	}
+	const key = (name: string) => `${genomeName}/${name}`
+	const esm = (name: string, claims: any, extra = '') =>
+		write(`${name}.mjs`, claimsText(claims) + `export default ${functionText(name, extra)}\n`)
+
+	const entries: any[] = [
+		{
+			name: 'plain',
+			jsfile: await write('plain.mjs', `export default ${functionText('plain', `dataDirs: ['plain/data'],`)}\n`),
+			dataDirs: ['plain/more']
+		},
+		{
+			name: 'stated',
+			jsfile: await esm('stated', {
+				[key('stated')]: { dataDirs: ['stated/data/'] },
+				[key('entryDirs')]: { dataDirs: ['entry/data'] }
+			})
+		},
+		{ name: 'noKey', jsfile: await esm('noKey', { [key('other')]: { dataDirs: ['other/data'] } }) },
+		{ name: 'invalid', jsfile: await esm('invalid', { [key('invalid')]: { dataDirs: 'invalid/data' } }) },
+		{
+			name: 'objectDirs',
+			jsfile: await esm(
+				'objectDirs',
+				{ [key('objectDirs')]: { dataDirs: ['object/data'] } },
+				`dataDirs: ['object/other'],`
+			)
+		},
+		{ name: 'entryDirs', jsfile: 'set below', dataDirs: ['entry/data'] },
+		{
+			name: 'needsCred',
+			jsfile: await esm('needsCred', { [key('needsCred')]: { dataDirs: [], requiresAuthCred: true } })
+		},
+		{ name: 'hasCred', jsfile: await esm('hasCred', { [key('hasCred')]: { dataDirs: [], requiresAuthCred: true } }) },
+		{
+			name: 'cjs',
+			jsfile: await write(
+				'cjs.cjs',
+				`module.exports = ${functionText('cjs')}\nmodule.exports.claims = ${JSON.stringify({
+					[key('cjs')]: { dataDirs: ['cjs/data'] }
+				})}\n`
+			)
+		},
+		{
+			name: 'cjsObject',
+			jsfile: await write(
+				'cjsObject.cjs',
+				`module.exports = ${dsObjectText()}\nmodule.exports.claims = ${JSON.stringify({
+					[key('cjsObject')]: { dataDirs: ['cjsObject/data'] }
+				})}\n`
+			)
+		},
+		// a file that is imported, and whose export throws when it is read
+		{
+			name: 'cjsGetter',
+			jsfile: await write(
+				'cjsGetter.cjs',
+				`module.exports = ${functionText(
+					'cjsGetter'
+				)}\nObject.defineProperty(module.exports, 'claims', { enumerable: true, get() { throw 'spec' } })\n`
+			)
+		},
+		// an object that is exported by default and has a property with the name of the export
+		{
+			name: 'property',
+			jsfile: await write(
+				'property.mjs',
+				`export default ${dsObjectText(
+					`claims: { '${key('property')}': { dataDirs: ['property/data'] } }, dataDirs: ['property/own'],`
+				)}\n`
+			)
+		},
+		// two entries with one name, of which the first is not loaded: each has the claims of its own file
+		{
+			name: 'twice',
+			jsfile: await esm('twiceSkipped', { [key('twice')]: { dataDirs: ['twice/skipped'] } }),
+			skip: true
+		},
+		{
+			name: 'twice',
+			jsfile: await write('twice.mjs', `export default ${functionText('twice', `dataDirs: ['twice/own'],`)}\n`)
+		},
+		{ name: 'override', jsfile: await write('override.mjs', `export default ${functionText('override')}\n`) },
+		// files that cannot be imported, of entries that are not loaded and of one that is
+		{ name: 'throwsObject', jsfile: await write('throwsObject.mjs', `throw Object.create(null)\n`), skip: true },
+		{
+			name: 'throwsGetter',
+			jsfile: await write('throwsGetter.mjs', `throw { get message() { throw 'spec' } }\n`),
+			skip: true
+		},
+		{ name: 'missing', jsfile: path.relative(process.cwd(), path.join(root, 'missing.mjs')), skip: true },
+		{ name: 'throws', jsfile: await write('throws.mjs', `throw Object.create(null)\n`) },
+		{ name: 'skipped', jsfile: await esm('skipped', { [key('skipped')]: { dataDirs: ['skipped/data'] } }), skip: true }
+	]
+	entries.find(e => e.name == 'entryDirs').jsfile = entries.find(e => e.name == 'stated').jsfile
+
+	const savedTracked = [...trackedDatasets]
+	const tpmasterdir = serverconfig.tpmasterdir
+	serverconfig.tpmasterdir = tp
+	const called: string[] = []
+	;(globalThis as any).__initGenomesDsSpecCalled = (name: string) => called.push(name)
+	;(globalThis as any).__initGenomesDsSpec = (ds: any) => {
+		// the init of a dataset with queries{} looks up a table of the gene db, which this genome does not have
+		if (ds.init && ds.genomeObj && !ds.genomeObj.genedb) ds.genomeObj.genedb = {}
+	}
+	const log = console.log
+	const warn = console.warn
+	const trace = console.trace
+	const warnings: string[] = []
+	console.log = () => {}
+	console.trace = () => {}
+	console.warn = (...args) => warnings.push(args.join(' '))
+	let tracked: any[] = []
+	let error: unknown
+	try {
+		const config = {
+			...serverconfig,
+			tpmasterdir: tp,
+			whiteListPaths: [],
+			claimsOverride: { [key('override')]: { dataDirs: ['override/data'] } },
+			features: { ...serverconfig.features, skip_checkDependenciesAndVersions: true, dslabelFilter: undefined },
+			genomes: [{ name: genomeName, file: await write('genome.mjs', genomeFileText()), datasets: entries }]
+		}
+		tracked = await initGenomesDs(config, { credDslabels: ['hasCred'], unreadableCredDslabels: [] })
+	} catch (e) {
+		error = e
+	} finally {
+		console.log = log
+		console.warn = warn
+		console.trace = trace
+	}
+	const status = (name: string) => {
+		const ds = tracked.filter(ds => ds.label == name).pop()
+		return ds?.init?.fatalError ? `${ds.init.status} ${ds.init.fatalError}` : ds?.init?.status
+	}
+	const dirs = (name: string) => getDsDataDirs(tracked.filter(ds => ds.label == name).pop() || {}).dirs
+	const loaded = (name: string) => !!genomes[genomeName]?.datasets?.[name]
+	try {
+		test.equal(error, undefined, 'should not throw for a dataset file that throws a value that is not an error')
+
+		test.equal(status('plain'), 'done', 'should load a dataset without claims')
+		test.deepEqual(
+			dirs('plain'),
+			['plain/data', 'plain/more'],
+			'should keep the dataDirs of its object and of its entry'
+		)
+
+		test.equal(status('stated'), 'done', 'should load a dataset with claims')
+		test.deepEqual(dirs('stated'), ['stated/data'], 'should register the folders of its claims as its data folders')
+
+		test.equal(
+			status('noKey'),
+			`fatalError did not load ${entries[2].jsfile}: the claims of its dataset file have no "${key('noKey')}"`,
+			'should not load an entry whose name is not a key of the claims of its file'
+		)
+		test.match(
+			status('invalid'),
+			/^fatalError did not load .*: its claims: dataDirs must be an array/,
+			'should not load an entry whose claims are not usable'
+		)
+		test.notOk(
+			called.includes('noKey') || called.includes('invalid'),
+			'should not call the function of such a dataset file'
+		)
+		test.notOk(loaded('noKey') || loaded('invalid'), 'should not keep such a dataset')
+
+		test.equal(
+			status('objectDirs'),
+			'fatalError objectDirs: dataDirs of its dataset object must be removed, since the dataset has claims',
+			'should not load a dataset with claims whose object has dataDirs'
+		)
+		test.deepEqual(dirs('objectDirs'), ['object/data'], 'should register only the folders of the claims for it')
+		test.equal(
+			status('entryDirs'),
+			'fatalError entryDirs: dataDirs of its entry in serverconfig must be removed, since the dataset has claims',
+			'should not load a dataset with claims whose entry has dataDirs'
+		)
+		test.notOk(loaded('objectDirs') || loaded('entryDirs'), 'should not keep such a dataset')
+
+		test.equal(
+			status('needsCred'),
+			'fatalError needsCred requiresAuthCred of its claims is true but no credential provided',
+			'should not load a dataset whose claims have requiresAuthCred without a credential'
+		)
+		test.equal(status('hasCred'), 'done', 'should load such a dataset that has a credential')
+
+		test.equal(status('cjs'), 'done', 'should load a .cjs dataset whose function has the claims as a property')
+		test.deepEqual(dirs('cjs'), ['cjs/data'], 'should register the folders of these claims')
+		test.equal(status('cjsObject'), 'done', 'should load a .cjs dataset whose object has the claims as a property')
+		test.deepEqual(dirs('cjsObject'), ['cjsObject/data'], 'should register the folders of these claims')
+		test.match(
+			status('cjsGetter'),
+			/^fatalError did not load .*the claims of its dataset file cannot be read: spec/,
+			'should not load a dataset whose file is imported and whose export throws when it is read'
+		)
+		test.notOk(called.includes('cjsGetter'), 'should not call the function of such a file')
+		test.notOk(
+			warnings.some(w => w.includes('dataset keys named like a file path')),
+			'should not report the claims of such an object as keys of the dataset'
+		)
+
+		test.equal(status('property'), 'done', 'should load a dataset whose exported object has a claims property')
+		test.deepEqual(dirs('property'), ['property/own'], 'should not read that property as the claims of the file')
+
+		test.equal(status('twice'), 'done', 'should load a second entry of a name whose first entry is skipped')
+		test.deepEqual(dirs('twice'), ['twice/own'], 'should not give it the claims of the file of the first entry')
+		test.deepEqual(
+			entries.filter(e => e.name == 'twice').map(e => getEntryClaims(e).claims),
+			['stated', 'none'],
+			'should keep the claims of each of the two entries'
+		)
+
+		test.equal(status('override'), 'done', 'should load a dataset whose claims are in claimsOverride')
+		test.deepEqual(dirs('override'), ['override/data'], 'should register the folders of claimsOverride')
+
+		test.match(status('throws'), /^fatalError did not load /, 'should not load a dataset whose file throws, as before')
+		test.deepEqual(
+			['throwsObject', 'throwsGetter', 'missing', 'skipped'].map(
+				name => getEntryClaims(entries.find(e => e.name == name)).claims
+			),
+			['unreadable', 'unreadable', 'unreadable', 'stated'],
+			'should read the claims of the entries that are skipped'
+		)
+		test.notOk(
+			called.includes('skipped') || called.includes('twiceSkipped'),
+			'should not call the function of a skipped entry'
+		)
+		test.equal(
+			warnings.filter(w => w.includes('cannot be read') && !w.includes('its dataset file')).length,
+			4,
+			'should report each dataset file that cannot be imported'
+		)
+	} finally {
+		delete (globalThis as any).__initGenomesDsSpec
+		delete (globalThis as any).__initGenomesDsSpecCalled
+		serverconfig.tpmasterdir = tpmasterdir
+		// this spec replaced what is shared in the process
+		delete genomes[genomeName]
+		trackedDatasets.splice(0, trackedDatasets.length, ...savedTracked)
+		clearGeneratedPaths()
+		await fs.promises.rm(root, { recursive: true, force: true })
+	}
+	test.end()
+})

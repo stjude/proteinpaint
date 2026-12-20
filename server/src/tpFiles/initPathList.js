@@ -10,6 +10,7 @@ import {
 } from './listEntries.js'
 import { trackGenomeFileKeys, getListEntries, isListedKey } from './dsFileKeys.ts'
 import { setDsTpFiles, clearTpFileRegistry, getDataDirOverlaps } from './registry.ts'
+import { clearDsClaims } from './claims.ts'
 import {
 	setGeneratedPaths,
 	clearGeneratedPaths,
@@ -100,6 +101,8 @@ export function startPathList(genomes, serverconfig) {
 	clearGeneratedPaths()
 	// what each dataset declares for the termdb/file route, see registry.ts and setDsListEntries()
 	clearTpFileRegistry()
+	// read again after this, see readDsClaims() in claims.ts
+	clearDsClaims()
 	negatedEntries.clear()
 	allDsListed = true
 	for (const p of Array.isArray(serverconfig.whiteListPaths) ? serverconfig.whiteListPaths : []) {
@@ -146,14 +149,15 @@ export function checkUnmatchedNegatedEntries() {
 	a path template is expanded by the chromosome names of the genome
 
 	dataDirs: optional, the dataDirs of the dataset entry of serverconfig, see setDsTpFiles() in registry.ts
+	claimsDataDirs: optional, the dataDirs of the claims of the dataset, which are then its only data folders
 
 	returns the number of negated entries that do not name a folder and apply to the dataset
 */
-export function setDsListEntries(ds, g, result, dataDirs) {
+export function setDsListEntries(ds, g, result, dataDirs, claimsDataDirs) {
 	const chrs = [...Object.keys(g.majorchr || {}), ...Object.keys(g.minorchr || {})]
 	const entries = getListEntries(result, { tpmasterdir: serverconfig.tpmasterdir, chrs })
 	// first, since it throws for a dataset that cannot be registered, which then has no entry in the list
-	setDsTpFiles(ds, result, { tpmasterdir: serverconfig.tpmasterdir, chrs, dataDirs })
+	setDsTpFiles(ds, result, { tpmasterdir: serverconfig.tpmasterdir, chrs, dataDirs, claimsDataDirs })
 	setGeneratedPaths(getListSource(ds, `${ds.genomename}/${ds.label}`), entries)
 	const warnings = negatedEntries.size
 		? matchNegatedEntries(
