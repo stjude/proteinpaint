@@ -7,6 +7,7 @@ import { trackDsFileKeys, addDsTrackFiles } from '#src/tpFiles/dsFileKeys.ts'
 import { startPathList, setDsListEntries } from '#src/tpFiles/initPathList.js'
 import { clearGeneratedPaths } from '#src/tpFiles/pathList.ts'
 import { clearTpFileRegistry } from '#src/tpFiles/registry.ts'
+import { readDsClaims, getClaimsOverlapError, clearDsClaims } from '#src/tpFiles/claims.ts'
 import { checkTpPath } from '#src/tpFiles/fileRequest.ts'
 import type { TpFileFormat } from '#types'
 import { Auth } from '#src/auth/Auth.ts'
@@ -20,6 +21,7 @@ Tests of checkTpPath() for a request without a dataset, for a path that datasets
 	a path of two datasets without a login
 	a path of a dataset with a login
 	a path of a dataset that is not loaded
+	a path in the data folders of two datasets, which are then not loaded
 	a path that is not declared for the use of the request
 	the path on disk, when it differs from the requested path
 	the path of a checked file, as written and on disk
@@ -308,6 +310,45 @@ tape('a path of a dataset that is not loaded', async test => {
 			'should not allow it when another dataset is loaded under its label'
 		)
 	} finally {
+		ctx.done()
+	}
+	test.end()
+})
+
+tape('a path in the data folders of two datasets, which are then not loaded', async test => {
+	const ctx = setup({
+		datasets: { A: makeDs('free/a') },
+		dsEntries: [
+			{ name: 'A', jsfile: 'a.js' },
+			{ name: 'X', jsfile: 'x.js' },
+			{ name: 'Y', jsfile: 'y.js' }
+		],
+		files: [...dsFiles('free/a'), 'free/t.gz', 'free/two/t.gz', 'free/two/t.json', 'free/two/in/t.gz', 'free/x/t.gz'],
+		links: { 'free/l.gz': 'two/t.gz', 'free/l.json': 'two/in/../t.json' }
+	})
+	// as initGenomesDs() reads the claims, before a dataset is loaded; neither X nor Y is then loaded
+	const claims = {
+		'x.js': { claims: { [`${genome}/X`]: { dataDirs: ['free/two', 'free/x'] } } },
+		'y.js': { claims: { [`${genome}/Y`]: { dataDirs: ['free/two/in'] } } },
+		'a.js': {}
+	}
+	const { warn } = console
+	console.warn = () => {}
+	try {
+		await readDsClaims(serverconfig, async file => claims[path.basename(file)])
+		const [, x, y] = serverconfig.genomes[0].datasets
+		test.ok(getClaimsOverlapError(x) && getClaimsOverlapError(y), 'should give a reason not to load each of the two')
+		test.equal(await track(ctx, 'free/t.gz'), 'ok', 'should allow a track file of no dataset')
+		test.equal(await track(ctx, 'free/a/gbtk/1.gz'), 'ok', 'should allow a track file of the loaded dataset')
+		test.equal(await track(ctx, 'free/two/in/t.gz'), notAvailable, 'should not allow a file in the folder of both')
+		test.equal(await track(ctx, 'free/two/t.gz'), notAvailable, 'should not allow a file in the outer folder')
+		test.equal(await track(ctx, 'free/x/t.gz'), notAvailable, 'should not allow a file in another folder of one')
+		test.equal(await sent(ctx, 'free/two/t.json'), notAvailable, 'should not send a file in the outer folder')
+		test.equal(await track(ctx, 'free/l.gz'), cannotRead, 'should not allow a link to a file in such a folder')
+		test.equal(await sent(ctx, 'free/l.json'), cannotRead, 'should not send a link to a file in such a folder')
+	} finally {
+		console.warn = warn
+		clearDsClaims()
 		ctx.done()
 	}
 	test.end()

@@ -11,7 +11,7 @@ import { mds_init } from './mds.init.js'
 import * as mds3_init from './mds3.init.js'
 import { trackDsFileKeys } from './tpFiles/dsFileKeys.ts'
 import { removeGeneratedPaths, getListSource } from './tpFiles/pathList.ts'
-import { readDsClaims, getEntryClaims, getDataDirsError, getDsFile } from './tpFiles/claims.ts'
+import { readDsClaims, getEntryClaims, getClaimsOverlapError, getDataDirsError, getDsFile } from './tpFiles/claims.ts'
 import {
 	startPathList,
 	setDsListEntries,
@@ -481,6 +481,9 @@ export async function initGenomesDs(serverconfig, opts = {}) {
 				// and a function that its file exports is not called
 				const claims = getEntryClaims(d)
 				if (claims.claims == 'invalid') throw claims.reason
+				// neither of two datasets whose claims have data folders that overlap is loaded
+				const overlap = getClaimsOverlapError(d)
+				if (overlap) throw overlap
 
 				/*
 					When using a Docker container, the mounted app directory
