@@ -12,6 +12,7 @@ import { makeChartBtnMenu } from '../sampleView.ts'
     - Related samples
     - Tracks of a patient
     - Sample not passing the filter
+    - Sample of a cohort that is not the first
     - Whole slide images
     - Child plots removed
  */
@@ -593,6 +594,45 @@ tape('Sample not passing the filter', function (test) {
 			sv.dom.plotsDiv.text(),
 			'No accessible data for this sample.',
 			'Should say that the sample has no accessible data.'
+		)
+		if (test['_ok']) sv.app.destroy()
+		test.end()
+	}
+})
+
+tape('Sample of a cohort that is not the first', function (test) {
+	test.timeoutAfter(10000)
+
+	// sample 1 is in the XYZ cohort only, whose dictionary has no "Clinically-assessed Variables" branch
+	runpp({
+		state: {
+			activeCohort: 1,
+			plots: [
+				{
+					chartType: 'sampleView',
+					sample: { sampleId: 1, sampleName: '1' }
+				}
+			]
+		},
+		sampleView: {
+			callbacks: {
+				'postRender.test': runTests
+			}
+		}
+	})
+
+	function runTests(sampleView) {
+		sampleView.on('postRender.test', null)
+		const sv = sampleView.Inner
+		test.true(
+			sv.samples.some(s => s.sampleName == '1'),
+			'Should show the sample, which passes the filter of the cohort of the app.'
+		)
+		const termIds = Object.keys(sv.termsById)
+		test.true(termIds.includes('Cancer-related Variables'), 'Should have the terms of the cohort of the app.')
+		test.false(
+			termIds.includes('Clinically-assessed Variables'),
+			'Should not have a term that is only of the first cohort.'
 		)
 		if (test['_ok']) sv.app.destroy()
 		test.end()

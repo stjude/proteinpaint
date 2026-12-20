@@ -15,6 +15,7 @@ Features:
 - Added a tutorial for the about tab: exploring the genomic alterations of a gene in the genome browser, from the Genome Browser chart button to its mutations, their samples and the legend.
 
 Fixes:
+- Sample view: in a dataset with cohorts, the variables listed for a sample are those of the selected cohort, instead of those of the first cohort
 - Sample scatter: the chart button launches a prebuilt plot with the variables that the dataset sets for it, also when a plot of the same name was opened with other variables, such as from a URL or a session
 - Methylation track: the columns are the CpGs or array probes that have data in the samples shown, each by itself when they fit and in bins when not, so that array data over a gene with few probes is no longer mostly gray; a missing value of array data reads "no data"
 
