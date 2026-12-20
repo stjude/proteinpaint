@@ -15,6 +15,7 @@ Tests:
 	sortTableCallBack correctly detect and sort numeric values
 	sortTableCallBack correctly detect and sort string values
 	fillCell
+	cell.button shows the value as a button
 	allowRestoreRowOrder: validate it requires sortable column
 	allowRestoreRowOrder: table renders without error when columns are sortable
 	allowRestoreRowOrder: restore button shows after sorting
@@ -412,6 +413,42 @@ tape('fillCell', async test => {
 		const text = 'fillCell called at ' + i
 		test.equal(row[1].__td.node().innerHTML, text, text)
 	}
+
+	if ((test as any)._ok) holder.remove()
+	test.end()
+})
+
+tape('cell.button shows the value as a button', test => {
+	const holder = getHolder()
+	const clicked: string[] = []
+	const rows = ['S1', 'S2'].map(name => [
+		{ value: name, button: { onClick: () => clicked.push(name), title: 'Open ' + name, dataTestId: 'open-btn' } },
+		{ value: 'x' }
+	])
+	renderTable({
+		div: holder,
+		columns: [{ label: 'Sample', sortable: true }, { label: 'Value' }],
+		rows,
+		// the rows are selected by a click
+		buttons: [{ text: 'Select', callback: () => {} }]
+	})
+
+	const buttons = rows.map(row => (row[0] as any).__td.select('button').node() as HTMLButtonElement)
+	test.deepEqual(
+		buttons.map(b => b.textContent),
+		['S1', 'S2'],
+		'the cell has a button with the value'
+	)
+	test.equal(buttons[0].getAttribute('title'), 'Open S1', 'with the title')
+	test.equal(buttons[0].getAttribute('data-testid'), 'open-btn', 'and the test id')
+	test.equal((rows[0][1] as any).__td.select('button').size(), 0, 'a cell without .button has no button')
+
+	const checkbox = holder.select('tbody tr input').node() as HTMLInputElement
+	const checked = checkbox.checked
+	buttons[1].click()
+	buttons[0].click()
+	test.deepEqual(clicked, ['S2', 'S1'], 'a click of the button calls button.onClick of its cell')
+	test.equal(checkbox.checked, checked, 'and does not select the row')
 
 	if ((test as any)._ok) holder.remove()
 	test.end()

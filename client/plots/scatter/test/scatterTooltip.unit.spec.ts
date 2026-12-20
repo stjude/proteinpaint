@@ -15,6 +15,8 @@ import { xAxisOffSet, yAxisOffSet } from '#shared'
  * 	- renderSampleRows() labels single-cell samples that only carry sampleId
  * 	- renderSampleRows() and buildTableData() tell the transform of a color term
  * 	- renderSampleRows() and buildTableData() show a color category as a dot and a text label
+ * 	- getActions() offers disco only without sample view
+ * 	- renderSampleRows() shows the name of a sample of the click menu as a button, or a link
  * 	- getActions() gates sample-specific actions for reference dots and anonymized (sampleId-less) samples
  *
  * These cover what the deleted distance() got wrong. It clamped both points into
@@ -385,20 +387,85 @@ tape('renderSampleRows() and buildTableData() show a color category as a dot and
 	test.end()
 })
 
-/** Stub carrying the fields getActions() reads: config, interactivity, and the state used to decide which
- * sample-specific actions apply. currentCohortChartTypes includes 'sampleView' so a real cohort sample
- * yields at least the "Sample view" action; the gated cases must still return none. */
-function getActionsStub(config: any = {}) {
+/** Stub carrying the fields getActions() and renderSampleRows() read: config, interactivity, and the state used
+ * to decide which sample-specific actions apply, and how the name of a sample is shown. The dataset has the
+ * disco plot of a sample, and a url template of a sample. */
+function getActionsStub(config: any = {}, currentCohortChartTypes: string[] = []) {
+	const opened: any[] = []
 	const scatter: any = {
 		settings: getDefaultScatterSettings(),
 		config,
-		interactivity: { openSampleView() {}, openDiscoPlot() {}, openMetArray() {}, openLollipop() {} },
-		state: { termdbConfig: { queries: {} }, currentCohortChartTypes: ['sampleView'] },
+		opened,
+		interactivity: { openSampleView: s => opened.push(s), openDiscoPlot() {}, openLollipop() {} },
+		state: {
+			termdbConfig: {
+				queries: { singleSampleMutation: {}, singleSampleGenomeQuantification: { k: {} } },
+				urlTemplates: { sample: { base: 'https://site/case/', namekey: 'case_uuid' } }
+			},
+			currentCohortChartTypes
+		},
 		view: {}
 	}
 	scatter.model = new ScatterModel(scatter)
 	return scatter
 }
+
+tape('getActions() offers disco only without sample view', function (test) {
+	test.timeoutAfter(100)
+	const s = { isRef: false, sampleId: 1, sample: 'S1' }
+	const labels = (scatter: any) => new ScatterTooltip(scatter).getActions(s).map((a: any) => a.label)
+
+	test.deepEqual(
+		labels(getActionsStub()),
+		['Disco'],
+		'without sample view: disco, and no plot of singleSampleGenomeQuantification'
+	)
+	test.deepEqual(
+		labels(getActionsStub({}, ['sampleView'])),
+		[],
+		'with sample view: no action, as the name of the sample opens it'
+	)
+	test.end()
+})
+
+tape('renderSampleRows() shows the name of a sample of the click menu as a button, or a link', function (test) {
+	test.timeoutAfter(100)
+	const holder = select(document.body).append('div')
+	const dot = { isRef: false, sampleId: 1, sample: 'S1', x: 1, y: 2, hidden: {}, category: 'Ref' }
+
+	{
+		const scatter = getActionsStub({}, ['sampleView'])
+		const tooltip = new ScatterTooltip(scatter)
+		const hover = holder.append('div')
+		tooltip.renderSampleRows(dot, getChart(scatter), hover)
+		test.equal(hover.selectAll('button, a').size(), 0, 'the hover tooltip has the name as text')
+		test.ok(hover.text().includes('S1'), 'with the name')
+
+		const click = holder.append('div')
+		tooltip.renderSampleRows(dot, getChart(scatter), click, true)
+		const button = click.select('button').node() as HTMLButtonElement
+		test.equal(button?.textContent, 'S1', 'with sample view, the click menu has the name as a button')
+		button.click()
+		test.deepEqual(scatter.opened, [dot], 'that opens the sample in sample view')
+
+		const ref = holder.append('div')
+		tooltip.renderSampleRows({ ...dot, isRef: true }, getChart(scatter), ref, true)
+		test.equal(ref.selectAll('button, a').size(), 0, 'a reference dot has the name as text')
+	}
+	{
+		const scatter = getActionsStub()
+		const tooltip = new ScatterTooltip(scatter)
+		const click = holder.append('div')
+		tooltip.renderSampleRows({ ...dot, case_uuid: 'abc-1' }, getChart(scatter), click, true)
+		test.equal(click.selectAll('button').size(), 0, 'without sample view, the click menu has no button')
+		const a = click.select('a').node() as HTMLAnchorElement
+		test.equal(a?.textContent, 'S1', 'the name is a link')
+		test.equal(a?.getAttribute('href'), 'https://site/case/abc-1', 'to the url of the sample')
+	}
+
+	if ((test as any)._ok) holder.remove()
+	test.end()
+})
 
 tape('getActions() gates sample-specific actions for reference and anonymized samples', function (test) {
 	test.timeoutAfter(100)
@@ -406,8 +473,8 @@ tape('getActions() gates sample-specific actions for reference and anonymized sa
 
 	const cohortActions = tooltip.getActions({ isRef: false, sampleId: 1, sample: 'S1' })
 	test.ok(
-		cohortActions.some((a: any) => a.label === 'Sample view'),
-		'a real cohort sample offers the Sample view action'
+		cohortActions.some((a: any) => a.label === 'Disco'),
+		'a real cohort sample offers a sample-specific action'
 	)
 
 	test.deepEqual(

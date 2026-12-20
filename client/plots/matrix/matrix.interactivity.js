@@ -17,6 +17,14 @@ import {
 } from '#shared/common.js'
 import { rgb2hex } from '#src/client'
 import { getSamplelstTW, getFilter, addNewGroup, isGroupsDisabled } from '../../mass/groups.js'
+import { getCurrentCohortChartTypes } from '#mass/charts'
+import {
+	getSampleNameDisplay,
+	getSampleNameLink,
+	renderSampleName,
+	mayOfferDisco,
+	openSampleView
+} from '#plots/sampleView/sampleName.ts'
 import { TwBase } from '#tw/TwBase'
 
 let inputIndex = 0
@@ -308,11 +316,18 @@ export function setInteractivity(self) {
 	}
 
 	self.mouseclick = async function (event, data) {
-		// clicking only show actions for available genomic data; can later expand to non-genomic data and custom overrides
+		/* the click menu is for the sample of the clicked cell or label, see #plots/sampleView/sampleName.ts:
+		- the dataset supports sample view: the name of the sample is a button that opens it there. The plots of
+		  one sample are tiles of sample view, and are not menu options
+		- else the name is a link, when the dataset has a url template for a sample, and the plots of one sample
+		  are menu options
+		there is no menu when it would have none of these */
 		const q = self.state.termdbConfig.queries
-		if (!q) return // no genomic queries
-
-		if (!(q.singleSampleGenomeQuantification || q.singleSampleMutation || q.NIdata)) return // only works for these queries
+		const display = getSampleNameDisplay(self.state.termdbConfig, getCurrentCohortChartTypes(self.app.getState()))
+		const hasSampleView = display.kind == 'sampleView'
+		const offerDisco = mayOfferDisco(display, self.state.termdbConfig)
+		const offerNeuroImage = !hasSampleView && !!q?.NIdata
+		if (display.kind == 'text' && !offerDisco && !offerNeuroImage) return
 
 		self.dom.mainG.on('mouseout', null)
 		delete self.imgBox
@@ -325,8 +340,6 @@ export function setInteractivity(self) {
 		const sample = {
 			sample_id: sampleData.row._ref_?.label
 		}
-		//when clicking a cell in SV, CNV, mutation panels
-		const geneName = sampleData.term?.type == 'geneVariant' ? sampleData.term.name : null
 
 		self.dom.clickMenu.clear()
 		self.dom.dendroClickMenu.clear()
@@ -335,33 +348,7 @@ export function setInteractivity(self) {
 
 		if (self.dom.sampleListMenu) self.dom.sampleListMenu.destroy()
 
-		if (q.singleSampleGenomeQuantification) {
-			for (const k in q.singleSampleGenomeQuantification) {
-				const menuDiv = self.dom.clickMenu.d
-					.append('div')
-					.attr('class', 'sja_menuoption sja_sharp_border')
-					.attr('data-testid', 'sjpp-ssgp-menu-btn')
-					.text(k)
-					.on('click', async event => {
-						const sandbox = newSandboxDiv(self.opts.plotDiv || select(self.opts.holder.node().parentNode))
-						sandbox.header.text(sample.sample_id)
-						await (
-							await import('#plots/plot.ssgq.js')
-						).plotSingleSampleGenomeQuantification(
-							self.state.termdbConfig,
-							self.state.vocab.dslabel,
-							k,
-							sample,
-							sandbox.body.append('div').style('margin', '20px'),
-							self.app.opts.genome,
-							geneName
-						)
-						menuDiv.remove()
-						self.dom.clickMenu.d.selectAll('*').remove()
-					})
-			}
-		}
-		if (q?.singleSampleMutation) {
+		if (offerDisco) {
 			const menuDiv = self.dom.clickMenu.d
 				.append('div')
 				.attr('class', 'sja_menuoption sja_sharp_border')
@@ -382,7 +369,7 @@ export function setInteractivity(self) {
 				})
 		}
 
-		if (q.NIdata) {
+		if (offerNeuroImage) {
 			/* append the neuro-image options asynchronously so the rest of the click menu
 			shows immediately instead of waiting on the availability requests; the
 			container div keeps the options' position in the menu. options are only
@@ -427,19 +414,15 @@ export function setInteractivity(self) {
 		const table = table2col({ holder: self.dom.clickMenu.d.append('div').append('span') })
 
 		const templates = self.state.termdbConfig.urlTemplates
-		if (templates?.sample) {
-			const name = sampleData[templates.sample.namekey] || sampleData.sample || sampleData.row.sample
+		{
+			const sampleName = sampleData.row._ref_?.label || sampleData.value.sample
+			const link = getSampleNameLink(display, sampleData, sampleData.sample || sampleData.row.sample, () => {
+				self.dom.clickMenu.hide()
+				openSampleView(self.app, { sampleId: sampleData.row.sample, sampleName })
+			})
 			const [c1, c2] = table.addRow()
 			c1.text(l.Sample)
-			c2.html(
-				`<a href="${templates.sample.base}${escapeHtml(name)}" target="_blank">${escapeHtml(
-					sampleData.row._ref_.label
-				)} ${svgIcons.externalLink}</a>`
-			)
-		} else {
-			const [c1, c2] = table.addRow()
-			c1.text(l.Sample)
-			c2.text(sampleData.row._ref_.label || sampleData.value.sample)
+			renderSampleName(c2, sampleName, link)
 		}
 		if (sampleData.term?.type == 'geneVariant' && sampleData.tw.q?.type == 'values') {
 			if (sampleData.value) {

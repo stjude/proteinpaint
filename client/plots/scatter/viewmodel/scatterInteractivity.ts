@@ -48,26 +48,6 @@ export class ScatterInteractivity {
 		this.view.dom.tip.hide()
 	}
 
-	async openMetArray(sample) {
-		this.view.dom.tooltip.hide()
-
-		sample.sample_id = sample.sample
-		for (const k in this.scatter.state.termdbConfig.queries.singleSampleGenomeQuantification) {
-			const sandbox = newSandboxDiv(this.scatter.opts.plotDiv)
-			sandbox.header.text(sample.sample_id)
-			const ssgqImport = await import('../../plot.ssgq.js')
-			await ssgqImport.plotSingleSampleGenomeQuantification(
-				this.scatter.state.termdbConfig,
-				this.scatter.state.vocab.dslabel,
-				k,
-				sample,
-				sandbox.body.append('div').style('margin', '20px'),
-				this.scatter.app.opts.genome
-			)
-		}
-		this.view.dom.tip.hide()
-	}
-
 	async openDiscoPlot(sample) {
 		this.view.dom.tooltip.hide()
 

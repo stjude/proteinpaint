@@ -6,6 +6,15 @@ export type TableCell = {
 	url?: string
 	/** to print with .text() d3 method */
 	value?: string | number
+	/** shows .value as a button */
+	button?: {
+		/** called when the button is clicked */
+		onClick: (event: MouseEvent) => void
+		/** the tooltip of the button */
+		title?: string
+		/** applied to <button> */
+		dataTestId?: string
+	}
 	/** color code to render as a color cell or, if value provided, cell font-color */
 	color?: string
 	/** to print with .html() d3 method, may be susceptible to attack

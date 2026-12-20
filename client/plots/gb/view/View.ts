@@ -4,6 +4,7 @@ import { getChosenSampleTypes, getSampleTypeLabel, mayRenderSampleTypeRow, getTe
 import { TabsRenderer } from './TabsRenderer.ts'
 import { GeneSearchRenderer } from './GeneSearchRenderer.ts'
 import { renderSampleTracksButton } from './facetTrackMenu.ts'
+import { openSampleView } from '#plots/sampleView/sampleName.ts'
 
 export class View {
 	state: any
@@ -83,7 +84,9 @@ export class View {
 						this.interactions.maySaveTrackUpdatesToState(this.blockInstance)
 					},
 					// for showing disco etc as ad-hoc sandbox, persistently in the mass plotDiv, rather than a menu
-					newChartHolder: this.opts.plotDiv
+					newChartHolder: this.opts.plotDiv,
+					// the name of a sample opens sample view as a plot of this mass app
+					openSampleView: sample => openSampleView(this.opts.app, sample)
 				}
 				// any cohort filter for this tk
 				{
@@ -125,7 +128,8 @@ export class View {
 								this.interactions.maySaveTrackUpdatesToState(this.blockInstance)
 							},
 							// for showing disco etc as ad-hoc sandbox, persistently in the mass plotDiv, rather than a menu
-							newChartHolder: this.opts.plotDiv
+							newChartHolder: this.opts.plotDiv,
+							openSampleView: sample => openSampleView(this.opts.app, sample)
 						}
 						if (this.state.filter?.lst?.length) {
 							// join sub filter with global
@@ -274,7 +278,8 @@ export class View {
 			name: 'Variants',
 			custom_variants: this.data.mlst,
 			skewerModes: [nm],
-			filter0: this.state.filter0
+			filter0: this.state.filter0,
+			openSampleView: sample => openSampleView(this.opts.app, sample)
 		}
 		return tk
 	}

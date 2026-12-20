@@ -125,9 +125,9 @@ class SampleView extends PlotBase implements RxComponent {
 		} = {
 			config,
 			termfilter: appState.termfilter,
-			// TODO: use state.config drectly, instead of having to extract
-			// selected config.key-values into the component state
-			activeCohort: config.activeCohort,
+			// the cohort of the app, which the filter is of too: not of the plot, so that the terms are of the cohort
+			// of the samples
+			activeCohort: appState.activeCohort,
 			hasVerifiedToken: this.app.vocabApi.hasVerifiedToken(),
 			tokenVerificationPayload: this.app.vocabApi.tokenVerificationPayload,
 			termdbConfig: appState.termdbConfig,
@@ -949,7 +949,7 @@ export const sampleViewInit = getCompInit(SampleView)
 export const componentInit = sampleViewInit
 
 export async function getPlotConfig(opts: any) {
-	const config = { activeCohort: 0, sample: null, expandedTermIds: [root_ID], hidePlotFilter: true }
+	const config = { sample: null, expandedTermIds: [root_ID], hidePlotFilter: true }
 	return copyMerge(config, opts)
 }
 

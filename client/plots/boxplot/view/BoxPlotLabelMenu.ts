@@ -39,7 +39,7 @@ export class BoxPlotLabelMenu {
 				callback: async (event: MouseEvent) => {
 					if (isVertical) tip.clear().show(event.clientX, event.clientY)
 					else tip.clear().showunder(plot.boxplot.labelG.node())
-					const [rows, columns] = await interactions.listSamples(plot)
+					const [rows, columns] = await interactions.listSamples(plot, tip)
 
 					const tableDiv = tip.d.append('div')
 					renderTable({

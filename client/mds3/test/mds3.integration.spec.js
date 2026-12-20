@@ -27,6 +27,7 @@ import {
 ***************
 
 Official data on TP53, extensive ui test
+Official - sample name opens sample view
 Official - mclass filtering
 Official - sample summaries table, create subtrack (tk.filterObj)
 Official - allow2selectSamples
@@ -110,6 +111,77 @@ tape('Official data on TP53, extensive ui test', test => {
 				test.notOk(t.filterObj, 'duplicateTk() should not attach filterObj for main tk')
 				test.notOk(t.hardcodeCnvOnly, 'duplicateTk() should not attach hardcodeCnvOnly for main tk')
 			}
+			if (test._ok) holder.remove()
+		} catch (e) {
+			test.fail(e?.message || e)
+		}
+		test.end()
+	}
+})
+
+tape('Official - sample name opens sample view', test => {
+	test.timeoutAfter(20000)
+	const holder = getHolder()
+	runproteinpaint({
+		holder,
+		noheader: true,
+		genome: 'hg38-test',
+		gene: 'TP53',
+		tracks: [{ type: 'mds3', dslabel: 'TermdbTest', callbackOnRender }]
+	})
+	async function callbackOnRender(tk) {
+		delete tk.callbackOnRender
+		try {
+			// list the samples of the track
+			tk.leftlabels.doms.samples.node().dispatchEvent(new Event('click'))
+			await whenVisible(tk.menutip.dnode, 10000)
+			const option = await detectOne({ elem: tk.menutip.dnode, selector: '.sja_mds3_slb_sampletablebtn' })
+			option.dispatchEvent(new Event('click'))
+			const table = await detectOne({ elem: tk.menutip.dnode, selector: '[data-testid="sjpp-mds3tk-sampletable"]' })
+
+			// TermdbTest supports sample view, and has the disco plot of a sample
+			const row = table.querySelector('tbody tr')
+			const nameButton = row.querySelector('td button')
+			test.ok(nameButton, 'the name of a sample is a button')
+			const sampleName = nameButton.textContent
+			test.ok(sampleName, 'with the name of the sample: ' + sampleName)
+			test.equal(row.querySelectorAll('button').length, 1, 'a row has no other button, such as Disco')
+
+			// the track is not in a mass app: sample view opens in a mass app of the track, above the block
+			await detectOne({
+				elem: holder,
+				selector: '[data-testid="sjpp-sampleview-switcher"]',
+				trigger: () => nameButton.click()
+			})
+			const app = await tk.sampleViewApp
+			const plots = () => app.getState().plots.filter(p => p.chartType == 'sampleView')
+			test.deepEqual(
+				plots().map(p => p.sample),
+				[{ sampleName }],
+				'a click of the name opens the sample in sample view'
+			)
+			test.equal(tk.menutip.d.style('display'), 'none', 'and hides the menu of the samples')
+
+			// a second sample is a second plot of the same mass app
+			tk.leftlabels.doms.samples.node().dispatchEvent(new Event('click'))
+			await whenVisible(tk.menutip.dnode, 10000)
+			const option2 = await detectOne({ elem: tk.menutip.dnode, selector: '.sja_mds3_slb_sampletablebtn' })
+			option2.dispatchEvent(new Event('click'))
+			const table2 = await detectOne({ elem: tk.menutip.dnode, selector: '[data-testid="sjpp-mds3tk-sampletable"]' })
+			const nameButton2 = table2.querySelectorAll('tbody tr')[1].querySelector('td button')
+			await detectGte({
+				elem: holder,
+				selector: '[data-testid="sjpp-sampleview-switcher"]',
+				count: 2,
+				trigger: () => nameButton2.click()
+			})
+			test.deepEqual(
+				plots()
+					.map(p => p.sample.sampleName)
+					.sort(),
+				[sampleName, nameButton2.textContent].sort(),
+				'the sample of a second click is a second plot of that mass app'
+			)
 			if (test._ok) holder.remove()
 		} catch (e) {
 			test.fail(e?.message || e)

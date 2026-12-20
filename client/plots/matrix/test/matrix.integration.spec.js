@@ -15,6 +15,7 @@ import {
  test sections
 
 only dictionary terms
+click menu: the name of the sample opens sample view
 termCollection
 with divide by terms
 long column group labels
@@ -109,6 +110,55 @@ tape('only dictionary terms', function (test) {
 		test.ok(uniqueHts.size > 1, `should render different rect heights for continuous mode bar plots`)
 
 		// TODO: test for matrix bar plots of continuous mode terms with allowed negative value
+
+		if (test._ok) matrix.Inner.app.destroy()
+		test.end()
+	}
+})
+
+tape('click menu: the name of the sample opens sample view', function (test) {
+	test.timeoutAfter(10000)
+	runpp({
+		state: {
+			plots: [
+				{
+					chartType: 'matrix',
+					settings: { matrix: { availContentWidth: 1200 } },
+					termgroups: [{ name: 'Demographics', lst: [{ id: 'sex' }] }]
+				}
+			]
+		},
+		matrix: {
+			callbacks: {
+				'postRender.test': runTests
+			}
+		}
+	})
+
+	async function runTests(matrix) {
+		matrix.on('postRender.test', null)
+		const rect = matrix.Inner.dom.seriesesG.select('.sjpp-mass-series-g rect').node()
+		const sampleName = rect.__data__.row._ref_.label
+		const { x, y } = rect.getBoundingClientRect()
+		await matrix.Inner.mouseclick({ target: rect, clientX: x, clientY: y })
+
+		// TermdbTest supports sample view, and has the disco plot of a sample
+		const menu = matrix.Inner.dom.clickMenu
+		test.notEqual(menu.d.style('display'), 'none', 'a click of a cell shows the click menu')
+		const button = menu.d.select('[data-testid="sjpp-samplename-sampleview-btn"]').node()
+		test.equal(button?.textContent, sampleName, 'the name of the sample is a button')
+		test.equal(menu.d.selectAll('.sja_menuoption').size(), 0, 'the menu has no option for a plot of the sample')
+
+		await detectGte({
+			elem: matrix.Inner.app.Inner.dom.holder.node(),
+			selector: '[data-testid="sjpp-sampleview-switcher"]',
+			count: 1,
+			trigger: () => button.click()
+		})
+		const plot = matrix.Inner.app.getState().plots.find(p => p.chartType == 'sampleView')
+		test.equal(plot?.sample?.sampleName, sampleName, 'a click of the name opens the sample in sample view')
+		test.equal(plot?.sample?.sampleId, rect.__data__.row.sample, 'with the id of the sample')
+		test.equal(menu.d.style('display'), 'none', 'and hides the click menu')
 
 		if (test._ok) matrix.Inner.app.destroy()
 		test.end()

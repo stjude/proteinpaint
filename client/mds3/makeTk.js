@@ -105,7 +105,8 @@ const callbacknames = [
 	'click_snvindel',
 	'callbackOnRender',
 	'disc_mouseover',
-	'disc_mouseout'
+	'disc_mouseout',
+	'openSampleView' // from a mass plot: opens a sample {sampleName} in sample view as a plot of that mass app, see sampletable.js
 ]
 
 export async function makeTk(tk, block) {
@@ -289,6 +290,7 @@ export async function makeTk(tk, block) {
 			allow2selectSamples: tk.allow2selectSamples,
 			onClose: tk.onClose,
 			callbackOnRender: tk.callbackOnRender,
+			openSampleView: tk.openSampleView,
 			hiddenMclassDt: tk.hiddenMclassDt,
 			hardcodeCnvOnly: tk.hardcodeCnvOnly, // still needed by legend.js
 			token: tk.token, // for testing

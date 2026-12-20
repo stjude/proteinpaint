@@ -29,7 +29,7 @@ Tests:
     - dynamic scatter of 2-gene expression
     - dynamic scatter of 2-ssgsea
     - dynamic scatter of 2-dnameth
-	- Disco plot and lollipop
+	- Sample view from the click menu, disco plot and lollipop
     - colorTW=geneVariant with no groupsetting
     - colorTW=geneVariant gene list
     - colorTW=ssgsea
@@ -545,7 +545,7 @@ tape('dynamic scatter of 2-dnameth', function (test) {
 	}
 })
 
-tape('Disco plot and lollipop', test => {
+tape('Sample view from the click menu, disco plot and lollipop', test => {
 	test.timeoutAfter(10000)
 	const holder = getHolder()
 
@@ -580,16 +580,18 @@ tape('Disco plot and lollipop', test => {
 
 		// the action buttons live in DataPointInteractions' own click menu, not dom.tooltip
 		const clickMenu = scatterTooltip.byChart.get(chart.id).clickMenu
-		const findDiscoBtn = () =>
+		const findBtn = (text: string) =>
 			clickMenu.d
 				.selectAll('button')
 				.filter(function (this: any) {
-					return this.innerHTML == 'Disco'
+					return this.innerHTML == text
 				})
 				.node()
+		// the dataset supports sample view: the name of the sample is a button that opens it there
+		const findSampleBtn = () => clickMenu.d.select('[data-testid="sjpp-samplename-sampleview-btn"]').node()
 		// if the click hit several overlapping dots the menu opens on the multi-hit table first;
 		// pick the 3416 row to reach that sample's action menu
-		if (!findDiscoBtn()) {
+		if (!findSampleBtn()) {
 			const row = clickMenu.d
 				.selectAll('tr')
 				.filter(function (this: any) {
@@ -598,13 +600,29 @@ tape('Disco plot and lollipop', test => {
 				.node()
 			row?.querySelector('input')?.click()
 		}
+		test.equal(findSampleBtn()?.textContent, '3416', 'the name of the sample is a button in the click menu')
+		test.notOk(findBtn('Disco'), 'the click menu has no Disco button, as disco is a tile of sample view')
+		test.notOk(findBtn('Sample view'), 'the click menu has no separate Sample view button')
 
+		await detectGte({
+			elem: holder.node(),
+			selector: '[data-testid="sjpp-sampleview-switcher"]',
+			count: 1,
+			trigger: () => findSampleBtn().click()
+		})
+		test.equal(
+			scatter.Inner.app.getState().plots.find(p => p.chartType == 'sampleView')?.sample?.sampleName,
+			'3416',
+			'a click of the name opens the sample in sample view'
+		)
+
+		// the disco plot of a dataset without sample view
 		const chordTexts = await detectGte({
 			elem: holder.node(),
 			selector: '.chord-text',
 			count: 1,
 			trigger: () => {
-				findDiscoBtn().click()
+				scatter.Inner.interactivity.openDiscoPlot(sample)
 			}
 		})
 		const label = [...chordTexts].find(c => c.__data__?.text === 'TP53')

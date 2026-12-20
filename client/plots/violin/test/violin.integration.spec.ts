@@ -1455,8 +1455,16 @@ async function testLabelHoverClick(test, violin, violinDiv, labelcount) {
 		// click to load samples and display in table
 		await whenVisible(violin.Inner.dom.sampletabletip.d)
 		lab.dispatchEvent(new Event('click'))
-		await detectOne({ elem: violin.Inner.dom.sampletabletip.dnode, selector: '[data-testid="sjpp-listsampletable"]' })
+		const table = await detectOne({
+			elem: violin.Inner.dom.sampletabletip.dnode,
+			selector: '[data-testid="sjpp-listsampletable"]'
+		})
 		test.pass('Tip with sample table displayed after clicking "List sample"')
+		// TermdbTest supports sample view
+		test.ok(
+			table.querySelector('tbody tr td button')?.textContent,
+			'the name of a listed sample is a button, to open sample view'
+		)
 		violin.Inner.dom.sampletabletip.hide()
 		tip.hide()
 	}
