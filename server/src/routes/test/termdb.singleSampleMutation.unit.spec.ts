@@ -415,9 +415,10 @@ tape('the folder getter: a sample without a readable file', async test => {
 				'no mutation data for this sample',
 				`should throw the same message for sample='${sample}'`
 			)
-		test.ok(
-			['missing', 'notJson', 'isDir'].every(sample => noData[sample]),
-			'should throw each as a sample without mutation data'
+		test.deepEqual(
+			noData,
+			{ missing: true, notJson: false, isDir: false },
+			'should throw only the sample without a file as a sample without mutation data'
 		)
 		test.equal(logged.length, 3, 'should log each error')
 		test.ok(
