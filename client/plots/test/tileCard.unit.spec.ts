@@ -1,10 +1,11 @@
 import tape from 'tape'
 import { select } from 'd3-selection'
-import { makeTileGrid, makeTileCard, makeAsyncCard } from '../tileCard.ts'
+import { makeTileGrid, makeTileCard, makeAsyncCard, TilePlaceholder } from '../tileCard.ts'
 
 /**
  * Tests
  *  - makeAsyncCard(): a card of data is drawn once the data loads, and left out without data
+ *  - makeAsyncCard(): a placeholder card with a note, for data that resolves to a TilePlaceholder
  *  - makeAsyncCard(): a card started open opens after its async face is drawn
  *  - makeTileCard(): the border of a collapsed card that can be expanded darkens under the mouse
  */
@@ -49,6 +50,34 @@ tape('makeAsyncCard(): data and no data', async function (test) {
 	test.notOk(withData.text().includes('Loading'), 'Should replace the loading card.')
 	test.notOk(noData.node().isConnected, 'Should leave out the card of no data.')
 	holder.remove()
+	test.end()
+})
+
+tape('makeAsyncCard(): a placeholder', async function (test) {
+	const holder = getHolder()
+	const grid = makeTileGrid(holder)
+	let drawn = false
+	const slot = makeAsyncCard(grid, {
+		title: 'A',
+		data: Promise.resolve(new TilePlaceholder('Nothing found')),
+		renderFace: () => {
+			drawn = true
+		},
+		renderExpanded: () => {
+			drawn = true
+		},
+		open: true
+	})
+	await new Promise(r => setTimeout(r, 0))
+	test.ok(slot.node().isConnected, 'Should keep the card.')
+	test.notOk(slot.text().includes('Loading'), 'Should replace the loading card.')
+	test.ok(slot.text().includes('A'), 'Should show the title.')
+	test.equal(slot.select('[data-testid="sjpp-tile-placeholder"]').text(), 'Nothing found', 'Should show the note.')
+	test.equal(slot.select('[role="button"]').size(), 0, 'Should not offer to expand the card.')
+	slot.select(':scope > div').node().click()
+	await new Promise(r => setTimeout(r, 0))
+	test.notOk(drawn, 'Should not draw a face or an expanded view.')
+	if ((test as any)._ok) holder.remove()
 	test.end()
 })
 

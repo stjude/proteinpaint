@@ -1,5 +1,12 @@
 import tape from 'tape'
-import { getSampleTools, getSingleCellItemMap, getSplicingGbConfig, isOnlyLRPlot } from '../sampleView.tiles.ts'
+import {
+	getAssayedNote,
+	getSampleTools,
+	getSingleCellItemMap,
+	getSplicingGbConfig,
+	isOnlyLRPlot,
+	toSampleMutations
+} from '../sampleView.tiles.ts'
 import { getPlotConfig } from '../../gb/GB.ts'
 import { View, getGbSampleTypes } from '../../gb/view/View.ts'
 import { TabsRenderer } from '../../gb/view/TabsRenderer.ts'
@@ -11,6 +18,7 @@ import { TabsRenderer } from '../../gb/view/TabsRenderer.ts'
 	- the RNA splicing tile is of a dataset with junctions
 	- the RNA splicing tile expands to a genome browser of the junction track of the sample alone
 	- the browser of the RNA splicing tile offers the mutation track of the sample
+	- a sample without mutation data that has assays is told from a sample with events and from an error
  */
 
 tape('\n', function (test) {
@@ -152,6 +160,53 @@ tape('the browser of the RNA splicing tile offers the mutation track of the samp
 	}
 	test.end()
 })
+
+tape(
+	'a sample without mutation data that has assays is told from a sample with events and from an error',
+	function (test) {
+		const error = 'no mutation data for this sample'
+		const events = { mlst: [{ dt: 1 }] }
+		test.deepEqual(
+			toSampleMutations(events),
+			{ kind: 'events', data: events },
+			'Should give the response of a sample with events.'
+		)
+		test.deepEqual(
+			toSampleMutations({ mlst: [] }),
+			{ kind: 'events', data: { mlst: [] } },
+			'Should give the response of a sample with a list of no events.'
+		)
+		test.deepEqual(
+			toSampleMutations({ status: 400, error, assayDts: [1, 4] }),
+			{ kind: 'assayed', assayDts: [1, 4] },
+			'Should give the assays of a sample without mutation data.'
+		)
+		const getError = (response: any) => {
+			try {
+				toSampleMutations(response)
+			} catch (e) {
+				return e
+			}
+		}
+		test.equal(
+			getError({ status: 400, error, assayDts: [] }),
+			error,
+			'Should throw the error of a sample without an assay.'
+		)
+		test.equal(
+			getError({ status: 400, error }),
+			error,
+			'Should throw the error of a dataset that does not tell the assays.'
+		)
+		test.equal(getError({}), 'data.mlst is not array', 'Should throw for a response without events.')
+		test.equal(
+			getAssayedNote([1, 4, 2]),
+			'No alterations found. Assayed for: SNV/indel, CNV, Fusion RNA',
+			'Should name the assays in the note of the tile.'
+		)
+		test.end()
+	}
+)
 
 /** a dataset with every kind of track and choice of samples that the genome browser has by default */
 function getTermdbConfig() {

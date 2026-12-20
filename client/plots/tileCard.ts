@@ -254,6 +254,15 @@ export function renderTileError(holder: any, err: any, self: any) {
 	if (self?.app?.opts?.debug) console.error(err)
 }
 
+/** resolved by the data of makeAsyncCard() for a tile that has no data to draw, with a note that tells why, e.g.
+ *  that the data was looked for and there is none: the card is then the greyed placeholder with the note */
+export class TilePlaceholder {
+	note: string
+	constructor(note: string) {
+		this.note = note
+	}
+}
+
 /** greyed placeholder card: the tile exists but has no data here */
 export function renderPlaceholderCard(grid: any, title: string, note: string) {
 	const body = makeTileCard(grid, { title, disabled: true, uniform: true })
@@ -273,12 +282,12 @@ export function renderPlaceholderCard(grid: any, title: string, note: string) {
 
 /** card for data that loads asynchronously: the face and the expanded view are both drawn from the
  *  loaded data (so expanding does not refetch). Shows a loading card until `data` resolves; the card is
- *  removed when it resolves to null (no data) */
+ *  removed when it resolves to null (no data), and is a placeholder card when it resolves to a TilePlaceholder */
 export function makeAsyncCard<T>(
 	grid: any,
 	opts: {
 		title: string
-		data: Promise<T | null>
+		data: Promise<T | TilePlaceholder | null>
 		renderFace: (face: any, data: T) => void | Promise<void>
 		renderExpanded: (holder: any, data: T) => void | Promise<void>
 	} & Pick<TileExpand, 'open' | 'onToggle'>
@@ -296,6 +305,10 @@ export function makeAsyncCard<T>(
 			slot.node().replaceChildren()
 			if (data == null) {
 				slot.remove()
+				return
+			}
+			if (data instanceof TilePlaceholder) {
+				renderPlaceholderCard(slot, opts.title, data.note).attr('data-testid', 'sjpp-tile-placeholder')
 				return
 			}
 			let faceDone!: () => void

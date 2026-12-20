@@ -268,15 +268,31 @@ tape('Multiple samples', function (test) {
 		)
 		sv.dom.plotsDiv.select(`${trackSelector} [aria-label="Collapse Genome browser"]`).node().click()
 
-		// switching to 2646, which has no mutation or methylation array data or tracks, leaves out those tiles
+		// switching to 2646, which has no methylation array data or tracks, leaves out those tiles
 		buttons[1].click()
-		for (const key of ['disco', 'ssgq:MethylationArray', 'genomeBrowser']) {
+		for (const key of ['ssgq:MethylationArray', 'genomeBrowser']) {
 			const tile = await detectZero({
 				elem: sv.dom.plotsDiv.node(),
 				selector: `[data-testid="sjpp-sampleview-tile-${key}"]`
 			})
 			test.notOk(tile, `Should leave out the ${key} tile for 2646.`)
 		}
+		// 2646 has no mutation data, and TermdbTest tells that it was assayed: its disco tile says so
+		const discoSelector = '[data-testid="sjpp-sampleview-tile-disco"]'
+		const discoNote = await detectOne({
+			elem: sv.dom.plotsDiv.node(),
+			selector: `${discoSelector} [data-testid="sjpp-tile-placeholder"]`
+		})
+		test.equal(
+			discoNote.textContent,
+			'No alterations found. Assayed for: SNV/indel, CNV, Fusion RNA',
+			'Should show a disco tile of the assays of 2646, which has no alteration.'
+		)
+		test.equal(
+			sv.dom.plotsDiv.selectAll(`${discoSelector} [role="button"]`).size(),
+			0,
+			'Should not offer to expand the disco tile of 2646.'
+		)
 		test.equal(sv.activeSample.sampleName, '2646', 'Should switch to 2646.')
 		test.equal(
 			sv.dom.plotsDiv.selectAll('[data-testid="sjpp-sampleview-tile-scatter:TermdbTest TSNE"]').size(),

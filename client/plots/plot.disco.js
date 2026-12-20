@@ -40,6 +40,15 @@ export default async function (termdbConfig, dslabel, sample, holder, genomeObj,
 
 /** the mutation data of a sample, as drawn by renderDisco(); throws when the sample has none or on error */
 export async function getSingleSampleMutation(termdbConfig, dslabel, sample, genomeObj) {
+	const data = await fetchSingleSampleMutation(termdbConfig, dslabel, sample, genomeObj)
+	if (data.error) throw data.error
+	if (!Array.isArray(data.mlst)) throw 'data.mlst is not array'
+	return data
+}
+
+/** the termdb/singleSampleMutation response of a sample, which is an error ({error, assayDts?}) for a sample
+without mutation data: for a caller that tells such a sample from another error by assayDts */
+export async function fetchSingleSampleMutation(termdbConfig, dslabel, sample, genomeObj) {
 	// must do this check to make sure this ds supports disco
 	if (typeof termdbConfig?.queries?.singleSampleMutation != 'object')
 		throw 'termdbConfig.queries.singleSampleMutation{} not object'
@@ -53,10 +62,7 @@ export async function getSingleSampleMutation(termdbConfig, dslabel, sample, gen
 		dslabel,
 		sample: sample[termdbConfig.queries.singleSampleMutation.sample_id_key]
 	}
-	const data = await dofetch3('termdb/singleSampleMutation', { body })
-	if (data.error) throw data.error
-	if (!Array.isArray(data.mlst)) throw 'data.mlst is not array'
-	return data
+	return await dofetch3('termdb/singleSampleMutation', { body })
 }
 
 /** draws a disco plot into holder from the data of getSingleSampleMutation(), which is not modified, so the
