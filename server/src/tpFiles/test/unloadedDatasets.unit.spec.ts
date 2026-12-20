@@ -386,6 +386,27 @@ tape('getAllDataDirs() lists the data folders of every dataset, as written', tes
 		'should list a dataset that is registered twice as loaded when the loaded one has no data folder'
 	)
 	reset()
+	// a loaded dataset, and another entry with its name that is skipped and has another folder
+	const l = loaded('L', 'files/l', ['files/l'])
+	const hidden = config([
+		{ name: 'L', jsfile: 'l.js' },
+		{ name: 'L', jsfile: 'l2.js', skip: true, dataDirs: ['files/l2'] },
+		{ name: 'O', jsfile: 'o.js', skip: true, dataDirs: ['files/l2/o'] }
+	])
+	test.deepEqual(
+		getAllDataDirs(hidden, { g: { datasets: { L: l } } }),
+		[
+			{ genome: 'g', dslabel: 'L', loaded: true, dirs: ['files/l', 'files/l2'] },
+			{ genome: 'g', dslabel: 'O', loaded: false, dirs: ['files/l2/o'] }
+		],
+		'should list the folders of a skipped entry that has the name of a loaded dataset'
+	)
+	test.deepEqual(
+		report(hidden, { g: { datasets: { L: l } } }).messages.filter(m => m.includes('overlap')),
+		['g/L and g/O have data folders that overlap: "files/l2/" and "files/l2/o/"'],
+		'should report an overlap with such a folder'
+	)
+	reset()
 	test.deepEqual(
 		report(twice, {}).messages.filter(m => m.includes('overlap')),
 		[],
