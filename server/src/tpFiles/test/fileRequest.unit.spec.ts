@@ -22,6 +22,7 @@ Tests of checkTpPath() for a request without a dataset, for a path that datasets
 	a path of a dataset that is not loaded
 	a path that is not declared for the use of the request
 	the path on disk, when it differs from the requested path
+	the path of a checked file, as written and on disk
 
 The other tests of fileRequest.ts are in routes/test/termdb.file.unit.spec.ts.
 
@@ -409,6 +410,59 @@ tape('the path on disk, when it differs from the requested path', async test => 
 		test.equal(await sent(ctx2, 'p/m.json'), notAvailable, 'should not send the file of the dataset with a login')
 	} finally {
 		ctx2.done()
+	}
+	test.end()
+})
+
+tape('the path of a checked file, as written and on disk', async test => {
+	const ctx = setup({
+		datasets: { A: makeDs('a') },
+		files: [...dsFiles('a'), 'free/t.bw', 'free/x.json', 'free/real/1.gz'],
+		links: { 'free/link.bw': 't.bw', 'free/dir': 'real', 'a/gbtk/2.gz': '1.gz' }
+	})
+	const open = getTpFileLogin(makeReq(ctx, '/tkld'))
+	const dataset = { genome, dslabel: 'A', ds: ctx.genomes[genome].datasets.A }
+	const trackPath = async (file: string, withDataset = false) =>
+		(
+			await checkTpPath(
+				{ use: 'track', resolved: withDataset ? { by: 'dsPath', file, dataset } : { by: 'path', file } },
+				ctx.genomes,
+				open
+			)
+		).path
+	try {
+		test.deepEqual(
+			await trackPath('free/t.bw'),
+			{ asWritten: 'free/t.bw', onDisk: 'free/t.bw' },
+			'should have the same path twice for a file that is not a link'
+		)
+		test.deepEqual(
+			await trackPath('free/link.bw'),
+			{ asWritten: 'free/link.bw', onDisk: 'free/t.bw' },
+			'should have the target of a link as the path on disk'
+		)
+		test.deepEqual(
+			await trackPath('free/dir/1.gz'),
+			{ asWritten: 'free/dir/1.gz', onDisk: 'free/real/1.gz' },
+			'should have the path on disk of a file under a folder that is a link'
+		)
+		test.deepEqual(
+			await trackPath('a/gbtk/2.gz', true),
+			{ asWritten: 'a/gbtk/2.gz', onDisk: 'a/gbtk/1.gz' },
+			'should have it for a request with a dataset'
+		)
+		const checked = await checkTpPath(
+			{ use: 'file', resolved: { by: 'path', file: 'free/x.json', format: 'json' } },
+			ctx.genomes,
+			open
+		)
+		test.deepEqual(
+			checked,
+			{ from: 'file', file: 'free/x.json', kind: 'json', path: { asWritten: 'free/x.json', onDisk: 'free/x.json' } },
+			'should have it for a file of the termdb/file route, next to the file and its kind'
+		)
+	} finally {
+		ctx.done()
 	}
 	test.end()
 })

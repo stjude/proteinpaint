@@ -125,7 +125,7 @@ export class AuthApi implements AuthInterface {
 		/*** call app.use() before any await lines ***/
 		// the datasets are loaded by now
 		reportSharedTpFiles(this.#auth)
-		reportDsDataDirs(serverconfig, genomes)
+		reportDsDataDirs(serverconfig, genomes, dslabel => this.#auth.getMatchedDsEntries(dslabel).length > 0)
 
 		// app.use() from other route setters must be called before app.get|post|all
 		// so delay setting these optional routes (this is done in server/src/test/routes/gdc.js also)

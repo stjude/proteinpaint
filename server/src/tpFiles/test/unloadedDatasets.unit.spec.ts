@@ -5,7 +5,13 @@ import path from 'path'
 import { walkDsFileKeys } from '#src/tpFiles/dsFileKeys.ts'
 import { clearGeneratedPaths } from '#src/tpFiles/pathList.ts'
 import { setDsTpFiles, clearTpFileRegistry } from '#src/tpFiles/registry.ts'
-import { getUnloadedDatasets, getUnloadedDatasetOfPath, reportDsDataDirs } from '#src/tpFiles/unloadedDatasets.ts'
+import {
+	getUnloadedDatasets,
+	getUnloadedDatasetsAsWritten,
+	getUnloadedDatasetOfPath,
+	getAllDataDirs,
+	reportDsDataDirs
+} from '#src/tpFiles/unloadedDatasets.ts'
 
 /*
 Tests:
@@ -14,6 +20,9 @@ Tests:
 	reportDsDataDirs() reports the datasets that are not loaded, and dataDirs that do not fit
 	a loaded dataset whose keys were not all read is taken as not loaded, unless it has dataDirs
 	a folder of dataDirs may be written with tpmasterdir as it is on disk
+	getAllDataDirs() lists the data folders of every dataset, as written
+	reportDsDataDirs() reports each pair of datasets whose data folders overlap
+	reportDsDataDirs() reports a dataset with credentials and paths outside of its data folders
 */
 
 const loaded = (label: string, dir: string, dataDirs?: string[]) => {
@@ -293,5 +302,195 @@ tape('a folder of dataDirs may be written with tpmasterdir as it is on disk', te
 		fs.rmSync(root, { recursive: true, force: true })
 		reset()
 	}
+	test.end()
+})
+
+/** the messages of reportDsDataDirs(), with what it printed as a warning */
+function report(serverconfig: any, genomes: any, hasCredentials?: (dslabel: string) => boolean) {
+	const warn = console.warn
+	const log = console.log
+	const warned: string[] = []
+	console.warn = (m: string) => warned.push(m)
+	console.log = () => {}
+	try {
+		return { messages: reportDsDataDirs(serverconfig, genomes, hasCredentials), warned }
+	} finally {
+		console.warn = warn
+		console.log = log
+	}
+}
+
+tape('getAllDataDirs() lists the data folders of every dataset, as written', test => {
+	reset()
+	const a = loaded('A', 'files/Adata', ['files/Adata/', 'more/A'])
+	// registered and then not loaded, with the dataDirs of its entry
+	const f: any = { isMds3: true, label: 'F', genomename: 'g' }
+	setDsTpFiles(f, walkDsFileKeys(f), { tpmasterdir: '/tp', dataDirs: ['files/Fdata'] })
+	const serverconfig = config([
+		{ name: 'A', jsfile: 'a.js' },
+		{ name: 'F', jsfile: 'f.js', dataDirs: ['files/Fdata'] },
+		{ name: 'S', jsfile: 's.js', skip: true, dataDirs: ['files/Sdata/'] },
+		{ name: 'N', jsfile: 'n.js', skip: true }
+	])
+	const genomes = { g: { datasets: { A: a, K: loaded('K', 'files/k') } } }
+	test.deepEqual(
+		getAllDataDirs(serverconfig, genomes),
+		[
+			{ genome: 'g', dslabel: 'A', loaded: true, dirs: ['files/Adata', 'more/A'] },
+			{ genome: 'g', dslabel: 'F', loaded: false, dirs: ['files/Fdata'] },
+			{ genome: 'g', dslabel: 'S', loaded: false, dirs: ['files/Sdata'] }
+		],
+		'should list each dataset with a data folder once, registered or by its entry, and whether it is loaded'
+	)
+	test.deepEqual(
+		getUnloadedDatasetsAsWritten(serverconfig, genomes),
+		[
+			{ by: 'dataDirs', genome: 'g', dslabel: 'F', dirs: ['files/Fdata'] },
+			{ by: 'dataDirs', genome: 'g', dslabel: 'S', dirs: ['files/Sdata'] },
+			{ by: 'name', genome: 'g', dslabel: 'N' }
+		],
+		'should list the datasets that are not loaded with their folders as written'
+	)
+	test.deepEqual(
+		getUnloadedDatasets(serverconfig, genomes).map(d => (d.by == 'dataDirs' ? d.dirs : d.by)),
+		[['files/fdata'], ['files/sdata'], 'name'],
+		'should still list them in lower case for getUnloadedDatasets()'
+	)
+	test.deepEqual(
+		getAllDataDirs(undefined, undefined),
+		[
+			{ genome: 'g', dslabel: 'A', loaded: false, dirs: ['files/Adata', 'more/A'] },
+			{ genome: 'g', dslabel: 'F', loaded: false, dirs: ['files/Fdata'] }
+		],
+		'should list the registered ones as not loaded without serverconfig and genomes'
+	)
+	reset()
+	const twice = config([
+		{ name: 'S', jsfile: 's.js', skip: true, dataDirs: ['files/s1'] },
+		{ name: 'S', jsfile: 's.js', skip: true, dataDirs: ['files/s2', 'files/s1'] }
+	])
+	test.deepEqual(
+		getAllDataDirs(twice, {}),
+		[{ genome: 'g', dslabel: 'S', loaded: false, dirs: ['files/s1', 'files/s2'] }],
+		'should list two entries with one name once, with the folders of both'
+	)
+	test.deepEqual(
+		report(twice, {}).messages.filter(m => m.includes('overlap')),
+		[],
+		'should not report such a dataset as a pair'
+	)
+	reset()
+	test.end()
+})
+
+tape('reportDsDataDirs() reports each pair of datasets whose data folders overlap', test => {
+	reset()
+	const genomes = {
+		g: {
+			datasets: {
+				A: loaded('A', 'files/one', ['files/one']),
+				B: loaded('B', 'files/one', ['files/one/']),
+				C: loaded('C', 'files/c', ['files/c', 'files/ONE/inner']),
+				D: loaded('D', 'files/d', ['files/d', 'files/one2'])
+			}
+		}
+	}
+	const serverconfig = config([
+		{ name: 'A', jsfile: 'a.js' },
+		{ name: 'B', jsfile: 'b.js' },
+		{ name: 'C', jsfile: 'c.js' },
+		{ name: 'D', jsfile: 'd.js' },
+		{ name: 'S', jsfile: 's.js', skip: true, dataDirs: ['files'] }
+	])
+	const { messages, warned } = report(serverconfig, genomes)
+	const overlaps = [
+		'g/A and g/B have data folders that overlap: "files/one/" and "files/one/"',
+		'g/A and g/C have data folders that overlap: "files/one/" and "files/ONE/inner/"',
+		'g/A and g/S have data folders that overlap: "files/one/" and "files/"',
+		'g/B and g/C have data folders that overlap: "files/one/" and "files/ONE/inner/"',
+		'g/B and g/S have data folders that overlap: "files/one/" and "files/"',
+		'g/C and g/S have data folders that overlap: "files/c/" and "files/"',
+		'g/D and g/S have data folders that overlap: "files/d/" and "files/"'
+	]
+	test.deepEqual(
+		messages.filter(m => m.includes('overlap')),
+		overlaps,
+		'should report each pair once, for the same folder or one inside the other, in any letter case, loaded or not'
+	)
+	test.deepEqual(
+		warned.filter(m => m.includes('overlap')),
+		overlaps.map(m => `!!! ${m}`),
+		'should print each one as a warning'
+	)
+
+	reset()
+	const apart = {
+		g: { datasets: { A: loaded('A', 'files/a', ['files/a']), B: loaded('B', 'files/ab', ['files/ab']) } }
+	}
+	test.deepEqual(
+		report(
+			config([
+				{ name: 'A', jsfile: 'a.js' },
+				{ name: 'B', jsfile: 'b.js' }
+			]),
+			apart
+		).messages,
+		[],
+		'should report nothing for folders that are apart, also when one name starts with the other'
+	)
+	reset()
+	test.end()
+})
+
+tape('reportDsDataDirs() reports a dataset with credentials and paths outside of its data folders', test => {
+	reset()
+	const genomes = {
+		g: {
+			datasets: {
+				In: loaded('In', 'files/in', ['files/in']),
+				Out: loaded('Out', 'files/elsewhere', ['files/out']),
+				NoDirs: loaded('NoDirs', 'files/nodirs'),
+				Open: loaded('Open', 'files/other', ['files/open'])
+			}
+		}
+	}
+	const serverconfig = config(['In', 'Out', 'NoDirs', 'Open', 'Skipped'].map(name => ({ name, jsfile: 'x.js' })))
+	const asked: string[] = []
+	const hasCredentials = (dslabel: string) => (asked.push(dslabel), dslabel != 'Open')
+	const without = report(serverconfig, genomes)
+	const withCreds = report(serverconfig, genomes, hasCredentials)
+	const added = [
+		'g/Out has credentials, and 1 of its paths are outside of its data folders, such as "files/elsewhere/db"',
+		'g/NoDirs has credentials, and 1 of its paths are outside of its data folders, such as "files/nodirs/db"'
+	]
+	test.deepEqual(
+		withCreds.messages.filter(m => !without.messages.includes(m)),
+		added,
+		'should report a dataset with credentials whose paths are not all in its data folders, or that has none'
+	)
+	test.deepEqual(
+		withCreds.messages.filter(m => !added.includes(m)),
+		without.messages,
+		'should leave every other message as it is without the function'
+	)
+	test.ok(
+		added.every(m => withCreds.warned.includes(`!!! ${m}`)),
+		'should print each one as a warning'
+	)
+	test.deepEqual(asked, ['Out', 'NoDirs', 'Open'], 'should ask only for a loaded dataset with a path outside')
+	test.equal(
+		without.messages.some(m => m.includes('credentials')),
+		false,
+		'should not report it without the function'
+	)
+	const failing = report(serverconfig, genomes, () => {
+		throw 'cannot be read'
+	})
+	test.equal(
+		failing.messages.filter(m => m.includes('has credentials')).length,
+		3,
+		'should not throw, and report the dataset, when its credentials cannot be determined'
+	)
+	reset()
 	test.end()
 })

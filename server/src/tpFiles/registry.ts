@@ -258,6 +258,13 @@ export function getDsDataDirs(ds: object): { dirs?: string[]; incomplete: boolea
 	return { dirs: r?.dataDirs.length ? r.dataDirs : undefined, incomplete: !r || !!r.incomplete }
 }
 
+/** Every registered dataset that has a data folder, loaded or not, with its data folders as written */
+export function getDataDirsOfDatasets(): { dataset: TpFileDataset; dirs: string[] }[] {
+	return [...registrations.values()]
+		.filter(r => r.dataDirs.length)
+		.map(r => ({ dataset: { genome: r.genome, dslabel: r.dslabel, ds: r.ds }, dirs: r.dataDirs }))
+}
+
 /**
  Which registered datasets declare a path: the path itself, or a path above it, under any key or as a data
  folder.
