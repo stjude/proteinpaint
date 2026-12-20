@@ -1723,7 +1723,9 @@ export type SingleCellPseudobulk = {
 type LdQuery = {
 	/** (server-side) optional access rule, same contract as NIdata.checkDataAccess: receives the route query
 	(auth info at q.__protected__) and returns false to deny. The routes of an LD track and of the LD overlay
-	call it before reading a track. When undefined the LD data is open to all callers. */
+	call it before reading a track. When undefined, the route of an LD track reads a track only for a request
+	with the login of the dataset, when the dataset has one; a dataset whose LD tracks need no login has a
+	function that returns true. */
 	checkDataAccess?: (q: any) => boolean
 	/** each track obj defines a ld track */
 	tracks: {

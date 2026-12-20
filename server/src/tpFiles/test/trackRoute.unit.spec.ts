@@ -52,6 +52,7 @@ Tests:
 	each path of a request is checked, and a value that is not set is skipped
 	the track routes have the tpFile middleware, and answer a request with a dataset by its checks
 	a route of tracks by name: a request with a dataset is for a track of that dataset
+	a route of tracks by name: a request with a dataset has the login of that dataset
 	a route of tracks by name: a request without a dataset is for a file of no dataset with a login
 	a route of tracks by name: the login of a request for a dataset is as on a route under termdb
 	the LD track route reads a track of a dataset by its name
@@ -680,10 +681,14 @@ tape('the track routes have the tpFile middleware, and answer a request with a d
 /** a request through the tpFile middleware and a route of tracks by name: which handler of the route was
  * called, for a track of a dataset with the label of the dataset; otherwise the status and the body of the
  * response */
-async function callNamed(ctx: Ctx, query: any, opts: { cookies?: any; headers?: any } = {}) {
+async function callNamed(
+	ctx: Ctx,
+	query: any,
+	opts: { cookies?: any; headers?: any; dsDecides?: any; tpFile?: any } = {}
+) {
 	const req = makeReq(query, opts.cookies, opts.headers, '/tkld')
 	const res = makeRes()
-	ctx.tpFile(req, res, () => {})
+	;(opts.tpFile || ctx.tpFile)(req, res, () => {})
 	let called = ''
 	const handler = namedTrackRoute(ctx.genomes, q => [q.file], {
 		dsTrack: (_req, _res, dataset) => {
@@ -691,7 +696,8 @@ async function callNamed(ctx: Ctx, query: any, opts: { cookies?: any; headers?: 
 		},
 		customTrack: () => {
 			called = 'customTrack'
-		}
+		},
+		dsDecides: 'dsDecides' in opts ? opts.dsDecides : () => false
 	})
 	await handler(req, res)
 	return called || `${res.statusCode} ${JSON.stringify(res.body)}`
@@ -701,15 +707,16 @@ tape('a route of tracks by name: a request with a dataset is for a track of that
 	const cred = { type: 'jwt', secret, headerKey: 'x-ds-access-token', cookieId: 'cookie-termdb', route: 'termdb' }
 	const ctx = setup({ B: { termdb: { '*': cred } } })
 	try {
+		const headers = bearer('B')
 		for (const dslabel of ['A', 'B']) {
 			test.equal(
-				await callNamed(ctx, { genome, dslabel, name: 'x' }),
+				await callNamed(ctx, { genome, dslabel, name: 'x' }, { headers }),
 				`dsTrack ${genome}/${dslabel}`,
 				`should call the handler for a track of a dataset, with the dataset ${dslabel}`
 			)
 		}
 		test.equal(
-			await callNamed(ctx, { genome, dslabel: 'B', name: 'x', file: 'a/ld.gz' }),
+			await callNamed(ctx, { genome, dslabel: 'B', name: 'x', file: 'a/ld.gz' }, { headers }),
 			`dsTrack ${genome}/B`,
 			'should call that handler, and not the one for a custom track, for a request with a dataset and a path'
 		)
@@ -725,6 +732,86 @@ tape('a route of tracks by name: a request with a dataset is for a track of that
 				await callNamed(ctx, query),
 				notAvailable,
 				`should call no handler for a dataset that is not loaded: ${JSON.stringify(query)}`
+			)
+		}
+	} finally {
+		ctx.done()
+	}
+	test.end()
+})
+
+tape('a route of tracks by name: a request with a dataset has the login of that dataset', async test => {
+	const cred = { type: 'jwt', secret, headerKey: 'x-ds-access-token', cookieId: 'cookie-termdb', route: 'termdb' }
+	// B has a login for one embedder, and does not allow another one
+	const ctx = setup({ B: { termdb: { 'embedder.test': cred, '*': { type: 'forbidden' } } } })
+	try {
+		const q = { genome, dslabel: 'B', name: 'x', embedder: 'embedder.test' }
+		const called = `dsTrack ${genome}/B`
+		const loginRequired =
+			'401 {"kind":"loginRequired","error":"unestablished or expired browser session","dslabel":"B"}'
+		const noLoginCheck = '500 {"kind":"error","error":"cannot read file"}'
+		const headers = bearer('B')
+
+		test.equal(await callNamed(ctx, q), loginRequired, 'should call no handler without a session of the dataset')
+		test.equal(await callNamed(ctx, q, { headers }), called, 'should call the handler with a session')
+		test.equal(
+			await callNamed(ctx, q, { headers: bearer('A') }),
+			loginRequired,
+			'should call no handler with a session of another dataset'
+		)
+		test.equal(
+			await callNamed(ctx, q, { dsDecides: () => true }),
+			called,
+			'should call the handler without a session for a dataset that has its own rule'
+		)
+		for (const [dsDecides, expected, why] of [
+			[() => false, loginRequired, 'has no rule of its own'],
+			[() => 1, loginRequired, 'gives another value than true'],
+			[async () => true, loginRequired, 'gives a promise'],
+			[undefined, noLoginCheck, 'is not asked'],
+			[
+				() => {
+					throw 'error'
+				},
+				noLoginCheck,
+				'cannot be asked'
+			]
+		] as [any, string, string][]) {
+			test.equal(
+				await callNamed(ctx, q, { dsDecides }),
+				expected,
+				`should call no handler without a session for a dataset that ${why}`
+			)
+		}
+		test.equal(
+			await callNamed(ctx, { genome, dslabel: 'A', name: 'x' }),
+			`dsTrack ${genome}/A`,
+			'should call the handler without a session for a dataset without a credential'
+		)
+
+		const forbidden = '403 {"kind":"error","error":"no credentials set up for this embedder"}'
+		for (const [opts, why] of [
+			[{}, 'without a session'],
+			[{ headers }, 'with a session'],
+			[{ dsDecides: () => true }, 'for a dataset that has its own rule']
+		] as [any, string][]) {
+			test.equal(
+				await callNamed(ctx, { ...q, embedder: 'other.test' }, opts),
+				forbidden,
+				`should call no handler for an embedder that the dataset does not allow, ${why}`
+			)
+		}
+		test.equal(
+			await callNamed(ctx, { genome, dslabel: 'A', name: 'x', embedder: 'other.test' }),
+			`dsTrack ${genome}/A`,
+			'should call the handler for that embedder and a dataset without a credential'
+		)
+
+		for (const dslabel of ['A', 'B']) {
+			test.equal(
+				await callNamed(ctx, { ...q, dslabel }, { headers, dsDecides: () => true, tpFile: () => {} }),
+				noLoginCheck,
+				`should call no handler for a request without the login check of the middleware, dataset ${dslabel}`
 			)
 		}
 	} finally {
@@ -811,7 +898,9 @@ tape('a route of tracks by name: the login of a request for a dataset is as on a
 				dsTrack: _req => {
 					got = _req.query.__protected__
 				},
-				customTrack: () => {}
+				customTrack: () => {},
+				// as for a dataset with its own rule, which reads these values
+				dsDecides: () => true
 			})
 			await handler(req, res)
 			return got
@@ -904,8 +993,50 @@ tape('the LD track route reads a track of a dataset by its name', async test => 
 
 		// the access rule of a dataset for its LD data, which gets the query of the request
 		const q = { genome, dslabel: 'B', name: 'x' }
-		test.ok(isImage(await send(q)), 'should respond with the image for a dataset without an access rule')
+		const needsLogin = await send(q)
+		test.deepEqual(
+			[needsLogin.statusCode, needsLogin.body],
+			[401, { kind: 'loginRequired', error: 'unestablished or expired browser session', dslabel: 'B' }],
+			'should not read the track of a dataset with a login and without an access rule, without a session'
+		)
+		test.ok(isImage(await send(q, { headers })), 'should respond with the image for that dataset with a session')
 		const B = ctx.genomes[genome].datasets.B
+		B.queries.ld.checkDataAccess = () => true
+		test.ok(
+			isImage(await send(q)),
+			'should respond with the image without a session when the rule allows every request'
+		)
+		B.queries.ld.checkDataAccess = true
+		test.equal((await send(q)).statusCode, 401, 'should not read the track for a rule that is not a function')
+		const unhandled: any[] = []
+		const onUnhandled = (reason: any) => unhandled.push(reason)
+		process.on('unhandledRejection', onUnhandled)
+		try {
+			for (const [rule, why] of [
+				[async () => false, 'a promise'],
+				[
+					async () => {
+						throw 'error'
+					},
+					'a promise that rejects'
+				],
+				[() => 'false', 'a string'],
+				[() => 1, 'a number']
+			] as [any, string][]) {
+				B.queries.ld.checkDataAccess = rule
+				const res = await send(q, { headers })
+				test.deepEqual(
+					[res.statusCode, res.body],
+					[403, { error: 'no access' }],
+					`should not read the track when the rule answers with ${why}`
+				)
+			}
+			// after the promise of a rule has settled
+			await new Promise(resolve => setImmediate(resolve))
+			test.deepEqual(unhandled, [], 'should leave no promise of a rule without a handler')
+		} finally {
+			process.off('unhandledRejection', onUnhandled)
+		}
 		const asked: any[] = []
 		B.queries.ld.checkDataAccess = (query: any) => {
 			asked.push(query)

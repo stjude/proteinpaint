@@ -212,6 +212,27 @@ export function resolveDsRequest(genome: unknown, dslabel: unknown, genomes: any
 }
 
 /**
+ The login of a request for data that a route finds in a dataset by another value of the request than a
+ path, see resolveDsRequest().
+
+ dataset: as returned by resolveDsRequest()
+ login: of this request, from the tpFile middleware; without it nothing is read
+ dsDecides: true when the dataset has its own rule for this data, which the route asks after this check
+
+ In this order:
+ 1. the dataset allows the embedder of the request
+ 2. the login of the dataset, unless the dataset has its own rule
+
+ Throws a TpFileFailure.
+*/
+export function checkDsRequestLogin(dataset: TpFileDataset, login: TpFileLogin | undefined, dsDecides: boolean) {
+	if (!isTpFileLogin(login)) throw fail(500, 'cannot read file')
+	if (login.forbids(dataset)) throw fail(403, 'no credentials set up for this embedder')
+	if (dsDecides === true) return
+	requireLogin(dataset, login)
+}
+
+/**
  The checks of a request of the route, see checkTpPath(), and then the read of its file with readTpFile(),
  which has its own checks of the path, of the path on disk and of the size.
 
@@ -290,9 +311,7 @@ export async function checkTpPath(
 	genomes: any,
 	login: TpFileLogin | undefined
 ): Promise<CheckedTpFile | CheckedTrackFile> {
-	if (!login || ['require', 'has', 'asks', 'forbids'].some(key => typeof login[key] != 'function')) {
-		throw fail(500, 'cannot read file')
-	}
+	if (!isTpFileLogin(login)) throw fail(500, 'cannot read file')
 	// the dataset of a request is the one that is loaded under its genome and label, which the login is for
 	if (check.resolved.by != 'path' && !isLoadedDataset(genomes, check.resolved.dataset)) throw notAvailable()
 	switch (check.use) {
@@ -406,10 +425,20 @@ function checkLogin(dataset: TpFileDataset, file: string, declaration: DsDeclara
 		if (login.forbids(dataset)) throw fail(403, 'no credentials set up for this embedder')
 		return
 	}
+	requireLogin(dataset, login)
+}
+
+// Throws a TpFileFailure for a request that does not have the login of the dataset.
+function requireLogin(dataset: TpFileDataset, login: TpFileLogin) {
 	const result = login.require(dataset)
 	if (!result.ok) {
 		throw result.status == 401 ? loginRequired(result.error, dataset.dslabel) : fail(result.status, result.error)
 	}
+}
+
+// true for the login check of a request, as the tpFile middleware gives it
+function isTpFileLogin(login: TpFileLogin | undefined): login is TpFileLogin {
+	return !!login && ['require', 'has', 'asks', 'forbids'].every(key => typeof login[key] == 'function')
 }
 
 /*
