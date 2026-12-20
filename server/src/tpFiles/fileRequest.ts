@@ -465,7 +465,7 @@ function checkLogin(
 ) {
 	const withLogin = login.has(dataset) && !skipLogin
 	for (const other of others) {
-		if (needsLogin(other, file, login) != withLogin) throw notAvailable()
+		if (otherNeedsLogin(other, file, login) != withLogin) throw notAvailable()
 		// a path that both send with a login: not when only one of the two has a credential for the route and
 		// the embedder of the request, since the login of the other one is then not one that a session passes
 		if (withLogin && login.asks(dataset) != login.asks(other)) throw notAvailable()
@@ -480,6 +480,15 @@ function checkLogin(
 		return
 	}
 	requireLogin(dataset, login)
+}
+
+// As needsLogin(), for a dataset that is compared with the one of a request: a path that the claims of
+// another dataset share with it is one that it sends only with its login, as for the dataset of a request,
+// see skipsLogin()
+function otherNeedsLogin(other: TpFileDataset, file: string, login: TpFileLogin): boolean {
+	if (!login.has(other)) return false
+	const claim = getRequestClaim(file, other, () => true, serverconfig)
+	return !skipsLogin(getDsDeclaration(other.ds, file), claim)
 }
 
 // Throws a TpFileFailure for a request that does not have the login of the dataset.

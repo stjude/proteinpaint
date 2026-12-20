@@ -31,6 +31,7 @@ with a dataset, for a path in a data folder of the claims of a dataset:
 	a request with a dataset: a path in data folders of the claims of two datasets
 	a session that names a dataset, in a data folder of the claims of another dataset
 	a request with a dataset: a shared session folder that the dataset declares as sent without its login
+	a request with a dataset: a shared session folder that only one of two datasets declares as sent without its login
 	a request with a dataset: a path in a data folder of claims only in another spelling
 	a request with a dataset: a dataset of another genome with the name of the one that shares
 	a path that is not declared for the use of the request
@@ -1022,6 +1023,48 @@ tape(
 			)
 			write('O', 'p/more/s.json')
 			test.equal(await sent(ctx, 'p/more/s.json'), notAvailable, 'nor the session that names it')
+		} finally {
+			clearDsClaims()
+			ctx.done()
+		}
+		test.end()
+	}
+)
+
+tape(
+	'a request with a dataset: a shared session folder that only one of two datasets declares as sent without its login',
+	async test => {
+		// K and L declare a folder of P as their own session folder, L as one that is sent without a login
+		const k = makeDs('k')
+		k.cohort.massSessionDirs.push({ dir: 'p/sessions' })
+		const l = makeDs('l')
+		l.cohort.massSessionDirs.push({ dir: 'p/sessions', skipLogin: true })
+		const ctx = setup({
+			datasets: { P: makeDs('p'), K: k, L: l },
+			files: ['p', 'k', 'l'].flatMap(dsFiles),
+			creds: { P: { termdb: { '*': jwt } }, K: { termdb: { '*': jwt } }, L: { termdb: { '*': jwt } } },
+			claimsDirs: { P: ['p'], K: ['k'], L: ['l'] }
+		})
+		try {
+			await readClaims({
+				P: { dataDirs: ['p'], shares: [{ path: 'p/sessions', with: ['K', 'L'] }] },
+				K: { dataDirs: ['k'] },
+				L: { dataDirs: ['l'] }
+			})
+			for (const dslabel of ['K', 'L']) {
+				test.equal(
+					await dsSent(ctx, dslabel, 'p/sessions/s.json'),
+					`401 login of ${dslabel}`,
+					`should ask the login of ${dslabel} for the shared file`
+				)
+				const cookies = sessionOf(ctx, dslabel)
+				test.equal(
+					await dsSent(ctx, dslabel, 'p/sessions/s.json', { cookies }),
+					'massSession',
+					`should send it with the login of ${dslabel}`
+				)
+				ctx.auth.sessions.clear()
+			}
 		} finally {
 			clearDsClaims()
 			ctx.done()
