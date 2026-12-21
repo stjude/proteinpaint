@@ -264,14 +264,6 @@ export function getDsDataDirs(ds: object): { dirs?: string[]; incomplete: boolea
 	return { dirs: r?.dataDirs.length ? r.dataDirs : undefined, incomplete: !r || !!r.incomplete }
 }
 
-/** Every registered dataset, loaded or not, with its data folders as written: none for one without */
-export function getDataDirsOfDatasets(): { dataset: TpFileDataset; dirs: string[] }[] {
-	return [...registrations.values()].map(r => ({
-		dataset: { genome: r.genome, dslabel: r.dslabel, ds: r.ds },
-		dirs: r.dataDirs
-	}))
-}
-
 /**
  Which registered datasets declare a path: the path itself, or a path above it, under any key or as a data
  folder.
@@ -305,43 +297,6 @@ export function getDatasetsOfPath(file: string): TpFileDataset[] {
 		}
 	}
 	return datasets
-}
-
-/**
- The paths that a dataset declares with a kind, so that the route sends them for that dataset, and that
- another dataset declares as well, under any key or as a data folder: the same path, a path under it, or a
- path above it.
- With the paths on disk: a file of a dataset that is a link to a file of another one is a path of both.
-
- The path of an item is the lower one of the two declared paths, where both declarations apply.
-
- Returns one item per path and pair of datasets, for the report when the server starts, see auth/tpFile.ts.
-*/
-export function getSharedTpFiles(): { path: string; dataset: TpFileDataset; other: TpFileDataset }[] {
-	const shared: { path: string; dataset: TpFileDataset; other: TpFileDataset }[] = []
-	const all = [...registrations.values()].map(r => ({ r, declared: allDeclared(r) }))
-	for (const a of all) {
-		const sent = [...new Set(a.declared.filter(d => d.as == 'download').map(d => d.path))]
-		for (const b of all) {
-			if (a === b) continue
-			const paths = new Set<string>()
-			for (const path of sent) {
-				for (const d of b.declared) {
-					if (covers(d, path)) paths.add(path)
-					// a path of the other dataset under this one, when this dataset sends it
-					else if (d.path.startsWith(path + '/') && getDsDeclaration(a.r.ds, d.path).as == 'download') paths.add(d.path)
-				}
-			}
-			for (const path of paths) {
-				shared.push({
-					path,
-					dataset: { genome: a.r.genome, dslabel: a.r.dslabel, ds: a.r.ds },
-					other: { genome: b.r.genome, dslabel: b.r.dslabel, ds: b.r.ds }
-				})
-			}
-		}
-	}
-	return shared
 }
 
 /**

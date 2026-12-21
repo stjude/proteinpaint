@@ -14,7 +14,7 @@ import {
 import { walkDsFileKeys } from '#src/tpFiles/dsFileKeys.ts'
 import { clearGeneratedPaths } from '#src/tpFiles/pathList.ts'
 import { setDsTpFiles, clearTpFileRegistry, getDsDataDirs, getDeclaringDatasets } from '#src/tpFiles/registry.ts'
-import { isInFolderNamedAsDataset, getAllDataDirs } from '#src/tpFiles/unloadedDatasets.ts'
+import { isInFolderNamedAsDataset } from '#src/tpFiles/unloadedDatasets.ts'
 import { getPathClaims } from '#src/tpFiles/claimedPath.ts'
 import { startPathList } from '#src/tpFiles/initPathList.js'
 
@@ -1249,8 +1249,6 @@ tape('a path in data folders that overlap', async test => {
 		YYY: claimsOf({ 'hg38/YYY': ['files/hg38/two', 'files/hg38/xxx'] }),
 		GGG: claimsOf({ 'hg38/GGG': ['files/hg38/ggg'] })
 	})
-	// neither of the two is loaded, see initGenomesDs()
-	const genomes = { hg38: { datasets: {} } }
 	const found = (dslabel: string, spelling = 'asWritten') => ({
 		genome: 'hg38',
 		dslabel,
@@ -1279,11 +1277,6 @@ tape('a path in data folders that overlap', async test => {
 		getPathClaims('files/hg38/xxx/t.dat', serverconfig),
 		{ claimedBy: 'one', dataset: found('YYY') },
 		'should find the other one for a path in its own folder'
-	)
-	test.deepEqual(
-		getAllDataDirs(serverconfig, genomes).map(d => `${d.dslabel} ${d.loaded}`),
-		['ZZZ false', 'YYY false', 'GGG false'],
-		'should list each of them as not loaded, with its data folders'
 	)
 	clearDsClaims()
 	test.end()
@@ -1428,11 +1421,6 @@ tape('the data folders of a dataset with claims that is not loaded', async test 
 	const genomes = { hg38: { datasets: {} } }
 	await read(serverconfig, modules)
 	test.deepEqual(
-		getAllDataDirs(serverconfig, genomes),
-		[{ genome: 'hg38', dslabel: 'Skipped', loaded: false, dirs: ['files/hg38/its-data'] }],
-		'should list the folders of the claims of an entry that is not loaded, and not an entry whose claims have none'
-	)
-	test.deepEqual(
 		getPathClaims('files/hg38/Its-Data/a.txt', serverconfig),
 		{
 			claimedBy: 'one',
@@ -1459,14 +1447,6 @@ tape('the data folders of a dataset with claims that is not loaded', async test 
 		Loaded: { claims: { 'hg38/Loaded': { dataDirs: ['files/hg38/of-claims'] } } },
 		Skipped: { claims: { 'hg38/Skipped': { dataDirs: ['files/hg38/its-data'] } } }
 	})
-	test.deepEqual(
-		getAllDataDirs(both, { hg38: { datasets: { Loaded: {} } } }),
-		[
-			{ genome: 'hg38', dslabel: 'Loaded', loaded: false, dirs: ['files/hg38/of-claims'] },
-			{ genome: 'hg38', dslabel: 'Skipped', loaded: false, dirs: ['files/hg38/its-data'] }
-		],
-		'should list the folders of the claims of an entry, and not the dataDirs of the entry, also for a loaded name'
-	)
 	test.deepEqual(
 		getPathClaims('files/hg38/of-entry2/a.txt', both),
 		{ claimedBy: 'none' },

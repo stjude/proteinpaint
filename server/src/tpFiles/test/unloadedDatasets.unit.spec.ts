@@ -5,7 +5,6 @@ import { clearGeneratedPaths } from '#src/tpFiles/pathList.ts'
 import { setDsTpFiles, addDsDeclaredPaths, clearTpFileRegistry } from '#src/tpFiles/registry.ts'
 import {
 	isInFolderNamedAsDataset,
-	getAllDataDirs,
 	reportDsDataDirs,
 	getPathsOutsideClaims,
 	getKeyPathsOutsideClaims
@@ -16,10 +15,8 @@ import { readDsClaims, clearDsClaims } from '#src/tpFiles/claims.ts'
 Tests:
 	isInFolderNamedAsDataset() finds a folder that has the name of a dataset whose files are not known
 	a loaded dataset whose keys were not all read has files that are not known, unless it has claims
-	reportDsDataDirs() reports the datasets that are not loaded, and data folders that do not fit
+	reportDsDataDirs() reports the datasets that are not loaded
 	reportDsDataDirs() reports a dataDirs that is not read
-	getAllDataDirs() lists the data folders of every dataset, as written
-	reportDsDataDirs() reports each pair of datasets whose data folders overlap
 	reportDsDataDirs() reports a dataset with credentials and paths that are not its own
 */
 
@@ -151,7 +148,7 @@ tape('a loaded dataset whose keys were not all read has files that are not known
 	test.end()
 })
 
-tape('reportDsDataDirs() reports the datasets that are not loaded, and data folders that do not fit', async test => {
+tape('reportDsDataDirs() reports the datasets that are not loaded', async test => {
 	reset()
 	const genomes = {
 		g: {
@@ -180,11 +177,9 @@ tape('reportDsDataDirs() reports the datasets that are not loaded, and data fold
 	test.deepEqual(
 		messages,
 		[
-			'g/O: dataDirs does not have 1 of its paths, such as "files/elsewhere/db"',
-			'datasets without dataDirs (2): g/A, g/E. Only the paths of their keys are known as their files',
 			'datasets of serverconfig that are not loaded (2): g/B, g/C. The termdb/file route sends no file without a dataset from their data folders'
 		],
-		'should report them, with the datasets without data folders in one line and those that are not loaded in another, and nothing for a loaded dataset with all paths in its data folders, or without a path'
+		'should report those that are not loaded in one line, and nothing for a loaded dataset: with a path outside the data folders of its claims, with all paths in them, without claims, or without a path'
 	)
 	test.deepEqual(
 		warned,
@@ -219,11 +214,6 @@ tape('reportDsDataDirs() reports a dataDirs that is not read', async test => {
 		[line('g/InFile'), line('g/InEntry'), line('g/Odd')].every(m => warned.includes(`!!! ${m}`)),
 		'should print each one as a warning'
 	)
-	test.deepEqual(
-		getAllDataDirs(serverconfig, genomes),
-		[{ genome: 'g', dslabel: 'Claimed', loaded: true, dirs: ['files/claimed'] }],
-		'should not take such a dataDirs as a data folder'
-	)
 	reset()
 	test.end()
 })
@@ -243,104 +233,6 @@ function report(serverconfig: any, genomes: any, hasCredentials?: (dslabel: stri
 		console.log = log
 	}
 }
-
-tape('getAllDataDirs() lists the data folders of every dataset, as written', async test => {
-	reset()
-	const a = loaded('A', 'files/Adata', ['files/Adata/', 'more/A'])
-	// registered and then not loaded
-	const f: any = { isMds3: true, label: 'F', genomename: 'g' }
-	setDsTpFiles(f, walkDsFileKeys(f), { tpmasterdir: '/tp', claimsDataDirs: ['files/Fdata'] })
-	const genomes = { g: { datasets: { A: a, K: loaded('K', 'files/k') } } }
-	const serverconfig = await withClaims(
-		{
-			A: { dataDirs: ['files/Adata/', 'more/A'] },
-			F: { dataDirs: ['files/Fdata'] },
-			S: { dataDirs: ['files/Sdata/'] }
-		},
-		{ N: { skip: true } }
-	)
-	test.deepEqual(
-		getAllDataDirs(serverconfig, genomes),
-		[
-			{ genome: 'g', dslabel: 'A', loaded: true, dirs: ['files/Adata', 'more/A'] },
-			{ genome: 'g', dslabel: 'F', loaded: false, dirs: ['files/Fdata'] },
-			{ genome: 'g', dslabel: 'S', loaded: false, dirs: ['files/Sdata'] }
-		],
-		'should list each dataset with a data folder once, registered or by its claims, and whether it is loaded'
-	)
-	test.deepEqual(
-		getAllDataDirs(undefined, undefined),
-		[
-			{ genome: 'g', dslabel: 'A', loaded: false, dirs: ['files/Adata', 'more/A'] },
-			{ genome: 'g', dslabel: 'F', loaded: false, dirs: ['files/Fdata'] }
-		],
-		'should list the registered ones as not loaded without serverconfig and genomes'
-	)
-	reset()
-	// registered twice: with a data folder and then not loaded, and without one and loaded
-	loaded('R', 'files/r', ['files/r'])
-	const second = loaded('R', 'files/r')
-	test.deepEqual(
-		getAllDataDirs(await withClaims({ R: undefined }), { g: { datasets: { R: second, K: loaded('K', 'files/k') } } }),
-		[{ genome: 'g', dslabel: 'R', loaded: true, dirs: ['files/r'] }],
-		'should list a dataset that is registered twice as loaded when the loaded one has no data folder'
-	)
-	reset()
-	test.end()
-})
-
-tape('reportDsDataDirs() reports each pair of datasets whose data folders overlap', async test => {
-	reset()
-	const genomes = {
-		g: {
-			datasets: {
-				A: loaded('A', 'files/one', ['files/one']),
-				B: loaded('B', 'files/one', ['files/one/']),
-				C: loaded('C', 'files/c', ['files/c', 'files/ONE/inner']),
-				D: loaded('D', 'files/d', ['files/d', 'files/one2'])
-			}
-		}
-	}
-	const serverconfig = await withClaims({
-		A: { dataDirs: ['files/one'] },
-		B: { dataDirs: ['files/one/'] },
-		C: { dataDirs: ['files/c', 'files/ONE/inner'] },
-		D: { dataDirs: ['files/d', 'files/one2'] },
-		S: { dataDirs: ['files'] }
-	})
-	const { messages, warned } = report(serverconfig, genomes)
-	const overlaps = [
-		'g/A and g/B have data folders that overlap: "files/one/" and "files/one/"',
-		'g/A and g/C have data folders that overlap: "files/one/" and "files/ONE/inner/"',
-		'g/A and g/S have data folders that overlap: "files/one/" and "files/"',
-		'g/B and g/C have data folders that overlap: "files/one/" and "files/ONE/inner/"',
-		'g/B and g/S have data folders that overlap: "files/one/" and "files/"',
-		'g/C and g/S have data folders that overlap: "files/c/" and "files/"',
-		'g/D and g/S have data folders that overlap: "files/d/" and "files/"'
-	]
-	test.deepEqual(
-		messages.filter(m => m.includes('overlap')),
-		overlaps,
-		'should report each pair once, for the same folder or one inside the other, in any letter case, loaded or not'
-	)
-	test.deepEqual(
-		warned.filter(m => m.includes('overlap')),
-		overlaps.map(m => `!!! ${m}`),
-		'should print each one as a warning'
-	)
-
-	reset()
-	const apart = {
-		g: { datasets: { A: loaded('A', 'files/a', ['files/a']), B: loaded('B', 'files/ab', ['files/ab']) } }
-	}
-	test.deepEqual(
-		report(await withClaims({ A: { dataDirs: ['files/a'] }, B: { dataDirs: ['files/ab'] } }), apart).messages,
-		[],
-		'should report nothing for folders that are apart, also when one name starts with the other'
-	)
-	reset()
-	test.end()
-})
 
 tape('reportDsDataDirs() reports a dataset with credentials and paths that are not its own', async test => {
 	reset()

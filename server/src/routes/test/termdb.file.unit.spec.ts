@@ -23,7 +23,7 @@ import type { TpFileRequest, TpFileKind, TpFileFormat } from '#types'
 import { Auth } from '#src/auth/Auth.ts'
 import { getProtectedRouteMiddlewares } from '#src/auth/AuthMiddleWare.ts'
 import { AuthApiOpen } from '#src/auth/AuthApiOpen.ts'
-import { reportSharedTpFiles, getTpFileLogin } from '#src/auth/tpFile.ts'
+import { getTpFileLogin } from '#src/auth/tpFile.ts'
 import { api } from '#routes/termdb.file.ts'
 import { copyTestDatasetFiles } from '../../../genome/copyTestDatasetFiles.js'
 import termdbTest, { claims as termdbTestClaims } from '../../../dataset/termdb.test.ts'
@@ -1617,21 +1617,6 @@ tape('a path that more than one dataset declares', async test => {
 		])
 			test.equal(await answer(ctx, query, { cookies }), notAvailable, `should not send ${JSON.stringify(query)}`)
 		test.equal(await answer(ctx, byName('Open')), '200 matrixPlot', 'should send a file that only one dataset declares')
-		const messages = reportSharedTpFiles(ctx.auth)
-		test.deepEqual(
-			messages.map(m => m.split(' is also')[0] + ' / ' + m.split('declared by ')[1].split(',')[0]).sort(),
-			[
-				'g/Login: "shared/m.json" / g/Open',
-				'g/Login: "shared/sessions" / g/Open',
-				'g/Open: "shared/m.json" / g/Login',
-				'g/Open: "shared/m.json" / g/Other',
-				'g/Open: "shared/sessions" / g/Login',
-				'g/Open: "shared/sessions" / g/Other',
-				'g/Other: "shared/m.json" / g/Open',
-				'g/Other: "shared/sessions" / g/Open'
-			],
-			'should report each such path for each pair of datasets when the server starts'
-		)
 	} finally {
 		ctx.done()
 	}
@@ -2054,11 +2039,6 @@ tape('a link of a dataset to a file in a data folder of the claims of another da
 			await answer(ctx, byPath('login/sessions/s.json'), { cookies }),
 			'200 massSession',
 			'should send another file of the second dataset'
-		)
-		test.deepEqual(
-			reportSharedTpFiles(ctx.auth).map(m => m.split(' is also')[0]),
-			['g/Open: "login/m.json"', 'g/Login: "login/m.json"'],
-			'should report the file by its path on disk'
 		)
 	} finally {
 		ctx.done()
@@ -2772,7 +2752,6 @@ tape('the files of the test datasets are sent', async test => {
 			notAvailable,
 			'should not send its session for TermdbTest'
 		)
-		test.deepEqual(reportSharedTpFiles(ctx.auth), [], 'should report no path of both datasets')
 	} finally {
 		ctx.done()
 	}

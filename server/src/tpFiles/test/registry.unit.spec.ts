@@ -18,8 +18,7 @@ import {
 	getDatasetsOfPath,
 	getDsDataDirs,
 	getDsDeclaredPaths,
-	getDataDirOverlaps,
-	getSharedTpFiles
+	getDataDirOverlaps
 } from '#src/tpFiles/registry.ts'
 
 /*
@@ -37,7 +36,6 @@ Tests:
 	a data folder is also declared by its path on disk
 	getDatasetsOfPath() gives the datasets that declare a path in any way, in any spelling
 	getDataDirOverlaps() finds the paths that are a data folder, or are under or above one
-	getSharedTpFiles() lists the paths that a dataset sends and another dataset declares
 */
 
 const genome = 'g'
@@ -431,11 +429,6 @@ tape('a path that the client requests from a track route is declared as a track 
 		'should keep the kind of a file that the route sends'
 	)
 	test.deepEqual(getDsDeclaration(ds, 'b/gbtk/1.gz'), { as: 'none' }, 'should not declare a path of no key')
-	test.deepEqual(
-		getSharedTpFiles().map(f => f.path),
-		[],
-		'should not list a track file as a file that the route sends'
-	)
 	reset()
 	test.end()
 })
@@ -678,19 +671,9 @@ tape('a data folder of a dataset is declared without a kind', test => {
 		'should declare a download entry with a kind of file as sent'
 	)
 
-	// another dataset sends a path under the data folder
-	reset()
-	registerWithDirs('Owner', ['shared'], {})
-	register('Sender', { cohort: { massSessionDirs: [{ dir: 'shared/sessions' }] } })
-	test.deepEqual(
-		getSharedTpFiles().map(s => `${s.dataset.dslabel} ${s.other.dslabel} ${s.path}`),
-		['Sender Owner shared/sessions'],
-		'should list a path that a dataset sends from the data folder of another dataset'
-	)
 	reset()
 	registerWithDirs('One', ['both'], { cohort: { db: { file: 'both/db' } } })
 	registerWithDirs('Two', ['both/two'], {})
-	test.deepEqual(getSharedTpFiles(), [], 'should list nothing for data folders from which no file is sent')
 	test.deepEqual(labels('both/two/x'), ['One', 'Two'], 'should give both datasets for a path under both data folders')
 	reset()
 	test.end()
@@ -875,13 +858,6 @@ tape('a declared path is also declared by its path on disk', test => {
 			{ as: 'download', kind: 'matrixPlot', skipLogin: false, isDir: false },
 			'should keep the path of a link'
 		)
-		test.deepEqual(
-			getSharedTpFiles()
-				.map(s => `${s.dataset.dslabel} ${s.path} ${s.other.dslabel}`)
-				.sort(),
-			['A real/data/m.json B', 'B real/data/m.json A'],
-			'should take a file that two datasets reach by different paths as a path of both'
-		)
 		test.deepEqual(labels('sessions/x.json'), [], 'should not declare a path on disk outside of the data directory')
 
 		// the data directory is a link, and a dataset writes an absolute path with its path on disk
@@ -912,60 +888,6 @@ tape('a declared path is also declared by its path on disk', test => {
 		fs.rmSync(tp, { recursive: true, force: true })
 		fs.rmSync(outside, { recursive: true, force: true })
 	}
-	test.end()
-})
-
-tape('getSharedTpFiles() lists the paths that a dataset sends and another dataset declares', test => {
-	reset()
-	register('A', {
-		cohort: {
-			matrixplots: { plots: [{ name: 'm', file: 'shared/m.json' }] },
-			massSessionDirs: [{ dir: 'a/sessions' }, { dir: 'shared/sessions' }]
-		},
-		queries: { snvindel: { byrange: { bcffile: 'shared/x.bcf.gz' } } }
-	})
-	register('B', {
-		cohort: { matrixplots: { plots: [{ name: 'm', file: 'shared/m.json' }] }, cumburden: { dir: 'shared/sessions/b' } },
-		queries: { snvindel: { byrange: { bcffile: 'shared/x.bcf.gz' } } }
-	})
-	register('C', { cohort: { db: { file: 'a/sessions/sub/db' } }, queries: { images: { folder: 'c' } } })
-	const shared = getSharedTpFiles()
-		.map(s => `${s.dataset.dslabel} ${s.path} ${s.other.dslabel}`)
-		.sort()
-	test.deepEqual(
-		shared,
-		['A a/sessions/sub/db C', 'A shared/m.json B', 'A shared/sessions/b B', 'B shared/m.json A'],
-		'should list a file that both declare, and a path of the other dataset under a folder'
-	)
-	reset()
-	register('A', { cohort: { massSessionDirs: [{ dir: 'all/a/sessions' }] } })
-	register('B', { queries: { images: { folder: 'all' } } })
-	test.deepEqual(
-		getSharedTpFiles().map(s => `${s.dataset.dslabel} ${s.path} ${s.other.dslabel}`),
-		['A all/a/sessions B'],
-		'should list a folder that is under a folder of the other dataset'
-	)
-	reset()
-	// the path of an item is where both declarations apply
-	const a = register('A', { cohort: { massSessionDirs: [{ dir: 's' }] } })
-	const b = register('B', { cohort: { massSessionDirs: [{ dir: 's/open', skipLogin: true }] } })
-	const items = getSharedTpFiles()
-	test.deepEqual(
-		items.map(s => `${s.dataset.dslabel} ${s.path} ${s.other.dslabel}`).sort(),
-		['A s/open B', 'B s/open A'],
-		'should list the lower folder for a folder of one dataset under a folder of the other'
-	)
-	test.deepEqual(
-		[getDsDeclaration(a, 's/open'), getDsDeclaration(b, 's/open'), getDsDeclaration(b, 's')],
-		[
-			{ as: 'download', kind: 'massSession', skipLogin: false, isDir: true },
-			{ as: 'download', kind: 'massSession', skipLogin: true, isDir: true },
-			{ as: 'none' }
-		],
-		'should have a declaration of both datasets at that path, and not at the upper one'
-	)
-	reset()
-	test.deepEqual(getSharedTpFiles(), [], 'should list nothing without a dataset')
 	test.end()
 })
 
