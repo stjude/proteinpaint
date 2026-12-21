@@ -1,6 +1,6 @@
 import tape from 'tape'
 import { readDsClaims, clearDsClaims } from '#src/tpFiles/claims.ts'
-import { getPathClaims, getRequestClaim, getLinkClaim, isRefusedByClaims } from '#src/tpFiles/claimedPath.ts'
+import { getPathClaims, getRequestClaim, getLinkClaim, getPathAloneClaim } from '#src/tpFiles/claimedPath.ts'
 
 /*
 Tests:
@@ -13,6 +13,7 @@ Tests:
 	getRequestClaim(): the datasets that a share names
 	getRequestClaim(): a share with onlyIfProtected
 	getRequestClaim(): a path that is a path of no dataset
+	getPathAloneClaim(): the dataset of the claims, for a request without a dataset
 	getLinkClaim(): the path on disk of a link, for a request without a dataset
 */
 
@@ -89,7 +90,11 @@ tape('getPathClaims(): a path in no data folder of claims', async test => {
 		test.deepEqual(of(file), none, `should find none for ${JSON.stringify(file)}`)
 	}
 	test.deepEqual(getPathClaims(TRACK, undefined), none, 'should find none without serverconfig')
-	test.equal(isRefusedByClaims('files/hg38/pub/t.bw', serverconfig), false, 'should not refuse such a path')
+	test.deepEqual(
+		getPathAloneClaim('files/hg38/pub/t.bw', serverconfig),
+		{ path: 'unclaimed' },
+		'should say that it is not claimed, for a request without a dataset'
+	)
 	test.deepEqual(
 		getRequestClaim('files/hg38/plain/t.bw', ds('PPP'), never, serverconfig),
 		{ path: 'unclaimed' },
@@ -108,7 +113,7 @@ tape('getPathClaims(): a path in a data folder of the claims of one dataset', as
 	)
 	const one = (dslabel: string, spelling = 'asWritten', s: any[] = []) => ({
 		claimedBy: 'one',
-		dataset: { genome: 'hg38', dslabel, spelling, shares: s }
+		dataset: { genome: 'hg38', dslabel, spelling, shares: s, requiresAuthCred: false }
 	})
 	const of = (file: string) => getPathClaims(file, serverconfig)
 	test.deepEqual(of(TRACK), one('PPP', 'asWritten', shares), 'should find the dataset, with its shares')
@@ -116,10 +121,19 @@ tape('getPathClaims(): a path in a data folder of the claims of one dataset', as
 	test.deepEqual(of('files/hg38/more/a/b'), one('PPP', 'asWritten', shares), 'should find it by another folder')
 	test.deepEqual(of(`files//hg38/./ppp/t.bw`), one('PPP', 'asWritten', shares), 'should find it for a longer form')
 	test.deepEqual(of('files/hg38/sss/t.bw'), one('Skipped'), 'should find a dataset that is skipped')
-	test.equal(isRefusedByClaims(TRACK, serverconfig), false, 'should not refuse a path of one dataset')
+	test.deepEqual(
+		getPathAloneClaim(TRACK, serverconfig),
+		{ path: 'claimed', by: { genome: 'hg38', dslabel: 'PPP', requiresAuthCred: false } },
+		'should give the dataset for a request without a dataset, without its shares'
+	)
+	test.deepEqual(
+		getPathAloneClaim('files/hg38/sss/t.bw', serverconfig),
+		{ path: 'claimed', by: { genome: 'hg38', dslabel: 'Skipped', requiresAuthCred: false } },
+		'also a dataset that is skipped'
+	)
 	for (const file of ['files/hg38/PPP/t.bw', 'FILES/hg38/ppp/t.bw', 'files/hg38/ｐｐｐ/t.bw']) {
 		test.deepEqual(of(file), one('PPP', 'folded', shares), `should find it in another spelling for ${file}`)
-		test.equal(isRefusedByClaims(file, serverconfig), true, 'should refuse that path')
+		test.deepEqual(getPathAloneClaim(file, serverconfig), { path: 'refused' }, 'should refuse that path')
 	}
 	clearDsClaims()
 	test.end()
@@ -133,7 +147,11 @@ tape('getPathClaims(): a path in data folders of the claims of more than one dat
 	const several = { claimedBy: 'several' }
 	test.deepEqual(getPathClaims('files/hg38/two/in/t.dat', serverconfig), several, 'should find more than one')
 	test.deepEqual(getPathClaims('files/hg38/TWO/in/t.dat', serverconfig), several, 'also in the other spelling')
-	test.equal(isRefusedByClaims('files/hg38/two/in/t.dat', serverconfig), true, 'should refuse that path')
+	test.deepEqual(
+		getPathAloneClaim('files/hg38/two/in/t.dat', serverconfig),
+		{ path: 'refused' },
+		'should refuse that path for a request without a dataset'
+	)
 	test.equal(getPathClaims('files/hg38/two/t.dat', serverconfig).claimedBy, 'one', 'should find one above it')
 	for (const name of ['ZZZ', 'YYY', 'Other']) {
 		test.deepEqual(
@@ -284,6 +302,34 @@ tape('getRequestClaim(): a path that is a path of no dataset', async test => {
 	test.end()
 })
 
+tape('getPathAloneClaim(): the dataset of the claims, for a request without a dataset', async test => {
+	const serverconfig = await setup({
+		hg38: {
+			PPP: { dataDirs: [`${PPP}/`], shares: [{ path: PPP, with: '*' }], requiresAuthCred: true },
+			OOO: { dataDirs: ['files/hg38/ooo'], requiresAuthCred: false },
+			Plain: { dataDirs: ['files/hg38/plain'] },
+			Twice: [{ dataDirs: ['files/hg38/one'] }, { dataDirs: ['files/hg38/other'], requiresAuthCred: true }]
+		}
+	})
+	const by = (dslabel: string, requiresAuthCred: boolean) => ({
+		path: 'claimed',
+		by: { genome: 'hg38', dslabel, requiresAuthCred }
+	})
+	const of = (file: unknown) => getPathAloneClaim(file, serverconfig)
+	test.deepEqual(of(TRACK), by('PPP', true), 'should give the dataset, and that its claims require a credential')
+	test.deepEqual(of('files/hg38/ooo/t.bw'), by('OOO', false), 'should give that its claims do not')
+	test.deepEqual(of('files/hg38/plain/t.bw'), by('Plain', false), 'also for claims that do not say')
+	test.deepEqual(of('files/hg38/one/t.bw'), by('Twice', true), 'should take it from any entry with the name')
+	test.deepEqual(of('files/hg38/other/t.bw'), by('Twice', true), 'also for the folder of that entry')
+	test.deepEqual(of('files/hg38/PPP/t.bw'), refused, 'should refuse a path in a folder only in other letter case')
+	test.deepEqual(of('files/hg38/ｏｏｏ/t.bw'), refused, 'also only in another form of its letters')
+	for (const file of ['files/hg38/pub/t.bw', 'files/hg38', '', undefined, `${PPP}/../x`]) {
+		test.deepEqual(of(file), { path: 'unclaimed' }, `should say that ${JSON.stringify(file)} is not claimed`)
+	}
+	clearDsClaims()
+	test.end()
+})
+
 tape('getLinkClaim(): the path on disk of a link, for a request without a dataset', async test => {
 	const serverconfig = await setup({
 		hg38: {
@@ -310,12 +356,7 @@ tape('getLinkClaim(): the path on disk of a link, for a request without a datase
 	test.equal(of(TRACK, 'files/hg38/PPP/u.bw'), 'refused', 'should refuse one in a folder only in another spelling')
 	test.equal(of(TRACK, 'files/hg38/two/in/t.bw'), 'refused', 'should refuse one in folders of two datasets')
 	test.equal(of('files/hg38/two/in/t.bw', 'files/hg38/two/t.bw'), 'refused', 'also from a path in such folders')
-	// the requested path of a request without a dataset is not looked at for its spelling here
-	test.equal(
-		of('files/hg38/PPP/t.bw', TRACK),
-		'same',
-		'should take the dataset of a requested path in another spelling'
-	)
+	test.equal(of('files/hg38/PPP/t.bw', TRACK), 'refused', 'also from a path in the folder only in another spelling')
 	clearDsClaims()
 	test.equal(of(pub, TRACK), 'unclaimed', 'should say so after the claims are cleared')
 	test.end()

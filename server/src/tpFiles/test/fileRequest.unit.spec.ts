@@ -40,6 +40,13 @@ with a dataset, for a path in a data folder of the claims of a dataset:
 	a request with a dataset: a link to a path in a data folder of the claims of another dataset
 	a request with a dataset: a link from a path that the claims of another dataset share with it
 	a request without a dataset: a link to a path in a data folder of claims
+	a request without a dataset: a path in a data folder of the claims of one dataset
+	a request without a dataset: a path of the claims of a dataset that another dataset declares
+	a request without a dataset: a dataset that requires a credential and has none
+	a request without a dataset: a path in a data folder of claims only in another spelling
+	a request without a dataset: a session file in a data folder of claims
+	a request without a dataset: a link from a path of the claims of a dataset
+	a request without a dataset: every state of the dataset of the claims and of another dataset
 	no request is answered while the dataset entries of serverconfig cannot be relied on
 	a path that is not declared for the use of the request
 	the path on disk, when it differs from the requested path
@@ -1699,6 +1706,458 @@ tape('a request without a dataset: a link to a path in a data folder of claims',
 		clearDsClaims()
 		ctx.done()
 	}
+	test.end()
+})
+
+tape('a request without a dataset: a path in a data folder of the claims of one dataset', async test => {
+	const ctx = setup({
+		datasets: { A: makeDs('a'), P: makeDs('p'), N: makeDs('n'), B: makeDs('b') },
+		dsEntries: [
+			...['A', 'P', 'N', 'B'].map(name => ({ name, jsfile: `${name}.js` })),
+			{ name: 'Skipped', jsfile: 'Skipped.js', skip: true }
+		],
+		files: [
+			...dsFiles('a'),
+			...dsFiles('p'),
+			...dsFiles('n'),
+			...dsFiles('b'),
+			'a/x.gz',
+			'a/x.json',
+			'a/t.json',
+			'a/gbtk/2.gz',
+			's/t.gz'
+		],
+		// a file in the folder of the dataset that is not loaded, which a loaded dataset declares; and a track
+		// file of the first dataset
+		tracks: { A: ['a/t.json'], B: ['s/t.gz', 'a/gbtk/2.gz'] },
+		creds: { P: { termdb: { '*': jwt } }, N: { burden: { '*': jwt } } },
+		claimsDirs: { A: ['a'], P: ['p'], N: ['n'], B: ['b'] }
+	})
+	try {
+		await readClaims({
+			A: { dataDirs: ['a/'] },
+			P: { dataDirs: ['p'], shares: [{ path: 'p', with: '*' }] },
+			N: { dataDirs: ['n'] },
+			B: { dataDirs: ['b'] },
+			Skipped: { dataDirs: ['s'] }
+		})
+		test.equal(await track(ctx, 'a/gbtk/1.gz'), 'ok', 'should allow a track file of a dataset without a login')
+		test.equal(await track(ctx, 'a/gbtk/2.gz'), 'ok', 'also one that another dataset without a login declares')
+		test.equal(await sent(ctx, 'a/m.json'), 'matrixPlot', 'should send its file, as its kind')
+		test.equal(await sent(ctx, 'a/m.json', 'text'), notAvailable, 'should not send it as another format')
+		test.equal(await track(ctx, 'a/m.json'), notAvailable, 'should not allow a file that it sends as a track')
+		test.equal(await sent(ctx, 'a/t.json'), notAvailable, 'should not send its track file as a whole file')
+		test.equal(await track(ctx, 'a/sessions/s.json'), notAvailable, 'should not allow a session file as a track')
+		for (const dir of ['p', 'n']) {
+			test.equal(await track(ctx, `${dir}/gbtk/1.gz`), notAvailable, `should not allow the track file of ${dir}`)
+			test.equal(await sent(ctx, `${dir}/m.json`), notAvailable, `should not send the file of ${dir}`)
+		}
+		const cookies = sessionOf(ctx, 'P')
+		test.equal(
+			await track(ctx, 'p/gbtk/1.gz', undefined, cookies),
+			notAvailable,
+			'should not allow one that is shared with every dataset, also with the session of its dataset'
+		)
+		test.equal(await track(ctx, 's/t.gz'), notAvailable, 'should not allow a file of a dataset that is not loaded')
+		// each answer of the login check of a request by itself, for the dataset of the claims
+		const none = { require: () => ({ ok: true as const }), has: () => false, asks: () => false, forbids: () => false }
+		const check = { use: 'track' as const, resolved: { by: 'path' as const, file: 'a/gbtk/1.gz' } }
+		for (const key of ['has', 'asks', 'forbids'] as const) {
+			let error: string | undefined
+			try {
+				await checkTpPath(check, ctx.genomes, { ...none, [key]: (d: any) => d.dslabel == 'A' })
+			} catch (e: any) {
+				error = `${e?.status} ${e?.error}`
+			}
+			test.equal(error, notAvailable, `should not allow its track file when ${key}() is true for it`)
+		}
+		test.equal((await checkTpPath(check, ctx.genomes, none)).file, 'a/gbtk/1.gz', 'should when none of them is')
+		// with an entry of the path list for the folder, as a host may have one
+		serverconfig.whiteListPaths = ['free/', 'a/']
+		test.equal(await track(ctx, 'a/x.gz'), notAvailable, 'should not allow a file that the dataset does not declare')
+		test.equal(await sent(ctx, 'a/x.json'), notAvailable, 'should not send such a file')
+		test.equal(await sent(ctx, 'a/db', 'text'), notAvailable, 'should not send a file of a key that is not sent')
+		// a dataset whose init failed keeps its claims and what it declares
+		const a = ctx.genomes[genome].datasets.A
+		delete ctx.genomes[genome].datasets.A
+		test.equal(
+			await track(ctx, 'a/gbtk/1.gz'),
+			notAvailable,
+			'should not allow the track file of one that is not loaded'
+		)
+		test.equal(await sent(ctx, 'a/m.json'), notAvailable, 'should not send its file')
+		ctx.genomes[genome].datasets.A = { ...a }
+		test.equal(
+			await track(ctx, 'a/gbtk/1.gz'),
+			notAvailable,
+			'should not allow it when another dataset is loaded under its name'
+		)
+		ctx.genomes.other = { datasets: { A: a } }
+		test.equal(
+			await track(ctx, 'a/gbtk/1.gz'),
+			notAvailable,
+			'should not allow it when the dataset is loaded under another genome'
+		)
+		// registers a dataset as when it is loaded, without a data folder
+		const load = (ds: any, genomename: string) => {
+			ds.label = 'A'
+			ds.genomename = genomename
+			ctx.genomes[genomename] = { datasets: { ...ctx.genomes[genomename]?.datasets, A: ds } }
+			setDsListEntries(ds, {}, trackDsFileKeys(ds))
+		}
+		// another dataset is loaded under its name, with files in another folder; and a dataset with its name
+		// and its files is loaded under another genome
+		load(makeDs('a2'), genome)
+		load(makeDs('a'), 'other')
+		test.equal(
+			await track(ctx, 'a/gbtk/1.gz'),
+			notAvailable,
+			'should not allow it by what the dataset declared before another one was loaded under its name'
+		)
+		test.equal(
+			await track(ctx, 'a/gbtk/2.gz'),
+			notAvailable,
+			'should not allow a track file that another loaded dataset of the genome declares'
+		)
+	} finally {
+		clearDsClaims()
+		ctx.done()
+	}
+	test.end()
+})
+
+tape('a request without a dataset: a path of the claims of a dataset that another dataset declares', async test => {
+	const p = makeDs('p')
+	const b = makeDs('b')
+	const f = makeDs('f')
+	// a dataset with a login: the plot file, and the folder of track files, of the dataset of the claims
+	p.cohort.matrixplots.plots.push({ name: 'shared', file: 'a/m.json' })
+	p.queries.singleSampleGbtk.other = { folder: 'a/gbtk' }
+	// a dataset without a login: each of the two in another way
+	b.cohort.matrixplots.plots.push({ name: 'track', file: 'a/gbtk/2.json' })
+	// a dataset whose init fails
+	f.cohort.matrixplots.plots.push({ name: 'shared', file: 'a/n.json' })
+	// the dataset of the claims, with two more plot files
+	const a = makeDs('a')
+	a.cohort.matrixplots.plots.push({ name: 'n', file: 'a/n.json' }, { name: 'k', file: 'a/k.json' })
+	const again = setup({
+		datasets: { A: a, P: p, B: b, F: f },
+		dsEntries: [
+			...['A', 'P', 'B', 'F'].map(name => ({ name, jsfile: `${name}.js` })),
+			{ name: 'Named', jsfile: 'Named.js', skip: true },
+			{ name: 'Dirs', jsfile: 'Dirs.js', skip: true, dataDirs: ['a/dirs'] }
+		],
+		files: [
+			...dsFiles('a'),
+			...dsFiles('p'),
+			...dsFiles('b'),
+			...dsFiles('f'),
+			'a/gbtk/2.json',
+			'a/gbtk/3.gz',
+			'a/n.json',
+			'a/k.json',
+			'a/gbtk/named/1.gz',
+			'a/dirs/1.gz'
+		],
+		tracks: { A: ['a/dirs/1.gz'], B: ['a/k.json'], F: ['a/gbtk/3.gz'] },
+		creds: { P: { termdb: { '*': jwt } } },
+		claimsDirs: { A: ['a'], P: ['p'], B: ['b'], F: ['f'] }
+	})
+	delete again.genomes[genome].datasets.F
+	// what is asked without a dataset: the checks of the path => the answer when the dataset of the claims decides
+	const requests: [string, () => Promise<string>, string][] = [
+		['a track file that a dataset with a login also declares', () => track(again, 'a/gbtk/1.gz'), 'ok'],
+		['a file that a dataset with a login also declares', () => sent(again, 'a/m.json'), 'matrixPlot'],
+		['a track file that another dataset sends as a file', () => track(again, 'a/gbtk/2.json'), 'ok'],
+		['a file that another dataset has as a track file', () => sent(again, 'a/k.json'), 'matrixPlot'],
+		['a track file that a dataset that is not loaded also declares', () => track(again, 'a/gbtk/3.gz'), 'ok'],
+		['a file that a dataset that is not loaded also declares', () => sent(again, 'a/n.json'), 'matrixPlot']
+	]
+	try {
+		for (const [name, request] of requests) {
+			test.equal(await request(), notAvailable, `should not answer for ${name}, without claims`)
+		}
+		await readClaims({ A: { dataDirs: ['a'] }, P: { dataDirs: ['p'] }, B: { dataDirs: ['b'] }, F: { dataDirs: ['f'] } })
+		for (const [name, request, answer] of requests) {
+			test.equal(await request(), answer, `should answer for ${name}, by the dataset of the claims`)
+		}
+		test.equal(await sent(again, 'a/gbtk/2.json'), notAvailable, 'should not send what only another dataset sends')
+		test.equal(
+			await track(again, 'a/k.json'),
+			notAvailable,
+			'should not allow what only another dataset has as a track'
+		)
+		// a dataset that is not loaded is still found by its name as a folder, and by dataDirs of its entry
+		test.equal(
+			await track(again, 'a/gbtk/named/1.gz'),
+			notAvailable,
+			'should not allow a file in a folder with the name of a dataset that is not loaded'
+		)
+		test.equal(
+			await track(again, 'a/dirs/1.gz'),
+			notAvailable,
+			'should not allow a file in a data folder of the entry of a dataset that is not loaded'
+		)
+		// the answer for a request that names the other dataset is the one of that dataset
+		test.equal(await dsTrack(again, 'P', 'a/gbtk/1.gz'), notAvailable, 'should not allow it for the other dataset')
+	} finally {
+		clearDsClaims()
+		again.done()
+	}
+	test.end()
+})
+
+tape('a request without a dataset: a dataset that requires a credential and has none', async test => {
+	const flagged = makeDs('d')
+	flagged.requiresAuthCred = true
+	const ctx = setup({
+		datasets: { A: makeDs('a'), D: flagged },
+		files: [...dsFiles('a'), ...dsFiles('d')],
+		claimsDirs: { A: ['a'], D: ['d'] }
+	})
+	try {
+		await readClaims({ A: { dataDirs: ['a'], requiresAuthCred: false }, D: { dataDirs: ['d'] } })
+		test.equal(await track(ctx, 'a/gbtk/1.gz'), 'ok', 'should allow the track file of a dataset that requires none')
+		test.equal(await track(ctx, 'd/gbtk/1.gz'), notAvailable, 'should not for a dataset whose file requires one')
+		test.equal(await sent(ctx, 'd/m.json'), notAvailable, 'nor send its file')
+		await readClaims({ A: { dataDirs: ['a'], requiresAuthCred: true }, D: { dataDirs: ['d'] } })
+		test.equal(await track(ctx, 'a/gbtk/1.gz'), notAvailable, 'should not for a dataset whose claims require one')
+		test.equal(await sent(ctx, 'a/m.json'), notAvailable, 'nor send its file')
+	} finally {
+		clearDsClaims()
+		ctx.done()
+	}
+	test.end()
+})
+
+tape('a request without a dataset: a path in a data folder of claims only in another spelling', async test => {
+	// a folder whose name is the one of the claims in another form of its letter, with its own files
+	const wide = 'ａ'
+	const ctx = setup({
+		datasets: { A: makeDs('a') },
+		dsEntries: [
+			{ name: 'A', jsfile: 'A.js' },
+			{ name: 'Skipped', jsfile: 'Skipped.js', skip: true }
+		],
+		files: [...dsFiles('a'), `${wide}/t.gz`, `${wide}/t.json`, 'ｓ/t.gz'],
+		links: { [`${wide}/l.gz`]: '../a/gbtk/1.gz', 'a/gbtk/l.gz': `../../${wide}/t.gz` },
+		// the dataset declares a file of that folder
+		tracks: { A: [`${wide}/t.gz`] },
+		claimsDirs: { A: ['a'] }
+	})
+	try {
+		serverconfig.whiteListPaths = ['free/', `${wide}/`, 'A/', 'ｓ/']
+		test.equal(await track(ctx, `${wide}/t.gz`), 'ok', 'should allow a file of that folder, without claims')
+		await readClaims({ A: { dataDirs: ['a'] }, Skipped: { dataDirs: ['s'] } })
+		test.equal(await track(ctx, 'a/gbtk/1.gz'), 'ok', 'should allow the track file of the dataset, as written')
+		test.equal(await track(ctx, `${wide}/t.gz`), notAvailable, 'should not allow a file of that folder')
+		test.equal(await sent(ctx, `${wide}/t.json`), notAvailable, 'should not send a file of that folder')
+		test.equal(await track(ctx, 'A/gbtk/1.gz'), notAvailable, 'should not allow the track file in other letter case')
+		test.equal(await sent(ctx, 'A/m.json'), notAvailable, 'should not send its file in other letter case')
+		test.equal(await sent(ctx, 'A/sessions/s.json'), notAvailable, 'nor a session file')
+		test.equal(await track(ctx, 'ｓ/t.gz'), notAvailable, 'also of a dataset that is not loaded')
+		test.equal(await track(ctx, `${wide}/l.gz`), notAvailable, 'should not allow a link from that folder to its file')
+		test.equal(await track(ctx, 'a/gbtk/l.gz'), cannotRead, 'should not allow a link to a file of that folder')
+	} finally {
+		clearDsClaims()
+		ctx.done()
+	}
+	test.end()
+})
+
+tape('a request without a dataset: a session file in a data folder of claims', async test => {
+	const b = makeDs('b')
+	// another dataset has the folder of the dataset of the claims as a session folder
+	b.cohort.massSessionDirs.push({ dir: 'a' })
+	const ctx = setup({
+		datasets: { A: makeDs('a'), B: b, C: makeDs('c') },
+		files: [...dsFiles('a'), ...dsFiles('b'), ...dsFiles('c'), 'c/sessions/named.json'],
+		claimsDirs: { A: ['a'], B: ['b'], C: ['c'] }
+	})
+	try {
+		fs.writeFileSync(
+			path.join(serverconfig.tpmasterdir, 'c/sessions/named.json'),
+			JSON.stringify({ vocab: { genome, dslabel: 'C' } })
+		)
+		await readClaims({ A: { dataDirs: ['a'] }, B: { dataDirs: ['b'] }, C: { dataDirs: ['c'] } })
+		test.match(
+			await sent(ctx, 'c/sessions/named.json'),
+			/^ok with {"from":"session"/,
+			'should send a session that names its dataset'
+		)
+		test.equal(
+			await sent(ctx, 'c/sessions/s.json'),
+			notAvailable,
+			'should not send a session that names no dataset, also of a dataset without a login'
+		)
+		test.equal(await sent(ctx, 'c/sessions/named.json', 'text'), notAvailable, 'should not send a session as text')
+		test.equal(await sent(ctx, 'c/m.json'), 'matrixPlot', 'should send another file of that dataset')
+		test.equal(
+			await sent(ctx, 'a/m.json'),
+			notAvailable,
+			'should not send a file that another dataset has in a session folder, and that names no dataset'
+		)
+		test.equal(await track(ctx, 'a/gbtk/1.gz'), 'ok', 'should allow a track file of the dataset in such a folder')
+	} finally {
+		clearDsClaims()
+		ctx.done()
+	}
+	test.end()
+})
+
+tape('a request without a dataset: a link from a path of the claims of a dataset', async test => {
+	const a = makeDs('a')
+	a.queries.singleSampleGbtk.more = { folder: 'a/more' }
+	const p = makeDs('p')
+	// a dataset with a login has one folder of track files of the dataset of the claims
+	p.queries.singleSampleGbtk.other = { folder: 'a/gbtk' }
+	// a dataset without a login sends a link of that folder, and its file, as a plot file
+	const b = makeDs('b')
+	b.cohort.matrixplots.plots.push({ name: 'link', file: 'a/gbtk/plotlink.gz' }, { name: 'g', file: 'free/g.json' })
+	const ctx = setup({
+		datasets: { A: a, P: p, B: b, F: makeDs('f') },
+		dsEntries: [
+			...['A', 'P', 'B', 'F'].map(name => ({ name, jsfile: `${name}.js` })),
+			{ name: 'Named', jsfile: 'Named.js', skip: true }
+		],
+		files: [
+			...dsFiles('a'),
+			...dsFiles('p'),
+			...dsFiles('b'),
+			...dsFiles('f'),
+			'a/more/1.gz',
+			'free/t.bw',
+			'free/b.bw',
+			'free/p.bw',
+			'free/f.bw',
+			'free/g.json',
+			'free/named/1.bw'
+		],
+		links: {
+			'a/gbtk/free.gz': '../../free/t.bw',
+			'a/gbtk/more.gz': '../more/1.gz',
+			'a/gbtk/same.gz': '1.gz',
+			'a/gbtk/plot.gz': '../m.json',
+			'a/gbtk/b.gz': '../../free/b.bw',
+			'a/gbtk/p.gz': '../../free/p.bw',
+			'a/gbtk/f.gz': '../../free/f.bw',
+			'a/gbtk/plotlink.gz': '../../free/g.json',
+			'a/gbtk/named.gz': '../../free/named/1.bw',
+			'a/gbtk/chain.gz': '../../free/chain.bw',
+			'free/chain.bw': '../b/gbtk/1.gz',
+			'a/gbtk/openother.gz': '../../b/gbtk/1.gz',
+			'a/gbtk/other.gz': '../../p/gbtk/1.gz'
+		},
+		tracks: { B: ['a/gbtk/b.gz'], P: ['free/p.bw'], F: ['a/gbtk/f.gz'] },
+		creds: { P: { termdb: { '*': jwt } } },
+		claimsDirs: { A: ['a'], P: ['p'], B: ['b'], F: ['f'] }
+	})
+	// a dataset whose init failed keeps what it declares
+	delete ctx.genomes[genome].datasets.F
+	const links: [string, string, string][] = [
+		['a/gbtk/free.gz', 'ok', 'a file of no dataset'],
+		['a/gbtk/more.gz', 'ok', 'a file that the dataset declares in the same way'],
+		['a/gbtk/b.gz', 'ok', 'a file of no dataset that a dataset without a login declares, as the link'],
+		['a/gbtk/same.gz', cannotRead, 'a file of the dataset that the dataset with a login declares as well'],
+		['a/gbtk/plot.gz', cannotRead, 'a file that the dataset declares in another way'],
+		['a/gbtk/p.gz', cannotRead, 'a file of no dataset that the dataset with a login declares'],
+		['a/gbtk/f.gz', cannotRead, 'a file of no dataset that a dataset that is not loaded declares, as the link'],
+		['a/gbtk/plotlink.gz', cannotRead, 'a file of no dataset that a dataset without a login sends, as the link'],
+		['a/gbtk/named.gz', cannotRead, 'a file in a folder with the name of a dataset that is not loaded'],
+		['a/gbtk/openother.gz', cannotRead, 'a file of another dataset without a login'],
+		['a/gbtk/chain.gz', cannotRead, 'a link to such a file'],
+		['a/gbtk/other.gz', cannotRead, 'a file of the dataset with a login']
+	]
+	try {
+		for (const [link, , name] of links) {
+			test.equal(await track(ctx, link), notAvailable, `should not allow a link to ${name}, without claims`)
+		}
+		await readClaims({ A: { dataDirs: ['a'] }, P: { dataDirs: ['p'] }, B: { dataDirs: ['b'] }, F: { dataDirs: ['f'] } })
+		for (const [link, answer, name] of links) {
+			test.equal(await track(ctx, link), answer, `should ${answer == 'ok' ? '' : 'not '}allow a link to ${name}`)
+		}
+		// each answer of the login check by itself, for the other dataset that declares the link and its file
+		const none = { require: () => ({ ok: true as const }), has: () => false, asks: () => false, forbids: () => false }
+		const check = { use: 'track' as const, resolved: { by: 'path' as const, file: 'a/gbtk/b.gz' } }
+		for (const key of ['has', 'asks', 'forbids'] as const) {
+			let error: string | undefined
+			try {
+				await checkTpPath(check, ctx.genomes, { ...none, [key]: (d: any) => d.dslabel == 'B' })
+			} catch (e: any) {
+				error = `${e?.status} ${e?.error}`
+			}
+			test.equal(error, cannotRead, `should not allow that link when ${key}() is true for the other dataset`)
+		}
+	} finally {
+		clearDsClaims()
+		ctx.done()
+	}
+	test.end()
+})
+
+tape('a request without a dataset: every state of the dataset of the claims and of another dataset', async test => {
+	// the dataset of the claims: whether it is loaded, has a login, and requires a credential
+	const loads = ['loaded', 'failed', 'skipped'] as const
+	const requires = ['no', 'claims', 'file'] as const
+	// another dataset that declares the track file and the plot file of that dataset
+	const others = ['none', 'same', 'otherWay', 'login', 'failed', 'named'] as const
+	let count = 0
+	const wrong: string[] = []
+	for (const load of loads) {
+		for (const hasLogin of [false, true]) {
+			for (const require of requires) {
+				for (const other of others) {
+					const a = makeDs('a')
+					if (require == 'file') a.requiresAuthCred = true
+					const t = makeDs('t')
+					if (other == 'otherWay') t.cohort.matrixplots.plots.push({ name: 'x', file: 'a/gbtk/1.gz' })
+					else if (other != 'none' && other != 'named') {
+						t.cohort.matrixplots.plots.push({ name: 'x', file: 'a/m.json' })
+						t.queries.singleSampleGbtk.x = { folder: 'a/gbtk' }
+					}
+					const creds: any = {}
+					if (hasLogin) creds.A = { termdb: { '*': jwt } }
+					if (other == 'login') creds.T = { termdb: { '*': jwt } }
+					const ctx = setup({
+						datasets: load == 'skipped' ? { T: t } : { A: a, T: t },
+						dsEntries: [
+							{ name: 'A', jsfile: 'A.js' },
+							{ name: 'T', jsfile: 'T.js' },
+							// a dataset that is not loaded, with the name of the folder
+							...(other == 'named' ? [{ name: 'a', jsfile: 'named.js', skip: true }] : [])
+						],
+						files: [...dsFiles('a'), ...dsFiles('t')],
+						tracks: other == 'otherWay' ? { T: ['a/m.json'] } : {},
+						creds: Object.keys(creds).length ? creds : undefined,
+						claimsDirs: { A: ['a'], T: ['t'] }
+					})
+					// with an entry of the path list for the folder, so that the list refuses in no state
+					serverconfig.whiteListPaths = ['free/', 'a/']
+					try {
+						await readClaims({ A: { dataDirs: ['a'], requiresAuthCred: require == 'claims' }, T: { dataDirs: ['t'] } })
+						if (load == 'failed') delete ctx.genomes[genome].datasets.A
+						if (other == 'failed') delete ctx.genomes[genome].datasets.T
+						const isSent = load == 'loaded' && !hasLogin && require == 'no' && other != 'named'
+						const state = `${load}, ${hasLogin ? 'a login' : 'no login'}, requires: ${require}, other: ${other}`
+						const answers = [await track(ctx, 'a/gbtk/1.gz'), await sent(ctx, 'a/m.json')]
+						const expected = isSent ? ['ok', 'matrixPlot'] : [notAvailable, notAvailable]
+						count++
+						if (answers.join() != expected.join()) wrong.push(`${state}: ${answers.join(', ')}`)
+					} finally {
+						clearDsClaims()
+						ctx.done()
+					}
+				}
+			}
+		}
+	}
+	test.equal(count, 108, 'should check every state')
+	test.deepEqual(
+		wrong,
+		[],
+		'should answer only for a loaded dataset without a login that requires no credential, with no folder of a ' +
+			'dataset that is not loaded, whatever another dataset declares'
+	)
 	test.end()
 })
 
