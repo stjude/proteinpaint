@@ -134,58 +134,6 @@ for (const route of routes) {
 	})
 }
 
-// Skipping for now because some samples in TermdbTest map
-// to multiple patients and some some these patients are members
-// of different groups. Since this ambiguous mapping is a result
-// of unique sample hierarchy in TermdbTest, will skip test for now
-tape.skip('termdb/categories of a samplelst term with groups given as filters, by role', async test => {
-	test.timeoutAfter(30000)
-	if (!listGroups?.length) {
-		test.fail('the list form of the groups is missing')
-		return test.end()
-	}
-	const term = (withList: boolean) => ({
-		name: 'groups',
-		type: 'samplelst',
-		values: Object.fromEntries(
-			listGroups.map(g => [g.name, { key: g.name, label: g.name, ...(withList ? { list: g.values } : {}) }])
-		)
-	})
-	const counts: any = {}
-	for (const role of ['admin', 'user']) {
-		const jwt = await getSessionJwt(test, role)
-		if (!jwt) return test.end()
-		const get = async (tw: any) => {
-			const res = await post('/termdb/categories', { genome, dslabel, embedder, tw }, bearer(jwt))
-			if (!Array.isArray(res.body.lst))
-				return test.fail(`no categories for role='${role}': ${JSON.stringify(res.body)}`)
-			return Object.fromEntries(res.body.lst.map(c => [c.key, c.samplecount]))
-		}
-		const asLists = await get({ term: term(true), q: { groups: listGroups } })
-		const asFilters = await get({ term: term(false), q: { groups: filterGroups } })
-		if (!asLists || !asFilters) return test.end()
-		test.deepEqual(asFilters, asLists, `should give the categories of the list form for role='${role}'`)
-		counts[role] = asFilters
-	}
-
-	// a route may return the term wrappers of its request: the samples of a filter group are not in them
-	const jwt = await getSessionJwt(test, 'admin')
-	if (!jwt) return test.end()
-	const tw2 = { $id: 'groups', term: term(false), q: { groups: filterGroups } }
-	const tw1 = { $id: 'diaggrp', term: { id: 'diaggrp', type: 'categorical' }, q: {} }
-	for (const [path, body] of [
-		['/termdb/categories', { tw: tw2 }],
-		['/termdb/barsql', { term1: tw1, term2: tw2, hiddenValues: { term1: [], term2: [] } }]
-	] as const) {
-		const res = await post(path, { genome, dslabel, embedder, ...body }, bearer(jwt))
-		const text = JSON.stringify(res.body)
-		test.ok(res.status == 200 && !res.body.error, `${path} should answer${res.body.error ? ': ' + res.body.error : ''}`)
-		test.notOk(text.includes('"sampleId"'), `${path} should not list the samples of a group in its answer`)
-	}
-	test.ok(counts.admin.group1 > 0 && counts.admin.group2 > 0, `should have samples in both groups for role='admin'`)
-	test.end()
-})
-
 /* A confounder is read with getData() for the request, see resolveDaContext() in utils/sampleGroups.ts,
 which applies the dataset's sample filter for the session as for the groups. */
 const sexTw = { $id: 'sex', term: { id: 'sex', type: 'categorical', name: 'Sex' }, q: { type: 'values' } }

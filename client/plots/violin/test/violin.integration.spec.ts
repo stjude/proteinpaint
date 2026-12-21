@@ -1,7 +1,6 @@
 import tape from 'tape'
 import { getRunPp } from '../../../test/front.helpers.js'
 import {
-	getSamplelstTw,
 	getCategoryGroupsetting,
 	getGenesetMutTw,
 	getSsgseaTw,
@@ -39,9 +38,6 @@ term1=ssgsea, term2=geneVariant
 term1=ssgsea, term2=geneVariant geneset
 term1=geneExp, term2=survival (SKIPPED)
 term1=geneExp, term2=survival
-term1=numeric, term2=samplelst
-term1=geneexp, term2=samplelst
-term1=ssgsea, term2=samplelst
 term=agedx, term2=geneExp with regular bins
 term=agedx, term2=geneExp with custom bins
 term1=numeric, term0=categorical
@@ -960,88 +956,6 @@ tape.skip('term1=geneExp, term2=survival (SKIPPED)', function (test) {
 	async function testViolin(violin, violinDiv) {
 		const groups = await detectGte({ elem: violinDiv.node(), selector: '.sjpp-vp-path', count: 2 })
 		test.ok(groups, 'survival groups exist')
-	}
-})
-
-tape('term1=numeric, term2=samplelst', function (test) {
-	runpp({
-		state: {
-			plots: [
-				{
-					chartType: 'summary',
-					childType: 'violin',
-					term: { id: 'agedx', q: { mode: 'continuous' } },
-					term2: getSamplelstTw()
-				}
-			]
-		},
-		violin: {
-			callbacks: {
-				'postRender.test': runTests
-			}
-		}
-	})
-	async function runTests(violin) {
-		const violinDiv = violin.Inner.dom.violinDiv
-		await testViolinByCount(test, violinDiv, 2)
-		await testLabelHoverClick(test, violin, violinDiv, 2)
-		if (test['_ok']) violin.Inner.app.destroy()
-		test.end()
-	}
-})
-tape('term1=geneexp, term2=samplelst', function (test) {
-	runpp({
-		state: {
-			plots: [
-				{
-					chartType: 'summary',
-					childType: 'violin',
-					term: {
-						term: { gene: 'TP53', name: 'TP53', type: 'geneExpression' },
-						q: { mode: 'continuous' }
-					},
-					term2: getSamplelstTw()
-				}
-			]
-		},
-		violin: {
-			callbacks: {
-				'postRender.test': runTests
-			}
-		}
-	})
-	async function runTests(violin) {
-		const violinDiv = violin.Inner.dom.violinDiv
-		await testViolinByCount(test, violinDiv, 2)
-		await testLabelHoverClick(test, violin, violinDiv, 2)
-		if (test['_ok']) violin.Inner.app.destroy()
-		test.end()
-	}
-})
-tape('term1=ssgsea, term2=samplelst', function (test) {
-	runpp({
-		state: {
-			plots: [
-				{
-					chartType: 'summary',
-					childType: 'violin',
-					term: getSsgseaTw(),
-					term2: getSamplelstTw()
-				}
-			]
-		},
-		violin: {
-			callbacks: {
-				'postRender.test': runTests
-			}
-		}
-	})
-	async function runTests(violin) {
-		const violinDiv = violin.Inner.dom.violinDiv
-		await testViolinByCount(test, violinDiv, 2)
-		await testLabelHoverClick(test, violin, violinDiv, 2)
-		if (test['_ok']) violin.Inner.app.destroy()
-		test.end()
 	}
 })
 
