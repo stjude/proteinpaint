@@ -514,13 +514,11 @@ export async function initGenomesDs(serverconfig, opts = {}) {
 				// before init, to see the paths as the dataset file declares them; only logs, does not throw
 				const fileKeys = trackDsFileKeys(ds)
 				if (!fileKeys) dsNotListed()
-				// with the dataDirs of the serverconfig entry, which are added to those of the dataset file; for a
-				// dataset with claims, the data folders are those of its claims only
+				// the data folders of a dataset are those of its claims
 				const pathListWarnings = setDsListEntries(
 					ds,
 					g,
 					fileKeys,
-					d.dataDirs,
 					claims.claims == 'stated' ? claims.dataDirs : undefined
 				)
 

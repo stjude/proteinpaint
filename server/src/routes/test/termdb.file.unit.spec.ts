@@ -33,14 +33,14 @@ Tests:
 	validTpFileRequest()
 	the route has the tpFile middleware, and its own request validator
 	a file of a dataset is sent by name and by path, as the object of its kind
-	a request names a dataset that does not declare the path
+	a dataset that a request names adds nothing for a path that it does not declare
 	a path that the path list does not have is not sent, by name or by path
 	a file that no dataset declares is sent without a dataset, as the format of the request
-	a path that a dataset declares is sent without a dataset only for a dataset without a login
-	a path under a key that was not type checked is not sent
-	a file in a data folder of a dataset is not sent without a dataset
+	a path that a dataset declares is sent under a hand-written entry only for a dataset without a login
+	a path under a key that was not type checked is sent only as a file of no dataset
+	a dataDirs of a dataset file is not read
 	the server does not start with a path list entry that is in, or above, a data folder of a dataset
-	a session file by its path alone is sent for the dataset that it names
+	a session file by its path alone is sent as its folder is declared
 	a dataset with a credential requires a session, however the file is requested
 	every credential of a dataset that applies to the route requires a session
 	a folder with skipLogin: true is sent without the session of its dataset
@@ -49,7 +49,7 @@ Tests:
 	a file over the size limit, or outside of the data directory, is not sent
 	toTpFileError()
 	the route reads no file without the login check of the middleware
-	the checks of a request do not read the file, except a session that names its dataset
+	the checks of a request do not read the file
 	a track file is checked for the dataset that declares it, and is not read
 	a track file of a dataset with a credential requires a session
 	the path on disk of a track file is checked when it differs from the requested path
@@ -120,9 +120,18 @@ type Ctx = {
 	files{}: path relative to the data directory => content
 	creds{}: dsCredentials as the Auth class takes them; without it, the open-access middleware
 	whiteListPaths[]: the hand-written entries of the path list
+	claimsDirs{}: dslabel => the data folders of the claims of the dataset, with which it is registered
 */
 function setup(
-	opts: { datasets?: any; files?: any; links?: any; creds?: any; whiteListPaths?: string[]; dsEntries?: any[] } = {}
+	opts: {
+		datasets?: any
+		files?: any
+		links?: any
+		creds?: any
+		whiteListPaths?: string[]
+		dsEntries?: any[]
+		claimsDirs?: { [dslabel: string]: string[] }
+	} = {}
 ): Ctx {
 	const tp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'termdbFileSpec-')))
 	const write = (file: string, content: string | Buffer) => {
@@ -152,7 +161,7 @@ function setup(
 		ds.label = dslabel
 		ds.genomename = genome
 		genomes[genome].datasets[dslabel] = ds
-		setDsListEntries(ds, {}, trackDsFileKeys(ds))
+		setDsListEntries(ds, {}, trackDsFileKeys(ds), opts.claimsDirs?.[dslabel])
 	}
 	const auth = opts.creds ? new Auth(opts.creds, {}, genomes, { port: 3000 }) : undefined
 	const tpFile = auth ? getProtectedRouteMiddlewares({}, auth).tpFile : AuthApiOpen.routeMiddlewares.tpFile
@@ -609,15 +618,27 @@ tape('a file of a dataset is sent by name and by path, as the object of its kind
 	test.end()
 })
 
-tape('a request names a dataset that does not declare the path', async test => {
-	const ctx = twoOpen({ whiteListPaths: ['a/', 'b/', 'free/'], files: { 'free/x.json': '{}' } })
+tape('a dataset that a request names adds nothing for a path that it does not declare', async test => {
+	const ctx = twoOpen({ whiteListPaths: ['a/', 'b/', 'free/'], files: { 'free/x.json': '{}', 'a/other.json': '{}' } })
 	try {
-		for (const file of ['b/m.json', 'b/sessions/s.json', 'b/img/s1/a.png', 'free/x.json', 'a/other.json'])
+		// under a hand-written entry: as a request by the path alone answers, see byPath()
+		for (const [file, expected] of [
+			['b/m.json', '200 matrixPlot'],
+			['b/sessions/s.json', '200 massSession'],
+			['b/img/s1/a.png', '200 image']
+		])
+			test.equal(
+				await answer(ctx, byDsPath('A', file)),
+				expected,
+				`should send ${file}, of a dataset without a login, as that dataset declares it`
+			)
+		for (const file of ['free/x.json', 'a/other.json'])
 			test.equal(
 				await answer(ctx, byDsPath('A', file)),
 				notAvailable,
-				`should not send ${file} for a dataset that does not declare it`
+				`should not send ${file}, which no dataset declares for the route, without the format of a request by path`
 			)
+		test.equal(await answer(ctx, byPath('a/other.json')), '200 json', 'should send such a file by its path alone')
 		for (const file of ['a/db', 'a/db/x'])
 			test.equal(
 				await answer(ctx, byDsPath('A', file)),
@@ -762,48 +783,65 @@ tape('a file that no dataset declares is sent without a dataset, as the format o
 	test.end()
 })
 
-tape('a path that a dataset declares is sent without a dataset only for a dataset without a login', async test => {
-	// a hand-written entry above the folders of the datasets
-	const ctx = openAndLogin(undefined, { whiteListPaths: ['open/', 'login/'] })
-	try {
-		ctx.write('open/tracks/t.json', '{}')
-		ctx.write('open/db-wal', 'wal')
-		addDsTrackFiles(ctx.genomes[genome].datasets.Open, [{ file: 'open/tracks/t.json' }])
-		for (const file of ['login/m.json', 'open/db', 'login/db', 'login/img/s1/a.png', 'open/tracks/t.json', 'open/db/x'])
-			test.equal(await answer(ctx, byPath(file)), notAvailable, `should not send ${file}, which a dataset declares`)
-		for (const [file, kind] of [
-			['open/m.json', 'matrixPlot'],
-			['open/img/s1/a.png', 'image']
-		])
+tape(
+	'a path that a dataset declares is sent under a hand-written entry only for a dataset without a login',
+	async test => {
+		// a hand-written entry above the folders of the datasets
+		const ctx = openAndLogin(undefined, { whiteListPaths: ['open/', 'login/'] })
+		try {
+			ctx.write('open/tracks/t.json', '{}')
+			ctx.write('open/db-wal', 'wal')
+			addDsTrackFiles(ctx.genomes[genome].datasets.Open, [{ file: 'open/tracks/t.json' }])
+			for (const file of ['login/m.json', 'login/db', 'login/img/s1/a.png', 'login/db/x'])
+				test.equal(
+					await answer(ctx, byPath(file)),
+					notAvailable,
+					`should not send ${file}, which a dataset with a login declares`
+				)
+			for (const [file, expected] of [
+				['open/db', '200 text'],
+				['open/tracks/t.json', '200 json'],
+				['open/db/x', cannotRead]
+			])
+				test.equal(
+					await answer(ctx, byPath(file)),
+					expected,
+					`should answer for ${file}, which the dataset without a login declares in another way, as for a file of no dataset`
+				)
+			for (const [file, kind] of [
+				['open/m.json', 'matrixPlot'],
+				['open/img/s1/a.png', 'image']
+			])
+				test.equal(
+					await answer(ctx, byPath(file)),
+					`200 ${kind}`,
+					`should send ${file}, which the dataset without a login declares for the route`
+				)
 			test.equal(
-				await answer(ctx, byPath(file)),
-				`200 ${kind}`,
-				`should send ${file}, which the dataset without a login declares for the route`
+				await answer(ctx, byPath('open/db-wal')),
+				'200 text',
+				'should send a file of a listed folder that no key of a dataset names'
 			)
-		test.equal(
-			await answer(ctx, byPath('open/db-wal')),
-			'200 text',
-			'should send a file of a listed folder that no key of a dataset names'
-		)
 
-		// a dataset whose init failed keeps what it declares
-		const open = ctx.genomes[genome].datasets.Open
-		open.init = { status: 'fatalError' }
-		delete ctx.genomes[genome].datasets[open.label]
-		test.equal(
-			await answer(ctx, byPath('open/m.json')),
-			notAvailable,
-			'should not send a file of a dataset that failed'
-		)
-		test.equal(await answer(ctx, byName('Open')), notAvailable, 'should not send it by name either')
-		test.equal(await answer(ctx, byPath('open/sessions/s.json')), notAvailable, 'should not send its session file')
-	} finally {
-		ctx.done()
+			// a dataset whose init failed keeps what it declares
+			const open = ctx.genomes[genome].datasets.Open
+			open.init = { status: 'fatalError' }
+			delete ctx.genomes[genome].datasets[open.label]
+			test.equal(
+				await answer(ctx, byPath('open/m.json')),
+				notAvailable,
+				'should not send a file of a dataset that failed'
+			)
+			test.equal(await answer(ctx, byName('Open')), notAvailable, 'should not send it by name either')
+			test.equal(await answer(ctx, byPath('open/sessions/s.json')), notAvailable, 'should not send its session file')
+		} finally {
+			ctx.done()
+		}
+		test.end()
 	}
-	test.end()
-})
+)
 
-tape('a path under a key that was not type checked is not sent', async test => {
+tape('a path under a key that was not type checked is sent only as a file of no dataset', async test => {
 	const names = ['access', 'kind', 'login', 'free']
 	const ctx = setup({
 		datasets: { Open: { isMds3: true }, Login: { isMds3: true } },
@@ -822,14 +860,19 @@ tape('a path under a key that was not type checked is not sent', async test => {
 		Login.plot = { file: 'extra/login.json' }
 		for (const ds of [Open, Login]) setDsListEntries(ds, {}, walkDsFileKeys(ds, tables))
 		for (const query of [
-			byPath('extra/access.json'),
 			byDsPath('Open', 'extra/access.json'),
-			byPath('extra/kind.json'),
 			byDsPath('Open', 'extra/kind.json'),
 			byPath('extra/login.json'),
 			byDsPath('Login', 'extra/login.json')
 		])
 			test.equal(await answer(ctx, query), notAvailable, `should not send ${JSON.stringify(query)}`)
+		// of the dataset without a login, under the hand-written entry: as a file that no dataset has
+		for (const query of [byPath('extra/access.json'), byPath('extra/kind.json')])
+			test.equal(
+				await answer(ctx, query),
+				'200 json',
+				`should send ${JSON.stringify(query)} as the format of the request`
+			)
 		test.equal(
 			await answer(ctx, byDsPath('Login', 'extra/login.json'), { cookies: login(ctx, 'Login', 'termdb') }),
 			notAvailable,
@@ -842,7 +885,7 @@ tape('a path under a key that was not type checked is not sent', async test => {
 	test.end()
 })
 
-tape('a file in a data folder of a dataset is not sent without a dataset', async test => {
+tape('a dataDirs of a dataset file is not read', async test => {
 	const open = makeDs('open')
 	open.dataDirs = ['open', 'more/open']
 	const withLogin = makeDs('login')
@@ -866,23 +909,31 @@ tape('a file in a data folder of a dataset is not sent without a dataset', async
 		}
 	})
 	try {
-		for (const file of ['open/db-wal', 'open/notes/readme.json', 'open/none.txt', 'more/open/x.txt', 'login/db-wal']) {
-			test.equal(await answer(ctx, byPath(file)), notAvailable, `should not send ${file} without a dataset`)
+		// a file under such a folder that no key declares answers as one under any other listed folder
+		for (const [file, expected] of [
+			['open/db-wal', '200 text'],
+			['open/notes/readme.json', '200 json'],
+			['open/none.txt', cannotRead],
+			['more/open/x.txt', '200 text'],
+			['login/db-wal', '200 text'],
+			['plain/db-wal', '200 text'],
+			['more/other/x.txt', '200 text'],
+			['free/x.json', '200 json']
+		]) {
+			test.equal(await answer(ctx, byPath(file)), expected, `should answer for ${file} as without the dataDirs`)
 			for (const dslabel of ['Open', 'Login', 'Plain']) {
 				test.equal(
 					await answer(ctx, byDsPath(dslabel, file), { cookies: login(ctx, 'Login', 'termdb') }),
 					notAvailable,
-					`and not for ${dslabel}, which has no key for it`
+					`should not send it for ${dslabel}, which has no key for it, without the format of a request by path`
 				)
 			}
 		}
 		test.equal(
-			await answer(ctx, byPath('plain/db-wal')),
-			'200 text',
-			'should send such a file of a dataset without dataDirs'
+			await answer(ctx, byPath('login/db')),
+			notAvailable,
+			'should not send a path of a key of a dataset with a login'
 		)
-		test.equal(await answer(ctx, byPath('more/other/x.txt')), '200 text', 'should send a file beside a data folder')
-		test.equal(await answer(ctx, byPath('free/x.json')), '200 json', 'should send a file of another folder')
 
 		// what a key declares is sent as before
 		test.equal(await answer(ctx, byName('Open')), '200 matrixPlot', 'should send a file of a key by name')
@@ -903,12 +954,12 @@ tape('a file in a data folder of a dataset is not sent without a dataset', async
 		ctx.done()
 	}
 
-	// a data folder is not an entry of the path list
+	// such a folder is not an entry of the path list
 	const own = makeDs('own')
 	own.dataDirs = ['own']
 	const ctx2 = setup({ datasets: { Own: own }, files: { ...dsFiles('own', 'Own'), 'own/db-wal': 'wal' } })
 	try {
-		test.equal(await answer(ctx2, byPath('own/db-wal')), illegal, 'should not take a data folder as listed')
+		test.equal(await answer(ctx2, byPath('own/db-wal')), illegal, 'should not take such a folder as listed')
 		test.equal(await answer(ctx2, byDsPath('Own', 'own/db-wal')), illegal, 'and not for its dataset')
 		test.equal(await answer(ctx2, byName('Own')), '200 matrixPlot', 'should send a file of a key')
 	} finally {
@@ -944,13 +995,13 @@ tape('a file in a data folder of a dataset is not sent without a dataset', async
 		)
 		test.equal(
 			await answer(ctx3, byPath('files/known-data/x.json')),
-			notAvailable,
-			'should not send a file of a data folder of such a dataset'
+			'200 json',
+			'should not take a dataDirs of such a dataset as a data folder'
 		)
 		test.equal(
 			await answer(ctx3, byPath('files/known/x.json')),
-			'200 json',
-			'should send a file of a folder with the name of such a dataset that has dataDirs'
+			notAvailable,
+			'should not send a file of a folder with the name of such a dataset, whatever dataDirs it has'
 		)
 		test.equal(await answer(ctx3, byPath('files/free/x.json')), '200 json', 'should send a file of another folder')
 	} finally {
@@ -960,10 +1011,15 @@ tape('a file in a data folder of a dataset is not sent without a dataset', async
 })
 
 tape('the server does not start with a path list entry that is in, or above, a data folder of a dataset', test => {
-	const start = (whiteListPaths: string[], dataDirs: string[] | null = ['files/hg38/own']) => {
+	// dirs: the data folders of the claims of Own; null for a dataset without claims, with a dataDirs in its file
+	const start = (whiteListPaths: string[], dirs: string[] | null = ['files/hg38/own']) => {
 		const own = makeDs('files/hg38/own')
-		if (dataDirs) own.dataDirs = dataDirs
-		const ctx = setup({ datasets: { Own: own, Plain: makeDs('files/hg38/plain') }, whiteListPaths })
+		if (!dirs) own.dataDirs = ['files/hg38/own']
+		const ctx = setup({
+			datasets: { Own: own, Plain: makeDs('files/hg38/plain') },
+			whiteListPaths,
+			claimsDirs: dirs ? { Own: dirs } : undefined
+		})
 		try {
 			checkListEntriesOfDataDirs(serverconfig)
 		} finally {
@@ -1000,13 +1056,16 @@ tape('the server does not start with a path list entry that is in, or above, a d
 	}
 	test.doesNotThrow(
 		() => start(['files/hg38/own/', 'files/'], null),
-		'should not throw for an entry over the folder of a dataset without dataDirs'
+		'should not throw for an entry over the folder of a dataset without claims, whatever dataDirs its file has'
 	)
-	test.doesNotThrow(() => start(['files/hg38/own/'], []), 'should not throw for a dataset with an empty dataDirs')
+	test.doesNotThrow(
+		() => start(['files/hg38/own/'], []),
+		'should not throw for a dataset whose claims have no data folder'
+	)
 	test.end()
 })
 
-tape('a session file by its path alone is sent for the dataset that it names', async test => {
+tape('a session file by its path alone is sent as its folder is declared', async test => {
 	const ctx = openAndLogin()
 	try {
 		test.deepEqual(
@@ -1029,8 +1088,8 @@ tape('a session file by its path alone is sent for the dataset that it names', a
 		ctx.write('login/sessions/other.json', session('Open'))
 		test.equal(
 			await answer(ctx, byPath('open/sessions/other.json'), { cookies: login(ctx, 'Login', 'termdb') }),
-			notAvailable,
-			'should not send a session that names another dataset, with the login of that dataset'
+			'200 massSession',
+			'should send a file of a folder of a dataset without a login, whatever dataset its content names'
 		)
 		test.equal(
 			await answer(ctx, byPath('login/sessions/other.json')),
@@ -1039,31 +1098,28 @@ tape('a session file by its path alone is sent for the dataset that it names', a
 		)
 		ctx.auth.sessions.clear()
 
-		for (const [name, content] of [
-			['terms', JSON.stringify({ vocab: { terms: [] } })],
-			['noVocab', '{"plots":[]}'],
-			['vocabText', '{"vocab":"Open"}'],
-			['noDslabel', JSON.stringify({ vocab: { genome } })],
-			['unknownDs', JSON.stringify({ vocab: { genome, dslabel: 'none' } })],
-			['unknownGenome', JSON.stringify({ vocab: { genome: 'none', dslabel: 'Open' } })],
-			['protoDs', JSON.stringify({ vocab: { genome, dslabel: 'constructor' } })],
-			['dsArray', JSON.stringify({ vocab: { genome, dslabel: ['Open'] } })],
-			['notJson', 'vocab'],
-			['empty', ''],
-			['null', 'null']
+		// in a folder of a dataset without a login, the content is not read to find a dataset
+		for (const [name, content, expected] of [
+			['terms', JSON.stringify({ vocab: { terms: [] } }), '200 massSession'],
+			['noVocab', '{"plots":[]}', '200 massSession'],
+			['vocabText', '{"vocab":"Open"}', '200 massSession'],
+			['noDslabel', JSON.stringify({ vocab: { genome } }), '200 massSession'],
+			['unknownDs', JSON.stringify({ vocab: { genome, dslabel: 'none' } }), '200 massSession'],
+			['unknownGenome', JSON.stringify({ vocab: { genome: 'none', dslabel: 'Open' } }), '200 massSession'],
+			['protoDs', JSON.stringify({ vocab: { genome, dslabel: 'constructor' } }), '200 massSession'],
+			['dsArray', JSON.stringify({ vocab: { genome, dslabel: ['Open'] } }), '200 massSession'],
+			['notJson', 'vocab', '500 file is not valid JSON'],
+			['empty', '', '500 file is not valid JSON'],
+			['null', 'null', '200 massSession']
 		]) {
 			ctx.write(`open/sessions/${name}.json`, content)
 			test.equal(
 				await answer(ctx, byPath(`open/sessions/${name}.json`)),
-				notAvailable,
-				`should not send a session file that names no dataset of the server: ${name}`
+				expected,
+				`should answer as for any file of the folder, whatever dataset the content names: ${name}`
 			)
 		}
-		test.equal(
-			await answer(ctx, byPath('open/sessions/none.json')),
-			notAvailable,
-			'should respond in the same way for no file'
-		)
+		test.equal(await answer(ctx, byPath('open/sessions/none.json')), cannotRead, 'should respond so for no file')
 
 		// before the session of a dataset is known, every file that is not sent has the same response
 		ctx.write('login/sessions/notJson.json', 'vocab')
@@ -1097,8 +1153,8 @@ tape('a session file by its path alone is sent for the dataset that it names', a
 		ctx.write('open/sessions/g2.json', JSON.stringify({ vocab: { genome: 'g2', dslabel: 'Open' } }))
 		test.equal(
 			await answer(ctx, byPath('open/sessions/g2.json')),
-			notAvailable,
-			'should not send a session that names a dataset of another genome which is not registered'
+			'200 massSession',
+			'should send a file of the folder that names a dataset of another genome, as any file of the folder'
 		)
 		delete ctx.genomes.g2
 
@@ -1295,8 +1351,8 @@ tape('a dataset with a credential requires a session, however the file is reques
 		test.equal(await answer(forbidden, linked), cannotRead, 'should not send it by a link for another dataset')
 		test.equal(
 			await answer(forbidden, { ...linked, embedder: 'portal.org' }),
-			'200 massSession',
-			'should send it by the link for an embedder that the dataset allows'
+			cannotRead,
+			'should not send it by the link for an embedder that the dataset allows either'
 		)
 
 		// the credentials of the dataset cannot be read
@@ -1826,20 +1882,21 @@ tape('the path on disk is checked when it differs from the requested path', asyn
 		ctx.link('open/sessions/toUndeclared.json', '../../undeclared/x.json')
 		ctx.link('open/sessions/toNone.json', '../../undeclared/none.json')
 		const inOpen = (name: string) => answer(ctx, byDsPath('Open', `open/sessions/${name}.json`), { cookies })
-		test.equal(await inOpen('toDb'), cannotRead, 'should not send a link to a file of another key of the dataset')
-		test.equal(await inOpen('toPlot'), cannotRead, 'should not send a link to a file of another kind of the dataset')
+		// the file on disk is one of a dataset without a login: sent as the path of the request is declared
 		test.equal(
-			await inOpen('toOpenFolder'),
-			cannotRead,
-			'should not send a link to a folder with another login setting'
+			await inOpen('toDb'),
+			'500 file is not valid JSON',
+			'should read a link to a file of another key of the dataset as a session'
 		)
+		test.equal(await inOpen('toPlot'), '200 massSession', 'should send a link to a file of another kind of the dataset')
+		test.equal(await inOpen('toOpenFolder'), '200 massSession', 'should send a link to another folder of the dataset')
 		test.equal(await inOpen('toSession'), '200 massSession', 'should send a link to a file that is declared the same')
 		test.equal(await inOpen('toLogin'), cannotRead, 'should not send a link to a file of a dataset with a login')
 		test.equal(await inOpen('toLoginDb'), cannotRead, 'should not send a link to a file of any key of that dataset')
 		test.equal(
 			await inOpen('toLoginOpen'),
-			'200 massSession',
-			'should send a link to a file that it sends without a login'
+			cannotRead,
+			'should not send a link to a file that the dataset with a login sends without it'
 		)
 		test.equal(await inOpen('toUndeclared'), '200 massSession', 'should send a link to a file that no dataset declares')
 		test.equal(await inOpen('toNone'), cannotRead, 'should respond as for a missing file for a link to no file')
@@ -1882,11 +1939,20 @@ tape('the path on disk is checked when it differs from the requested path', asyn
 		ctx.write('undeclared/y.json', '{}')
 		ctx.link('free/toUndeclared.json', '../undeclared/y.json')
 		ctx.link('free/toNamedTarget.json', '../undeclared/x.json')
-		for (const name of ['toOpen.json', 'toLogin.json', 'toDb.txt', 'toNamedTarget.json'])
+		test.equal(
+			await answer(ctx, byPath('free/toLogin.json')),
+			cannotRead,
+			'should not send free/toLogin.json, a link to a file of the dataset with a login'
+		)
+		for (const [name, expected] of [
+			['toOpen.json', '200 json'],
+			['toDb.txt', '200 text'],
+			['toNamedTarget.json', '200 json']
+		])
 			test.equal(
 				await answer(ctx, byPath(`free/${name}`)),
-				cannotRead,
-				`should not send free/${name}, a link to a dataset file`
+				expected,
+				`should send free/${name}, a link to a file of a dataset without a login`
 			)
 		test.equal(await answer(ctx, byPath('free/toFree.json')), '200 json', 'should send a link to a file of the folder')
 		test.equal(await answer(ctx, byPath('free/toUndeclared.json')), '200 json', 'should send a link to a free file')
@@ -1895,7 +1961,7 @@ tape('the path on disk is checked when it differs from the requested path', asyn
 		ctx.link('open/sessions/linkToLogin.json', '../../login/sessions/s.json')
 		test.equal(
 			await answer(ctx, byPath('open/sessions/linkToLogin.json'), { cookies }),
-			notAvailable,
+			cannotRead,
 			'should not send a link in a session folder to a session of another dataset'
 		)
 
@@ -1933,13 +1999,13 @@ tape('the path on disk is checked when it differs from the requested path', asyn
 			ctx.write('open/openSessions/inner/s.json', session('Open'))
 			test.equal(
 				await answer(ctx, byDsPath('Open', 'open/sessions/PRIVATE/db')),
-				cannotRead,
-				'should not send a file of another key by another case of its folder'
+				'500 file is not valid JSON',
+				'should read a file of another key of the dataset without a login, by another case of its folder, as a session'
 			)
 			test.equal(
 				await answer(ctx, byDsPath('Open', 'open/openSessions/INNER/s.json')),
-				cannotRead,
-				'should not send a file of a folder that keeps the login by another case of the folder'
+				'200 massSession',
+				'should send a file of another folder of the dataset without a login by another case of the folder'
 			)
 			test.equal(await answer(ctx, byPath('free/X.JSON')), '200 json', 'should send a free file in another case')
 		}
@@ -2055,19 +2121,24 @@ tape('a file in a data folder of a dataset that is not loaded is not sent withou
 		links: { 'files/hg38/free/in': '../skipped', 'files/hg38/free/in2': '../other-name' }
 	})
 	try {
-		for (const file of ['files/hg38/free/in/x.json', 'files/hg38/free/in2/x.json']) {
+		test.equal(
+			await answer(ctx, byPath('files/hg38/free/in/x.json')),
+			cannotRead,
+			'should not send a file that is in such a folder on disk'
+		)
+		// a dataDirs of an entry is not read: the dataset is known by its name
+		for (const file of ['files/hg38/free/in2/x.json', 'files/hg38/other-name/x.json'])
 			test.equal(
 				await answer(ctx, byPath(file)),
-				cannotRead,
-				`should not send ${file}, which is in such a folder on disk`
+				'200 json',
+				`should send ${file}, in a folder of the dataDirs of an entry`
 			)
-		}
 		for (const file of [
 			'files/hg38/skipped/x.json',
 			'files/hg38/SKIPPED/x.json',
 			'files/hg38/skipped/sessions/s.json',
 			'files/hg38/skipped/none.json',
-			'files/hg38/other-name/x.json'
+			'files/hg38/elsewhere/x.json'
 		]) {
 			test.equal(await answer(ctx, byPath(file)), notAvailable, `should not send ${file}`)
 			test.equal(await answer(ctx, byDsPath('Open', file)), notAvailable, 'and not for a loaded dataset')
@@ -2076,11 +2147,6 @@ tape('a file in a data folder of a dataset that is not loaded is not sent withou
 			await answer(ctx, byDsPath('Skipped', 'files/hg38/skipped/x.json')),
 			notAvailable,
 			'should not send it for the dataset that is not loaded'
-		)
-		test.equal(
-			await answer(ctx, byPath('files/hg38/elsewhere/x.json')),
-			'200 json',
-			'should send a file of a folder with the name of a dataset whose entry has other dataDirs'
 		)
 		test.equal(await answer(ctx, byPath('files/hg38/free/x.json')), '200 json', 'should send a file of another folder')
 		test.equal(await answer(ctx, byName('Open')), '200 matrixPlot', 'should send a file of a loaded dataset')
@@ -2128,8 +2194,8 @@ tape('a file over the size limit, or outside of the data directory, is not sent'
 		)
 		test.equal(
 			await answer(ctx, byPath('a/sessions/s.json')),
-			notAvailable,
-			'should respond as for any session that is not sent, by its path alone'
+			'413 file is too large',
+			'should respond in the same way for it by its path alone'
 		)
 		delete serverconfig.maxTpFileBytes
 
@@ -2138,8 +2204,8 @@ tape('a file over the size limit, or outside of the data directory, is not sent'
 		ctx.link('a/sessions/out.json', path.join(outside, 'x.json'))
 		test.equal(
 			await answer(ctx, byPath('a/sessions/out.json')),
-			notAvailable,
-			'should respond as for any session that is not sent, for a link out of the data directory'
+			cannotRead,
+			'should respond as for a missing file for a session that is a link out of the data directory'
 		)
 		ctx.link('free/none.json', path.join(outside, 'none.json'))
 		for (const query of [byPath('free/out.json'), byDsPath('A', 'a/sessions/out.json'), byPath('free/none.json')])
@@ -2261,7 +2327,7 @@ tape('the route reads no file without the login check of the middleware', async 
 	test.end()
 })
 
-tape('the checks of a request do not read the file, except a session that names its dataset', async test => {
+tape('the checks of a request do not read the file', async test => {
 	const ctx = twoOpen({ whiteListPaths: ['free/'], files: { 'free/x.txt': 'free' } })
 	const open = { require: () => ({ ok: true as const }), has: () => false, asks: () => false, forbids: () => false }
 	try {
@@ -2289,23 +2355,16 @@ tape('the checks of a request do not read the file, except a session that names 
 			test.deepEqual(error, tooLarge, `should read the file after the checks: ${JSON.stringify(query)}`)
 		}
 		const bySession = resolveTpFileRequest(byPath('a/sessions/s.json', 'json'), ctx.genomes)
-		let error: any
-		await checkTpPath({ use: 'file', resolved: bySession }, ctx.genomes, open).catch(e => (error = e))
 		test.deepEqual(
-			error,
-			{ kind: 'error', status: 404, error: 'file is not available' },
-			'should read a session that is requested by its path alone, to know its dataset'
+			await checkTpPath({ use: 'file', resolved: bySession }, ctx.genomes, open),
+			{ from: 'file', file: 'a/sessions/s.json', kind: 'massSession', path: same('a/sessions/s.json') },
+			'should not read a session that is requested by its path alone'
 		)
 		delete serverconfig.maxTpFileBytes
 		test.deepEqual(
-			await checkTpPath({ use: 'file', resolved: bySession }, ctx.genomes, open),
-			{ from: 'session', json: JSON.parse(session('A')) },
-			'should return the content of such a session'
-		)
-		test.deepEqual(
 			await checkTpFileRequest(bySession, ctx.genomes, open),
 			{ kind: 'massSession', json: JSON.parse(session('A')) },
-			'should send that content, without a second read'
+			'should send its content'
 		)
 		let noLogin: any
 		await checkTpPath(
@@ -2358,7 +2417,7 @@ tape('a track file is checked for the dataset that declares it, and is not read'
 		for (const file of ['a/gbtk/1.gz', 'a/facet/t.txt']) {
 			test.equal(await track(ctx, file, 'A'), 'ok', `should allow ${file} for its dataset, without a read`)
 			test.equal(await track(ctx, file), 'ok', `should allow ${file} without a dataset, of a dataset without a login`)
-			test.equal(await track(ctx, file, 'B'), notAvailable, `should not allow ${file} for another dataset`)
+			test.equal(await track(ctx, file, 'B'), 'ok', `should allow ${file} with another dataset, which adds nothing`)
 		}
 		test.equal(
 			await track(ctx, 'a/gbtk/1.gz', 'B', {}, A),
@@ -2367,8 +2426,8 @@ tape('a track file is checked for the dataset that declares it, and is not read'
 		)
 		test.equal(
 			await track(ctx, 'b/m.json', 'A'),
-			notAvailable,
-			'should not allow a track file that another dataset declares in another way'
+			'ok',
+			'should allow a track file that another dataset without a login declares in another way'
 		)
 		for (const dslabel of ['A', 'B']) {
 			test.equal(
@@ -2380,15 +2439,19 @@ tape('a track file is checked for the dataset that declares it, and is not read'
 		test.equal(await track(ctx, 'a/gbtk/sub', 'A'), cannotRead, 'should not allow a folder of track files as a file')
 		test.equal(await track(ctx, 'free/sub'), cannotRead, 'should not allow a folder of no dataset as a file')
 		test.equal(await track(ctx, 'free/t.bw'), 'ok', 'should allow a listed file of no dataset without a dataset')
-		test.equal(await track(ctx, 'free/t.bw', 'A'), notAvailable, 'should not allow it for a dataset')
+		test.equal(await track(ctx, 'free/t.bw', 'A'), 'ok', 'should allow it with a dataset, which adds nothing')
 		test.equal(
 			await answer(ctx, byPath('free/t.bw', 'text')),
 			illegal,
 			'should still not send a file with such an extension as a whole file'
 		)
+		test.equal(
+			await track(ctx, 'a/x.bcf.gz', 'A'),
+			'ok',
+			'should allow a file of another key of a dataset without a login under a hand-written entry'
+		)
 		for (const [file, why] of [
 			['a/m.json', 'that the route sends'],
-			['a/x.bcf.gz', 'of a key that is not requested by path'],
 			['a/ld.gz', 'of a track that is requested by its name'],
 			['a/db', 'of a key that is read when the dataset is loaded']
 		]) {
@@ -2424,8 +2487,8 @@ tape('a track file is checked for the dataset that declares it, and is not read'
 		test.equal(await track(ctx, 'a/gbtk/1.gz'), 'ok', 'should allow it without a dataset, without the list')
 		test.equal(
 			await track(ctx, 'a/db', 'A'),
-			notAvailable,
-			'should not allow another file of a dataset, without the list'
+			'ok',
+			'should allow another file of a dataset without a login, without the list'
 		)
 		test.equal(await track(ctx, 'other/t.bw'), 'ok', 'should allow a file of no dataset, without the list')
 		test.equal(
@@ -2569,7 +2632,11 @@ tape('the path on disk of a track file is checked when it differs from the reque
 	})
 	try {
 		test.equal(await track(ctx, 'free/toFree.bw'), 'ok', 'should allow a link to a file of no dataset')
-		test.equal(await track(ctx, 'free/toTrack.bw'), cannotRead, 'should not allow a link to a track file of a dataset')
+		test.equal(
+			await track(ctx, 'free/toTrack.bw'),
+			'ok',
+			'should allow a link to a track file of a dataset without a login'
+		)
 		test.equal(await track(ctx, 'a/gbtk/same.gz', 'A'), 'ok', 'should allow a link to a track file of the same dataset')
 		test.equal(
 			await track(ctx, 'a/gbtk/toFree.gz', 'A'),
@@ -2578,8 +2645,8 @@ tape('the path on disk of a track file is checked when it differs from the reque
 		)
 		test.equal(
 			await track(ctx, 'a/gbtk/toSent.gz', 'A'),
-			cannotRead,
-			'should not allow a link to a file that the dataset declares in another way'
+			'ok',
+			'should allow a link to a file that the dataset, without a login, declares in another way'
 		)
 		test.equal(await track(ctx, 'a/gbtk/none.gz', 'A'), cannotRead, 'should not allow a file that does not exist')
 		test.equal(await track(ctx, 'free/out.bw'), cannotRead, 'should not allow a link out of the data directory')
@@ -2595,8 +2662,8 @@ tape('the path on disk of a track file is checked when it differs from the reque
 		)
 		test.equal(
 			await track(ctx, 'a/gbtk/toOtherSent.gz', 'A'),
-			cannotRead,
-			'should not allow a link to a file that another dataset declares in another way'
+			'ok',
+			'should allow a link to a file that another dataset without a login declares in another way'
 		)
 		test.equal(
 			await track(ctx, 'a/gbtk/toSkipped.gz', 'A'),
@@ -2618,26 +2685,14 @@ tape('the path on disk of a track file is checked when it differs from the reque
 			illegal,
 			'should answer a whole file by such a link in the same way'
 		)
-		test.equal(
-			await answer(ctx, byDsPath('A', 'a/sessions/toSkipped.json')),
-			cannotRead,
-			'should not send a link of a dataset to a folder of a dataset that is not loaded'
-		)
-		test.equal(
-			await answer(ctx, byDsPath('A', 'a/sessions/same.json')),
-			'200 massSession',
-			'should send a link of a dataset to its own file in a folder with the name of a dataset that is not loaded'
-		)
-		test.equal(
-			await answer(ctx, byDsPath('A', 'a/sessions/toOther.json')),
-			cannotRead,
-			'should not send a link to a file of another dataset in a folder with such a name'
-		)
-		test.equal(
-			await answer(ctx, byDsPath('A', 'a/sessions/toTrack.json')),
-			cannotRead,
-			'should not send a link to a track file of the same dataset as a whole file'
-		)
+		// every file of a folder that has the name of a dataset that is not loaded, also of a loaded dataset
+		for (const name of ['toSkipped', 'same', 'toOther', 'toTrack', 's'])
+			test.equal(
+				await answer(ctx, byDsPath('A', `a/sessions/${name}.json`)),
+				notAvailable,
+				`should not send a/sessions/${name}.json, in a folder with the name of a dataset that is not loaded`
+			)
+		test.equal(await answer(ctx, byName('A')), '200 matrixPlot', 'should send a file of the dataset in another folder')
 	} finally {
 		ctx.done()
 	}
@@ -2692,8 +2747,9 @@ tape('the files of the test datasets are sent', async test => {
 				'also with the dataset'
 			)
 		}
+		// without the claims of the dataset files: as any file of the folder, whatever dataset its content names
 		for (const rest of ['sessions/otherDataset.json', 'sessions/customTerms.json'])
-			test.equal(await answer(ctx, byPath(file('TermdbTest', rest))), notAvailable, `should not send its ${rest}`)
+			test.equal(await answer(ctx, byPath(file('TermdbTest', rest))), '200 massSession', `should send its ${rest}`)
 		test.equal(
 			await answer(ctx, byPath(file('TermdbTest', 'TermdbTest_matrix.json'))),
 			'200 matrixPlot',

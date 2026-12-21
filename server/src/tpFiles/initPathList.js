@@ -148,16 +148,16 @@ export function checkUnmatchedNegatedEntries() {
 	sets the entries of a dataset in the generated path list, from the result of trackDsFileKeys();
 	a path template is expanded by the chromosome names of the genome
 
-	dataDirs: optional, the dataDirs of the dataset entry of serverconfig, see setDsTpFiles() in registry.ts
-	claimsDataDirs: optional, the dataDirs of the claims of the dataset, which are then its only data folders
+	claimsDataDirs: optional, the dataDirs of the claims of the dataset, which are its data folders, see
+	  setDsTpFiles() in registry.ts
 
 	returns the number of negated entries that do not name a folder and apply to the dataset
 */
-export function setDsListEntries(ds, g, result, dataDirs, claimsDataDirs) {
+export function setDsListEntries(ds, g, result, claimsDataDirs) {
 	const chrs = [...Object.keys(g.majorchr || {}), ...Object.keys(g.minorchr || {})]
 	const entries = getListEntries(result, { tpmasterdir: serverconfig.tpmasterdir, chrs })
 	// first, since it throws for a dataset that cannot be registered, which then has no entry in the list
-	setDsTpFiles(ds, result, { tpmasterdir: serverconfig.tpmasterdir, chrs, dataDirs, claimsDataDirs })
+	setDsTpFiles(ds, result, { tpmasterdir: serverconfig.tpmasterdir, chrs, claimsDataDirs })
 	setGeneratedPaths(getListSource(ds, `${ds.genomename}/${ds.label}`), entries)
 	const warnings = negatedEntries.size
 		? matchNegatedEntries(
@@ -202,7 +202,7 @@ function warnListEntryTypes(ds, entries) {
 }
 
 /*
-	The files of a data folder of a dataset, see dataDirs in registry.ts, are files of that dataset. An entry of
+	The files of a data folder of a dataset, of the dataDirs of its claims, are files of that dataset. An entry of
 	serverconfig.whiteListPaths[] that is not negated, and that is such a folder or is under or above one, lists
 	files of the dataset as files that are not of a dataset. The server does not start for such an entry.
 	The same holds for a data folder of the claims of a dataset entry that is not loaded, such as one that is

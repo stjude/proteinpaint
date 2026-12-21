@@ -428,13 +428,9 @@ tape('initGenomesDs() throws for an entry in, or above, a data folder of a datas
 		await fs.promises.writeFile(path.join(root, name), text)
 		return path.relative(process.cwd(), path.join(root, name))
 	}
-	const ownFile = await write('own.mjs', dsFileText({ label: 'own', extra: `dataDirs: ['own/data'],` }))
 	const plainFile = await write('plain.mjs', dsFileText({ label: 'plain' }))
-	// the keys of this dataset cannot be read
-	const noKeysFile = await write(
-		'noKeys3.mjs',
-		`export default { dataDirs: ['nokeys/data'], get queries() { throw 'spec: cannot read the keys' } }\n`
-	)
+	// dataDirs of a dataset file, which is not read
+	const oldFile = await write('old.mjs', dsFileText({ label: 'old', extra: `dataDirs: ['old/data'],` }))
 	const invalidFile = await write('invalid.mjs', dsFileText({ label: 'invalid', extra: `dataDirs: 'invalid/data',` }))
 	const savedTracked = [...trackedDatasets]
 	const name = genomeName + '3'
@@ -459,11 +455,21 @@ tape('initGenomesDs() throws for an entry in, or above, a data folder of a datas
 		const ds = trackedDatasets.filter(ds => !savedTracked.includes(ds) && ds.label == label).pop()
 		return `${ds?.init?.status} ${ds?.init?.fatalError}`
 	}
-	const own = { name: 'own', jsfile: ownFile }
 	const plain = { name: 'plain', jsfile: plainFile }
+	const old = { name: 'old', jsfile: oldFile }
 	// datasets whose data folders are in the claims of their files
-	const claimsText = (label: string, dir: string) =>
-		dsFileText({ label }) + `export const claims = { '${name}/${label}': { dataDirs: ['${dir}'] } }\n`
+	const claimsOf = (label: string, dir: string) =>
+		`export const claims = { '${name}/${label}': { dataDirs: ['${dir}'] } }\n`
+	const claimsText = (label: string, dir: string) => dsFileText({ label }) + claimsOf(label, dir)
+	const own = { name: 'own', jsfile: await write('own.mjs', claimsText('own', 'own/data')) }
+	// the keys of this dataset cannot be read
+	const noKeys = {
+		name: 'noKeys',
+		jsfile: await write(
+			'noKeys3.mjs',
+			`export default { get queries() { throw 'spec: cannot read the keys' } }\n` + claimsOf('noKeys', 'nokeys/data')
+		)
+	}
 	const claimed = { name: 'claimed', jsfile: await write('claimed.mjs', claimsText('claimed', 'claimed/data')) }
 	const claimedIn = {
 		name: 'claimedIn',
@@ -483,38 +489,25 @@ tape('initGenomesDs() throws for an entry in, or above, a data folder of a datas
 			under: await run(['free/', 'own/data/tracks/'], [own, plain]),
 			above: await run(['own/'], [own, plain]),
 			free: await run(['free/', 'other/data/', '!own/data/'], [own, plain]),
-			// a dataset without dataDirs
+			// a dataset without claims
 			plain: await run([dsFolder('plain')], [own, plain]),
-			// dataDirs of the serverconfig entry are added to those of the dataset file
-			added: await run(['more/own/x/'], [{ ...own, dataDirs: ['more/own'] }]),
-			kept: await run(['own/data/x/'], [{ ...own, dataDirs: ['more/own'] }]),
-			onlyConfig: await run(['more/plain/'], [{ ...plain, dataDirs: ['more/plain'] }]),
-			// a dataset that is not loaded has no data folder
-			filtered: await run(['own/data/'], [own, plain], ['plain']),
 			// the datasets that are loaded are checked when others are filtered out
 			filteredOther: await run(['own/data/'], [own, plain], ['own']),
-			// an entry of serverconfig with a dataDirs that is not usable: the dataset does not load, and the
-			// folders that can be read count
-			entryInvalid: await run(['other/'], [{ ...own, dataDirs: ['../x', 7, 'other'] }]),
-			entryInvalidStatus: status('own'),
-			entryNotArray: await run(['other/'], [{ ...own, dataDirs: 'other' }]),
-			entryNotArrayFree: await run(['free/'], [{ ...own, dataDirs: 'other' }]),
-			entryNotArrayStatus: status('own'),
-			// loading a dataset again does not add to its dataDirs
-			twice: await run(['more/own/x/'], [own]),
 			// the dataset of the cases above failed in its init, and its data folders counted
 			failedStatus: status('own'),
-			skipped: await run(['own/data/'], [{ ...own, skip: true }]),
 			// the data folders of a dataset are known when its keys are not
-			noKeys: await run(['nokeys/data/x/'], [{ name: 'noKeys', jsfile: noKeysFile }]),
-			// a dataset with a dataDirs that is not an array does not load; the folder that can be read counts
+			noKeys: await run(['nokeys/data/x/'], [noKeys]),
+			// dataDirs of a dataset file or of a serverconfig entry is not read, whatever its value
+			oldFile: await run(['old/data/', 'old/data/x/', 'old/'], [old, plain]),
+			oldEntry: await run(['more/plain/', 'more/'], [{ ...plain, dataDirs: ['more/plain'] }]),
+			oldEntryInvalid: await run(['other/'], [{ ...plain, dataDirs: ['../x', 7, 'other'] }]),
+			oldEntryNotArray: await run(['other/'], [{ ...plain, dataDirs: 'other' }]),
+			oldEntryStatus: status('plain'),
 			invalid: await run(['invalid/data/'], [{ name: 'invalid', jsfile: invalidFile }, plain]),
-			invalidFree: await run(['free/'], [{ name: 'invalid', jsfile: invalidFile, dataDirs: ['more/invalid'] }, plain]),
-			invalidStatus: trackedDatasets
-				.filter(ds => !savedTracked.includes(ds) && ds.label == 'invalid')
-				.map(ds => `${ds.init?.status} ${ds.init?.fatalError}`),
+			invalidStatus: status('invalid'),
 			// the data folders of claims count for a dataset that is not loaded
 			claimedLoaded: await run(['claimed/data/'], [claimed, plain]),
+			claimedLoadedStatus: status('claimed'),
 			claimedSkipped: await run(['claimed/data/x/'], [{ ...claimed, skip: true }, plain]),
 			claimedFiltered: await run(['claimed/'], [claimed, plain], ['plain']),
 			claimedOverlap: await run(['claimed/data/in/x/'], [claimed, claimedIn, plain]),
@@ -537,35 +530,29 @@ tape('initGenomesDs() throws for an entry in, or above, a data folder of a datas
 	)
 	test.equal(results.above, message(pair('own/', 'own/data', 'own')), 'should throw for an entry above a data folder')
 	test.equal(results.free, undefined, 'should not throw for other entries, or for a negated entry')
-	test.equal(results.plain, undefined, 'should not throw for an entry in the folder of a dataset without dataDirs')
-	test.equal(
-		results.added,
-		message(pair('more/own/x/', 'more/own', 'own')),
-		'should throw for an entry under a data folder of the serverconfig entry'
-	)
-	test.equal(
-		results.kept,
-		message(pair('own/data/x/', 'own/data', 'own')),
-		'should keep the data folders of the dataset file when the serverconfig entry has some'
-	)
-	test.equal(
-		results.onlyConfig,
-		message(pair('more/plain/', 'more/plain', 'plain')),
-		'should take the data folders of the serverconfig entry for a dataset file without them'
-	)
-	test.equal(results.filtered, undefined, 'should not throw for a dataset that is filtered out')
-	test.equal(results.skipped, undefined, 'should not throw for a dataset that is skipped')
+	test.equal(results.plain, undefined, 'should not throw for an entry in the folder of a dataset without claims')
 	test.equal(
 		results.noKeys,
 		message(pair('nokeys/data/x/', 'nokeys/data', 'noKeys')),
 		'should throw for a data folder of a dataset whose keys cannot be read'
 	)
+	for (const key of ['oldFile', 'oldEntry', 'oldEntryInvalid', 'oldEntryNotArray', 'invalid']) {
+		test.equal(
+			results[key],
+			undefined,
+			`should not throw for an entry in a folder of a dataDirs that is not read: ${key}`
+		)
+	}
 	test.equal(
-		results.invalid,
-		message(pair('invalid/data/', 'invalid/data', 'invalid')),
-		'should throw for the folder that can be read from a dataDirs that is not an array'
+		results.oldEntryStatus,
+		results.claimedLoadedStatus.replaceAll('claimed', 'plain'),
+		'should load a dataset whose serverconfig entry has such a dataDirs as one without it'
 	)
-	test.equal(results.invalidFree, undefined, 'should not throw for other entries then')
+	test.equal(
+		results.invalidStatus,
+		results.claimedLoadedStatus.replaceAll('claimed', 'invalid'),
+		'should load a dataset whose file has a dataDirs that is not an array as one without it'
+	)
 	test.equal(
 		results.claimedLoaded,
 		message(pair('claimed/data/', 'claimed/data', 'claimed')),
@@ -600,30 +587,6 @@ tape('initGenomesDs() throws for an entry in, or above, a data folder of a datas
 		message(pair('own/data/', 'own/data', 'own')),
 		'should throw for a loaded dataset when other datasets are filtered out'
 	)
-	test.equal(
-		results.entryInvalid,
-		message(pair('other/', 'other', 'own')),
-		'should throw for a folder that can be read from a dataDirs of a serverconfig entry that is not usable'
-	)
-	test.equal(
-		results.entryNotArray,
-		message(pair('other/', 'other', 'own')),
-		'should throw for the folder of a dataDirs of a serverconfig entry that is not an array'
-	)
-	test.equal(results.entryNotArrayFree, undefined, 'should not throw for other entries then')
-	for (const key of ['entryInvalidStatus', 'entryNotArrayStatus']) {
-		test.match(
-			results[key],
-			/^fatalError did not load .*own: dataDirs of its entry in serverconfig must be an array of folders under tpmasterdir/,
-			`should not load the dataset: ${key}`
-		)
-	}
-	test.equal(results.twice, undefined, 'should not keep the dataDirs of a serverconfig entry of an earlier load')
 	test.match(results.failedStatus, /^fatalError /, 'should have a dataset that failed in its init in these cases')
-	test.match(
-		String(results.invalidStatus),
-		/^fatalError did not load .*invalid: dataDirs must be an array of folders under tpmasterdir/,
-		'should not load a dataset with such a dataDirs'
-	)
 	test.end()
 })

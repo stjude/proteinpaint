@@ -7,7 +7,7 @@ import { initGenomesDs, genomes, trackedDatasets } from '#src/initGenomesDs.js'
 import { clearGeneratedPaths } from '#src/tpFiles/pathList.ts'
 import { getDsDataDirs } from '#src/tpFiles/registry.ts'
 import { getEntryClaims, getDsEntryErrors } from '#src/tpFiles/claims.ts'
-import { getPathDataset } from '#src/tpFiles/pathDataset.ts'
+import { getPathClaims } from '#src/tpFiles/claimedPath.ts'
 import { getDsInitStatus } from '#src/health.ts'
 
 /*
@@ -220,8 +220,8 @@ tape('initGenomesDs() loads the datasets by the claims of their entries', async 
 		test.equal(status('plain'), 'done', 'should load a dataset without claims')
 		test.deepEqual(
 			dirs('plain'),
-			['plain/data', 'plain/more'],
-			'should keep the dataDirs of its object and of its entry'
+			undefined,
+			'should not read the dataDirs of its object or of its entry as data folders'
 		)
 
 		test.equal(status('stated'), 'done', 'should load a dataset with claims')
@@ -279,10 +279,10 @@ tape('initGenomesDs() loads the datasets by the claims of their entries', async 
 		)
 
 		test.equal(status('property'), 'done', 'should load a dataset whose exported object has a claims property')
-		test.deepEqual(dirs('property'), ['property/own'], 'should not read that property as the claims of the file')
+		test.deepEqual(dirs('property'), undefined, 'should not read that property as the claims of the file')
 
 		test.equal(status('twice'), 'done', 'should load a second entry of a name whose first entry is skipped')
-		test.deepEqual(dirs('twice'), ['twice/own'], 'should not give it the claims of the file of the first entry')
+		test.deepEqual(dirs('twice'), undefined, 'should not give it the claims of the file of the first entry')
 		test.deepEqual(
 			entries.filter(e => e.name == 'twice').map(e => getEntryClaims(e).claims),
 			['stated', 'none'],
@@ -358,17 +358,10 @@ tape('initGenomesDs() loads the datasets by the claims of their entries', async 
 			['stated', 'stated', 'stated', 'stated'],
 			'should keep the claims of such an entry'
 		)
-		const notLoaded = (name: string) => ({
-			by: 'dataDirs',
-			genome: genomeName,
-			dslabel: name,
-			loaded: false,
-			spelling: 'asWritten'
-		})
 		test.deepEqual(
-			getPathDataset('outer/data/inner/a.txt', specConfig, genomes),
-			{ datasets: 'several', all: [notLoaded('outer'), notLoaded('inner')] },
-			'should find both datasets for a path in the folder of both'
+			getPathClaims('outer/data/inner/a.txt', specConfig),
+			{ claimedBy: 'several' },
+			'should find more than one dataset for a path in the folder of both'
 		)
 		test.deepEqual(
 			warnings.filter(w => w.includes('overlaps')).map(w => w.split(' is not loaded:')[0]),

@@ -42,7 +42,7 @@ The claims are kept per entry object of serverconfig, see getEntryClaims():
 
 Two datasets whose claims have data folders that overlap, which is the same folder or one inside the other,
 are both not loaded, see getClaimsOverlapError(). Each keeps its claims, so a path in such a folder is in a
-data folder of more than one dataset, see pathDataset.ts.
+data folder of more than one dataset, see claimedPath.ts.
 
 The dataset entries of serverconfig cannot be relied on, see getDsEntryErrors(), when one of them, also one
 that is skipped or filtered out

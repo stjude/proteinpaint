@@ -141,7 +141,7 @@ function setup(opts: {
 		genomes[genome].datasets[dslabel] = ds
 		const result = trackDsFileKeys(ds)
 		for (const entry of opts.entries?.[dslabel] || []) result?.entries.push({ keyPath: 'x', dsPath: 'x', ...entry })
-		setDsListEntries(ds, {}, result, undefined, opts.claimsDirs?.[dslabel])
+		setDsListEntries(ds, {}, result, opts.claimsDirs?.[dslabel])
 		addDsTrackFiles(
 			ds,
 			(opts.tracks?.[dslabel] || []).map(file => ({ file }))
@@ -402,7 +402,8 @@ tape('a path of a dataset that is not loaded', async test => {
 		delete ctx.genomes[genome].datasets.B
 		test.equal(await track(ctx, 'b/gbtk/1.gz'), notAvailable, 'should not allow its track file')
 		test.equal(await sent(ctx, 'b/m.json'), notAvailable, 'should not send its file')
-		test.equal(await track(ctx, 'shared/t.gz'), notAvailable, 'should not allow a track file that it also declares')
+		// what a dataset that is not loaded and has no login declares is not asked
+		test.equal(await track(ctx, 'shared/t.gz'), 'ok', 'should allow a track file that the loaded dataset declares')
 		test.equal(await track(ctx, 'a/gbtk/1.gz'), 'ok', 'should still allow a track file of the loaded dataset')
 		// another dataset object under the label
 		ctx.genomes[genome].datasets.B = { ...b }
@@ -479,15 +480,17 @@ tape('a path that is not declared for the use of the request', async test => {
 		// with an entry of the path list for it, as a host may have one
 		serverconfig.whiteListPaths = ['free/', 'a/', 'b/']
 		for (const file of ['a/db', 'b/db']) {
-			test.equal(await track(ctx, file), notAvailable, `should not allow ${file} as a track, when the list has it`)
-			test.equal(await sent(ctx, file, 'text'), notAvailable, `should not send ${file}, when the list has it`)
+			// a file of no dataset: a key of a dataset without a login keeps no file from an entry of the list
+			test.equal(await track(ctx, file), 'ok', `should allow ${file} as a track, when the list has it`)
+			test.equal(await sent(ctx, file, 'text'), 'text', `should send ${file} as the format, when the list has it`)
 		}
 		for (const format of ['text', 'image'] as const)
 			test.equal(await sent(ctx, 'b/m.json', format), notAvailable, `should not send a plot file as ${format}`)
 		test.equal(await sent(ctx, 'b/m.json'), 'matrixPlot', 'should send it as json')
 		test.equal(await sent(ctx, 'mixed/x.json'), notAvailable, 'should not send a file of two kinds')
-		test.equal(await sent(ctx, 'a/m.json'), notAvailable, 'should not send a file that another dataset has as a track')
-		test.equal(await track(ctx, 'a/m.json'), notAvailable, 'should not allow it as a track either')
+		// each of the two datasets without a login declares it for one use
+		test.equal(await sent(ctx, 'a/m.json'), 'matrixPlot', 'should send a file that another dataset has as a track')
+		test.equal(await track(ctx, 'a/m.json'), 'ok', 'should allow it as a track of that dataset')
 	} finally {
 		ctx.done()
 	}
@@ -516,16 +519,21 @@ tape('the path on disk, when it differs from the requested path', async test => 
 	try {
 		test.equal(await track(ctx, 'a/gbtk/same.gz'), 'ok', 'should allow a link to a track file of the same dataset')
 		test.equal(await track(ctx, 'a/gbtk/free.gz'), 'ok', 'should allow a link to a file that no dataset declares')
+		// the file of a link in no data folder of claims: only what a dataset with a login declares is kept
 		for (const [file, why] of [
-			['a/gbtk/login.gz', 'a track file of a dataset with a login'],
-			['a/gbtk/loginPlot.gz', 'another file of a dataset with a login'],
 			['a/gbtk/other.gz', 'a track file of another dataset without a login'],
 			['a/gbtk/plot.gz', 'a file of the same dataset that is not a track file'],
 			['a/gbtk/db.gz', 'a file of the same dataset that no route sends'],
+			['free/open.gz', 'a track file of a dataset without a login, from a path that no dataset declares']
+		]) {
+			test.equal(await track(ctx, file), 'ok', `should allow a link to ${why}: ${file}`)
+		}
+		for (const [file, why] of [
+			['a/gbtk/login.gz', 'a track file of a dataset with a login'],
+			['a/gbtk/loginPlot.gz', 'another file of a dataset with a login'],
 			['a/gbtk/session.gz', 'a session file of a dataset with a login'],
 			['a/gbtk/dir/1.gz', 'a track file of a dataset with a login, under a folder that is a link'],
-			['free/login.gz', 'a track file of a dataset with a login, from a path that no dataset declares'],
-			['free/open.gz', 'a track file of a dataset without a login, from a path that no dataset declares']
+			['free/login.gz', 'a track file of a dataset with a login, from a path that no dataset declares']
 		]) {
 			test.equal(await track(ctx, file), cannotRead, `should not allow a link to ${why}: ${file}`)
 		}
@@ -1533,7 +1541,7 @@ tape('a link to a path in a data folder of the claims of the same dataset', asyn
 		}
 		test.equal(await dsSent(ctx, 'A', 'a/img/toPlot.json'), 'matrixPlot', 'should send the plot link without claims')
 		test.equal(await dsSent(ctx, 'S', 's/open/one.json'), 'massSession', 'should send the session link without claims')
-		test.equal(await dsTrack(ctx, 'A', 'a/gbtk/toPlot.gz'), cannotRead, 'should still not allow a link to a plot file')
+		test.equal(await dsTrack(ctx, 'A', 'a/gbtk/toPlot.gz'), 'ok', 'should allow a link to a plot file without claims')
 	} finally {
 		clearDsClaims()
 		ctx.done()
@@ -1970,18 +1978,30 @@ tape('a request without a dataset: a path of the claims of a dataset that anothe
 		claimsDirs: { A: ['a'], P: ['p'], B: ['b'], F: ['f'] }
 	})
 	delete again.genomes[genome].datasets.F
-	// what is asked without a dataset: the checks of the path => the answer when the dataset of the claims decides
-	const requests: [string, () => Promise<string>, string][] = [
-		['a track file that a dataset with a login also declares', () => track(again, 'a/gbtk/1.gz'), 'ok'],
-		['a file that a dataset with a login also declares', () => sent(again, 'a/m.json'), 'matrixPlot'],
-		['a track file that another dataset sends as a file', () => track(again, 'a/gbtk/2.json'), 'ok'],
-		['a file that another dataset has as a track file', () => sent(again, 'a/k.json'), 'matrixPlot'],
-		['a track file that a dataset that is not loaded also declares', () => track(again, 'a/gbtk/3.gz'), 'ok'],
-		['a file that a dataset that is not loaded also declares', () => sent(again, 'a/n.json'), 'matrixPlot']
+	// what is asked without a dataset: the checks of the path => the answer when the dataset of the claims
+	// decides, and the answer without claims, where only what the dataset with a login declares is kept
+	const requests: [string, () => Promise<string>, string, string][] = [
+		['a track file that a dataset with a login also declares', () => track(again, 'a/gbtk/1.gz'), 'ok', notAvailable],
+		['a file that a dataset with a login also declares', () => sent(again, 'a/m.json'), 'matrixPlot', notAvailable],
+		// in the folder of track files that the dataset with a login declares
+		['a track file that another dataset sends as a file', () => track(again, 'a/gbtk/2.json'), 'ok', notAvailable],
+		['a file that another dataset has as a track file', () => sent(again, 'a/k.json'), 'matrixPlot', 'matrixPlot'],
+		[
+			'a track file that a dataset that is not loaded also declares',
+			() => track(again, 'a/gbtk/3.gz'),
+			'ok',
+			notAvailable
+		],
+		[
+			'a file that a dataset that is not loaded also declares',
+			() => sent(again, 'a/n.json'),
+			'matrixPlot',
+			'matrixPlot'
+		]
 	]
 	try {
-		for (const [name, request] of requests) {
-			test.equal(await request(), notAvailable, `should not answer for ${name}, without claims`)
+		for (const [name, request, , answer] of requests) {
+			test.equal(await request(), answer, `should answer for ${name} as a file of no dataset, without claims`)
 		}
 		await readClaims({ A: { dataDirs: ['a'] }, P: { dataDirs: ['p'] }, B: { dataDirs: ['b'] }, F: { dataDirs: ['f'] } })
 		for (const [name, request, answer] of requests) {
@@ -1993,16 +2013,17 @@ tape('a request without a dataset: a path of the claims of a dataset that anothe
 			notAvailable,
 			'should not allow what only another dataset has as a track'
 		)
-		// a dataset that is not loaded is still found by its name as a folder, and by dataDirs of its entry
+		// in a data folder of claims, a dataset that is not loaded is not looked for by its name as a folder,
+		// and the dataDirs of a dataset entry is not read
 		test.equal(
 			await track(again, 'a/gbtk/named/1.gz'),
-			notAvailable,
-			'should not allow a file in a folder with the name of a dataset that is not loaded'
+			'ok',
+			'should allow a file in a folder with the name of a dataset that is not loaded, by the dataset of the claims'
 		)
 		test.equal(
 			await track(again, 'a/dirs/1.gz'),
-			notAvailable,
-			'should not allow a file in a data folder of the entry of a dataset that is not loaded'
+			'ok',
+			'should allow a file in a folder that is the dataDirs of the entry of a dataset that is not loaded'
 		)
 		// the answer for a request that names the other dataset is the one of that dataset
 		test.equal(await dsTrack(again, 'P', 'a/gbtk/1.gz'), notAvailable, 'should not allow it for the other dataset')
@@ -2536,8 +2557,12 @@ tape('a request without a dataset: the session folder is one of the dataset of t
 			'massSession',
 			'should send that file for a request that names the dataset which it is shared with'
 		)
-		// in no data folder of claims: as before, also for a file that is declared as one session file
-		test.match(await sent(ctx, 'u/one.json'), session, 'should read one session file of a dataset without claims')
+		// in no data folder of claims: a file of no dataset, which is not read as a session
+		test.equal(
+			await sent(ctx, 'u/one.json'),
+			'massSession',
+			'should send one session file of a dataset without claims and without a login, as that dataset declares it'
+		)
 	} finally {
 		clearDsClaims()
 		ctx.done()
@@ -2601,8 +2626,8 @@ tape('a request without a dataset: a link from a path of the claims of a dataset
 		['a/gbtk/same.gz', 'ok', 'a file of the dataset that the dataset with a login declares as well'],
 		['a/gbtk/plot.gz', cannotRead, 'a file that the dataset declares in another way'],
 		['a/gbtk/p.gz', cannotRead, 'a file of no dataset that the dataset with a login declares'],
-		['a/gbtk/f.gz', cannotRead, 'a file of no dataset that a dataset that is not loaded declares, as the link'],
-		['a/gbtk/plotlink.gz', cannotRead, 'a file of no dataset that a dataset without a login sends, as the link'],
+		['a/gbtk/f.gz', 'ok', 'a file of no dataset that a dataset that is not loaded declares, as the link'],
+		['a/gbtk/plotlink.gz', 'ok', 'a file of no dataset that a dataset without a login sends, as the link'],
 		['a/gbtk/named.gz', cannotRead, 'a file in a folder with the name of a dataset that is not loaded'],
 		['a/gbtk/openother.gz', cannotRead, 'a file of another dataset without a login'],
 		['a/gbtk/chain.gz', cannotRead, 'a link to such a file'],
@@ -2677,7 +2702,7 @@ tape('a request without a dataset: every state of the dataset of the claims and 
 						await readClaims({ A: { dataDirs: ['a'], requiresAuthCred: require == 'claims' }, T: { dataDirs: ['t'] } })
 						if (load == 'failed') delete ctx.genomes[genome].datasets.A
 						if (other == 'failed') delete ctx.genomes[genome].datasets.T
-						const isSent = load == 'loaded' && !hasLogin && require == 'no' && other != 'named'
+						const isSent = load == 'loaded' && !hasLogin && require == 'no'
 						const state = `${load}, ${hasLogin ? 'a login' : 'no login'}, requires: ${require}, other: ${other}`
 						const answers = [await track(ctx, 'a/gbtk/1.gz'), await sent(ctx, 'a/m.json')]
 						const expected = isSent ? ['ok', 'matrixPlot'] : [notAvailable, notAvailable]
@@ -2695,8 +2720,8 @@ tape('a request without a dataset: every state of the dataset of the claims and 
 	test.deepEqual(
 		wrong,
 		[],
-		'should answer only for a loaded dataset without a login that requires no credential, with no folder of a ' +
-			'dataset that is not loaded, whatever another dataset declares'
+		'should answer only for a loaded dataset without a login that requires no credential, whatever another ' +
+			'dataset declares, also a dataset that is not loaded and has the name of the folder'
 	)
 	test.end()
 })

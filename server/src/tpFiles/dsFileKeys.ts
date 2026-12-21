@@ -299,7 +299,7 @@ export const dsFileKeys: { [keyPath: string]: DsFileKey } = {
 /** Key paths that are named like a path key and are left out of dsFileKeys{}, each with the reason: the value is
 not a path under tpmasterdir, or no server code reads it. They apply to all dataset formats. */
 export const dsExcludedKeys: { [keyPath: string]: string } = {
-	'dataDirs[]': 'a data folder of the dataset, read by tpFiles/registry.ts',
+	'dataDirs[]': 'not read as a path: the data folders of a dataset are those of its claims, see tpFiles/claims.ts',
 	'cohort.db.file_fullpath': 'an absolute path, used in place of cohort.db.file',
 	'cohort.cumburden.bootsubdir': 'a folder name under cohort.cumburden.dir',
 	'cohort.cumburden.files.*': 'a file name under cohort.cumburden.dir',
@@ -573,7 +573,8 @@ export const genomeFileKeys: { [keyPath: string]: DsFileKey } = {
 export const genomeExcludedKeys: { [keyPath: string]: string } = {
 	'driverKb.file': 'a path under the server package, not under tpmasterdir',
 	'rawdslst[].jsfile': 'a dataset file of the server, not under tpmasterdir',
-	'rawdslst[].dataDirs[]': 'a data folder of a dataset, read by tpFiles/registry.ts'
+	'rawdslst[].dataDirs[]':
+		'not read as a path: the data folders of a dataset are those of its claims, see tpFiles/claims.ts'
 }
 
 const genomeTables: Tables = {

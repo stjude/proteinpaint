@@ -1,73 +1,29 @@
-import fs from 'fs'
-import { toListEntry } from './pathList.ts'
 import { foldSpelling } from './listEntries.js'
 import { getDsDataDirs, getDsDeclaredPaths, getDsAddedPaths, getDataDirsOfDatasets } from './registry.ts'
 import { getEntryClaims } from './claims.ts'
 import { getRequestClaim } from './claimedPath.ts'
 
 /*
-The data folders of the datasets of serverconfig.genomes[].datasets[], for the termdb/file route, see
-checkTpFileRequest() in fileRequest.ts.
+The data folders of the datasets of serverconfig.genomes[].datasets[], for the checks of a request for a
+file, see checkTpPath() in fileRequest.ts.
+
+The data folders of a dataset are the dataDirs[] of its claims, see claims.ts, loaded or not. A dataDirs[]
+of a dataset file or of a dataset entry of serverconfig is not read, and is reported when the server starts.
 
 A dataset that is not loaded declares no path, see registry.ts: it was skipped or filtered out, or its file
-did not load. The same holds for the paths of a loaded dataset whose keys were not all read, and that has no
-data folder, of its dataset file or of its serverconfig entry. The route then does not know which files are
-its files, and does not send a file without a dataset from its data folders:
-
-- the folders of the dataDirs[] of its entry in serverconfig, relative to tpmasterdir, such as
-  { name: 'ABC', jsfile: './dataset/abc.js', dataDirs: ['files/hg38/abc'] }; for a dataset that is loaded,
-  these are added to the dataDirs[] of the dataset file, see setDsTpFiles() in registry.ts
-- for an entry without dataDirs[]: every folder that has the name of the dataset
-- for an entry that has claims, see claims.ts: the folders of the dataDirs[] of its claims instead, and no
-  other folder
-
-Folder names are compared without regard to letter case, which only refuses more.
+did not load. The same holds for the paths of a loaded dataset whose keys were not all read. When such a
+dataset has no claims, the server does not know which files are its files: every file under a folder that
+has the name of the dataset is then taken as one of them, and is not sent, see isInFolderNamedAsDataset().
 */
-
-/** A dataset whose files are not known: by says how its data folders are found */
-type UnloadedDataset =
-	/** by the usable folders of the dataDirs[] of its serverconfig entry, without a trailing slash; in lower
-	 * case, except from getUnloadedDatasetsAsWritten() */
-	| { by: 'dataDirs'; genome: string; dslabel: string; dirs: string[] }
-	/** without such folders: by every folder that has the name of the dataset */
-	| { by: 'name'; genome: string; dslabel: string }
 
 /** A dataset with its data folders, as written and without a trailing slash; loaded is true for the dataset
  * that is loaded now under its genome and label */
 export type DsDataDirs = { genome: string; dslabel: string; loaded: boolean; dirs: string[] }
 
-// tpmasterdir as it is on disk when it was first asked for, kept for the last value that could be resolved
-const onDisk: { tpmasterdir?: string; path?: string } = {}
-
-/**
- The datasets of serverconfig whose files are not known now, see isLoaded(), with their data folders.
-
- serverconfig: with genomes[].datasets[] and tpmasterdir
- genomes: the genomes of the server, with their loaded datasets
-*/
-export function getUnloadedDatasets(serverconfig: any, genomes: any): UnloadedDataset[] {
-	return getUnloadedDatasetsAsWritten(serverconfig, genomes).map(d =>
-		d.by == 'dataDirs' ? { ...d, dirs: d.dirs.map(dir => dir.toLowerCase()) } : d
-	)
-}
-
-/** As getUnloadedDatasets(), with the data folders as they are written */
-export function getUnloadedDatasetsAsWritten(serverconfig: any, genomes: any): UnloadedDataset[] {
-	const unloaded: UnloadedDataset[] = []
-	for (const { genome, entry } of dsEntries(serverconfig)) {
-		if (isLoaded(genomes, genome, entry.name)) continue
-		// of its claims, also when they have no folder: the dataset then has no data folder
-		const dirs = getEntryDataDirs(entry, serverconfig.tpmasterdir)
-		if (dirs) unloaded.push({ by: 'dataDirs', genome, dslabel: entry.name, dirs })
-		else unloaded.push({ by: 'name', genome, dslabel: entry.name })
-	}
-	return unloaded
-}
-
 /**
  Every dataset with its data folders, once per genome and label: the registered ones, loaded or not, see
- registry.ts, and the datasets of serverconfig that have dataDirs[] in their entry, or in their claims. The folders of datasets with the same genome and label are taken together,
- such as of two entries of serverconfig with one name, or of a dataset that is registered twice: it is then
+ registry.ts, and the datasets of serverconfig that have dataDirs[] in their claims. The folders of datasets with the same genome and label are taken
+ together, such as of two entries of serverconfig with one name, or of a dataset that is registered twice: it is then
  loaded when one of the two is, also one without a data folder.
 */
 export function getAllDataDirs(serverconfig: any, genomes: any): DsDataDirs[] {
@@ -82,38 +38,41 @@ export function getAllDataDirs(serverconfig: any, genomes: any): DsDataDirs[] {
 		const loaded = getLoaded(genomes, dataset.genome, dataset.dslabel) === dataset.ds
 		add({ genome: dataset.genome, dslabel: dataset.dslabel, loaded, dirs })
 	}
-	// of every entry, also one of a loaded dataset: another entry with its name may have other folders;
-	// of its claims for an entry that has them, as in getUnloadedDatasetsAsWritten()
+	// of every entry that has claims, also one of a loaded dataset: another entry with its name may have
+	// other folders
 	for (const { genome, entry } of dsEntries(serverconfig)) {
-		const dirs = getEntryDataDirs(entry, serverconfig.tpmasterdir)
+		const dirs = getEntryDataDirs(entry)
 		if (dirs) add({ genome, dslabel: entry.name, loaded: false, dirs })
 	}
 	return all.filter(d => d.dirs.length)
 }
 
 /**
- Returns the dataset that is not loaded and has the file in a data folder, or undefined.
+ True for a path under a folder that has the name of a dataset of serverconfig whose files are not known,
+ see isLoaded(), and that has no claims. To be asked for a path in no data folder of claims: the claims
+ above such a folder say whose files it holds.
 
- file: a path relative to tpmasterdir, as written by a request that passed illegalpath()
+ file: a path relative to tpmasterdir, as written by a request that passed illegalpath(), or as it is on disk
+ Names are compared in one spelling for those that a file system may take as the same, see foldSpelling(),
+ which only refuses more.
 */
-export function getUnloadedDatasetOfPath(file: string, serverconfig: any, genomes: any): UnloadedDataset | undefined {
-	if (typeof file != 'string' || !file) return
-	const lower = file.toLowerCase()
+export function isInFolderNamedAsDataset(file: string, serverconfig: any, genomes: any): boolean {
+	if (typeof file != 'string' || !file) return false
 	// the folders of the path, without the name of the file
-	const folders = lower.split('/').slice(0, -1)
-	for (const d of getUnloadedDatasets(serverconfig, genomes)) {
-		if (d.by == 'dataDirs') {
-			if (d.dirs.some(dir => lower.startsWith(dir + '/'))) return d
-		} else if (folders.includes(d.dslabel.toLowerCase())) return d
+	const folders = foldSpelling(file).split('/').slice(0, -1)
+	for (const { genome, entry } of dsEntries(serverconfig)) {
+		if (getEntryClaims(entry).claims == 'stated' || isLoaded(genomes, genome, entry.name)) continue
+		if (folders.includes(foldSpelling(entry.name))) return true
 	}
-	return
+	return false
 }
 
 /**
  To be called when the server starts, after the datasets are loaded. Reports, each as a warning
  - a loaded dataset whose keys were not all read, and the folders from which the route sends no file without
    a dataset
- - a dataDirs value of serverconfig that is not usable
+ - a dataset without claims that has dataDirs[], in its dataset file or in its entry in serverconfig: it is
+   not read
  - a loaded dataset that declares a path outside of its dataDirs[], which then do not name all of its data
  - the loaded datasets that declare paths and have no dataDirs[], in one line
  - a loaded dataset that has credentials and declares a path that is not its own by the claims of the
@@ -138,9 +97,8 @@ export function reportDsDataDirs(
 	const noDataDirs: string[] = []
 	for (const { genome, entry } of dsEntries(serverconfig)) {
 		const id = `${genome}/${entry.name}`
-		if (hasInvalidDataDirs(entry, serverconfig.tpmasterdir)) {
-			messages.push(`${id}: dataDirs in serverconfig must be an array of folders under tpmasterdir`)
-		}
+		const unread = getUnreadDataDirsMessage(id, entry, getLoaded(genomes, genome, entry.name))
+		if (unread) messages.push(unread)
 		if (!getLoaded(genomes, genome, entry.name)) {
 			notLoaded.push(id)
 			continue
@@ -148,20 +106,20 @@ export function reportDsDataDirs(
 		const ds = getLoaded(genomes, genome, entry.name)
 		const credentialsMessage = getCredentialsMessage(ds, genome, entry.name, serverconfig, hasCredentials)
 		if (!isLoaded(genomes, genome, entry.name)) {
-			const dirs = getEntryDataDirs(entry, serverconfig.tpmasterdir)
+			const dirs = getEntryDataDirs(entry)
 			messages.push(
 				`${id} has paths that are not known: the termdb/file route sends no file without a dataset from ` +
 					(dirs?.length
 						? dirs.map(dir => `"${dir}/"`).join(', ')
 						: dirs
 						? `no folder, since its claims have no dataDirs`
-						: `a folder named "${entry.name}", since its serverconfig entry has no dataDirs`)
+						: `a folder named "${entry.name}", since it has no claims`)
 			)
 			if (credentialsMessage) messages.push(credentialsMessage)
 			continue
 		}
 		if (credentialsMessage) messages.push(credentialsMessage)
-		// of the dataset file and of the serverconfig entry
+		// of its claims
 		const { dirs } = getDsDataDirs(ds)
 		const paths = getDsDeclaredPaths(ds)
 		const lower = (dirs || []).map(dir => dir.toLowerCase())
@@ -191,6 +149,15 @@ export function reportDsDataDirs(
 		messages.push(message)
 	}
 	return messages
+}
+
+// The message for a dataset without claims that has dataDirs[] in its dataset object or in its entry in
+// serverconfig, which is not read; undefined for any other dataset. With claims, such a dataset is not
+// loaded, see getDataDirsError() in claims.ts.
+function getUnreadDataDirsMessage(id: string, entry: any, ds: any): string | undefined {
+	if (getEntryClaims(entry).claims == 'stated') return
+	if (entry?.dataDirs === undefined && ds?.dataDirs === undefined) return
+	return `${id}: its dataDirs is not read. The data folders of a dataset are the dataDirs of its claims`
 }
 
 // The message for a loaded dataset that has credentials and declares paths that are not its own by the
@@ -281,7 +248,7 @@ export function* dsEntries(serverconfig: any): Generator<{ genome: string; entry
 }
 
 // true when the files of the dataset are known: it is loaded, and either its keys were all read or it has
-// data folders, which are then taken to hold its files
+// data folders, of its claims, which are then taken to hold its files
 function isLoaded(genomes: any, genome: string, dslabel: string): boolean {
 	const ds = getLoaded(genomes, genome, dslabel)
 	if (!ds) return false
@@ -296,45 +263,9 @@ function getLoaded(genomes: any, genome: string, dslabel: string): any {
 	return (datasets && Object.hasOwn(datasets, dslabel) && datasets[dslabel]) || undefined
 }
 
-// the data folders of a dataset entry that is not registered: of its claims, see claims.ts, also when they
-// have no folder; without claims, of its dataDirs[]. undefined for an entry that is found by its name
-function getEntryDataDirs(entry: any, tpmasterdir?: string): string[] | undefined {
+// the data folders of a dataset entry: of its claims, see claims.ts, also when they have no folder;
+// undefined for an entry without claims, which is found by its name
+function getEntryDataDirs(entry: any): string[] | undefined {
 	const claims = getEntryClaims(entry)
-	return claims.claims == 'stated' ? claims.dataDirs : getDataDirs(entry, tpmasterdir)
-}
-
-// the usable folders of the dataDirs[] of a dataset entry; undefined for an entry without one that is usable
-function getDataDirs(entry: any, tpmasterdir?: string): string[] | undefined {
-	if (!Array.isArray(entry?.dataDirs)) return
-	const dirs: string[] = []
-	for (const dir of entry.dataDirs) {
-		const usable = toDataDir(dir, tpmasterdir)
-		if (usable) dirs.push(usable.replace(/\/$/, ''))
-	}
-	return dirs.length ? dirs : undefined
-}
-
-// true for a dataset entry whose dataDirs is set and is not an array of folders under tpmasterdir
-function hasInvalidDataDirs(entry: any, tpmasterdir?: string): boolean {
-	if (entry?.dataDirs === undefined) return false
-	if (!Array.isArray(entry.dataDirs)) return true
-	return entry.dataDirs.some(dir => !toDataDir(dir, tpmasterdir))
-}
-
-// a folder of a dataDirs[] as a path relative to tpmasterdir, as setDsTpFiles() in registry.ts reads it: an
-// absolute path may be written with tpmasterdir as it is on disk; undefined for a value that is not usable
-function toDataDir(dir: unknown, tpmasterdir?: string): string | undefined {
-	const usable = toListEntry(dir, true, tpmasterdir)
-	if (usable || !tpmasterdir || typeof dir != 'string' || !dir.startsWith('/')) return usable
-	if (onDisk.tpmasterdir !== tpmasterdir) {
-		try {
-			onDisk.path = fs.realpathSync.native(tpmasterdir)
-			onDisk.tpmasterdir = tpmasterdir
-		} catch (_) {
-			// asked again the next time
-			onDisk.tpmasterdir = undefined
-			return
-		}
-	}
-	return onDisk.path ? toListEntry(dir, true, onDisk.path) : undefined
+	return claims.claims == 'stated' ? claims.dataDirs : undefined
 }
