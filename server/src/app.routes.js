@@ -112,6 +112,7 @@ export const routeFiles = [
 	import('./routes/termdb.sampleScatter.ts'),
 	import('./routes/termdb.survival.ts'),
 	import('./routes/termdb.sampleOutliers.ts'),
+	import('./routes/termdb.sampleTermGrid.ts'),
 	import('./routes/termdb.singleSampleData.ts'),
 	import('./routes/termdb.singleSampleMutation.ts'),
 	import('./routes/termdb.termchildren.ts'),

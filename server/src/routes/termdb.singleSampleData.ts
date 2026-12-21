@@ -115,8 +115,8 @@ export async function isListedSampleName(q: any, ds: any, name: string): Promise
 
 /** whether the dataset supports a chart that requests the values of a sample, for the cohort of the request and
  * its auth info from authApi.getNonsensitiveInfo(req), the same as getSupportedChartTypes() uses, on a server with
- * or without dataset credentials */
-export function isCallerChartSupported(q, tdb, info): boolean {
+ * or without dataset credentials. chartTypes: the charts that request the values, for another route of them */
+export function isCallerChartSupported(q, tdb, info, chartTypes = callerChartTypes): boolean {
 	// a ds that supplies its own getSupportedChartTypes() does not have this method
 	if (typeof tdb.q?.isChartSupported != 'function') return false
 	const cohort = getCohortKey(q.filter, tdb)
@@ -124,7 +124,7 @@ export function isCallerChartSupported(q, tdb, info): boolean {
 	const forbiddenRoutes = info?.forbiddenRoutes
 	if (!Array.isArray(forbiddenRoutes)) return false
 	const authInfo = { forbiddenRoutes, clientAuthResult: info.clientAuthResult || {} }
-	return callerChartTypes.some(chartType => tdb.q.isChartSupported(chartType, cohort, authInfo))
+	return chartTypes.some(chartType => tdb.q.isChartSupported(chartType, cohort, authInfo))
 }
 
 /** the cohort of a request, as a key of ds.cohort.termdb.termtypeByCohort{}: '' for a dataset without subcohorts,

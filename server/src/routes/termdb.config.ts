@@ -152,21 +152,8 @@ async function make(q, req, res, ds: Mds3WithCohort, genome) {
 	const loneTermByType = getLoneTermByType(req, ds, tdb.loneTermByType)
 	if (loneTermByType) c.loneTermByType = structuredClone(loneTermByType)
 	if (tdb.regression) c.regression = tdb.regression
-	if (tdb.sampleView?.outliers) {
-		// the sample view tiles of the genes and gene sets outlying in a sample; a tile needs its data file. The
-		// reference groups are sent by termdb/sampleOutliers, with the sample's values
-		const o = tdb.sampleView.outliers
-		c.sampleView = {
-			outliers: {
-				ssGSEA: o.ssGSEA !== false && !!ds.queries?.ssGSEA?.file,
-				geneExpression: o.geneExpression !== false && !!ds.queries?.geneExpression?.file
-			}
-		}
-	}
-	if (tdb.sampleView?.dictionary) {
-		if (!c.sampleView) c.sampleView = {}
-		c.sampleView.dictionary = tdb.sampleView.dictionary
-	}
+	const sampleView = getSampleView(tdb, ds)
+	if (sampleView) c.sampleView = sampleView
 	if (tdb.uiLabels) c.uiLabels = tdb.uiLabels
 	// termCollections (with type: 'numeric' | 'categorical') replace legacy numericTermCollections
 	if (tdb.termCollections) c.termCollections = tdb.termCollections
@@ -287,6 +274,29 @@ export function getNumericDictTermCluster(tdb) {
 	const c = tdb.numericDictTermCluster
 	if (!c || !Array.isArray(c.plots)) return c
 	return { ...c, plots: c.plots.map(p => ({ name: p.name })) }
+}
+
+/*
+	returns the sample view settings of a dataset for the client, undefined when it has none:
+	- outliers: the tiles of the genes and gene sets outlying in a sample, whether each has its data file. The
+	  reference groups are sent by termdb/sampleOutliers, with the values of a sample
+	- dictionary: the settings of the Dictionary tile
+	- termGrids: the tiles of the grids of terms, with only the name of each grid: termdb/sampleTermGrid sends the
+	  rows and columns of a grid with the values of a sample
+*/
+export function getSampleView(tdb, ds) {
+	const sv = tdb.sampleView
+	if (!sv) return
+	const c: any = {}
+	if (sv.outliers) {
+		c.outliers = {
+			ssGSEA: sv.outliers.ssGSEA !== false && !!ds.queries?.ssGSEA?.file,
+			geneExpression: sv.outliers.geneExpression !== false && !!ds.queries?.geneExpression?.file
+		}
+	}
+	if (sv.dictionary) c.dictionary = sv.dictionary
+	if (sv.termGrids?.length) c.termGrids = sv.termGrids.map(g => ({ name: g.name }))
+	if (Object.keys(c).length) return c
 }
 
 function addMatrixplots(c, ds) {

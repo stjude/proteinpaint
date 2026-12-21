@@ -48,6 +48,7 @@ import { initAggregateMethods } from './aggregateMatrix/aggregateMethods.ts'
 import { validate_query_proteome } from './routes/termdb.proteome.ts'
 import { validate_query_TopVariablyExpressedGenes } from '#routes/termdb.topVariablyExpressedGenes.ts'
 import { validate_query_singleSampleMutation } from '#routes/termdb.singleSampleMutation.ts'
+import { validateTermGrids } from '#routes/termdb.sampleTermGrid.ts'
 import { initDsDriverKb } from './driverRank/kb.ts'
 import { validate_query_geneExpression, validateQueryIsoformExpression } from './routes/termdb.cluster.ts'
 import { validateSkipGeneNameValidation } from './geneRefValidation.ts'
@@ -382,6 +383,8 @@ export async function validate_termdb(ds) {
 			}
 		}
 	}
+
+	validateTermGrids(tdb)
 
 	// since burden data is nested under ds.cohort, only validate it when ds.cohort is set
 	await validate_cumburden(ds)

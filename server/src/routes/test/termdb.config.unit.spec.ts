@@ -6,6 +6,7 @@ import {
 	getClientMassNav,
 	addNonDictionaryQueries,
 	getNumericDictTermCluster,
+	getSampleView,
 	init
 } from '../termdb.config.ts'
 import { getAuthApi, authApi } from '../../auth.js'
@@ -67,6 +68,44 @@ tape('getNumericDictTermCluster() - premade plots by name only', test => {
 		'should return a config without plots as it is'
 	)
 	test.equal(getNumericDictTermCluster({}), undefined, 'should return undefined for a dataset without the config')
+	test.end()
+})
+
+tape('getSampleView() - the sample view settings for the client', test => {
+	const dictionary = { coverTermIds: ['a', 'b'] }
+	const termGrids = [
+		{ name: 'Grid A', rowLabel: 'Row', columnLabel: 'Column', rows: [{ name: 'r', termId: 't0' }], termIds: [['t1']] },
+		{ name: 'Grid B', rowLabel: 'Row', columnLabel: 'Column', rows: [{ name: 'r' }], termIds: [['t2']] }
+	]
+	const files: any = { queries: { ssGSEA: { file: 'a.h5' }, geneExpression: { file: 'b.h5' } } }
+	test.deepEqual(
+		getSampleView({ sampleView: { outliers: {}, dictionary, termGrids } }, files),
+		{
+			outliers: { ssGSEA: true, geneExpression: true },
+			dictionary,
+			termGrids: [{ name: 'Grid A' }, { name: 'Grid B' }]
+		},
+		'should return the outlier tiles with a data file, the dictionary settings, and the grids by name only'
+	)
+	test.equal(termGrids[0].termIds[0][0], 't1', 'should not change a grid of the dataset')
+	test.deepEqual(
+		getSampleView({ sampleView: { outliers: { ssGSEA: false } } }, { queries: { ssGSEA: { file: 'a.h5' } } }),
+		{ outliers: { ssGSEA: false, geneExpression: false } },
+		'should turn off an outlier tile that is set to false, or that has no data file'
+	)
+	test.deepEqual(
+		getSampleView({ sampleView: { termGrids: [termGrids[1]] } }, {}),
+		{ termGrids: [{ name: 'Grid B' }] },
+		'should return the grids of a dataset without other settings'
+	)
+	test.deepEqual(
+		getSampleView({ sampleView: { dictionary } }, {}),
+		{ dictionary },
+		'should return the dictionary alone'
+	)
+	test.equal(getSampleView({ sampleView: { termGrids: [] } }, {}), undefined, 'should return undefined without a grid')
+	test.equal(getSampleView({ sampleView: {} }, {}), undefined, 'should return undefined for empty settings')
+	test.equal(getSampleView({}, {}), undefined, 'should return undefined for a dataset without the settings')
 	test.end()
 })
 
