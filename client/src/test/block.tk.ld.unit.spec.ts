@@ -1,7 +1,7 @@
 import tape from 'tape'
 import { select } from 'd3-selection'
 import { loadTk } from '../block.tk.ld.js'
-import { setTokenByDsRoute } from '#common/dofetch'
+import { setAuth, setTokenByDsRoute } from '#common/dofetch'
 import { recordRequests } from './trackRequests.helpers.ts'
 
 /*
@@ -47,6 +47,9 @@ tape('\n', test => {
 })
 
 tape('the request of an LD track', async test => {
+	// the values of a request are compared whole, and a request has no embedder when no dataset requires a login:
+	// a spec that ran before in the same page may have left one that does
+	setAuth({ dsAuth: [] })
 	setTokenByDsRoute(dslabel, 'termdb', 'session-jwt')
 	// the view of the block, which every request has
 	const view = { rglst, width: 800, devicePixelRatio: window.devicePixelRatio > 1 ? window.devicePixelRatio : 1 }
