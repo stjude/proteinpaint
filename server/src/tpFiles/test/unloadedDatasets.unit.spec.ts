@@ -24,7 +24,7 @@ Tests:
 	a folder of dataDirs may be written with tpmasterdir as it is on disk
 	getAllDataDirs() lists the data folders of every dataset, as written
 	reportDsDataDirs() reports each pair of datasets whose data folders overlap
-	reportDsDataDirs() reports a dataset with credentials and paths outside of its data folders
+	reportDsDataDirs() reports a dataset with credentials and paths that are not its own
 */
 
 const loaded = (label: string, dir: string, dataDirs?: string[]) => {
@@ -477,7 +477,7 @@ tape('reportDsDataDirs() reports each pair of datasets whose data folders overla
 	test.end()
 })
 
-tape('reportDsDataDirs() reports a dataset with credentials and paths outside of its data folders', async test => {
+tape('reportDsDataDirs() reports a dataset with credentials and paths that are not its own', async test => {
 	reset()
 	// In: its path is in a folder of its claims. Out: in no folder of claims. NoClaims: without claims, with
 	// dataDirs in its dataset file. Lent: in a folder that the claims of In share with it. NotLent: in a
@@ -509,7 +509,7 @@ tape('reportDsDataDirs() reports a dataset with credentials and paths outside of
 		Skipped: { dataDirs: ['files/two/in'] }
 	})
 	const line = (name: string, n: number, path: string) =>
-		`g/${name} has credentials, and ${n} of its paths are outside of its data folders, such as "${path}"`
+		`g/${name} has credentials, and ${n} of its paths are not its own by the claims of the datasets, such as "${path}"`
 	const asked: string[] = []
 	const hasCredentials = (dslabel: string) => (asked.push(dslabel), dslabel != 'Open')
 	const without = report(serverconfig, genomes)

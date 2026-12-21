@@ -207,7 +207,7 @@ function getCredentialsMessage(
 	const outside = getPathsOutsideClaims(ds, { genome, dslabel }, serverconfig)
 	if (!outside.length || !hasCredentialsEntry(hasCredentials, dslabel)) return
 	return (
-		`${genome}/${dslabel} has credentials, and ${outside.length} of its paths are outside of its data folders, ` +
+		`${genome}/${dslabel} has credentials, and ${outside.length} of its paths are not its own by the claims of the datasets, ` +
 		`such as "${outside[0]}"`
 	)
 }
