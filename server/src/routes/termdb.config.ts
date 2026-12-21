@@ -644,9 +644,9 @@ export function addNonDictionaryQueries(c, ds: Mds3, genome): void {
 					dimensions: ref.dimensions,
 					parameters: ref.parameters,
 					sampleColumns: ref.sampleColumns,
-					// present when the dataset has a laterality table, which tells the client to offer the mirror option.
-					// only the cutoff that the chart starts with is sent
-					laterality: ref.laterality && { cutoff: ref.laterality.cutoff },
+					// true when the dataset has the center of mass of the tumors, which tells the client to offer the
+					// mirror option
+					centerOfMass: !!ref.centerOfMass,
 					projections: !!ref.projections,
 					tumorOpacity: DEFAULT_TUMOR_OPACITY
 				})

@@ -204,7 +204,8 @@ export class ColorScale {
 				this.updateColors()
 			}
 		if (opts.numericInputs) {
-			_opts.cutoffMode = opts.numericInputs.cutoffMode || 'auto'
+			_opts.fixedOnly = opts.numericInputs.fixedOnly
+			_opts.cutoffMode = _opts.fixedOnly ? 'fixed' : opts.numericInputs.cutoffMode || 'auto'
 			if (opts.numericInputs.defaultPercentile || opts.numericInputs.percentile) {
 				/** If the color scale is rerendered instead of persisted, tracking the default
 				 * vs the user provided percentile within this component is not possible. Give
@@ -226,6 +227,12 @@ export class ColorScale {
 		const axis = this.topTicks === true ? axisTop(this.dom.scale) : axisBottom(this.dom.scale)
 		axis.ticks(this.ticks).tickSize(this.tickSize)
 		return axis
+	}
+
+	/** Call when the color scale is removed from the page, such as before it is rendered again:
+	 * removes its menu, which is not in the holder. */
+	destroy() {
+		this.menu?.destroy()
 	}
 
 	updateColors() {

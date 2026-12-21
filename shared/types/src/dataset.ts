@@ -543,28 +543,22 @@ type NIdataQueryRef = {
 	parameters?: NIdataQueryRefParams
 	/** optional terms to show as table columns and annotate samples */
 	sampleColumns?: { termid: string }[]
-	/** optional. enables the "Mirror lateralized tumors" option of the brain imaging chart, which shows only the
-	lateralized tumors, the right-sided ones mirrored across the midline onto the left side */
-	laterality?: {
+	/** optional. enables the "Mirror tumors to the left" option of the brain imaging chart, which shows the tumors
+	with their center of mass right of the midline mirrored across the midline onto the left side */
+	centerOfMass?: {
 		/** tp-relative path to the table made by python/src/brainImagingLaterality.py from the samples folder:
-		tab-delimited with the header "sample voxels left right", one row per mask file */
+		tab-delimited with the header "sample center", one row per mask file */
 		file: string
-		/** optional. the cutoff that the chart starts with, which the user can change there: a tumor is
-		lateralized when at least this percent of its voxels are on one side. above 50, up to 100. when
-		missing, the server sets it to 95 at launch */
-		cutoff?: number
-		/** set at server launch from the file, keyed by sample name; not sent to the client */
-		bySample?: Map<string, NIdataLateralityCounts>
+		/** set at server launch from the file: the center of a sample, keyed by sample name, which is the
+		distance of the center of mass of its tumor from the midline in voxels, above 0 on the right side
+		and below 0 on the left. not sent to the client */
+		bySample?: Map<string, number>
 	}
 	/** optional. enables the "Project through all slices" option of the brain imaging chart, which draws each tumor
 	where it has tumor in any slice of a plane. tp-relative path to the folder made by
 	python/src/brainImagingLaterality.py from the samples folder: one <sample>.npz per mask file */
 	projections?: string
 }
-
-/** numbers of tumor voxels of a mask: all, left of the midline, and right of it. voxels on the midline
-plane are on neither side */
-export type NIdataLateralityCounts = { voxels: number; left: number; right: number }
 
 /** drug screen of samples (e.g. cell lines), served by the termdb/chemicalSensitivity route and rendered by the
 mass "chemicalSensitivity" chart: a radial bar chart of a sample's results with one bar per drug, and the

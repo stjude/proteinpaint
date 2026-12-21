@@ -1,10 +1,11 @@
 import tape from 'tape'
-import { getRowLabel, getLegendText, getLegendScale } from '../brainImaging.ts'
+import { getRowLabel, getLegendText, getLegendScale, getScaleRange } from '../brainImaging.ts'
 
 /* Tests:
     - getRowLabel: the label above the images of a divide-by category
     - getLegendText: the text of a legend item
     - getLegendScale: the colors of a legend bar and their values
+    - getScaleRange: the range of the color scale of an image request
 */
 
 tape('\n', function (test) {
@@ -17,23 +18,25 @@ tape('getRowLabel: the label above the images of a divide-by category', test => 
 	test.equal(getRowLabel('default', img, false), '', 'no label when not divided and not mirrored')
 	test.equal(getRowLabel('SHH', img, true), 'SHH (n=40)', 'the category and its sample count when divided')
 
-	const hidden = { ...img, mirror: { mirroredNum: 17, notLateralizedNum: 88, notLateralizedShown: false } }
-	test.equal(
-		getRowLabel('default', hidden, false),
-		'40 lateralized tumors: 17 mirrored to the left; 88 not lateralized, not shown',
-		'mirror mode, not divided'
-	)
-	test.equal(
-		getRowLabel('SHH', hidden, true),
-		'SHH (n=40): 17 mirrored to the left; 88 not lateralized, not shown',
-		'mirror mode, divided'
-	)
+	const byCenter = { catNum: 128, url: '', mirror: { mirroredNum: 59 } }
+	test.equal(getRowLabel('default', byCenter, false), '128 tumors: 59 mirrored to the left', 'mirror mode, not divided')
+	test.equal(getRowLabel('SHH', byCenter, true), 'SHH (n=128): 59 mirrored to the left', 'mirror mode, divided')
 
-	const shown = { catNum: 128, url: '', mirror: { mirroredNum: 17, notLateralizedNum: 88, notLateralizedShown: true } }
+	const hiddenSpots = { below: 3, percent: false }
 	test.equal(
-		getRowLabel('default', shown, false),
-		'128 tumors: 17 mirrored to the left; 88 not lateralized, shown as they are',
-		'mirror mode with the tumors that are not lateralized'
+		getRowLabel('default', { ...img, hidden: hiddenSpots }, false),
+		'Spots with fewer than 3 samples are not shown',
+		'the spots that are not drawn, when there is no other label'
+	)
+	test.equal(
+		getRowLabel('SHH', { ...byCenter, hidden: hiddenSpots }, true),
+		'SHH (n=128): 59 mirrored to the left; spots with fewer than 3 samples are not shown',
+		'after the other label'
+	)
+	test.equal(
+		getRowLabel('SHH', { ...img, hidden: { below: 5, percent: true } }, true),
+		'SHH (n=40); spots with less than 5% of the samples are not shown',
+		'in percent of the samples'
 	)
 	test.end()
 })
@@ -62,5 +65,39 @@ tape('getLegendScale: the colors of a legend bar and their values', test => {
 		{ colors: ['#ffffff', 'white'], domain: [0, 1] },
 		'a hidden category: from white'
 	)
+	const heat = ['#ffe6e6', '#ff0000', '#ff8000', '#ffff00', '#ffffff']
+	test.deepEqual(
+		getLegendScale({ color: '#ffffff', colors: heat, maxLength: 100, minLength: 5 }),
+		{ colors: ['#ffb8b8', '#ff0000', '#ff8000', '#ffff00', '#ffffff'], domain: [5, 25, 50, 75, 100] },
+		'a scale that starts above 0: the color at its start, then the colors above it at their own values'
+	)
+	test.deepEqual(
+		getLegendScale({ color: '#ffffff', colors: heat, maxLength: 100, minLength: 25 }),
+		{ colors: ['#ff0000', '#ff8000', '#ffff00', '#ffffff'], domain: [25, 50, 75, 100] },
+		'a start at the value of a color: that color, once'
+	)
+	test.deepEqual(
+		getLegendScale({ color: '#ffffff', colors: heat, maxLength: 200, minLength: 120 }),
+		{ colors: ['#ffb300', '#ffff00', '#ffffff'], domain: [120, 150, 200] },
+		'a start above some of the colors, on a scale that tops at 200'
+	)
+	test.deepEqual(
+		getLegendScale({ color: '#ff0000', maxLength: 40, minLength: 20, lowOpacity: 0.5 }),
+		{ colors: ['#ff4040', '#ff0000'], domain: [20, 40] },
+		'also for a color-by category'
+	)
+	test.end()
+})
+
+tape('getScaleRange: the range of the color scale of an image request', test => {
+	const settings = { scaleRangePercent: { min: 5, max: 100 }, scaleRangeSamples: { min: 2, max: 50 } }
+	test.deepEqual(getScaleRange(settings, true), { min: 5, max: 100 }, 'the range in percent, for the scale in percent')
+	test.deepEqual(getScaleRange(settings, false), { min: 2, max: 50 }, 'the range in samples, for the scale in samples')
+	test.equal(
+		getScaleRange({ scaleRangePercent: { min: 5, max: 100 } }, false),
+		undefined,
+		'none for the scale in samples until the user sets one: the range in percent is not used for it'
+	)
+	test.equal(getScaleRange({}, true), undefined, 'none for a session saved before the setting was added')
 	test.end()
 })

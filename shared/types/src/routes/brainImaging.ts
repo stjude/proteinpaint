@@ -21,16 +21,17 @@ export type BrainImagingRequest = {
 	overlayTW?: QualTW
 	/* the term categories that were filtered out */
 	legendFilter?: string[]
-	/** when given, only the lateralized tumors are rendered, with the right-sided ones mirrored across
-	the midline onto the left side, and the right half of the template is not drawn. a tumor is lateralized
-	when at least this percent of its voxels are on one side. above 50, up to 100. requires
-	NIdata.references[refKey].laterality */
-	mirrorCutoff?: number
-	/** with mirrorCutoff: also render the tumors that are not lateralized, as they are */
-	includeNonLateralized?: boolean
+	/** the tumors with their center of mass right of the midline are rendered mirrored across the midline onto
+	the left side, so that all the tumors are on one side. a tumor with its center of mass on the midline is
+	rendered as it is. requires NIdata.references[refKey].centerOfMass */
+	mirror?: boolean
 	/** the color scale of each divide-by and overlay category runs from 0 to 100% of the samples of that
 	category, instead of from 0 to a number of samples that is shared by all the categories */
 	percentScale?: boolean
+	/** the range of the color scale, in number of samples, or with percentScale in percent of the samples of
+	a category: a spot with less than min is not drawn, and a spot with max or more has the full color. when
+	not given, every spot with a sample is drawn, and max is the top of the scale */
+	scaleRange?: { min: number; max: number }
 	/** the opacity (0 to 1) of the tumors at the top of their color scale, where 1 hides the template. the
 	bottom of a color scale is more see-through. the server default when not given */
 	tumorOpacity?: number
@@ -54,8 +55,10 @@ export type BrainImagingResponse = {
 			/** set when the samples are not colored by a term: the evenly spaced colors of the scale, from no
 			sample to maxLength */
 			colors?: string[]
-			/** the top of the color scale: a number of samples, or 100 when percent is set */
+			/** the top of the color scale: a number of samples, or a percent when percent is set */
 			maxLength: number
+			/** the bottom of the color scale, when it is above 0: a spot with less is not drawn */
+			minLength?: number
 			/** the scale is in percent of the samples of each image, see percentScale */
 			percent?: boolean
 			/** set for an overlay category: its image layer is see-through, with this opacity (0 to 1) at the
@@ -68,9 +71,17 @@ export type BrainImagingResponse = {
 
 /** samples: the mask files of a category. mirrored: those of them to render mirrored across the midline.
 scaleMax: the number of overlapping samples that gets the full color.
+scaleMin: the smallest number of overlapping samples that is drawn.
 colors: instead of color when the samples are not colored by a term, the evenly spaced colors of the scale */
 export type FilesByCategory = {
-	[category: string]: { samples: string[]; mirrored?: string[]; color?: any; colors?: string[]; scaleMax?: number }
+	[category: string]: {
+		samples: string[]
+		mirrored?: string[]
+		color?: any
+		colors?: string[]
+		scaleMax?: number
+		scaleMin?: number
+	}
 }
 
 // TODO: write payload examples to help with automated testing and documentation, for non-prod use only

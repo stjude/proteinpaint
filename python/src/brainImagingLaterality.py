@@ -1,9 +1,10 @@
 """
-Builds the laterality table of a folder of tumor masks (*.nii), which a dataset names at
-queries.NIdata.references[].laterality.file. Rebuild it when the masks change.
+Builds the center of mass table of a folder of tumor masks (*.nii), which a dataset names at
+queries.NIdata.references[].centerOfMass.file. Rebuild it when the masks change.
 
-The table is tab-delimited with the header "sample voxels left right": the mask file name without
-.nii, then the numbers of tumor voxels in all, left of the midline, and right of it.
+The table is tab-delimited with the header "sample center": the mask file name without .nii, then the
+distance of the center of mass of the tumor from the midline, in voxels: above 0 on the right side, below 0
+on the left.
 
 With projectionsDir, also builds the projections folder, which a dataset names at
 queries.NIdata.references[].projections: one <mask file name without .nii>.npz per mask, with the
@@ -14,7 +15,7 @@ Reads one JSON object from stdin and writes to stdout:
 	{"samplesDir": "/abs/path/to/masks", "projectionsDir": "/abs/path/to/projections"}   the table, and writes the folder
 	{"action": "selftest"}                 checks brainImagingSlice.py on small volumes made in a temp folder
 
-	echo '{"samplesDir":"/abs/path/to/masks"}' | python3 brainImagingLaterality.py > laterality.tsv
+	echo '{"samplesDir":"/abs/path/to/masks"}' | python3 brainImagingLaterality.py > centerOfMass.tsv
 """
 
 import json
@@ -25,7 +26,7 @@ import tempfile
 import nibabel as nib
 import numpy as np
 
-from brainImagingSlice import count_sides, edge_labels, project_mask, read_projection, read_slice, right_side
+from brainImagingSlice import center_of_mass, edge_labels, project_mask, read_projection, read_slice
 
 
 def main():
@@ -45,12 +46,12 @@ def write_table(samples_dir, projections_dir=None):
 		raise ValueError(f'no .nii file in {samples_dir}')
 	if projections_dir:
 		os.makedirs(projections_dir, exist_ok=True)
-	print('sample\tvoxels\tleft\tright')
+	print('sample\tcenter')
 	for name in names:
 		file_path = os.path.join(samples_dir, name)
 		sample = name[: -len('.nii')]
-		voxels, left, right = count_sides(file_path)
-		print(f'{sample}\t{voxels}\t{left}\t{right}')
+		# + 0.0 normalizes negative zero without rounding away a nonzero offset.
+		print(f'{sample}\t{center_of_mass(file_path) + 0.0}')
 		if projections_dir:
 			np.savez_compressed(os.path.join(projections_dir, sample + '.npz'), **project_mask(file_path))
 
@@ -65,18 +66,14 @@ def selftest():
 	with tempfile.TemporaryDirectory() as folder:
 		file_path = os.path.join(folder, 'mask.nii')
 		nib.save(nib.Nifti1Image(mask, affine), file_path)
-		assert count_sides(file_path) == (5, 3, 1), 'voxels of an RAS mask: all, left, right'
+		# the voxels are at x = 0, 1, 1, 2 and 4: their center of mass is x=1.6, which is 0.4 left of the midline
+		assert abs(center_of_mass(file_path) + 0.4) < 1e-9, 'center of mass of an RAS mask, on the left side'
 		for plane, axis in (('L', 0), ('F', 1), ('T', 2)):
 			for index in range(mask.shape[axis]):
 				assert np.array_equal(read_slice(file_path, plane, index), np.take(mask, index, axis)), 'slice as is'
 				assert np.array_equal(
 					read_slice(file_path, plane, index, True), np.take(mask[::-1], index, axis)
 				), 'slice of the mirrored volume'
-		# x=3 and x=4 are the right side; x=2 is the midline
-		assert [bool(right_side(file_path, 'L', x)) for x in range(5)] == [False, False, False, True, True], 'right sagittal slices'
-		for plane in ('F', 'T'):
-			side = np.broadcast_to(right_side(file_path, plane, 0), read_slice(file_path, plane, 0).shape)
-			assert not side[:3].any() and side[3:].all(), 'right half of a slice'
 		# the projection of a plane has tumor where any slice of the plane has, also in slices that share no voxel
 		projections_path = os.path.join(folder, 'mask.npz')
 		np.savez_compressed(projections_path, **project_mask(file_path))
@@ -94,15 +91,19 @@ def selftest():
 		# LAS: x runs from right to left, so the low x half is the right side
 		las_path = os.path.join(folder, 'las.nii')
 		nib.save(nib.Nifti1Image(mask, np.diag([-1.0, 1, 1, 1]) @ affine), las_path)
-		assert count_sides(las_path) == (5, 1, 3), 'voxels of an LAS mask: all, left, right'
+		assert abs(center_of_mass(las_path) - 0.4) < 1e-9, 'center of mass of an LAS mask, on the right side'
 		assert edge_labels(las_path, 'T') == ('L', 'R', 'A', 'P'), 'axial edges of an LAS volume'
-		assert [bool(right_side(las_path, 'L', x)) for x in range(5)] == [True, True, False, False, False], 'right sagittal slices of an LAS volume'
+
+		# a mask without a voxel has its center of mass on the midline
+		empty_path = os.path.join(folder, 'empty.nii')
+		nib.save(nib.Nifti1Image(np.zeros_like(mask), affine), empty_path)
+		assert center_of_mass(empty_path) == 0.0, 'a mask without a voxel'
 
 		# midline at x=0, away from the centre of the x axis
 		off_path = os.path.join(folder, 'off.nii')
 		nib.save(nib.Nifti1Image(mask, np.eye(4)), off_path)
 		try:
-			count_sides(off_path)
+			center_of_mass(off_path)
 		except ValueError:
 			pass
 		else:

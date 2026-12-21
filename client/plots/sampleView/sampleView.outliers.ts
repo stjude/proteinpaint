@@ -54,9 +54,9 @@ const EXPRESSION_LIMIT = 100
 const MAX_CUSTOM_GROUPS = 20
 /** rows per direction on the face */
 const FACE_ROWS = 5
-/** groups shown as bars of their correlation with the sample, the closest first; the assigned group is added
+/** groups listed with their correlation with the sample, the closest first; the assigned group is added
  * when it is not among them */
-const FIT_BARS = 10
+const FIT_GROUPS = 10
 /** with fewer custom genes or gene sets than this, the most similar samples are not shown: over a few values many
  * samples correlate equally with the sample, and which of them are the nearest is arbitrary */
 const FIT_NEIGHBORS_MIN_ITEMS = 10
@@ -908,7 +908,7 @@ function renderGroupFit(
 	const byValue = new Map(fit.groups.map(g => [g.value, g]))
 	const label = (v?: string) => (v ? byValue.get(v)?.label || v : '')
 	const showNearest = !selected || fit.markers >= FIT_NEIGHBORS_MIN_ITEMS
-	renderFitBars(holder, fit, label, showNearest)
+	renderFitTable(holder, fit, label, showNearest)
 	renderFitNotes(holder, fit, kind, selected, label, showNearest)
 }
 
@@ -993,22 +993,16 @@ async function renderGeneSetPicker(
 	})
 }
 
-/** a bar of each group's correlation with the sample, the closest first, the assigned group highlighted */
-function renderFitBars(holder: any, fit: SampleGroupFit, label: (v?: string) => string, showNearest: boolean) {
+/** each group's correlation with the sample, the closest first, the assigned group in bold */
+function renderFitTable(holder: any, fit: SampleGroupFit, label: (v?: string) => string, showNearest: boolean) {
 	const nearest = new Map(fit.neighbors.counts.map(c => [c.value, c.n]))
 	const { shown } = getFitGroupsShown(fit, showNearest)
-	const lo = Math.min(0, ...shown.map(g => g.rho!)),
-		hi = Math.max(0, ...shown.map(g => g.rho!))
-	const w = 100
-	const x = scaleLinear()
-		.domain([lo, hi == lo ? lo + 1 : hi])
-		.range([0, w])
 	const table = holder.append('table').style('border-collapse', 'collapse').style('font-size', '.85em')
 	const head = table.append('tr').style('color', AXIS_COLOR)
 	const k = fit.neighbors.k
-	// the nearest samples' column apart from the bars, so that its squares do not read as part of a bar
-	const gap = '24px'
-	for (const h of ['Group', 'Samples', 'ρ', '', ...(showNearest ? [`${k} nearest`] : [])])
+	// the nearest samples' column apart from the numbers
+	const gap = '16px'
+	for (const h of ['Group', 'Samples', 'ρ', ...(showNearest ? [`${k} nearest`] : [])])
 		head.append('th').style('text-align', 'left').style('padding', '2px 8px 2px 0').text(h)
 	if (showNearest)
 		head
@@ -1019,28 +1013,15 @@ function renderFitBars(holder: any, fit: SampleGroupFit, label: (v?: string) => 
 		const own = g.value == fit.assigned
 		const tr = table.append('tr').attr('data-testid', own ? 'sjpp-sampleview-outliers-groupfit-assigned' : null)
 		const name = label(g.value)
-		// a long name is cut, and shown in full on hover
+		// a long name is on more than one line
 		tr.append('td')
-			.attr('title', own ? `${name}: the group this sample is assigned to` : name)
+			.attr('title', own ? `${name}: the group this sample is assigned to` : null)
 			.style('padding', '1px 8px 1px 0')
-			.style('max-width', '120px')
-			.style('white-space', 'nowrap')
-			.style('overflow', 'hidden')
-			.style('text-overflow', 'ellipsis')
+			.style('max-width', '220px')
 			.style('font-weight', own ? 600 : null)
 			.text(name)
 		tr.append('td').style('padding', '1px 8px 1px 0').style('text-align', 'right').text(g.n.toLocaleString())
 		tr.append('td').style('padding', '1px 8px 1px 0').style('text-align', 'right').text(g.rho!.toFixed(2))
-		const svg = tr.append('td').append('svg').attr('width', w).attr('height', 12).style('display', 'block')
-		const x0 = x(0),
-			x1 = x(g.rho!)
-		svg
-			.append('rect')
-			.attr('x', Math.min(x0, x1))
-			.attr('width', Math.max(1, Math.abs(x1 - x0)))
-			.attr('y', 2)
-			.attr('height', 8)
-			.attr('fill', own ? g.color || HIGH_COLOR : BOX_LINE)
 		if (!showNearest) continue
 		// a square for each of the most similar samples, filled for those of this group
 		const n = nearest.get(g.value) || 0
@@ -1069,7 +1050,7 @@ function renderFitBars(holder: any, fit: SampleGroupFit, label: (v?: string) => 
 function getFitGroupsShown(fit: SampleGroupFit, showNearest: boolean) {
 	const compared = fit.groups.filter(g => typeof g.rho == 'number')
 	const nearest = new Set(showNearest ? fit.neighbors.counts.map(c => c.value) : [])
-	const shown = compared.filter((g, i) => i < FIT_BARS || g.value == fit.assigned || nearest.has(g.value))
+	const shown = compared.filter((g, i) => i < FIT_GROUPS || g.value == fit.assigned || nearest.has(g.value))
 	return { compared, shown }
 }
 

@@ -74,11 +74,17 @@ export default function svgLegend(opts) {
 
 	const settings = Object.assign(defaultSettings, opts.settings || {})
 
+	// the color scales of the items that are rendered. each may have a menu, which is not in the holder
+	let colorScales = []
+
 	function render(data, overrides = {}) {
 		Object.assign(settings, overrides.settings || {})
 		currlinex = settings.padleft
 		currliney = 0
 
+		// the items are rendered anew: removes the menus of the color scales that are replaced
+		for (const colorScale of colorScales) colorScale.destroy()
+		colorScales = []
 		opts.holder.selectAll('g').remove()
 		opts.holder.selectAll('text').remove()
 		const d = settings.dimensions
@@ -273,7 +279,7 @@ export default function svgLegend(opts) {
 			// see ColorScaleOpts type for description
 			if (d.numericInputs) opts.numericInputs = d.numericInputs
 
-			new ColorScale(opts)
+			colorScales.push(new ColorScale(opts))
 
 			if (opts.labels) currlinex += bbox.width + 25 + 15 * settings.padx
 			else currlinex += 10 * settings.padx
