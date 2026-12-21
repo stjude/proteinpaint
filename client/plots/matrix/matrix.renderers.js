@@ -490,7 +490,7 @@ export function setRenderers(self) {
 		if (!self.config.divideBy) return
 		const name = self.config.divideBy?.term.name || ''
 		const text = name.length <= s.rowlabelmaxchars ? name : name.slice(0, s.rowlabelmaxchars) + '…'
-		const sides = !s.transpose ? [l.left, l.right] : [l.top, l.bottom]
+		const sides = !s.transpose ? [l.left, l.right] : [l.top, l.btm]
 		const box = sides.find(d => !d.isGroup)?.box
 		const y = (s.collabelpos == 'top' ? d.mainh + s.collabelmaxchars : -s.collabelmaxchars) + 8
 		const anchor = s.rowlabelpos == 'left' ? 'end' : 'start'
@@ -517,6 +517,23 @@ export function setRenderers(self) {
 		return { box, g, textElem }
 	}
 
+	// The legend is rendered from the left edge of the cells, and its items should not extend beyond
+	// what is rendered on the right of the cells.
+	// shift: the distance that adjustSvgDimensions() moves the legend to the right, which is not available to its items
+	self.renderLegend = function (shift = 0) {
+		const s = self.settings.matrix
+		const d = self.dimensions
+		const rightLabelWidth = self.layout.right.box.node().getBBox().width
+		self.legendRenderer(self.legendData, {
+			settings: Object.assign({}, self.settings.legend, {
+				svgw: Math.max(400, d.mainw + s.rowlabelgap + rightLabelWidth + s.margin.right - shift),
+				svgh: d.mainh + d.yOffset,
+				dimensions: d,
+				padleft: self.settings.legend.padleft //+ d.xOffset
+			})
+		})
+	}
+
 	self.adjustSvgDimensions = async function (prevTranspose) {
 		const s = self.settings.matrix
 		const hc = self.settings.hierCluster || {}
@@ -535,7 +552,7 @@ export function setRenderers(self) {
 		const btmBox = l.btm.box.node().getBBox()
 		const leftBox = l.left.box.node().getBBox()
 		const rtBox = l.right.box.node().getBBox()
-		const legendBox = self.dom.legendG.node().getBBox()
+		let legendBox = self.dom.legendG.node().getBBox()
 		const seriesBox = self.dom.seriesesG.node().getBBox()
 
 		const leftWidth = getLeftWidth(leftBox, s, hcWidth)
@@ -543,12 +560,6 @@ export function setRenderers(self) {
 		d.extraWidth = leftWidth + rtBox.width + s.margin.left + s.margin.right + s.rowlabelgap * 2
 		d.extraHeight = topBox.height + btmBox.height + s.margin.top + s.margin.bottom + s.collabelgap * 2
 		d.svgw = d.mainw + d.extraWidth + hcWidth
-		d.svgh = d.mainh + d.extraHeight + legendBox.height + 20 + s.scrollHeight + hcHeight
-		self.dom.svg
-			//.transition()
-			//.duration(duration)
-			.attr('width', d.svgw)
-			.attr('height', d.svgh)
 
 		//calculate the max gene label
 		let maxLabelWidth = self.type == 'hierCluster' ? 0 : leftWidth,
@@ -592,6 +603,11 @@ export function setRenderers(self) {
 		// content div: the label can use the left margin of the svg.
 		const legendLeft = x + xAdjust + d.xOffset + legendBox.x
 		const legendShift = Math.max(0, -parseFloat(getComputedStyle(self.dom.svg.node()).marginLeft) - legendLeft)
+		if (legendShift) {
+			// the items of the legend have less width to wrap in, and may now need more lines
+			self.renderLegend(legendShift)
+			legendBox = self.dom.legendG.node().getBBox()
+		}
 		// this position is based on layout.btm.attr.boxTransform, plus box height and margins
 		const legendX = d.xOffset + (s.transpose ? 20 : 0) + legendShift
 		const legendY = d.yOffset + d.mainh + s.collabelgap + (l.btm.display == 'none' ? 0 : btmBox.height) + 20
@@ -600,6 +616,13 @@ export function setRenderers(self) {
 			//.transition()
 			//.duration(duration)
 			.attr('transform', `translate(${legendX},${legendY})`)
+
+		d.svgh = d.mainh + d.extraHeight + legendBox.height + 20 + s.scrollHeight + hcHeight
+		self.dom.svg
+			//.transition()
+			//.duration(duration)
+			.attr('width', d.svgw)
+			.attr('height', d.svgh)
 
 		if (hc.xDendrogramHeight) {
 			const dendroX = maxLabelWidth + xAdjust - l.left.offset + d.xOffset - d.dx / 2

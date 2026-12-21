@@ -200,6 +200,37 @@ tape('available width between measured row labels', async test => {
 	test.end()
 })
 
+tape('measured row labels that leave no width for the cells', async test => {
+	const obj = await getObj({ sampleOrder: new Array(100) })
+	const holder = select('body').append('div').style('width', '1000px')
+	obj.dom = { contentNode: holder.node(), svg: holder.append('svg').style('margin', '20px') }
+	obj.rowLabelWidths = { left: 600, right: 500 }
+	obj.setAutoDimensions(130)
+	test.equal(obj.availContentWidth, 200, 'should give a minimum width for the cells, instead of a negative width')
+	if ((test as any)._ok) holder.remove()
+	test.end()
+})
+
+tape('colspace in a second layout of the same update', async test => {
+	const obj = await getObj({
+		sampleOrder: new Array(100),
+		config: { settings: { matrix: { margin: { left: 50 } } } }
+	})
+	// first layout, with estimated row label widths: the columns are too narrow to show colspace
+	obj.setAutoDimensions(130)
+	test.equal(obj.settings.matrix.colspace, 0, 'should not show colspace in the first layout')
+	// second layout, with the measured widths, as after fitToRowLabels(): colspace fits
+	const holder = select('body').append('div').style('width', '1000px')
+	obj.dom = { contentNode: holder.node(), svg: holder.append('svg').style('margin', '20px') }
+	obj.rowLabelWidths = { left: 85, right: 0 }
+	obj.setAutoDimensions(130)
+	test.equal(obj.availContentWidth, 809, 'should have more width for the cells in the second layout')
+	test.equal(obj.settings.matrix.colspace, 1, 'should show the configured colspace in the second layout')
+	test.equal(obj.settings.matrix.colw, 7.09, 'should compute the column width with colspace between the columns')
+	if ((test as any)._ok) holder.remove()
+	test.end()
+})
+
 tape('fitToRowLabels()', async test => {
 	const obj = await getObj({ sampleOrder: new Array(100) })
 	let widths: any = { left: 200, right: 100 }

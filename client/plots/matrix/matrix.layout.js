@@ -8,6 +8,9 @@ import { roundValueAuto } from '#shared/roundValue.js'
 import { variantFilterLabel } from '#shared/geneVariantFilter.js'
 
 const MINCOLWSPACED = 7
+// the least width for the cells when the column width is fitted to the measured row labels: with less width
+// in the content div, such as when the labels alone do not fit, the div is scrolled to view the matrix
+const MINFITTEDWIDTH = 200
 
 export function setAutoDimensions(xOffset) {
 	const m = this.state.config.settings.matrix
@@ -51,7 +54,7 @@ export function setAutoDimensions(xOffset) {
 	let colwSpaced, colwNoSpace
 	if (this.autoDimensions.has('colw')) {
 		const totalColgspace = s.colgspace * Math.max(0, this.visibleSampleGrps.size - 1)
-		const tentativeGaps = this.sampleOrder.length * s.colspace + totalColgspace
+		const tentativeGaps = this.sampleOrder.length * m.colspace + totalColgspace
 		const spacedColw = (this.availContentWidth - tentativeGaps) / this.sampleOrder.length
 		const constrainedMINCOLWSPACED = Math.max(s.colwMin, Math.min(MINCOLWSPACED, s.colwMax))
 		// colwSpaced is the colw if the colspace is shown between columns, but note that
@@ -85,8 +88,10 @@ export function setAutoDimensions(xOffset) {
 	// When cells have very small width, do not show colspace. If colwSpaced == colwNoSpace,
 	// that means max
 	// IMPORTANT: compute zoomMin and zoomMax before using s.zoomLevel for any computed settings
+	// m.colspace is the configured value: s.colspace is 0 when an earlier layout of the same update did not
+	// show colspace, see fitToRowLabels()
 	this.computedSettings.colspace =
-		(colw === colwNoSpace && colwSpaced < colwNoSpace) || colw * s.zoomLevel < MINCOLWSPACED ? 0 : s.colspace
+		(colw === colwNoSpace && colwSpaced < colwNoSpace) || colw * s.zoomLevel < MINCOLWSPACED ? 0 : m.colspace
 
 	const hch = this.state.config.settings.hierCluster?.yDendrogramHeight || 0
 	const availHeight = s.availContentHeight || screen.availHeight - hch
@@ -688,5 +693,6 @@ function getWidthBetweenRowLabels(self) {
 	const hcw = self.state.config.settings.hierCluster?.xDendrogramHeight || 0
 	const { left, right } = self.rowLabelWidths
 	// 1: clientWidth is rounded
-	return contentWidth - svgMargin - s.margin.left - s.margin.right - left - right - 2 * s.rowlabelgap - hcw - 1
+	const width = contentWidth - svgMargin - s.margin.left - s.margin.right - left - right - 2 * s.rowlabelgap - hcw - 1
+	return Math.max(MINFITTEDWIDTH, width)
 }

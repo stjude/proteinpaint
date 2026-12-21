@@ -259,18 +259,7 @@ export class Matrix extends PlotBase {
 				yGrps: this[yGrps],
 				dimensions: d
 			})
-			const s = this.settings.matrix
-			const rightLabelWidth = this.layout.right.box.node().getBBox().width
-			this.legendRenderer(this.legendData, {
-				settings: Object.assign({}, this.settings.legend, {
-					// the legend is rendered from the left edge of the cells, and its items should not
-					// extend beyond what is rendered on the right of the cells
-					svgw: Math.max(400, d.mainw + s.rowlabelgap + rightLabelWidth + s.margin.right),
-					svgh: d.mainh + d.yOffset,
-					dimensions: d,
-					padleft: this.settings.legend.padleft //+ d.xOffset
-				})
-			})
+			this.renderLegend()
 			await this.adjustSvgDimensions(prevTranspose)
 			this.controlsRenderer.main()
 			// sayerror() appends, and main() reruns on every zoom/layout/control change, so clear

@@ -315,6 +315,58 @@ tape('with divide by terms', function (test) {
 	}
 })
 
+tape('transposed, with divide by terms', function (test) {
+	test.timeoutAfter(5000)
+	test.plan(2)
+	runpp({
+		state: {
+			plots: [
+				{
+					chartType: 'matrix',
+					// availContentWidth is not set: the row labels and the divide-by label are
+					// rendered and measured before the cells, to compute the column width
+					settings: { matrix: { transpose: true } },
+					divideBy: {
+						id: 'sex'
+					},
+					termgroups: [
+						{
+							name: 'Demographics',
+							lst: [
+								{ id: 'agedx', term: termjson['agedx'] },
+								{ id: 'diaggrp', term: termjson['diaggrp'] },
+								{ id: 'aaclassic_5', term: termjson['aaclassic_5'] }
+							]
+						}
+					]
+				}
+			]
+		},
+		matrix: {
+			callbacks: {
+				'postRender.test': runTests
+			}
+		}
+	})
+
+	function runTests(matrix) {
+		matrix.on('postRender.test', null)
+		test.equal(
+			matrix.Inner.dom.seriesesG.selectAll('.sjpp-mass-series-g').size(),
+			3,
+			`should render the expected number of serieses`
+		)
+		test.equal(
+			matrix.Inner.dom.mainG.selectAll('.sjpp-matrix-divide-by-label text').size(),
+			2,
+			`should render the two lines of the divide-by label`
+		)
+
+		if (test._ok) matrix.Inner.app.destroy()
+		test.end()
+	}
+})
+
 tape('long column group labels', function (test) {
 	test.timeoutAfter(5000)
 	test.plan(2)
