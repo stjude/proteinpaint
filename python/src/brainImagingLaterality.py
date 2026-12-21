@@ -50,8 +50,8 @@ def write_table(samples_dir, projections_dir=None):
 	for name in names:
 		file_path = os.path.join(samples_dir, name)
 		sample = name[: -len('.nii')]
-		# + 0.0, so that a distance that rounds to zero is not written as -0.0000
-		print(f'{sample}\t{round(center_of_mass(file_path), 4) + 0.0:.4f}')
+		# + 0.0 normalizes negative zero without rounding away a nonzero offset.
+		print(f'{sample}\t{center_of_mass(file_path) + 0.0}')
 		if projections_dir:
 			np.savez_compressed(os.path.join(projections_dir, sample + '.npz'), **project_mask(file_path))
 
