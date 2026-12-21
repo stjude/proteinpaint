@@ -8,6 +8,9 @@ import { roundValueAuto } from '#shared/roundValue.js'
 import { variantFilterLabel } from '#shared/geneVariantFilter.js'
 
 const MINCOLWSPACED = 7
+// the least width for the cells when the column width is fitted to the measured row labels: with less width
+// in the content div, such as when the labels alone do not fit, the div is scrolled to view the matrix
+const MINFITTEDWIDTH = 200
 
 export function setAutoDimensions(xOffset) {
 	const m = this.state.config.settings.matrix
@@ -26,7 +29,10 @@ export function setAutoDimensions(xOffset) {
 
 	if (s.availContentWidth) {
 		this.availContentWidth = s.availContentWidth
+	} else if (this.rowLabelWidths) {
+		this.availContentWidth = getWidthBetweenRowLabels(this)
 	} else {
+		// the row labels are not rendered and measured yet: estimate their widths
 		let boundingWidth = this.dom.contentNode.getBoundingClientRect().width
 		if (boundingWidth < 600) {
 			// rely on div scroll to view a not-overly-narrow matrix
@@ -48,7 +54,7 @@ export function setAutoDimensions(xOffset) {
 	let colwSpaced, colwNoSpace
 	if (this.autoDimensions.has('colw')) {
 		const totalColgspace = s.colgspace * Math.max(0, this.visibleSampleGrps.size - 1)
-		const tentativeGaps = this.sampleOrder.length * s.colspace + totalColgspace
+		const tentativeGaps = this.sampleOrder.length * m.colspace + totalColgspace
 		const spacedColw = (this.availContentWidth - tentativeGaps) / this.sampleOrder.length
 		const constrainedMINCOLWSPACED = Math.max(s.colwMin, Math.min(MINCOLWSPACED, s.colwMax))
 		// colwSpaced is the colw if the colspace is shown between columns, but note that
@@ -82,8 +88,10 @@ export function setAutoDimensions(xOffset) {
 	// When cells have very small width, do not show colspace. If colwSpaced == colwNoSpace,
 	// that means max
 	// IMPORTANT: compute zoomMin and zoomMax before using s.zoomLevel for any computed settings
+	// m.colspace is the configured value: s.colspace is 0 when an earlier layout of the same update did not
+	// show colspace, see fitToRowLabels()
 	this.computedSettings.colspace =
-		(colw === colwNoSpace && colwSpaced < colwNoSpace) || colw * s.zoomLevel < MINCOLWSPACED ? 0 : s.colspace
+		(colw === colwNoSpace && colwSpaced < colwNoSpace) || colw * s.zoomLevel < MINCOLWSPACED ? 0 : m.colspace
 
 	const hch = this.state.config.settings.hierCluster?.yDendrogramHeight || 0
 	const availHeight = s.availContentHeight || screen.availHeight - hch
@@ -92,6 +100,20 @@ export function setAutoDimensions(xOffset) {
 		Math.max(s.rowhMin, Math.floor(availHeight / this.numClusterTerms))
 	)
 	copyMerge(this.settings.matrix, this.computedSettings)
+}
+
+// The column width is computed to fit the cells between the labels on their left and right, and
+// the widths of these labels are known only after they are rendered. Returns true when the
+// rendered widths are not the ones that the current layout is based on, in which case
+// the layout must be set again.
+export function fitToRowLabels() {
+	if (this.settings.matrix.availContentWidth || !this.autoDimensions.has('colw')) return false
+	const widths = this.getRowLabelWidths()
+	// not rendered, such as in a hidden plot: keep the widths that the layout is based on
+	if (!widths) return false
+	const prev = this.rowLabelWidths
+	this.rowLabelWidths = widths
+	return !prev || Math.abs(prev.left - widths.left) > 0.5 || Math.abs(prev.right - widths.right) > 0.5
 }
 
 // calculate the max group label width on the plot
@@ -653,4 +675,24 @@ export function setLayout() {
 		// will be used to sharpen canvas shapes that are smaller than this pixel width
 		pxw: 1 / window.devicePixelRatio
 	}
+}
+
+// The width that is left for the cells in the content div, next to the rendered labels on their
+// left and right, so that the svg does not get wider than the div. The other widths
+// are the same as the ones that adjustSvgDimensions() adds to get the svg width.
+function getWidthBetweenRowLabels(self) {
+	const s = self.settings.matrix
+	const node = self.dom.contentNode
+	const style = getComputedStyle(node)
+	// clientWidth does not include the border and a vertical scrollbar of the div
+	let contentWidth = node.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight)
+	// rely on div scroll to view a not-overly-narrow matrix
+	if (contentWidth < 600) contentWidth = window.document.body.clientWidth
+	const svgStyle = getComputedStyle(self.dom.svg.node())
+	const svgMargin = parseFloat(svgStyle.marginLeft) + parseFloat(svgStyle.marginRight)
+	const hcw = self.state.config.settings.hierCluster?.xDendrogramHeight || 0
+	const { left, right } = self.rowLabelWidths
+	// 1: clientWidth is rounded
+	const width = contentWidth - svgMargin - s.margin.left - s.margin.right - left - right - 2 * s.rowlabelgap - hcw - 1
+	return Math.max(MINFITTEDWIDTH, width)
 }

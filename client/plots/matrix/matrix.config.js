@@ -54,7 +54,7 @@ export async function getPlotConfig(opts = {}, app) {
 					top: 10,
 					right: 5,
 					bottom: 20,
-					left: 50
+					left: 10
 				},
 				// set any dataset-defined sample limits and sort priority, otherwise undefined
 				// put in settings, so that later may be overridden by a user

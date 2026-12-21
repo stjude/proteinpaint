@@ -3,6 +3,11 @@ import { fillTermWrapper, termsettingInit } from '#termsetting'
 import { isNumericTerm } from '#shared/terms.js'
 import { trackLabelSpanData, renderLabelSpans, SPANSELECTOR } from './matrix.labelSpans.ts'
 
+// The legend is rendered from the left edge of the cells, and its note and group labels hang to the
+// left of that edge. The note of the legend starts at this distance from the edge, see #dom/svg.legend:
+// the cells are not rendered closer than this to the left edge of the svg.
+const LEGENDHANG = 135
+
 export function setRenderers(self) {
 	self.render = function () {
 		const s = self.settings.matrix
@@ -188,10 +193,10 @@ export function setRenderers(self) {
 		}
 	}
 
-	self.renderLabels = function (s, l, d, duration) {
+	self.renderLabels = function (s, l, d, duration, directions = ['top', 'btm', 'left', 'right']) {
 		const relatedSamplesByAncestorId = new Map()
 
-		for (const direction of ['top', 'btm', 'left', 'right']) {
+		for (const direction of directions) {
 			const side = l[direction]
 			side.box
 				.style('display', side.display || '')
@@ -387,38 +392,30 @@ export function setRenderers(self) {
 		return `translate(${x},${y})`
 	}
 
+	// Renders the labels on the left and right of the cells and returns their widths, for
+	// the layout to fit the cells between them. Returns undefined when the svg is not rendered,
+	// since the labels cannot be measured then.
+	self.getRowLabelWidths = function () {
+		if (!self.dom.svg.node().getClientRects().length) return
+		const s = self.settings.matrix
+		const l = self.layout
+		self.renderLabels(s, l, self.dimensions, 0, ['left', 'right'])
+		self.renderDivideByText(s, l, self.dimensions)
+		const hcWidth = self.settings.hierCluster?.xDendrogramHeight || 0
+		return {
+			left: getLeftWidth(l.left.box.node().getBBox(), s, hcWidth),
+			right: l.right.box.node().getBBox().width
+		}
+	}
+
 	self.renderDivideByLabel = async (s, l, d) => {
-		self.dom.mainG.selectAll('.sjpp-matrix-divide-by-label').remove()
-		if (!self.config.divideBy) return
-		const name = self.config.divideBy?.term.name || ''
-		const text = name.length <= s.rowlabelmaxchars ? name : name.slice(0, s.rowlabelmaxchars) + '…'
-		const sides = !s.transpose ? [l.left, l.right] : [l.top, l.bottom]
-		const box = sides.find(d => !d.isGroup)?.box
-		const y = (s.collabelpos == 'top' ? d.mainh + s.collabelmaxchars : -s.collabelmaxchars) + 8
-		const anchor = s.rowlabelpos == 'left' ? 'end' : 'start'
+		const label = self.renderDivideByText(s, l, d)
+		if (!label) return
+		const { box, g, textElem } = label
 		const cl = s.controlLabels
-
-		const gNote = box.append('g').attr('class', 'sjpp-matrix-divide-by-label').attr('transform', `translate(0, ${y})`)
-
-		gNote
-			.append('text')
-			.attr('text-anchor', anchor)
-			.attr('font-style', 'italic')
-			.attr('y', -20)
-			.text(`${cl.Samples} grouped by`)
-
-		const g = box
-			.datum({ tw: self.config.divideBy })
-			.append('g')
-			.attr('class', 'sjpp-matrix-divide-by-label')
-			.attr('transform', `translate(0, ${y})`)
-			.on('click', (event, d) => {
-				pill.showMenu(event, textElem.node())
-			})
-
-		const textElem = g.append('text').attr('text-anchor', anchor).attr('font-weight', 600).text(text)
-
-		g.append('title').text(`${cl.Samples} are grouped by this gene or variable. Click to edit.`)
+		g.on('click', event => {
+			pill.showMenu(event, textElem.node())
+		})
 
 		const customMenuOptions = []
 		const tvsKey = isNumericTerm(self.config.divideBy.term) ? 'ranges' : 'values'
@@ -486,6 +483,57 @@ export function setRenderers(self) {
 		pill.main(arg)
 	}
 
+	// The text of the divide-by label is rendered apart from its pill, so that
+	// the label can be measured in getRowLabelWidths() without a new pill
+	self.renderDivideByText = (s, l, d) => {
+		self.dom.mainG.selectAll('.sjpp-matrix-divide-by-label').remove()
+		if (!self.config.divideBy) return
+		const name = self.config.divideBy?.term.name || ''
+		const text = name.length <= s.rowlabelmaxchars ? name : name.slice(0, s.rowlabelmaxchars) + '…'
+		const sides = !s.transpose ? [l.left, l.right] : [l.top, l.btm]
+		const box = sides.find(d => !d.isGroup)?.box
+		const y = (s.collabelpos == 'top' ? d.mainh + s.collabelmaxchars : -s.collabelmaxchars) + 8
+		const anchor = s.rowlabelpos == 'left' ? 'end' : 'start'
+		const cl = s.controlLabels
+
+		const gNote = box.append('g').attr('class', 'sjpp-matrix-divide-by-label').attr('transform', `translate(0, ${y})`)
+
+		gNote
+			.append('text')
+			.attr('text-anchor', anchor)
+			.attr('font-style', 'italic')
+			.attr('y', -20)
+			.text(`${cl.Samples} grouped by`)
+
+		const g = box
+			.datum({ tw: self.config.divideBy })
+			.append('g')
+			.attr('class', 'sjpp-matrix-divide-by-label')
+			.attr('transform', `translate(0, ${y})`)
+
+		const textElem = g.append('text').attr('text-anchor', anchor).attr('font-weight', 600).text(text)
+
+		g.append('title').text(`${cl.Samples} are grouped by this gene or variable. Click to edit.`)
+		return { box, g, textElem }
+	}
+
+	// The legend is rendered from the left edge of the cells, and its items should not extend beyond
+	// what is rendered on the right of the cells.
+	// shift: the distance that adjustSvgDimensions() moves the legend to the right, which is not available to its items
+	self.renderLegend = function (shift = 0) {
+		const s = self.settings.matrix
+		const d = self.dimensions
+		const rightLabelWidth = self.layout.right.box.node().getBBox().width
+		self.legendRenderer(self.legendData, {
+			settings: Object.assign({}, self.settings.legend, {
+				svgw: Math.max(400, d.mainw + s.rowlabelgap + rightLabelWidth + s.margin.right - shift),
+				svgh: d.mainh + d.yOffset,
+				dimensions: d,
+				padleft: self.settings.legend.padleft //+ d.xOffset
+			})
+		})
+	}
+
 	self.adjustSvgDimensions = async function (prevTranspose) {
 		const s = self.settings.matrix
 		const hc = self.settings.hierCluster || {}
@@ -504,21 +552,17 @@ export function setRenderers(self) {
 		const btmBox = l.btm.box.node().getBBox()
 		const leftBox = l.left.box.node().getBBox()
 		const rtBox = l.right.box.node().getBBox()
-		const legendBox = self.dom.legendG.node().getBBox()
+		let legendBox = self.dom.legendG.node().getBBox()
 		const seriesBox = self.dom.seriesesG.node().getBBox()
 
-		d.extraWidth = leftBox.width + rtBox.width + s.margin.left + s.margin.right + s.rowlabelgap * 2
+		const leftWidth = getLeftWidth(leftBox, s, hcWidth)
+
+		d.extraWidth = leftWidth + rtBox.width + s.margin.left + s.margin.right + s.rowlabelgap * 2
 		d.extraHeight = topBox.height + btmBox.height + s.margin.top + s.margin.bottom + s.collabelgap * 2
 		d.svgw = d.mainw + d.extraWidth + hcWidth
-		d.svgh = d.mainh + d.extraHeight + legendBox.height + 20 + s.scrollHeight + hcHeight
-		self.dom.svg
-			//.transition()
-			//.duration(duration)
-			.attr('width', d.svgw)
-			.attr('height', d.svgh)
 
 		//calculate the max gene label
-		let maxLabelWidth = self.type == 'hierCluster' ? 0 : leftBox.width,
+		let maxLabelWidth = self.type == 'hierCluster' ? 0 : leftWidth,
 			maxLabelNumChars = 0
 		if (hc.xDendrogramHeight) {
 			self.dom.termLabelG.selectAll('.sjpp-matrix-label').each(function (d) {
@@ -540,7 +584,7 @@ export function setRenderers(self) {
 		// with hierCluster:
 		// in case the term dendrograms + max term label width is less than the leftBox.width of all row labels,
 		// then the mainG and top/left dendrograms must be offset have an additional offset based on the difference
-		const xAdjust = !hc.xDendrogramHeight ? 0 : Math.max(leftBox.width - (hc.xDendrogramHeight + maxLabelWidth), 0)
+		const xAdjust = !hc.xDendrogramHeight ? 0 : Math.max(leftWidth - (hc.xDendrogramHeight + maxLabelWidth), 0)
 		const y = (l.top.display == 'none' ? 0 : topBox.height) - l.top.offset + hcHeight
 		self.dom.mainG
 			//.transition()
@@ -554,14 +598,31 @@ export function setRenderers(self) {
 			// add 500 so that the column labels are not clipped
 			.attr('height', d.mainh + 500 + y)
 
+		// A group label of the legend can hang further to the left than LEGENDHANG and the row labels.
+		// The legend is then moved to the right, so that the label is not cut off at the left edge of the
+		// content div: the label can use the left margin of the svg.
+		const legendLeft = x + xAdjust + d.xOffset + legendBox.x
+		const legendShift = Math.max(0, -parseFloat(getComputedStyle(self.dom.svg.node()).marginLeft) - legendLeft)
+		if (legendShift) {
+			// the items of the legend have less width to wrap in, and may now need more lines
+			self.renderLegend(legendShift)
+			legendBox = self.dom.legendG.node().getBBox()
+		}
 		// this position is based on layout.btm.attr.boxTransform, plus box height and margins
-		const legendX = d.xOffset + (s.transpose ? 20 : 0)
+		const legendX = d.xOffset + (s.transpose ? 20 : 0) + legendShift
 		const legendY = d.yOffset + d.mainh + s.collabelgap + (l.btm.display == 'none' ? 0 : btmBox.height) + 20
 
 		self.dom.legendG
 			//.transition()
 			//.duration(duration)
 			.attr('transform', `translate(${legendX},${legendY})`)
+
+		d.svgh = d.mainh + d.extraHeight + legendBox.height + 20 + s.scrollHeight + hcHeight
+		self.dom.svg
+			//.transition()
+			//.duration(duration)
+			.attr('width', d.svgw)
+			.attr('height', d.svgh)
 
 		if (hc.xDendrogramHeight) {
 			const dendroX = maxLabelWidth + xAdjust - l.left.offset + d.xOffset - d.dx / 2
@@ -579,6 +640,12 @@ export function setRenderers(self) {
 			self.dom.leftDendrogram.attr('transform', `translate(${dendroX - maxLabelWidth - 10}, ${y})`)
 		}
 	}
+}
+
+// The width on the left of the cells: of the labels in the left box, or what the legend needs
+// when the labels are narrower than that. A left dendrogram is also on the left of the cells.
+function getLeftWidth(leftBox, s, hcWidth) {
+	return Math.max(leftBox.width, LEGENDHANG - s.margin.left - hcWidth)
 }
 
 function getRectFill(d) {

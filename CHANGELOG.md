@@ -7,6 +7,10 @@ All notable changes to this project will be documented in this file.
 Features:
 - Sample aliases: a sample of a dataset can have other names, from the aliases column of the sampleidmap table of its db, as a JSON array of names. A sample is found by an alias in the search box of the app and in the sample picker of sample view. The aliases are shown in an Alias column of a table of samples (mutation track, the sample list of a bar, violin or box plot), under the sample name in the menu of one sample (mutation track, matrix), and after the sample name in the search results and in sample view
 
+Fixes:
+- Matrix: the automatic column width is based on the widths of the labels on the left and right of the cells, so that the plot fits its sandbox without a horizontal scroll that hides its right edge; there is less empty space on the left of wide row labels; the legend wraps within the plot width
+- Matrix: the tooltip of a cell no longer flickers when the cursor is near the right edge and in the lower half of the window, where the tooltip was shown over the cursor
+
 ## 2.239.0
 
 General:

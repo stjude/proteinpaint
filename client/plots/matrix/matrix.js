@@ -225,7 +225,10 @@ export class Matrix extends PlotBase {
 			// even though there may not be sampleOrder (matrix columns) to render,
 			// should still compute empty series data, legendData, etc to not break
 			// controls/interactions handlers that use those data
+			// the row labels are measured in fitToRowLabels(), which requires a displayed svg
+			this.dom.svg.style('display', '')
 			this.setLayout()
+			if (this.fitToRowLabels()) this.setLayout()
 			if (this.setHierColorScale) this.setHierColorScale(this.hierClusterData.clustering)
 			if (!this.sampleOrder?.length) {
 				this.showNoMatchingDataMessage()
@@ -256,14 +259,7 @@ export class Matrix extends PlotBase {
 				yGrps: this[yGrps],
 				dimensions: d
 			})
-			this.legendRenderer(this.legendData, {
-				settings: Object.assign({}, this.settings.legend, {
-					svgw: Math.max(400, d.mainw + d.xOffset - this.settings.matrix.margin.right),
-					svgh: d.mainh + d.yOffset,
-					dimensions: d,
-					padleft: this.settings.legend.padleft //+ d.xOffset
-				})
-			})
+			this.renderLegend()
 			await this.adjustSvgDimensions(prevTranspose)
 			this.controlsRenderer.main()
 			// sayerror() appends, and main() reruns on every zoom/layout/control change, so clear
