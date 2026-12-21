@@ -1307,6 +1307,7 @@ tape('a link to a path in a data folder of the claims of the same dataset', asyn
 				...dsFiles('a'),
 				...dsFiles('s'),
 				...['a/gbtk/2.gz', 'a/u.gz', 'a/v.gz', 'a/n.json', 'a/x.dat', 'a/y.dat', 'a/img/1.png', 'a/img/m.json'],
+				'a/img2/x.json',
 				...['s/open/s.json', 's/one.json']
 			],
 			links: {
@@ -1323,6 +1324,8 @@ tape('a link to a path in a data folder of the claims of the same dataset', asyn
 				'a/toN.json': 'n.json',
 				'a/img/toPlot.json': '../m.json',
 				'a/img/in.json': 'm.json',
+				// to a file of a folder that is sent as another kind
+				'a/img/toKind.json': '../img2/x.json',
 				// session files
 				's/open/same.json': 's.json',
 				's/open/login.json': '../sessions/s.json',
@@ -1332,7 +1335,10 @@ tape('a link to a path in a data folder of the claims of the same dataset', asyn
 			creds: { S: { termdb: { '*': jwt } } },
 			claimsDirs,
 			entries: {
-				A: [{ value: 'a/img', isDir: true, access: 'download', kind: 'matrixPlot' }],
+				A: [
+					{ value: 'a/img', isDir: true, access: 'download', kind: 'matrixPlot' },
+					{ value: 'a/img2', isDir: true, access: 'download', kind: 'image' }
+				],
 				S: [{ value: 's/one.json', access: 'download', kind: 'massSession', skipLogin: true }]
 			}
 		})
@@ -1346,6 +1352,12 @@ tape('a link to a path in a data folder of the claims of the same dataset', asyn
 	let ctx = make({ A: ['a'], S: ['s'] })
 	try {
 		await readClaims({ A: { dataDirs: ['a'] }, S: { dataDirs: ['s'] } })
+		test.equal(await dsSent(ctx, 'A', 'a/img2/x.json'), 'image', 'should send a file of a folder of another kind')
+		test.equal(
+			await dsSent(ctx, 'A', 'a/img/toKind.json'),
+			cannotRead,
+			'should not send a link between files of two folders that are sent as different kinds'
+		)
 		for (const [withDs, by] of [
 			[true, 'with the dataset'],
 			[false, 'without a dataset']
