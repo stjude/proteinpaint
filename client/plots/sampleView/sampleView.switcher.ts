@@ -6,7 +6,9 @@ import type { Sample } from './sampleView.tiles.ts'
  * among the shown samples, the sample whose tiles are shown.
  *
  * - tree: the samples under their root sample (e.g. a patient), when they
- *   are of more than one level, such as patient > visit > specimen > sample.
+ *   are of more than one level, such as patient > visit > specimen > sample,
+ *   or when the root is not one of them, as a patient that only groups its
+ *   samples: the tree is then what shows the root, even above one sample.
  *   Each sample has a row, indented by its level under the root, with a
  *   line from its parent, and its sample type after its name
  * - buttons: a few samples of one level
@@ -68,15 +70,17 @@ export function renderSampleSwitcher(opts: SwitcherOpts) {
 }
 
 export function getSwitcherLayout(samples: Sample[], root?: Sample): SwitcherLayout {
-	if (samples.length < 2) return { kind: 'none' }
+	if (!samples.length) return { kind: 'none' }
 	const tree = getSampleTree(samples, root)
 	if (tree) return { kind: 'tree', root: tree }
+	if (samples.length < 2) return { kind: 'none' }
 	return { kind: samples.length > buttonsLimit ? 'dropdown' : 'buttons', samples }
 }
 
 /** The tree of the samples under the root, by .parentId, in the order of the samples. None when a sample is not
- * under the root, as the samples that another plot passed in, or when every sample is a child of the root: one
- * level is shown as a list */
+ * under the root, as the samples that another plot passed in, or when the root is a shown sample and every other
+ * sample is its child: one level is shown as a list, which has the root. A root that is not a shown sample is
+ * only in the tree, so its samples are a tree also when they are of one level */
 function getSampleTree(samples: Sample[], root?: Sample): SampleNode | null {
 	if (!root) return null
 	// the root as it is among the shown samples, if it is: the active sample is one of these
@@ -96,7 +100,7 @@ function getSampleTree(samples: Sample[], root?: Sample): SampleNode | null {
 		parent.children.push(node)
 		if (parent != rootNode) hasLevels = true
 	}
-	return hasLevels ? rootNode : null
+	return hasLevels || !shownRoot ? rootNode : null
 }
 
 function renderTree(root: SampleNode, opts: SwitcherOpts) {
