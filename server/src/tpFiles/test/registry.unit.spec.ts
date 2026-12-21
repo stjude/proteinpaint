@@ -26,6 +26,7 @@ Tests:
 	getDsDeclaration() gives the kind of a path that a dataset declares for the route
 	the closest declared path of a dataset decides
 	a session folder is sent without the login only when every entry of that folder says so
+	a declared path is a folder only when every entry of that path is one
 	getDeclaringDatasets() lists the datasets that declare a path under any key
 	a path that a dataset adds to the path list during its init is declared, without a kind
 	a path that the client requests from a track route is declared as a track file
@@ -80,27 +81,27 @@ tape('getDsDeclaration() gives the kind of a path that a dataset declares for th
 	})
 	test.deepEqual(
 		getDsDeclaration(ds, 'a/m.json'),
-		{ as: 'download', kind: 'matrixPlot', skipLogin: false },
+		{ as: 'download', kind: 'matrixPlot', skipLogin: false, isDir: false },
 		'should give the kind of a named file'
 	)
 	test.deepEqual(
 		getDsDeclaration(ds, 'a/sessions/x.json'),
-		{ as: 'download', kind: 'massSession', skipLogin: false },
+		{ as: 'download', kind: 'massSession', skipLogin: false, isDir: true },
 		'should give the kind of a file in a session folder'
 	)
 	test.deepEqual(
 		getDsDeclaration(ds, 'a/sessions/sub/x.json'),
-		{ as: 'download', kind: 'massSession', skipLogin: false },
+		{ as: 'download', kind: 'massSession', skipLogin: false, isDir: true },
 		'should give the kind of a file in a folder under a session folder'
 	)
 	test.deepEqual(
 		getDsDeclaration(ds, 'a/open/x.json'),
-		{ as: 'download', kind: 'massSession', skipLogin: true },
+		{ as: 'download', kind: 'massSession', skipLogin: true, isDir: true },
 		'should say that a file of a folder with skipLogin: true is sent without the login'
 	)
 	test.deepEqual(
 		getDsDeclaration(ds, 'a/img/s1/x.png'),
-		{ as: 'download', kind: 'image', skipLogin: false },
+		{ as: 'download', kind: 'image', skipLogin: false, isDir: true },
 		'should give the kind of an image folder'
 	)
 	for (const file of ['a/db', 'a/bySample/s1', 'a/db/x', 'a/m.json/x'])
@@ -126,7 +127,7 @@ tape('getDsDeclaration() gives the kind of a path that a dataset declares for th
 	)
 	test.deepEqual(
 		getDsDeclaration(abs, 'a/sessions/x.json'),
-		{ as: 'download', kind: 'massSession', skipLogin: false },
+		{ as: 'download', kind: 'massSession', skipLogin: false, isDir: true },
 		'should declare an absolute path under the data directory by its relative path'
 	)
 	test.deepEqual(labels('other/sessions/x.json'), [], 'should not declare a path outside of the data directory')
@@ -148,7 +149,7 @@ tape('the closest declared path of a dataset decides', test => {
 	})
 	test.deepEqual(
 		getDsDeclaration(ds, 'a/sessions/x.json'),
-		{ as: 'download', kind: 'massSession', skipLogin: false },
+		{ as: 'download', kind: 'massSession', skipLogin: false, isDir: true },
 		'should give the kind of a folder that is under a folder of another key'
 	)
 	test.deepEqual(getDsDeclaration(ds, 'a/x.json'), { as: 'other' }, 'should give no kind in the outer folder')
@@ -164,7 +165,7 @@ tape('the closest declared path of a dataset decides', test => {
 	)
 	test.deepEqual(
 		getDsDeclaration(ds, 'a/sessions/m.json'),
-		{ as: 'download', kind: 'matrixPlot', skipLogin: false },
+		{ as: 'download', kind: 'matrixPlot', skipLogin: false, isDir: false },
 		'should give the kind of a named file in a session folder'
 	)
 	test.deepEqual(
@@ -194,13 +195,13 @@ tape('a session folder is sent without the login only when every entry of that f
 	}
 	test.deepEqual(
 		skip([{ dir: 'a/s', skipLogin: true }]),
-		{ as: 'download', kind: 'massSession', skipLogin: true },
+		{ as: 'download', kind: 'massSession', skipLogin: true, isDir: true },
 		'should for true'
 	)
 	for (const value of ['true', 1, {}, [], false, null])
 		test.deepEqual(
 			skip([{ dir: 'a/s', skipLogin: value }]),
-			{ as: 'download', kind: 'massSession', skipLogin: false },
+			{ as: 'download', kind: 'massSession', skipLogin: false, isDir: true },
 			`should keep the login for skipLogin: ${JSON.stringify(value)}`
 		)
 	for (const dirs of [
@@ -211,17 +212,17 @@ tape('a session folder is sent without the login only when every entry of that f
 	])
 		test.deepEqual(
 			skip(dirs),
-			{ as: 'download', kind: 'massSession', skipLogin: false },
+			{ as: 'download', kind: 'massSession', skipLogin: false, isDir: true },
 			`should keep the login when the folder is declared twice: ${JSON.stringify(dirs)}`
 		)
 	test.deepEqual(
 		skip([{ dir: 'a', skipLogin: true }, { dir: 'a/s' }]),
-		{ as: 'download', kind: 'massSession', skipLogin: false },
+		{ as: 'download', kind: 'massSession', skipLogin: false, isDir: true },
 		'should keep the login of a folder under a folder with skipLogin'
 	)
 	test.deepEqual(
 		skip([{ dir: 'a' }, { dir: 'a/s', skipLogin: true }]),
-		{ as: 'download', kind: 'massSession', skipLogin: true },
+		{ as: 'download', kind: 'massSession', skipLogin: true, isDir: true },
 		'should skip the login of a folder with skipLogin under a folder without it'
 	)
 	reset()
@@ -240,18 +241,67 @@ tape('a session folder is sent without the login only when every entry of that f
 	})
 	test.deepEqual(
 		getDsDeclaration(ds, 'a/open/m.json'),
-		{ as: 'download', kind: 'matrixPlot', skipLogin: false },
+		{ as: 'download', kind: 'matrixPlot', skipLogin: false, isDir: false },
 		'should keep the login of a named file in a folder with skipLogin'
 	)
 	test.deepEqual(
 		getDsDeclaration(ds, 'a/open/img/x.png'),
-		{ as: 'download', kind: 'image', skipLogin: false },
+		{ as: 'download', kind: 'image', skipLogin: false, isDir: true },
 		'should keep the login of a folder of another key in a folder with skipLogin'
 	)
 	test.deepEqual(
 		getDsDeclaration(ds, 'a/n.json'),
-		{ as: 'download', kind: 'matrixPlot', skipLogin: false },
+		{ as: 'download', kind: 'matrixPlot', skipLogin: false, isDir: false },
 		'should not read the flag at another key'
+	)
+	reset()
+	test.end()
+})
+
+tape('a declared path is a folder only when every entry of that path is one', test => {
+	reset()
+	const ds: any = { isMds3: true, label: 'A', genomename: genome }
+	const sent = (value: string, isDir?: true) => ({
+		keyPath: 'k',
+		dsPath: 'k',
+		value,
+		access: 'download',
+		kind: 'json',
+		isDir
+	})
+	const read = (value: string, isDir?: true) => ({
+		keyPath: 'k',
+		dsPath: 'k',
+		value,
+		access: 'route',
+		pathCheck: 'client',
+		isDir
+	})
+	setDsTpFiles(ds, {
+		entries: [
+			sent('a/d', true),
+			sent('a/f'),
+			sent('a/both', true),
+			sent('a/both'),
+			read('a/t', true),
+			read('a/u'),
+			read('a/tu', true),
+			read('a/tu')
+		],
+		unclassified: []
+	} as any)
+	const isDir = (file: string) => (getDsDeclaration(ds, file) as any).isDir
+	test.equal(isDir('a/d/x.json'), true, 'should say so for a file of a folder that the route sends')
+	test.equal(isDir('a/d'), true, 'also for the folder itself')
+	test.equal(isDir('a/f'), false, 'should not for a path that is declared as one file')
+	test.equal(isDir('a/both'), false, 'should not for a path that is declared as a folder and as one file')
+	test.equal(isDir('a/t/x.gz'), true, 'should say so for a file of a folder of track files')
+	test.equal(isDir('a/u'), false, 'should not for one track file')
+	test.equal(isDir('a/tu'), false, 'should not for a track path that is declared as a folder and as one file')
+	test.deepEqual(
+		getDsDeclaration(ds, 'a/f/x'),
+		{ as: 'other' },
+		'should not have it for a path that is not sent or read'
 	)
 	reset()
 	test.end()
@@ -284,20 +334,24 @@ tape('a path that a dataset adds to the path list during its init is declared, w
 	setGeneratedPaths(getListSource(ds, 'g/A'), ['a/sessions/'])
 	test.deepEqual(
 		getDsDeclaration(ds, 'a/sessions/t.json'),
-		{ as: 'download', kind: 'massSession', skipLogin: false },
+		{ as: 'download', kind: 'massSession', skipLogin: false, isDir: true },
 		'should have the kind before'
 	)
 	addDsTrackFiles(ds, [{ file: 'a/tracks/t.bw' }, { file: 'a/sessions/t.json' }])
 	test.deepEqual(labels('a/tracks/t.bw'), ['A'], 'should list the dataset for an added path')
-	test.deepEqual(getDsDeclaration(ds, 'a/tracks/t.bw'), { as: 'track' }, 'should declare an added path as a track file')
+	test.deepEqual(
+		getDsDeclaration(ds, 'a/tracks/t.bw'),
+		{ as: 'track', isDir: false },
+		'should declare an added path as a track file'
+	)
 	test.deepEqual(
 		getDsDeclaration(ds, 'a/sessions/t.json'),
-		{ as: 'track' },
+		{ as: 'track', isDir: false },
 		'should declare an added path in a session folder as a track file'
 	)
 	test.deepEqual(
 		getDsDeclaration(ds, 'a/sessions/x.json'),
-		{ as: 'download', kind: 'massSession', skipLogin: false },
+		{ as: 'download', kind: 'massSession', skipLogin: false, isDir: true },
 		'should keep the kind of the other files of the folder'
 	)
 	// the entries of a dataset whose init failed are removed from the list
@@ -307,7 +361,11 @@ tape('a path that a dataset adds to the path list during its init is declared, w
 		['A'],
 		'should keep an added path when the entries of the dataset are removed'
 	)
-	test.deepEqual(getDsDeclaration(ds, 'a/sessions/t.json'), { as: 'track' }, 'should keep it as a track file')
+	test.deepEqual(
+		getDsDeclaration(ds, 'a/sessions/t.json'),
+		{ as: 'track', isDir: false },
+		'should keep it as a track file'
+	)
 	const failed = register('B', {})
 	setGeneratedPaths(getListSource(failed, 'g/B'), [])
 	addDsTrackFiles(failed, [{ file: 'b/tracks/t.bw' }])
@@ -343,7 +401,9 @@ tape('a path that the client requests from a track route is declared as a track 
 	// with a file that another key declares
 	addDsTrackFiles(ds, [{ file: 'a/facet/t.bw' }, { file: 'a/x.bcf.gz' }])
 	for (const file of ['a/gbtk', 'a/gbtk/1.gz', 'a/gbtk/sub/1.gz', 'a/facet/t.bw']) {
-		test.deepEqual(getDsDeclaration(ds, file), { as: 'track' }, `should declare ${file} as a track file`)
+		// of a folder of track files, or the one file that the dataset added
+		const isDir = file.startsWith('a/gbtk')
+		test.deepEqual(getDsDeclaration(ds, file), { as: 'track', isDir }, `should declare ${file} as a track file`)
 	}
 	for (const file of [
 		// under a track file, and next to one
@@ -362,7 +422,7 @@ tape('a path that the client requests from a track route is declared as a track 
 	}
 	test.deepEqual(
 		getDsDeclaration(ds, 'a/m.json'),
-		{ as: 'download', kind: 'matrixPlot', skipLogin: false },
+		{ as: 'download', kind: 'matrixPlot', skipLogin: false, isDir: false },
 		'should keep the kind of a file that the route sends'
 	)
 	test.deepEqual(getDsDeclaration(ds, 'b/gbtk/1.gz'), { as: 'none' }, 'should not declare a path of no key')
@@ -381,7 +441,7 @@ tape('a registration is by dataset object, and is kept until the registry is cle
 	const second = register('A', { cohort: { massSessionDirs: [{ dir: 'a2/sessions' }] } })
 	test.deepEqual(
 		getDsDeclaration(first, 'a/sessions/x.json'),
-		{ as: 'download', kind: 'massSession', skipLogin: false },
+		{ as: 'download', kind: 'massSession', skipLogin: false, isDir: true },
 		'should keep the first object'
 	)
 	test.deepEqual(
@@ -487,12 +547,12 @@ tape('a data folder of a dataset is declared without a kind', test => {
 	test.deepEqual(getDsDeclaration(a, 'files/a/db'), { as: 'other' }, 'should give no kind for a file of another key')
 	test.deepEqual(
 		getDsDeclaration(a, 'files/a/sessions/s.json'),
-		{ as: 'download', kind: 'massSession', skipLogin: false },
+		{ as: 'download', kind: 'massSession', skipLogin: false, isDir: true },
 		'should give the kind of a key under a data folder'
 	)
 	test.deepEqual(
 		getDsDeclaration(a, 'other/sessions/s.json'),
-		{ as: 'download', kind: 'massSession', skipLogin: true },
+		{ as: 'download', kind: 'massSession', skipLogin: true, isDir: true },
 		'should give the kind of a key outside of the data folders'
 	)
 	test.deepEqual(
@@ -553,12 +613,12 @@ tape('a data folder of a dataset is declared without a kind', test => {
 	})
 	test.deepEqual(
 		getDsDeclaration(same, 's/x.json'),
-		{ as: 'download', kind: 'massSession', skipLogin: false },
+		{ as: 'download', kind: 'massSession', skipLogin: false, isDir: true },
 		'should let the key decide the kind'
 	)
 	test.deepEqual(
 		getDsDeclaration(same, 'o/x.json'),
-		{ as: 'download', kind: 'massSession', skipLogin: true },
+		{ as: 'download', kind: 'massSession', skipLogin: true, isDir: true },
 		'should let the key decide the login'
 	)
 
@@ -571,7 +631,7 @@ tape('a data folder of a dataset is declared without a kind', test => {
 	test.deepEqual(getDsDeclaration(under, 's/kept/x.json'), { as: 'other' }, 'should give no kind under the data folder')
 	test.deepEqual(
 		getDsDeclaration(under, 's/x.json'),
-		{ as: 'download', kind: 'massSession', skipLogin: true },
+		{ as: 'download', kind: 'massSession', skipLogin: true, isDir: true },
 		'should give the kind beside the data folder'
 	)
 
@@ -618,7 +678,7 @@ tape('a data folder of a dataset is declared without a kind', test => {
 		)
 	test.deepEqual(
 		getDsDeclaration(loose, 'l/d.json'),
-		{ as: 'download', kind: 'json', skipLogin: false },
+		{ as: 'download', kind: 'json', skipLogin: false, isDir: false },
 		'should declare a download entry with a kind of file as sent'
 	)
 
@@ -852,18 +912,18 @@ tape('a declared path is also declared by its path on disk', test => {
 		)
 		test.deepEqual(
 			getDsDeclaration(a, 'real/data/m.json'),
-			{ as: 'download', kind: 'matrixPlot', skipLogin: false },
+			{ as: 'download', kind: 'matrixPlot', skipLogin: false, isDir: false },
 			'should give the kind of a file'
 		)
 		test.deepEqual(
 			getDsDeclaration(a, 'real/data/sessions/x.json'),
-			{ as: 'download', kind: 'massSession', skipLogin: true },
+			{ as: 'download', kind: 'massSession', skipLogin: true, isDir: true },
 			'should give the kind and the flag of a folder'
 		)
 		test.deepEqual(getDsDeclaration(a, 'real/data/db'), { as: 'other' }, 'should give no kind for another key')
 		test.deepEqual(
 			getDsDeclaration(a, 'real/data/later/x.json'),
-			{ as: 'download', kind: 'massSession', skipLogin: false },
+			{ as: 'download', kind: 'massSession', skipLogin: false, isDir: true },
 			'should resolve the part that exists of a path that does not exist'
 		)
 		test.deepEqual(
@@ -873,13 +933,13 @@ tape('a declared path is also declared by its path on disk', test => {
 		)
 		test.deepEqual(
 			getDsDeclaration(a, 'a/m.json'),
-			{ as: 'download', kind: 'matrixPlot', skipLogin: false },
+			{ as: 'download', kind: 'matrixPlot', skipLogin: false, isDir: false },
 			'should keep the path as written'
 		)
 		test.deepEqual(labels('real/data/m.json'), ['A', 'B'], 'should list each dataset with a path to the file')
 		test.deepEqual(
 			getDsDeclaration(b, 'b/m.json'),
-			{ as: 'download', kind: 'matrixPlot', skipLogin: false },
+			{ as: 'download', kind: 'matrixPlot', skipLogin: false, isDir: false },
 			'should keep the path of a link'
 		)
 		test.deepEqual(
@@ -910,7 +970,7 @@ tape('a declared path is also declared by its path on disk', test => {
 			)
 			test.deepEqual(
 				getDsDeclaration(d, 'real/data/sessions/x.json'),
-				{ as: 'download', kind: 'massSession', skipLogin: false },
+				{ as: 'download', kind: 'massSession', skipLogin: false, isDir: true },
 				'should keep the login of a folder that is declared twice, in another letter case'
 			)
 		}
@@ -965,8 +1025,8 @@ tape('getSharedTpFiles() lists the paths that a dataset sends and another datase
 	test.deepEqual(
 		[getDsDeclaration(a, 's/open'), getDsDeclaration(b, 's/open'), getDsDeclaration(b, 's')],
 		[
-			{ as: 'download', kind: 'massSession', skipLogin: false },
-			{ as: 'download', kind: 'massSession', skipLogin: true },
+			{ as: 'download', kind: 'massSession', skipLogin: false, isDir: true },
+			{ as: 'download', kind: 'massSession', skipLogin: true, isDir: true },
 			{ as: 'none' }
 		],
 		'should have a declaration of both datasets at that path, and not at the upper one'

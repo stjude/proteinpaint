@@ -51,12 +51,19 @@ export type TpFileDataset = {
 	ds: object
 }
 
-/** How a dataset declares a path, for the termdb/file route */
+/** How a dataset declares a path, for the termdb/file route. isDir is true when the declared path that
+ * decides is a folder, and false when it is the file itself. */
 export type DsDeclaration =
 	/** by a key with access "download": the route sends the file, or the files of the folder */
-	| { as: 'download'; kind: TpFileKind; /** true when the dataset sends it without its login */ skipLogin: boolean }
+	| {
+			as: 'download'
+			kind: TpFileKind
+			/** true when the dataset sends it without its login */
+			skipLogin: boolean
+			isDir: boolean
+	  }
 	/** as a track file of the dataset, or a folder of them: the route does not send it */
-	| { as: 'track' }
+	| { as: 'track'; isDir: boolean }
 	/** by another key, by a data folder, or by keys that do not agree: the route does not send it */
 	| { as: 'other' }
 	/** the dataset is not registered, or declares neither the path nor a path above it */
@@ -228,7 +235,8 @@ export function addDsDeclaredPaths(ds: object, entries: string[]) {
  of track files. { as: 'other' } when the closest declared path is of another key or is a data folder of the
  dataset, or when two keys declare that path and are not the same kind of "download", or not both track
  files: such a path is not sent, and is not read as a track file. skipLogin is true when the dataset declares the path as sent without
- its login; when the dataset declares the closest path more than once, every one of them must say so.
+ its login; when the dataset declares the closest path more than once, every one of them must say so. The
+ same holds for isDir, which is true when the closest path is declared as a folder.
 */
 export function getDsDeclaration(ds: object, file: string): DsDeclaration {
 	const r = registrations.get(ds)
@@ -242,11 +250,16 @@ export function getDsDeclaration(ds: object, file: string): DsDeclaration {
 	// a path under a path that is declared as a file is not sent, and is not a track file
 	const applies = (d: DownloadPath | TrackPath) => d.isDir || file == d.path
 	const tracks = closest.filter((d): d is TrackPath => d.as == 'track' && applies(d))
-	if (tracks.length == closest.length) return { as: 'track' }
+	if (tracks.length == closest.length) return { as: 'track', isDir: tracks.every(d => d.isDir) }
 	const sent = closest.filter((d): d is DownloadPath => d.as == 'download' && applies(d))
 	const kinds = new Set(sent.map(d => d.kind))
 	if (sent.length != closest.length || kinds.size != 1) return { as: 'other' }
-	return { as: 'download', kind: sent[0].kind, skipLogin: sent.every(d => d.skipLogin) }
+	return {
+		as: 'download',
+		kind: sent[0].kind,
+		skipLogin: sent.every(d => d.skipLogin),
+		isDir: sent.every(d => d.isDir)
+	}
 }
 
 /** The paths that a dataset declares under a key, as written and relative to tpmasterdir; none for one that
