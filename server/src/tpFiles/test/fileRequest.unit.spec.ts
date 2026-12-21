@@ -43,6 +43,7 @@ with a dataset, for a path in a data folder of the claims of a dataset:
 	a request without a dataset: a path in a data folder of the claims of one dataset
 	a request without a dataset: a path of the claims of a dataset that another dataset declares
 	a request without a dataset: a dataset that requires a credential and has none
+	a request with a dataset: a dataset that requires a credential and has none
 	a request without a dataset: a path in a data folder of claims only in another spelling
 	a request without a dataset: a session file in a data folder of claims
 	a request without a dataset: a link from a path of the claims of a dataset
@@ -1923,6 +1924,107 @@ tape('a request without a dataset: a dataset that requires a credential and has 
 		await readClaims({ A: { dataDirs: ['a'], requiresAuthCred: true }, D: { dataDirs: ['d'] } })
 		test.equal(await track(ctx, 'a/gbtk/1.gz'), notAvailable, 'should not for a dataset whose claims require one')
 		test.equal(await sent(ctx, 'a/m.json'), notAvailable, 'nor send its file')
+	} finally {
+		clearDsClaims()
+		ctx.done()
+	}
+	test.end()
+})
+
+tape('a request with a dataset: a dataset that requires a credential and has none', async test => {
+	const noCredential = '403 no credentials set up for this dataset'
+	const write = (file: string, dslabel: string) =>
+		fs.writeFileSync(path.join(serverconfig.tpmasterdir, file), JSON.stringify({ vocab: { genome, dslabel } }))
+	// D by its dataset file, C by its claims; each also has a plot file and a track file in the folder of A,
+	// and a session folder that it declares as sent without a login
+	const make = (dir: string) => {
+		const ds = makeDs(dir)
+		ds.cohort.matrixplots.plots.push({ name: 'other', file: `a/${dir}.json` })
+		ds.cohort.massSessionDirs.push({ dir: `${dir}/open`, skipLogin: true })
+		return ds
+	}
+	const d = make('d')
+	d.requiresAuthCred = true
+	// W requires one and has one; U has no claims, and requires one by its dataset file
+	const w = makeDs('w')
+	w.requiresAuthCred = true
+	const u = makeDs('u')
+	u.requiresAuthCred = true
+	const ctx = setup({
+		datasets: { A: makeDs('a'), D: d, C: make('c'), W: w, U: u },
+		files: [
+			...['a', 'd', 'c', 'w', 'u'].flatMap(dsFiles),
+			...['d', 'c'].flatMap(dir => [`a/${dir}.json`, `a/${dir}.gz`, `${dir}/open/s.json`])
+		],
+		tracks: { D: ['a/d.gz'], C: ['a/c.gz'] },
+		creds: { W: { termdb: { '*': jwt } } },
+		claimsDirs: { A: ['a'], D: ['d'], C: ['c'], W: ['w'] }
+	})
+	const claims = (c: boolean) => ({
+		A: { dataDirs: ['a'], shares: [{ path: 'a', with: '*' }] },
+		D: { dataDirs: ['d'] },
+		C: { dataDirs: ['c'], requiresAuthCred: c },
+		W: { dataDirs: ['w'], requiresAuthCred: true }
+	})
+	try {
+		await readClaims(claims(false))
+		test.equal(
+			await dsTrack(ctx, 'C', 'c/gbtk/1.gz'),
+			'ok',
+			'should allow a track file of a dataset that requires none'
+		)
+		test.equal(await dsSent(ctx, 'C', 'a/c.json'), 'matrixPlot', 'should send a shared file for it')
+		await readClaims(claims(true))
+		for (const [dslabel, dir, by] of [
+			['D', 'd', 'by its dataset file'],
+			['C', 'c', 'by its claims']
+		]) {
+			const of = `for a dataset that requires a credential ${by}`
+			test.equal(await dsTrack(ctx, dslabel, `${dir}/gbtk/1.gz`), noCredential, `should not allow its track file ${of}`)
+			test.equal(await dsSent(ctx, dslabel, `${dir}/m.json`), noCredential, `should not send its plot file ${of}`)
+			test.equal(await dsSent(ctx, dslabel, `${dir}/m.json`, { name: 'm' }), noCredential, `nor by its name ${of}`)
+			test.equal(await dsTrack(ctx, dslabel, `a/${dir}.gz`), noCredential, `should not allow a shared track file ${of}`)
+			test.equal(await dsSent(ctx, dslabel, `a/${dir}.json`), noCredential, `should not send a shared plot file ${of}`)
+			test.equal(
+				await dsSent(ctx, dslabel, `${dir}/open/s.json`),
+				noCredential,
+				`should not send a file that it declares as sent without a login ${of}`
+			)
+			write(`${dir}/sessions/s.json`, dslabel)
+			test.equal(
+				await sent(ctx, `${dir}/sessions/s.json`),
+				noCredential,
+				`should not send a session that names it ${of}`
+			)
+			test.equal(
+				await dsTrack(ctx, dslabel, `${dir}/m.json`),
+				notAvailable,
+				`should not say so for a file that it does not declare for the use ${of}`
+			)
+			test.equal(await dsSent(ctx, dslabel, 'a/m.json'), notAvailable, `nor for a file that it does not declare ${of}`)
+			test.equal(await dsSent(ctx, dslabel, 'w/m.json'), notAvailable, `nor for a file of another dataset ${of}`)
+		}
+		test.equal(
+			await dsSent(ctx, 'U', 'u/m.json'),
+			noCredential,
+			'should not send a file of such a dataset without claims'
+		)
+		test.equal(await dsTrack(ctx, 'U', 'u/gbtk/1.gz'), noCredential, 'nor allow its track file')
+		test.equal(
+			await dsTrack(ctx, 'A', 'a/gbtk/1.gz'),
+			'ok',
+			'should still allow a file of a dataset that requires none'
+		)
+		test.equal(
+			await dsSent(ctx, 'W', 'w/m.json'),
+			'401 login of W',
+			'should ask the login of a dataset that has a credential'
+		)
+		test.equal(
+			await dsSent(ctx, 'W', 'w/m.json', { cookies: sessionOf(ctx, 'W') }),
+			'matrixPlot',
+			'should send its file with its login'
+		)
 	} finally {
 		clearDsClaims()
 		ctx.done()

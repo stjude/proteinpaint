@@ -14,6 +14,7 @@ import {
 	getPathClaims,
 	getPathAloneClaim,
 	getLinkClaim,
+	claimsRequireCredential,
 	type RequestClaim,
 	type PathClaims,
 	type PathAloneClaim
@@ -309,7 +310,8 @@ export async function checkTpFileRequest(
     an embedder that the other dataset does not allow. A path that both send only with a login is not sent
     when only one of the two has a credential for the route and the embedder of the request.
  3. the login of the dataset; when the dataset declares the path as sent without it, only that the dataset
-    allows the embedder of the request
+    allows the embedder of the request. No file is sent for a dataset that requires a credential and has
+    none, see requiresCredential()
  4. the path as it is on disk, see checkPathOnDisk(); a track file is a regular file
 
  Returns the file, for the termdb/file route with its kind, or the content of the session. Throws a
@@ -511,7 +513,7 @@ function isDeclaredWithoutLogin(declaration: DsDeclaration, claim: RequestClaim)
 
 /*
 	For a path that the dataset of a request declares: the other datasets that declare the path, and then
-	the login of the dataset.
+	the login of the dataset. A dataset that requires a credential and has none is answered with status 403.
 
 	declaration, claim: of the dataset for the path, see skipsLogin()
 	pathClaims: the claims of the path, see checkRequestClaim()
@@ -539,6 +541,9 @@ function checkLogin(
 		// an embedder that the dataset of the request does not allow gets the answer of that dataset, below
 		if (!withLogin && !login.forbids(dataset) && login.forbids(other)) throw notAvailable()
 	}
+	// a dataset that requires a credential and has none is not one whose files are sent without a login; as
+	// the 401 below, this answer says that the file is a file of the dataset
+	if (requiresCredential(dataset) && !login.has(dataset)) throw fail(403, 'no credentials set up for this dataset')
 	if (skipsLogin(declaration, claim)) {
 		// without the login of the dataset, but not for an embedder that the dataset does not allow; as
 		// the 401 below, this answer says that the file is a file of the dataset
@@ -618,7 +623,7 @@ function getClaimedOpenDataset(
 	const dataset = declaring.find(d => isOfClaims(d) && isLoadedDataset(genomes, d))
 	if (!dataset) throw notAvailable()
 	if (hasLogin(dataset, login)) throw notAvailable()
-	if (by.requiresAuthCred || (dataset.ds as any).requiresAuthCred) throw notAvailable()
+	if (by.requiresAuthCred || requiresCredential(dataset)) throw notAvailable()
 	if (getUnloadedDatasetOfPath(file, serverconfig, genomes)) throw notAvailable()
 	const declaration = getDsDeclaration(dataset.ds, file)
 	const others = declaring.filter(
@@ -629,6 +634,12 @@ function getClaimedOpenDataset(
 			isSameDeclaration(getDsDeclaration(d.ds, file), declaration)
 	)
 	return { dataset, open: [dataset, ...others] }
+}
+
+// True for a dataset that requires a credential, by its claims or by its dataset file, as when the server
+// starts, see getCredError() in initGenomesDs.js: such a dataset is not loaded without one
+function requiresCredential(dataset: TpFileDataset): boolean {
+	return !!(dataset.ds as any).requiresAuthCred || claimsRequireCredential(dataset, serverconfig)
 }
 
 // true when a dataset has a credential, for any route or embedder, or one that applies to the request
