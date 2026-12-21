@@ -19,6 +19,7 @@ import {
 	checkUnmatchedNegatedEntries,
 	checkListEntriesOfDataDirs
 } from './tpFiles/initPathList.js'
+import { getKeyPathsOutsideClaims } from './tpFiles/unloadedDatasets.ts'
 import { clinsig } from '../dataset/clinvar.ts'
 import { isUsableTerm, joinUrl, ezFetch } from '@sjcrh/proteinpaint-shared'
 import { mayLog } from './helpers.ts'
@@ -537,7 +538,10 @@ export async function initGenomesDs(serverconfig, opts = {}) {
 				// do this check after trackedDatasets.push so that datasets with auth requirement
 				// but no provided creds can still be tracked with fatalError status, to be emitted
 				// in app.ts processTrackedDs() and inform user about missing creds via log and optional slack notification
-				const credError = getDataDirsError(ds, d, claims) || getCredError(ds, opts, claims)
+				const credError =
+					getDataDirsError(ds, d, claims) ||
+					getCredError(ds, opts, claims) ||
+					getOutsideClaimsError(ds, genomename, opts, serverconfig)
 				if (credError) {
 					ds.init.status = 'fatalError'
 					ds.init.fatalError = credError
@@ -605,6 +609,20 @@ function getCredError(ds, opts, claims) {
 	if (hasCredFor(ds.label, opts.noEmbedderCredDslabels))
 		return `${ds.label}: its credentials have no embedder entry, add one under a route or remove the entry`
 	return ''
+}
+
+// Returns the reason that a dataset with credentials is not loaded for the paths of its keys, or an empty
+// string: each such path must be its own by the claims of the datasets, which is in a data folder of its
+// claims or shared with it by the claims of another dataset, see getKeyPathsOutsideClaims(). This is
+// before the init of the dataset, so it is not asked of a path that the dataset adds during its init.
+// The reason is given to the health check and names no path; the message of the server has one of them.
+function getOutsideClaimsError(ds, genome, opts, serverconfig) {
+	if (!hasCredFor(ds.label, opts.credDslabels)) return ''
+	const outside = getKeyPathsOutsideClaims(ds, { genome, dslabel: ds.label }, serverconfig)
+	if (!outside.length) return ''
+	const reason = `it has credentials, and ${outside.length} of the paths of its keys are not its own by the claims of the datasets`
+	console.warn(`!!! ${genome}/${ds.label} is not loaded: ${reason}, such as "${outside[0]}"`)
+	return `${ds.label}: ${reason}, see the messages of the server`
 }
 
 // the init status of a dataset that failed and is not retried, as set by mayRetryInit()

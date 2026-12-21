@@ -100,7 +100,24 @@ tape('initGenomesDs() loads the datasets by the claims of their entries', async 
 			name: 'needsCred',
 			jsfile: await esm('needsCred', { [key('needsCred')]: { dataDirs: [], requiresAuthCred: true } })
 		},
-		{ name: 'hasCred', jsfile: await esm('hasCred', { [key('hasCred')]: { dataDirs: [], requiresAuthCred: true } }) },
+		// the folder of the key of these datasets is in the claims of this one, which shares it with one other
+		{
+			name: 'hasCred',
+			jsfile: await esm('hasCred', {
+				[key('hasCred')]: {
+					dataDirs: ['initGenomesDsSpec'],
+					shares: [{ path: 'initGenomesDsSpec/bySample', with: ['credShared'] }],
+					requiresAuthCred: true
+				}
+			})
+		},
+		// datasets that have a credential, by a pattern, and whose key has a path that is not in their claims
+		{ name: 'credShared', jsfile: await esm('credShared', { [key('credShared')]: { dataDirs: ['credShared/data'] } }) },
+		{
+			name: 'credOutside',
+			jsfile: await esm('credOutside', { [key('credOutside')]: { dataDirs: ['credOutside/data'] } })
+		},
+		{ name: 'credPlain', jsfile: await write('credPlain.mjs', `export default ${functionText('credPlain')}\n`) },
 		{
 			name: 'cjs',
 			jsfile: await write(
@@ -199,7 +216,7 @@ tape('initGenomesDs() loads the datasets by the claims of their entries', async 
 			features: { ...serverconfig.features, skip_checkDependenciesAndVersions: true, dslabelFilter: undefined },
 			genomes: [{ name: genomeName, file: await write('genome.mjs', genomeFileText()), datasets: entries }]
 		})
-		tracked = await initGenomesDs(config, { credDslabels: ['hasCred'], unreadableCredDslabels: [] })
+		tracked = await initGenomesDs(config, { credDslabels: ['hasCred', 'cred*'], unreadableCredDslabels: [] })
 	} catch (e) {
 		error = e
 	} finally {
@@ -262,6 +279,46 @@ tape('initGenomesDs() loads the datasets by the claims of their entries', async 
 			'should not load a dataset whose claims have requiresAuthCred without a credential'
 		)
 		test.equal(status('hasCred'), 'done', 'should load such a dataset that has a credential')
+
+		const outsideClaims = (name: string) =>
+			`fatalError ${name}: it has credentials, and 1 of the paths of its keys are not its own by the claims of ` +
+			`the datasets, see the messages of the server`
+		test.equal(
+			status('credOutside'),
+			outsideClaims('credOutside'),
+			'should not load a dataset that has a credential and a key with a path that is not in its claims'
+		)
+		test.equal(
+			status('credPlain'),
+			outsideClaims('credPlain'),
+			'should not load a dataset that has a credential, a key with a path, and no claims'
+		)
+		test.notOk(loaded('credOutside') || loaded('credPlain'), 'should not keep such a dataset')
+		test.deepEqual(
+			warnings.filter(w => w.includes('of the paths of its keys')),
+			['credOutside', 'credPlain'].map(
+				name =>
+					`!!! ${key(name)} is not loaded: it has credentials, and 1 of the paths of its keys are not its own ` +
+					`by the claims of the datasets, such as "initGenomesDsSpec/bySample"`
+			),
+			'should report such a dataset with one of these paths'
+		)
+		test.deepEqual(
+			getDsInitStatus()
+				.dsInitStatus.filter(d => ['credOutside', 'credPlain'].includes(d.label))
+				.map(d => [d.label, d.init.status, /bySample/.test(JSON.stringify(d))]),
+			[
+				['credOutside', 'fatalError', false],
+				['credPlain', 'fatalError', false]
+			],
+			'should give such a dataset as failed to the health check, without a path'
+		)
+		test.equal(
+			status('credShared'),
+			'done',
+			'should load such a dataset when the claims of another dataset share the path with it'
+		)
+		test.equal(status('stated'), 'done', 'should load a dataset without a credential that has such a key')
 
 		test.equal(status('cjs'), 'done', 'should load a .cjs dataset whose function has the claims as a property')
 		test.deepEqual(dirs('cjs'), ['cjs/data'], 'should register the folders of these claims')

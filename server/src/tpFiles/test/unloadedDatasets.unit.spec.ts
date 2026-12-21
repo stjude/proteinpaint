@@ -7,7 +7,8 @@ import {
 	isInFolderNamedAsDataset,
 	getAllDataDirs,
 	reportDsDataDirs,
-	getPathsOutsideClaims
+	getPathsOutsideClaims,
+	getKeyPathsOutsideClaims
 } from '#src/tpFiles/unloadedDatasets.ts'
 import { readDsClaims, clearDsClaims } from '#src/tpFiles/claims.ts'
 
@@ -422,6 +423,15 @@ tape('reportDsDataDirs() reports a dataset with credentials and paths that are n
 	test.deepEqual(getPathsOutsideClaims(...ds('Lent')), [], 'nor for one whose paths are shared with it')
 	test.deepEqual(getPathsOutsideClaims(...ds('Open')), ['files/other/db'], 'should give the paths that are not')
 	test.deepEqual(
+		['In', 'Lent', 'Open', 'NoClaims'].map(name => getKeyPathsOutsideClaims(...ds(name))),
+		['In', 'Lent', 'Open', 'NoClaims'].map(name => getPathsOutsideClaims(...ds(name))),
+		'should give the same paths as those of the keys, for a dataset that added none'
+	)
+	test.ok(
+		getKeyPathsOutsideClaims(...ds('NoClaims')).length,
+		'should give each path of a key of a dataset without claims'
+	)
+	test.deepEqual(
 		getPathsOutsideClaims(genomes.g.datasets.In, { genome: 'h', dslabel: 'In' }, serverconfig),
 		['files/in/db'],
 		'should not take the claims of a dataset with its name of another genome'
@@ -456,6 +466,12 @@ tape('reportDsDataDirs() reports a dataset with credentials and paths that are n
 		'should report the paths outside that the dataset added during its init'
 	)
 	test.deepEqual(credentials(report(one, loadedOne).messages), [], 'should not report them without the function')
+	const tracksDs = [tracks, { genome: 'g', dslabel: 'Tracks' }, one] as const
+	test.deepEqual(
+		[getPathsOutsideClaims(...tracksDs), getKeyPathsOutsideClaims(...tracksDs)],
+		[['other/b.bw', 'other/dir'], []],
+		'should give such a path as one of all paths of the dataset, and not as a path of its keys'
+	)
 
 	reset()
 	// a dataset whose keys were not all read

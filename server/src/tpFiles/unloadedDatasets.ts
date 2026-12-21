@@ -76,7 +76,9 @@ export function isInFolderNamedAsDataset(file: string, serverconfig: any, genome
  - a loaded dataset that declares a path outside of its dataDirs[], which then do not name all of its data
  - the loaded datasets that declare paths and have no dataDirs[], in one line
  - a loaded dataset that has credentials and declares a path that is not its own by the claims of the
-   datasets, see getPathsOutsideClaims(): with the number of such paths and one of them
+   datasets, see getPathsOutsideClaims(): with the number of such paths and one of them. With such a path
+   under a key the dataset is not loaded, see initGenomesDs.js, so these are paths that it added during
+   its init
  - each pair of datasets, loaded or not, whose data folders overlap: the same folder, or one inside the other
 
  The datasets that are not loaded are reported last, in one line that is not a warning: such a dataset was
@@ -197,8 +199,27 @@ export function getPathsOutsideClaims(
 	dataset: { genome: string; dslabel: string },
 	serverconfig: any
 ): string[] {
+	return [
+		...getKeyPathsOutsideClaims(ds, dataset, serverconfig),
+		...filterOutsideClaims(getDsAddedPaths(ds), dataset, serverconfig)
+	]
+}
+
+/**
+ The same, of only the paths that the dataset declares under a key: these are known before its init, see
+ getOutsideClaimsError() in initGenomesDs.js.
+*/
+export function getKeyPathsOutsideClaims(
+	ds: object,
+	dataset: { genome: string; dslabel: string },
+	serverconfig: any
+): string[] {
+	return filterOutsideClaims(getDsDeclaredPaths(ds), dataset, serverconfig)
+}
+
+function filterOutsideClaims(paths: string[], dataset: { genome: string; dslabel: string }, serverconfig: any) {
 	const hasCredential = () => true
-	return [...getDsDeclaredPaths(ds), ...getDsAddedPaths(ds)].filter(path => {
+	return paths.filter(path => {
 		const claim = getRequestClaim(path, dataset, hasCredential, serverconfig)
 		return claim.path != 'own' && claim.path != 'shared'
 	})
