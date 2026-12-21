@@ -708,9 +708,10 @@ function checkDsPathOnDisk(
 	A path on disk in a data folder of the claims of the dataset of a request, or one that the claims of
 	another dataset share with it: the file of a link only
 	- from a path that is in a data folder of claims as well
-	- that the dataset declares, by a key of its own, in the same way as the requested path, also as a folder
-	  or as a file
-	- for a shared path: when the requested path is sent with the login of the dataset
+	- that the dataset declares itself, by a key or as a path that it adds during its init, in the same way
+	  as the requested path, also as a folder or as a file
+	- for a shared path: not from a path that the dataset declares as sent without its login, see
+	  skipsLogin(), whether or not the dataset has a login
 	Throws a TpFileFailure.
 */
 function checkClaimedPathOnDisk(

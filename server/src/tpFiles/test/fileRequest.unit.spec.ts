@@ -1651,13 +1651,16 @@ tape('a request with a dataset: a link from a path that the claims of another da
 tape('a request without a dataset: a link to a path in a data folder of claims', async test => {
 	const ctx = setup({
 		datasets: { A: makeDs('a'), P: makeDs('p') },
-		files: [...dsFiles('a'), ...dsFiles('p'), 'free/t.bw'],
+		files: [...dsFiles('a'), ...dsFiles('p'), 'free/t.bw', 'free/one.bw'],
 		links: {
 			'free/open.gz': '../a/gbtk/1.gz',
 			'free/login.gz': '../p/gbtk/1.gz',
 			'free/again.gz': 'login.gz',
-			'a/gbtk/free.gz': '../../free/t.bw'
+			'a/gbtk/free.gz': '../../free/t.bw',
+			'a/gbtk/one.gz': '../../free/one.bw'
 		},
+		// A declares a file in no data folder of claims as one track file
+		tracks: { A: ['free/one.bw'] },
 		creds: { P: { termdb: { '*': jwt } } },
 		claimsDirs: { A: ['a'], P: ['p'] }
 	})
@@ -1672,6 +1675,13 @@ tape('a request without a dataset: a link to a path in a data folder of claims',
 		test.equal(await track(ctx, 'free/again.gz'), cannotRead, 'nor a link to such a link')
 		test.equal(await track(ctx, 'a/gbtk/free.gz'), 'ok', 'should allow a link to a file in no data folder of claims')
 		test.equal(await dsTrack(ctx, 'A', 'a/gbtk/free.gz'), 'ok', 'also with the dataset')
+		// folder or file is compared only for a path on disk in a data folder of claims
+		test.equal(
+			await track(ctx, 'a/gbtk/one.gz'),
+			'ok',
+			'should allow a link from a folder of track files to such a file that is declared as one track file'
+		)
+		test.equal(await dsTrack(ctx, 'A', 'a/gbtk/one.gz'), 'ok', 'also with the dataset')
 	} finally {
 		clearDsClaims()
 		ctx.done()
