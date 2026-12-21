@@ -40,6 +40,7 @@ with a dataset, for a path in a data folder of the claims of a dataset:
 	a request with a dataset: a link to a path in a data folder of the claims of another dataset
 	a request with a dataset: a link from a path that the claims of another dataset share with it
 	a request without a dataset: a link to a path in a data folder of claims
+	no request is answered while the dataset entries of serverconfig cannot be relied on
 	a path that is not declared for the use of the request
 	the path on disk, when it differs from the requested path
 	the path of a checked file, as written and on disk
@@ -1696,6 +1697,103 @@ tape('a request without a dataset: a link to a path in a data folder of claims',
 		test.equal(await dsTrack(ctx, 'A', 'a/gbtk/one.gz'), 'ok', 'also with the dataset')
 	} finally {
 		clearDsClaims()
+		ctx.done()
+	}
+	test.end()
+})
+
+tape('no request is answered while the dataset entries of serverconfig cannot be relied on', async test => {
+	const entries = (...more: any[]) => [{ name: 'O', jsfile: 'O.js' }, { name: 'P', jsfile: 'P.js' }, ...more]
+	const stated = { O: { dataDirs: ['o'] }, P: { dataDirs: ['p'] } }
+	const notAnswered = '500 cannot read file'
+	// what makes the entries not reliable => the other entries of serverconfig, and their claims
+	const cases: [string, any[], any][] = [
+		[
+			'claims that are not usable, of an entry that is skipped',
+			[{ name: 'Bad', jsfile: 'Bad.js', skip: true }],
+			{ Bad: {} }
+		],
+		['claims without a key for the entry', [{ name: 'Bad', jsfile: 'O.js', skip: true }], {}],
+		[
+			'a dataset file that cannot be imported, of an entry that is skipped',
+			[{ name: 'Gone', jsfile: 'Gone.js', skip: true }],
+			{}
+		],
+		['an entry without a name', [{ jsfile: 'O.js', skip: true }], {}],
+		['a name with a slash', [{ name: 'a/b', jsfile: 'Plain.js', skip: true }], {}],
+		['a name with a slash in another spelling', [{ name: 'a\u2100b', jsfile: 'Plain.js', skip: true }], {}],
+		['two entries with one name', [{ name: 'O', jsfile: 'Plain.js', skip: true }], {}]
+	]
+	for (const [what, more, claims] of cases) {
+		const ctx = setup({
+			datasets: { O: makeDs('o'), P: makeDs('p') },
+			files: [...dsFiles('o'), ...dsFiles('p'), 'free/x.json', 'free/t.gz'],
+			creds: { P: { termdb: { '*': jwt } } },
+			dsEntries: entries(...more),
+			claimsDirs: { O: ['o'], P: ['p'] }
+		})
+		const { warn } = console
+		console.warn = () => {}
+		const read = (all: any) =>
+			readDsClaims(serverconfig, async file => {
+				const name = path.basename(file, '.js')
+				if (name == 'Gone') throw new Error('spec: not found')
+				return Object.hasOwn(all, name) ? { claims: { [`${genome}/${name}`]: all[name] } } : {}
+			})
+		try {
+			await read({ ...stated, ...claims })
+			const cookies = sessionOf(ctx, 'P')
+			test.deepEqual(
+				[
+					await sent(ctx, 'free/x.json'),
+					await track(ctx, 'free/t.gz'),
+					await sent(ctx, 'o/m.json'),
+					await track(ctx, 'o/gbtk/1.gz'),
+					await dsSent(ctx, 'O', 'o/m.json'),
+					await dsSent(ctx, 'O', 'o/m.json', { name: 'm' }),
+					await dsTrack(ctx, 'O', 'o/gbtk/1.gz'),
+					await dsSent(ctx, 'P', 'p/m.json'),
+					await dsTrack(ctx, 'P', 'p/gbtk/1.gz', undefined, cookies),
+					await sent(ctx, 'none/x.json'),
+					await dsTrack(ctx, 'None', 'o/gbtk/1.gz')
+				],
+				Array(11).fill(notAnswered),
+				`${what}: should answer no request for a file, of a dataset or of none, with or without a dataset`
+			)
+
+			// the same entries without the one that is not reliable
+			serverconfig.genomes[0].datasets = entries()
+			await read(stated)
+			test.deepEqual(
+				[
+					await sent(ctx, 'free/x.json'),
+					await track(ctx, 'free/t.gz'),
+					await dsSent(ctx, 'O', 'o/m.json'),
+					await dsTrack(ctx, 'O', 'o/gbtk/1.gz'),
+					await dsSent(ctx, 'P', 'p/m.json'),
+					await dsTrack(ctx, 'P', 'p/gbtk/1.gz', undefined, cookies),
+					await sent(ctx, 'none/x.json')
+				],
+				['json', 'ok', 'matrixPlot', 'ok', '401 login of P', 'ok', '400 illegal file path'],
+				`${what}: should answer once the claims are read again without it`
+			)
+		} finally {
+			console.warn = warn
+			clearDsClaims()
+			ctx.done()
+		}
+	}
+
+	// without a login check, as before
+	const ctx = setup({ datasets: { O: makeDs('o') }, files: dsFiles('o') })
+	try {
+		const answer = await checkTpPath(
+			{ use: 'track', resolved: { by: 'path', file: 'o/gbtk/1.gz' } },
+			ctx.genomes,
+			undefined
+		).catch(e => `${e?.status} ${e?.error}`)
+		test.equal(answer, notAnswered, 'should not answer a request without the login check either')
+	} finally {
 		ctx.done()
 	}
 	test.end()

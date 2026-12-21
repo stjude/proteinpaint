@@ -2,6 +2,7 @@ import fs from 'fs'
 import path from 'path'
 import type { DsShare } from '#types'
 import { foldSpelling } from './listEntries.js'
+import { toListEntry } from './pathList.ts'
 
 /*
 The claims of the datasets of serverconfig.genomes[].datasets[]: what a dataset file states, as its named
@@ -42,6 +43,16 @@ The claims are kept per entry object of serverconfig, see getEntryClaims():
 Two datasets whose claims have data folders that overlap, which is the same folder or one inside the other,
 are both not loaded, see getClaimsOverlapError(). Each keeps its claims, so a path in such a folder is in a
 data folder of more than one dataset, see pathDataset.ts.
+
+The dataset entries of serverconfig cannot be relied on, see getDsEntryErrors(), when one of them, also one
+that is skipped or filtered out
+- has claims that are not usable, or a dataset file that cannot be imported: its data folders are not known
+- has no name, or a name, of its own or of its genome, that is not one name, such as with a slash: the
+  genome and name joined by a slash would not name one dataset. The name of every genome is read, also
+  of one without a dataset entry
+- has the genome and name of another entry
+checkTpPath() in fileRequest.ts then passes no request for a file under tpmasterdir, until serverconfig or
+the dataset file is corrected and the server is started again.
 */
 
 /** The claims of a dataset entry: claims says which of these objects it is */
@@ -68,6 +79,10 @@ type FileExport =
 
 type ImportFile = (file: string) => Promise<any>
 
+/** an entry of serverconfig.whiteListPaths[] with a data folder of the claims of a dataset that it is, or is
+ * under or above */
+type ClaimedDirOverlap = { entry: string; dir: string; genome: string; dslabel: string }
+
 /** a dataset entry of serverconfig with its genome name */
 type GenomeEntry = { genome: string; entry: any }
 /** such an entry whose claims are stated, with its data folders */
@@ -77,6 +92,8 @@ type StatedEntry = GenomeEntry & { dataDirs: string[] }
 let claimsByEntry = new WeakMap<object, EntryClaims>()
 // the dataset entries of serverconfig that are not loaded for the data folders of their claims
 let overlapEntries = new WeakSet<object>()
+// why the dataset entries of serverconfig cannot be relied on, see getDsEntryErrors()
+let entryErrors: string[] = []
 
 const claimsProperties = ['dataDirs', 'shares', 'requiresAuthCred']
 const shareProperties = ['path', 'with', 'onlyIfProtected']
@@ -88,18 +105,22 @@ const shareProperties = ['path', 'with', 'onlyIfProtected']
  importFile: optional, in place of the dynamic import of a dataset file
 
  Throws for a claimsOverride that is not an object, or that has a key which is not genome/name.
- Returns the messages that it logged.
+ Returns the messages that it logged. Sets what getDsEntryErrors() returns.
 */
 export async function readDsClaims(serverconfig: any, importFile: ImportFile = f => import(f)): Promise<string[]> {
 	clearDsClaims()
+	// until the entries are read to the end, such as when this throws
+	entryErrors = ['the dataset entries of serverconfig were not read']
 	const override = getOverride(serverconfig)
 	const exports = new Map<string, FileExport>()
 	const warnings: string[] = []
 	const infos: string[] = []
 	const usedKeys = new Set<string>()
-	const entries: GenomeEntry[] = []
 	const stated: StatedEntry[] = []
+	const entries: GenomeEntry[] = []
+	const errors: string[] = []
 	for (const { genome, entry } of dsEntries(serverconfig)) {
+		entries.push({ genome, entry })
 		const key = `${genome}/${entry.name}`
 		const overrideValue = Object.hasOwn(override, key) ? override[key] : undefined
 		if (overrideValue !== undefined) usedKeys.add(key)
@@ -112,12 +133,13 @@ export async function readDsClaims(serverconfig: any, importFile: ImportFile = f
 			claims = { claims: 'unreadable', reason: reasonOf(e) }
 		}
 		claimsByEntry.set(entry, claims)
-		entries.push({ genome, entry })
 		if (claims.claims == 'stated') stated.push({ genome, entry, dataDirs: claims.dataDirs })
 		if (claims.claims == 'unreadable') {
-			warnings.push(`${key}: the claims of ${entry.jsfile} cannot be read: ${claims.reason}`)
+			errors.push(`${key}: the claims of ${entry.jsfile} cannot be read: ${claims.reason}`)
+			warnings.push(errors[errors.length - 1])
 		} else if (claims.claims == 'invalid') {
-			warnings.push(`${key}: ${claims.reason}`)
+			errors.push(`${key}: ${claims.reason}`)
+			warnings.push(errors[errors.length - 1])
 		} else if (claims.claims == 'stated' && isPlainObject(overrideValue)) {
 			infos.push(`${key}: ${Object.keys(overrideValue).join(', ') || 'nothing'} from serverconfig.claimsOverride`)
 		}
@@ -126,6 +148,17 @@ export async function readDsClaims(serverconfig: any, importFile: ImportFile = f
 		if (!usedKeys.has(key)) warnings.push(`serverconfig.claimsOverride: "${key}" is not a dataset of serverconfig`)
 	}
 	warnings.push(...setClaimsOverlaps(stated, entries))
+	const nameErrors = getNameErrors(serverconfig)
+	errors.push(...nameErrors)
+	warnings.push(...nameErrors)
+	if (errors.length) {
+		warnings.push(
+			`requests for files under tpmasterdir are answered with status 500: the dataset entries of ` +
+				`serverconfig cannot be relied on, see the ${errors.length} message${errors.length > 1 ? 's' : ''} ` +
+				`above. Correct them and restart the server`
+		)
+	}
+	entryErrors = errors
 	for (const message of warnings) console.warn(`!!! ${message}`)
 	for (const message of infos) console.log(message)
 	return [...warnings, ...infos]
@@ -139,6 +172,41 @@ export async function readDsClaims(serverconfig: any, importFile: ImportFile = f
 export function getEntryClaims(entry: unknown): EntryClaims {
 	const claims = entry && typeof entry == 'object' ? claimsByEntry.get(entry) : undefined
 	return claims || { claims: 'none' }
+}
+
+/**
+ Why the dataset entries of serverconfig cannot be relied on, as found by readDsClaims(), which logs each
+ reason: an empty list when they can be. While the list is not empty, checkTpPath() in fileRequest.ts passes
+ no request for a file under tpmasterdir. The reasons are the same until readDsClaims() is called again.
+*/
+export function getDsEntryErrors(): string[] {
+	return [...entryErrors]
+}
+
+/**
+ The entries of serverconfig.whiteListPaths[] that are a data folder of the claims of a dataset entry, or
+ that are under or above one, for every entry of serverconfig whose claims are stated, also one that is not
+ loaded. Compared as written, on whole path segments, in one spelling for the names that a file system may
+ take as the same; no file is read.
+
+ entries: the entries of the list that are not negated
+ Returns one item per entry and dataset, with the first such data folder of the dataset.
+*/
+export function getClaimedDirOverlaps(entries: string[], serverconfig: any): ClaimedDirOverlap[] {
+	const overlaps: ClaimedDirOverlap[] = []
+	const within = (a: string, b: string) => a == b || a.startsWith(b + '/')
+	for (const entry of entries) {
+		if (typeof entry != 'string' || !entry) continue
+		const listed = foldSpelling((toListEntry(entry, false, serverconfig?.tpmasterdir) || entry).replace(/\/+$/, ''))
+		for (const { genome, entry: dsEntry } of dsEntries(serverconfig)) {
+			const claims = getEntryClaims(dsEntry)
+			if (claims.claims != 'stated') continue
+			if (overlaps.some(o => o.entry == entry && o.genome == genome && o.dslabel == dsEntry.name)) continue
+			const dir = claims.dataDirs.find(dir => within(listed, foldSpelling(dir)) || within(foldSpelling(dir), listed))
+			if (dir !== undefined) overlaps.push({ entry, dir, genome, dslabel: dsEntry.name })
+		}
+	}
+	return overlaps
 }
 
 /**
@@ -189,6 +257,7 @@ export function getDsFile(
 export function clearDsClaims() {
 	claimsByEntry = new WeakMap()
 	overlapEntries = new WeakSet()
+	entryErrors = []
 }
 
 /**
@@ -242,9 +311,10 @@ function getOverride(serverconfig: any): { [key: string]: unknown } {
 }
 
 // Keeps the entries that are not loaded since their data folders overlap those of another dataset, and
-// returns one message per such entry. Entries with the same genome and name are one dataset: they are not
-// compared, and none of them is loaded when one of them has such a folder. Folders are compared on whole
-// path segments, in one spelling for the names that a file system may take as the same.
+// returns one message per such entry. Entries with the same genome and name are not compared with each
+// other, and none of them is loaded when one of them has such a folder; see getDsEntryErrors() for such
+// entries. Folders are compared on whole path segments, in one spelling for the names that a file system
+// may take as the same.
 function setClaimsOverlaps(stated: StatedEntry[], entries: GenomeEntry[]): string[] {
 	const messages: string[] = []
 	const folded = stated.map(s => s.dataDirs.map(dir => foldSpelling(dir)))
@@ -283,6 +353,61 @@ function setClaimsOverlaps(stated: StatedEntry[], entries: GenomeEntry[]): strin
 		messages.push(`${nameOf(e)} is not loaded: another entry with its name has such a data folder`)
 	}
 	return messages
+}
+
+// One message per dataset entry of serverconfig without a name, or whose name or genome name is not one
+// name, per genome without a dataset entry whose name is not one name, and per genome and name that more
+// than one entry has. Every item of genomes[].datasets[] is read, also one that is skipped or filtered out,
+// or that has no dataset file. A genome without a dataset entry is read too: a genome file that is used
+// under two names gives the datasets of one name to the other.
+function getNameErrors(serverconfig: any): string[] {
+	const messages: string[] = []
+	if (!Array.isArray(serverconfig?.genomes)) return messages
+	// the genome and name of an entry as one string => the number of entries
+	const counts = new Map<string, { genome: string; name: string; count: number }>()
+	for (const g of serverconfig.genomes) {
+		const genome = shown(g?.name)
+		const datasets = Array.isArray(g?.datasets) ? g.datasets : []
+		if (!datasets.length && !isName(g?.name)) {
+			messages.push(`the genome ${genome}: the name of a genome must be one name, without a slash`)
+		}
+		for (const entry of datasets) {
+			const name = entry && typeof entry == 'object' ? entry.name : undefined
+			if (typeof name != 'string' || !name) {
+				messages.push(`a dataset entry of the genome ${genome} has no name`)
+				continue
+			}
+			if (!isName(g.name) || !isName(name)) {
+				messages.push(
+					`the dataset ${shown(name)} of the genome ${genome}: the name of a dataset and of its genome ` +
+						`must be one name, without a slash`
+				)
+			}
+			const pair = `${genome} ${shown(name)}`
+			const same = counts.get(pair)
+			if (same) same.count++
+			else counts.set(pair, { genome, name: shown(name), count: 1 })
+		}
+	}
+	for (const { genome, name, count } of counts.values()) {
+		if (count > 1) messages.push(`the dataset ${name} of the genome ${genome} has ${count} entries in serverconfig`)
+	}
+	return messages
+}
+
+// a name for a message, also a value that is not a string
+function shown(name: unknown): string {
+	try {
+		return JSON.stringify(name) ?? String(name)
+	} catch (_) {
+		return 'that cannot be shown'
+	}
+}
+
+// a genome or dataset name: one segment of a path, also in the spelling of foldSpelling(), so that the two
+// joined by a slash name one dataset
+function isName(name: unknown): boolean {
+	return typeof name == 'string' && isPlainPath(name) && !name.includes('/') && !foldSpelling(name).includes('/')
 }
 
 // a dataset in a message: its genome and name joined by a slash; the two are told apart when one of them

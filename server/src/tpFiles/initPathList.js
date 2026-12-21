@@ -10,7 +10,7 @@ import {
 } from './listEntries.js'
 import { trackGenomeFileKeys, getListEntries, isListedKey } from './dsFileKeys.ts'
 import { setDsTpFiles, clearTpFileRegistry, getDataDirOverlaps } from './registry.ts'
-import { clearDsClaims } from './claims.ts'
+import { clearDsClaims, getClaimedDirOverlaps } from './claims.ts'
 import {
 	setGeneratedPaths,
 	clearGeneratedPaths,
@@ -205,6 +205,8 @@ function warnListEntryTypes(ds, entries) {
 	The files of a data folder of a dataset, see dataDirs in registry.ts, are files of that dataset. An entry of
 	serverconfig.whiteListPaths[] that is not negated, and that is such a folder or is under or above one, lists
 	files of the dataset as files that are not of a dataset. The server does not start for such an entry.
+	The same holds for a data folder of the claims of a dataset entry that is not loaded, such as one that is
+	skipped or filtered out, see getClaimedDirOverlaps() in claims.ts.
 	To be called after the datasets are loaded.
 
 	serverconfig: the one that initGenomesDs() was given
@@ -213,13 +215,21 @@ export function checkListEntriesOfDataDirs(serverconfig) {
 	const entries = (Array.isArray(serverconfig.whiteListPaths) ? serverconfig.whiteListPaths : []).filter(
 		p => typeof p == 'string' && p && p[0] != '!'
 	)
-	const overlaps = getDataDirOverlaps(entries, serverconfig.tpmasterdir)
+	const overlaps = getDataDirOverlaps(entries, serverconfig.tpmasterdir).map(o => ({
+		entry: o.entry,
+		dir: o.dir,
+		genome: o.dataset.genome,
+		dslabel: o.dataset.dslabel
+	}))
+	// once per entry and dataset
+	for (const c of getClaimedDirOverlaps(entries, serverconfig)) {
+		if (overlaps.some(o => o.entry == c.entry && o.genome == c.genome && o.dslabel == c.dslabel)) continue
+		overlaps.push(c)
+	}
 	if (!overlaps.length) return
 	throw (
 		`serverconfig.whiteListPaths: ` +
-		overlaps
-			.map(o => `"${o.entry}" and the data folder "${o.dir}/" of ${o.dataset.genome}/${o.dataset.dslabel}`)
-			.join(', ') +
+		overlaps.map(o => `"${o.entry}" and the data folder "${o.dir}/" of ${o.genome}/${o.dslabel}`).join(', ') +
 		`: an entry must not be a data folder of a dataset, or be under or above one`
 	)
 }

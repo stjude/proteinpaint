@@ -4,6 +4,7 @@ import path from 'path'
 //import pkg from '../package.json' with {type: "json"}
 import type { VersionInfo, DsInitStatus, DsSummary } from '#types'
 import { trackedDatasets } from './initGenomesDs.js'
+import { getDsEntryErrors } from './tpFiles/claims.ts'
 
 const SERVER_PKG = '@sjcrh/proteinpaint-server'
 const FRONT_PKG = '@sjcrh/proteinpaint-front'
@@ -34,7 +35,7 @@ export const versionInfo: VersionInfo = {
 	genomes[].datasets{}, so it would otherwise be missing from this response and be
 	indistinguishable from a dataset that was never configured
 */
-export function getDsInitStatus(): { dsSummary: DsSummary; dsInitStatus: DsInitStatus[] } {
+export function getDsInitStatus(): { dsSummary: DsSummary; dsInitStatus: DsInitStatus[]; dsEntryErrors?: number } {
 	const dsSummary: DsSummary = { total: 0, done: 0, nonblocking: 0, retrying: 0, failed: 0 }
 	const dsInitStatus: DsInitStatus[] = []
 	for (const ds of trackedDatasets) {
@@ -53,7 +54,9 @@ export function getDsInitStatus(): { dsSummary: DsSummary; dsInitStatus: DsInitS
 			init: copyInit(ds)
 		})
 	}
-	return { dsSummary, dsInitStatus }
+	// only the number: the server log has the reasons, see getDsEntryErrors() in tpFiles/claims.ts
+	const dsEntryErrors = getDsEntryErrors().length
+	return dsEntryErrors ? { dsSummary, dsInitStatus, dsEntryErrors } : { dsSummary, dsInitStatus }
 }
 
 function copyInit(ds) {

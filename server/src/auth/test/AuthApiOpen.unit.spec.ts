@@ -258,3 +258,32 @@ tape('AuthApiOpen.routeMiddlewares: always call next()', function (test) {
 	}
 	test.end()
 })
+
+tape('AuthApiOpen.maySetAuthRoutes(): reports the data folders of the datasets', function (test) {
+	const app = { use: () => {} }
+	const serverconfig = {
+		tpmasterdir: '/tp',
+		genomes: [{ name: 'hg38', datasets: [{ name: 'NotLoaded', jsfile: 'x.js' }] }]
+	}
+	const logged: string[] = []
+	const { log, warn } = console
+	console.log = console.warn = (message: string) => logged.push(message)
+	try {
+		AuthApiOpen.maySetAuthRoutes(app, { hg38: { datasets: {} } }, '', serverconfig)
+		test.deepEqual(
+			logged.filter(m => m.includes('hg38/NotLoaded')),
+			[
+				'datasets of serverconfig that are not loaded (1): hg38/NotLoaded. ' +
+					'The termdb/file route sends no file without a dataset from their data folders'
+			],
+			'should report as a server with credentials does, such as a dataset that is not loaded'
+		)
+		logged.length = 0
+		AuthApiOpen.maySetAuthRoutes(app, undefined, '', undefined)
+		test.deepEqual(logged, [], 'should report nothing without the genomes and serverconfig')
+	} finally {
+		console.log = log
+		console.warn = warn
+	}
+	test.end()
+})

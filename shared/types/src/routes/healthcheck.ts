@@ -98,6 +98,12 @@ export type HealthCheckResponse = {
 	rs?: number
 	dsSummary: DsSummary
 	dsInitStatus: DsInitStatus[]
+	/**
+	 * set when the dataset entries of serverconfig cannot be relied on, to the number of reasons, which are
+	 * in the server log: requests for files under tpmasterdir are then answered with status 500 until the
+	 * entries are corrected and the server is started again
+	 */
+	dsEntryErrors?: number
 }
 
 // TODO: write payload examples to help with automated testing and documentation, for non-prod use only

@@ -6,7 +6,7 @@ import serverconfig from '#src/serverconfig.js'
 import { initGenomesDs, genomes, trackedDatasets } from '#src/initGenomesDs.js'
 import { clearGeneratedPaths } from '#src/tpFiles/pathList.ts'
 import { getDsDataDirs } from '#src/tpFiles/registry.ts'
-import { getEntryClaims } from '#src/tpFiles/claims.ts'
+import { getEntryClaims, getDsEntryErrors } from '#src/tpFiles/claims.ts'
 import { getPathDataset } from '#src/tpFiles/pathDataset.ts'
 import { getDsInitStatus } from '#src/health.ts'
 
@@ -326,6 +326,32 @@ tape('initGenomesDs() loads the datasets by the claims of their entries', async 
 		test.notOk(
 			['pairFirst', 'pairSecond', 'onPair'].some(name => called.includes(name)) || loaded('pair') || loaded('onPair'),
 			'should not call the functions of their files, and not keep a dataset of that name'
+		)
+		test.deepEqual(
+			getDsEntryErrors().map(e =>
+				e.replace(/^.*\/([^/:]+): the claims of .* cannot be read: .*$/, '$1 cannot be read')
+			),
+			[
+				`${id('noKey')}: the claims of its dataset file have no "${id('noKey')}"`,
+				`${id(
+					'invalid'
+				)}: its claims: dataDirs must be an array of folders relative to tpmasterdir, such as ["files/hg38/abc"]`,
+				'cjsGetter cannot be read',
+				'throwsObject cannot be read',
+				'throwsGetter cannot be read',
+				'missing cannot be read',
+				'throws cannot be read',
+				`the dataset "twice" of the genome "${genomeName}" has 2 entries in serverconfig`,
+				`the dataset "pair" of the genome "${genomeName}" has 2 entries in serverconfig`
+			],
+			'should keep, as the reasons that the entries cannot be relied on, the claims that are not usable, each ' +
+				'dataset file that cannot be imported, and each name of two entries'
+		)
+		test.equal(getDsInitStatus().dsEntryErrors, 9, 'should give the number of reasons to the health check')
+		test.equal(
+			warnings.filter(w => w.includes('are answered with status 500')).length,
+			1,
+			'should report once that requests for files are not answered'
 		)
 		test.deepEqual(
 			['outer', 'inner', 'onSkipped', 'skipped'].map(name => getEntryClaims(jsfileEntry(name)).claims),

@@ -17,6 +17,7 @@ or run the whole unit suite (as CI does):
 import tape from 'tape'
 import { trackedDatasets } from '#src/initGenomesDs.js'
 import { getDsInitStatus } from '#src/health.ts'
+import { readDsClaims, clearDsClaims } from '#src/tpFiles/claims.ts'
 
 /**************
  helper functions
@@ -102,5 +103,26 @@ tape('non-serializable ds.init does not break the response', function (test) {
 		test.equal(result?.dsSummary.failed, 1, 'should still count the dataset as failed')
 		test.equal(result?.dsInitStatus[0].init.status, 'fatalError', 'should still report the init status')
 	})
+	test.end()
+})
+
+tape('dataset entries that cannot be relied on are counted', async function (test) {
+	clearDsClaims()
+	test.notOk('dsEntryErrors' in getDsInitStatus(), 'should not have the property when the entries can be relied on')
+	const warn = console.warn
+	console.warn = () => {}
+	try {
+		const datasets = [
+			{ name: 'Twin', jsfile: './dataset/twin.js', skip: true },
+			{ name: 'Twin', jsfile: './dataset/twin.js' }
+		]
+		await readDsClaims({ binpath: '/bin', genomes: [{ name: 'hg38', datasets }] }, async () => ({}))
+	} finally {
+		console.warn = warn
+	}
+	test.equal(getDsInitStatus().dsEntryErrors, 1, 'should give the number of reasons')
+	test.notOk(JSON.stringify(getDsInitStatus()).includes('Twin'), 'should not give a reason, which names a dataset')
+	clearDsClaims()
+	test.notOk('dsEntryErrors' in getDsInitStatus(), 'should not have the property once the claims are removed')
 	test.end()
 })
