@@ -101,6 +101,7 @@ tape('No sample', function (test) {
 			'Should set config.sample to the chosen sample.'
 		)
 		test.equal(sv.dom.header.text(), 'Sample View: 2646_patient', 'Should name the chosen sample in the header.')
+		test.equal(sv.activeSample?.sampleName, '2646', 'Should start with the first sample of a patient that is opened.')
 		// TermdbTest enables disco and the methylation array plot
 		const tiles = sv.dom.plotsDiv.select('[data-testid="sjpp-sampleview-tiles"]')
 		for (const key of ['dictionary', 'disco', 'ssgq:MethylationArray']) {
@@ -483,14 +484,30 @@ tape('Related samples', function (test) {
 
 		test.deepEqual(
 			switcherNames(),
-			['2660', '4000'],
-			'Should show a switcher button per sample of the patient, without the patient.'
+			['2660_patient', '2660', '4000'],
+			'Should show a switcher button for the patient and for each of its samples.'
 		)
 		test.equal(sv.activeSample?.sampleName, '2660', 'Should show the tiles of the chosen sample.')
 		test.equal(
 			sv.sampleDataByTermId[42]?.sex?.fromSample,
 			'2660_patient',
 			'Should fill in the sex of sample 2660 from its patient.'
+		)
+
+		// the patient is a sample to choose, as its samples are
+		const patientRendered = new Promise(resolve => sampleView.on('postRender.test', resolve))
+		sv.dom.switcherDiv.select('button').node().click()
+		await patientRendered
+		sampleView.on('postRender.test', null)
+		test.equal(
+			sv.activeSample?.sampleName,
+			'2660_patient',
+			'Should show the tiles of the patient when it is chosen in the switcher.'
+		)
+		test.equal(
+			sv.dom.switcherDiv.select('[aria-selected="true"]').text(),
+			'2660_patient',
+			'Should select the patient in the switcher.'
 		)
 
 		// a newer update while the related samples of another sample are requested: the newer render requests them
@@ -522,7 +539,7 @@ tape('Related samples', function (test) {
 			window.fetch = fetch0
 		}
 		test.equal(sv.activeSample?.sampleName, '2688', 'Should show the tiles of the sample of the aborted update.')
-		test.deepEqual(switcherNames(), ['2688', '4002'], 'Should show the samples related to 2688.')
+		test.deepEqual(switcherNames(), ['2688_patient', '2688', '4002'], 'Should show the samples related to 2688.')
 
 		if (test['_ok']) sv.app.destroy()
 		test.end()

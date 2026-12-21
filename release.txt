@@ -1,1 +1,2 @@
-
+Features:
+- Sample view: the patient of the samples is a sample to choose in the switcher, to show the tiles of the patient itself. A patient that is opened still starts with its first sample.

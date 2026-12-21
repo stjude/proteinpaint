@@ -14,7 +14,7 @@ async function ensureOpenAuth() {
 Tests:
 	validRequest()
 	relateSamples(): a sample of a patient
-	relateSamples(): a root sample with data of its own
+	relateSamples(): a root sample without child samples
 	relateSamples(): a sample not passing the filter
 	relateSamples(): a sample whose parent does not pass the filter
 	relateSamples(): a dataset without sample ancestry
@@ -79,17 +79,18 @@ tape('relateSamples(): a sample of a patient', test => {
 	const r: any = relateSamples(rows, 5, getName, getType)
 	test.deepEqual(
 		sampleNames(r),
-		['9', '10', 'S2', 'S2-pdx'],
-		'Should list the samples under the patient in tree order, numeric names in numeric order, without the patient'
+		['P1', '9', '10', 'S2', 'S2-pdx'],
+		'Should list the patient, then the samples under it in tree order, numeric names in numeric order'
 	)
 	test.deepEqual(r.root, { sampleId: 1, sampleName: 'P1', sampleType: 1 }, 'Should give the patient as the root')
+	test.deepEqual(r.samples[0], r.root, 'Should list the patient as a sample like the others, without a parent')
 	test.deepEqual(
 		r.samples.map(s => s.sampleType),
-		[2, 2, 2, 2],
+		[1, 2, 2, 2, 2],
 		'Should give each sample the id of its sample type'
 	)
 	test.deepEqual(
-		r.samples.map(s => s.parentId),
+		r.samples.slice(1).map(s => s.parentId),
 		[1, 1, 1, 4],
 		'Should give each sample the id of its parent: the patient, or the sample that it is under'
 	)
@@ -101,12 +102,10 @@ tape('relateSamples(): a sample of a patient', test => {
 	test.end()
 })
 
-tape('relateSamples(): a root sample with data of its own', test => {
+tape('relateSamples(): a root sample without child samples', test => {
 	const r: any = relateSamples(rows, 6, getName, getType)
 	test.deepEqual(sampleNames(r), ['P2'], 'Should list a patient without child samples')
-	const withTypes: any = relateSamples(rows, 2, getName, id => (id == 1 ? 2 : types[id]))
-	test.equal(sampleNames(withTypes)[0], 'P1', 'Should list first a root that is not of the root sample type')
-	test.notOk('parentId' in withTypes.samples[0], 'Should give a listed root no parent')
+	test.deepEqual(r.root, r.samples[0], 'Should give the patient as the root')
 	test.end()
 })
 
@@ -178,7 +177,10 @@ tape('termdb/relatedSamples: derives ancestry from the termdb sample list', asyn
 	try {
 		await handler({ query: { genome: 'hg38', dslabel: 'ds', sampleId: 20 } }, { send: data => (result = data) })
 		const related = {
-			samples: [{ sampleId: 20, sampleName: '10', sampleType: 2, parentId: 10 }],
+			samples: [
+				{ sampleId: 10, sampleName: 'P1', sampleType: 1 },
+				{ sampleId: 20, sampleName: '10', sampleType: 2, parentId: 10 }
+			],
 			root: { sampleId: 10, sampleName: 'P1', sampleType: 1 }
 		}
 		test.deepEqual(result, related, 'should return related samples with their ancestry')
@@ -192,7 +194,7 @@ tape('termdb/relatedSamples: derives ancestry from the termdb sample list', asyn
 		await handler({ query: { genome: 'hg38', dslabel: 'ds', sampleId: 20 } }, { send: data => (result = data) })
 		test.deepEqual(
 			result,
-			{ samples: [{ ...related.samples[0], aliases: ['A10', 'B10'] }], root: related.root },
+			{ samples: [related.samples[0], { ...related.samples[1], aliases: ['A10', 'B10'] }], root: related.root },
 			'should return the aliases of a sample that has them'
 		)
 	} finally {
@@ -257,6 +259,7 @@ tape('termdb/relatedSamples: the complete hierarchy of a dataset gives the paren
 	test.deepEqual(
 		result.samples.map(s => [s.sampleName, s.parentId]),
 		[
+			['P1', undefined],
 			['P1_1', 1],
 			['P1_1_BM', 2],
 			['P1_1_BM_neg', 3],
@@ -278,6 +281,8 @@ tape('termdb/relatedSamples: the complete hierarchy of a dataset gives the paren
 	test.deepEqual(
 		result.samples.map(s => [s.sampleName, s.parentId]),
 		[
+			// the patient is listed as the root of the samples that pass the filter
+			['P1', undefined],
 			['P1_1', 1],
 			['P1_1_BM_neg', 2],
 			['P1_1_BM_pos', 2]
