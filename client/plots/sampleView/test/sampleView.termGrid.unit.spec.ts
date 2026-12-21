@@ -8,6 +8,9 @@ import {
 	getCellColor,
 	getLevelDomain,
 	getDetailItems,
+	isSameSelection,
+	getRowValueLabel,
+	getFaceCellSize,
 	getTrackScale,
 	getRowBarScale,
 	getRowBar,
@@ -29,13 +32,18 @@ Tests:
 	getDefaultMode()
 	getCellColor(): compare mode, by the percent of the other samples below
 	getCellColor() and getLevelDomain(): level mode, by the value
-	getDetailItems(): the values of a column and of a row
+	getDetailItems(): the values of a column and of a row, and those of the rows by themselves
+	isSameSelection() and getRowValueLabel()
+	getFaceCellSize()
 	getTrackScale()
 	formatValue() and the texts of a value
 	renderFace(): a cell per cell of the grid, the caption and the legend
 	renderFace(): a sample without other samples to compare with
+	renderFace(): a grid of more columns or rows than the pixels of the face
 	renderExpanded(): the heatmap, the names, the row values and the legend
 	renderExpanded(): a click lists the values of a column or a row
+	renderExpanded(): the heading of the bars lists the value of each row by itself
+	renderExpanded(): the list is a table with headers
 	renderExpanded(): the keyboard lists the values of a column or a row, and the focus is kept
 	getRowBarScale() and getRowBar()
 	renderExpanded(): the bars of negative row values
@@ -250,6 +258,39 @@ tape('getDetailItems()', test => {
 		],
 		'Should list the value of each column of a row, null without a value'
 	)
+	test.deepEqual(
+		getDetailItems(data, { kind: 'rowValues' }),
+		[
+			{ name: 'A', cell: data.rowCells[0] },
+			{ name: 'B', cell: null }
+		],
+		'Should list the value of each row by itself, null without a value'
+	)
+	test.end()
+})
+
+tape('isSameSelection() and getRowValueLabel()', test => {
+	test.ok(isSameSelection({ kind: 'column', index: 1 }, { kind: 'column', index: 1 }), 'Should match a column')
+	test.notOk(isSameSelection({ kind: 'column', index: 1 }, { kind: 'column', index: 2 }), 'Should tell two columns')
+	test.notOk(
+		isSameSelection({ kind: 'column', index: 1 }, { kind: 'row', index: 1 }),
+		'Should tell a column from a row'
+	)
+	test.ok(isSameSelection({ kind: 'rowValues' }, { kind: 'rowValues' }), 'Should match the values of the rows')
+	test.notOk(isSameSelection({ kind: 'row', index: 0 }, { kind: 'rowValues' }), 'Should tell a row from these')
+	test.notOk(isSameSelection({ kind: 'rowValues' }, { kind: 'row', index: 0 }), 'Should tell these from a row')
+	test.notOk(isSameSelection(undefined, { kind: 'rowValues' }), 'Should not match without a selection')
+	test.equal(getRowValueLabel(getData()), 'Fraction of cells', 'Should be the label of the grid')
+	test.equal(getRowValueLabel({ ...getData(), rowValueLabel: undefined }), 'Value', 'Should have a label without one')
+	test.end()
+})
+
+tape('getFaceCellSize()', test => {
+	test.equal(getFaceCellSize(3, 226), 12, 'Should be at most 12 pixels')
+	test.equal(getFaceCellSize(41, 226), 5, 'Should be whole pixels when the cells are fewer than the pixels')
+	test.equal(getFaceCellSize(226, 226), 1, 'Should be a pixel for as many cells as pixels')
+	test.equal(getFaceCellSize(300, 226), 226 / 300, 'Should be a part of a pixel for more cells than pixels')
+	test.ok(getFaceCellSize(1000, 132) * 1000 <= 132.0001, 'Should keep the cells within the length')
 	test.end()
 })
 
@@ -378,6 +419,38 @@ tape('renderFace(): a sample without other samples to compare with', test => {
 	test.deepEqual(getTexts(holder, 'caption'), ['Cell type by marker, mean arcsinh'], 'Should caption the level')
 	test.deepEqual(getTexts(holder, 'legend'), ['04'], 'Should label the ends of the colors with the range of the values')
 	if (test['_ok']) holder.remove()
+	test.end()
+})
+
+tape('renderFace(): a grid of more columns or rows than the pixels of the face', test => {
+	const c = cell(1, 50)
+	for (const [nrows, ncols, what] of [
+		[2, 300, 'columns'],
+		[200, 2, 'rows']
+	] as [number, number, string][]) {
+		const holder = getHolder(230)
+		const data: SampleTermGridData = {
+			rowLabel: 'Cell type',
+			columnLabel: 'Marker',
+			rows: Array.from({ length: nrows }, (_, i) => `r${i}`),
+			columns: Array.from({ length: ncols }, (_, j) => `c${j}`),
+			cells: Array.from({ length: nrows }, () => Array.from({ length: ncols }, () => c)),
+			rowCells: Array.from({ length: nrows }, () => null)
+		}
+		renderFace(holder, data)
+		const cells = getNodes(holder, 'cell')
+		test.equal(cells.length, nrows * ncols, `Should draw each cell of a grid of many ${what}`)
+		const svg = (holder.select('svg').node() as Element).getBoundingClientRect()
+		const face = getNodes(holder, 'face')[0].getBoundingClientRect()
+		const last = cells[cells.length - 1].getBoundingClientRect()
+		test.ok(svg.width <= 226.5 && svg.right <= face.right + 0.5, `Should not be wider than the face, with many ${what}`)
+		test.ok(svg.height <= 132.5, `Should not be higher than the heatmap of the face, with many ${what}`)
+		test.ok(
+			last.right <= svg.right + 0.5 && last.bottom <= svg.bottom + 0.5 && last.width > 0 && last.height > 0,
+			`Should draw the last cell within the heatmap, with many ${what}`
+		)
+		if (test['_ok']) holder.remove()
+	}
 	test.end()
 })
 
@@ -513,6 +586,115 @@ tape('renderExpanded(): a click lists the values of a column or a row', test => 
 	click(getNodes(holder, 'column')[2])
 	test.equal(getNodes(holder, 'detail-title').length, 0, 'Should take the selection back on a second click')
 	test.equal(getNodes(holder, 'selected').length, 0, 'Should remove the outline')
+	if (test['_ok']) holder.remove()
+	test.end()
+})
+
+tape('renderExpanded(): the heading of the bars', test => {
+	const holder = getHolder()
+	renderExpanded(holder, getData(), ctx)
+	const heading = () => getNodes(holder, 'rowvalues')[0]
+	test.deepEqual(getLabels(holder, 'rowvalues'), ['Fraction of cells'], 'Should head the bars with what they are')
+	test.deepEqual(
+		['role', 'tabindex', 'aria-pressed', 'aria-label'].map(a => heading().getAttribute(a)),
+		['button', '0', 'false', 'Fraction of cells, list the fraction of cells of each cell type'],
+		'Should make the heading a button that Tab moves to, named by what it lists'
+	)
+	const first = [...getNodes(holder, 'heatmap')[0].querySelectorAll('[tabindex]')][0]
+	test.equal(first, heading(), 'Should be the first that Tab moves to in the heatmap')
+
+	click(heading())
+	test.deepEqual(
+		getTexts(holder, 'detail-title'),
+		['Fraction of cells, by cell type'],
+		'Should title the list, without the unit of the cells'
+	)
+	test.deepEqual(getTexts(holder, 'detail-name'), ['A', 'B'], 'Should list the rows')
+	test.deepEqual(getTexts(holder, 'detail-value'), ['0.25', 'No value'], 'Should list the value of each row by itself')
+	test.deepEqual(
+		getTexts(holder, 'detail-compare'),
+		['90% of 100 other samples', ''],
+		'Should list the percent of the other samples below, which a tooltip tells too'
+	)
+	test.deepEqual(
+		getTexts(holder, 'detail-range'),
+		['median 0.5, 5th to 95th percentile 0.1 to 2', ''],
+		'Should list the range of the other samples'
+	)
+	test.equal(heading().getAttribute('aria-pressed'), 'true', 'Should tell that the heading is selected')
+	const outline = getNodes(holder, 'selected')[0].getBoundingClientRect()
+	const bar = getNodes(holder, 'rowvalue')[0].getBoundingClientRect()
+	const cells = getNodes(holder, 'cell').map(n => n.getBoundingClientRect())
+	const rows = getNodes(holder, 'row').map(n => n.getBoundingClientRect())
+	test.ok(
+		outline.left <= bar.left && outline.right >= bar.right && outline.top <= bar.top,
+		'Should outline the bars and their numbers'
+	)
+	test.ok(
+		outline.right < cells[0].left && outline.left > rows[0].right && outline.bottom >= cells[3].bottom,
+		'Should outline them only, down to the last row'
+	)
+
+	heading().focus()
+	press(heading(), 'Enter')
+	test.equal(getNodes(holder, 'detail-title').length, 0, 'Should take the selection back on Enter')
+	test.equal(document.activeElement, heading(), 'Should keep the focus on the heading')
+	press(heading(), ' ')
+	test.deepEqual(getTexts(holder, 'detail-title'), ['Fraction of cells, by cell type'], 'Should list on the space bar')
+
+	click(getNodes(holder, 'column')[0])
+	click(getNodes(holder, 'rowvalue')[0].querySelector('rect:last-child')!)
+	test.deepEqual(
+		getTexts(holder, 'detail-title'),
+		['Fraction of cells, by cell type'],
+		'Should list the values of the rows on a click of a bar'
+	)
+
+	const unlabeled = getHolder()
+	renderExpanded(unlabeled, { ...getData(), rowValueLabel: undefined }, ctx)
+	test.deepEqual(getLabels(unlabeled, 'rowvalues'), ['Value'], 'Should head the bars of a grid without a label of them')
+	click(getNodes(unlabeled, 'rowvalues')[0])
+	test.deepEqual(getTexts(unlabeled, 'detail-title'), ['Value, by cell type'], 'Should title the list of these')
+	if (test['_ok']) for (const h of [holder, unlabeled]) h.remove()
+	test.end()
+})
+
+tape('renderExpanded(): the list is a table with headers', test => {
+	const holder = getHolder()
+	renderExpanded(holder, getData(), ctx)
+	click(getNodes(holder, 'column')[1])
+	const table = getNodes(holder, 'detail')[0].querySelector('table')!
+	const heads = [...table.querySelectorAll('tr:first-child > *')]
+	test.deepEqual(
+		heads.map(n => [n.tagName, n.getAttribute('scope'), n.getAttribute('aria-label') || n.textContent]),
+		[
+			['TH', 'col', 'Cell type'],
+			['TH', 'col', 'Value among the other samples'],
+			['TH', 'col', 'This sample'],
+			['TH', 'col', 'Higher than'],
+			['TH', 'col', 'Other samples']
+		],
+		'Should head each column of the list with a header cell'
+	)
+	test.deepEqual(
+		getNodes(holder, 'detail-name').map(n => [n.tagName, n.getAttribute('scope'), n.textContent]),
+		[
+			['TH', 'row', 'A'],
+			['TH', 'row', 'B']
+		],
+		'Should head each line with the name of its value'
+	)
+	const styles = [...heads, ...getNodes(holder, 'detail-name')].map(n => getComputedStyle(n))
+	test.ok(
+		styles.every(st => Number(st.fontWeight) <= 400 && st.textAlign != 'center'),
+		'Should keep the look of the other cells: not bold, not centered'
+	)
+	test.equal(getComputedStyle(heads[2]).textAlign, 'right', 'Should align the heading of the numbers with them')
+	test.deepEqual(
+		[...getNodes(holder, 'detail-track'), ...getNodes(holder, 'detail-axis')].map(n => n.getAttribute('aria-hidden')),
+		['true', 'true', 'true'],
+		'Should leave the drawings of the values to the numbers, for one who does not see them'
+	)
 	if (test['_ok']) holder.remove()
 	test.end()
 })
@@ -739,6 +921,7 @@ tape('renderExpanded(): a sample without other samples, and a grid without row v
 	test.equal(getNodes(holder, 'modes').length, 0, 'Should not offer the modes without other samples')
 	test.deepEqual(getTexts(holder, 'legend'), ['04 mean arcsinh'], 'Should show the colors of the level')
 	test.equal(getNodes(holder, 'rowvalue').length, 0, 'Should have no row values')
+	test.equal(getNodes(holder, 'rowvalues').length, 0, 'Should have no heading of row values')
 	test.notOk(getNodes(holder, 'heatmap')[0].textContent!.includes('Fraction'), 'Should not label row values')
 	const rows = getNodes(holder, 'row').map(n => n.getBoundingClientRect())
 	const cells = getNodes(holder, 'cell').map(n => n.getBoundingClientRect())

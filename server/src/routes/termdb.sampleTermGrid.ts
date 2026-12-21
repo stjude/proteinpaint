@@ -1,6 +1,6 @@
 import { authApi } from '#src/auth.js'
 import { protectedRoutes } from '#src/auth/protectedRoutes.ts'
-import { getData } from '#src/termdb.matrix.js'
+import { getData, getSampleTypeAncestors } from '#src/termdb.matrix.js'
 import { validGenomeDs } from '#routes/common.ts'
 import { getTwSampleTypes } from '#shared/terms.js'
 import { canGetSampleData, isCallerChartSupported } from '#routes/termdb.singleSampleData.ts'
@@ -174,7 +174,8 @@ export type CohortQuery = { terms: any[]; sampleMapping?: 'toSampleTypes'; sampl
 /** The requests for the values of the other samples of these terms: at most size terms each (see
  * MAX_TERMS_PER_QUERY), and the terms of one request of the same sample types.
  *
- * In a dataset with a sample hierarchy, a request names the sample types of its terms as those of its samples.
+ * In a dataset with a sample hierarchy, a request names the sample types of its terms as those of its samples
+ * (see getTermSampleTypes()).
  * Left to be inferred from the terms and the filter, the samples could be those of a term of the filter: with a
  * filter of a term of the samples below, a value would be given to each sample below the one that has it, and so
  * counted as many times, under ids that are not that of the sample to leave out. */
@@ -197,15 +198,20 @@ export function getCohortQueries(twLst: any[], ds: any, size = MAX_TERMS_PER_QUE
 	return queries
 }
 
-/** the sample types of a term, in ascending order; undefined when the dataset has no sample hierarchy, or does not
- * tell the sample type of the term: the samples of its request are then left to be inferred */
+/** The sample types that the samples of the request of a term are, in ascending order; undefined when the dataset
+ * has no sample hierarchy, or does not tell the sample type of the term: the samples are then left to be inferred.
+ *
+ * These are the sample types of the term. Of a term of the samples of a type and of those above them, they are
+ * those above only: each such sample is then counted once, with its own value or else that of the nearest sample
+ * below it, and a request cannot name both a sample type and one above it. */
 function getTermSampleTypes(tw: any, ds: any): number[] | undefined {
 	const tdb = ds.cohort.termdb
 	if (!tdb.hasSampleAncestry) return
 	if (!tw.term?.sampleTypes?.length && !tdb.term2SampleType?.has(tw.term?.id)) return
 	const sampleTypes = getTwSampleTypes(tw, ds).sampleTypes
 	if (!sampleTypes?.length) return
-	return [...new Set<number>(sampleTypes.map(Number))].sort((a, b) => a - b)
+	const types = [...new Set<number>(sampleTypes.map(Number))].sort((a, b) => a - b)
+	return types.filter(type => !getSampleTypeAncestors(type, tdb.sampleTypes).some(a => types.includes(a)))
 }
 
 /** the ids that the values of the sample of a request may be under among those of the cohort, as strings: its own,

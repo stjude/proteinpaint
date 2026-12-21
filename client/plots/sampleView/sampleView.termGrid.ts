@@ -27,18 +27,20 @@ import type { Sample, SampleTool, ToolContext } from './sampleView.tiles.ts'
  * are thus not only read from a color or a tooltip.
  *
  * The name of a column or of a row is a button, for the keyboard too: Tab moves to it, and Enter or the space bar
- * lists its values. The cells are not: each value is in the list of its column and in that of its row.
+ * lists its values. So is the heading of the bars of the rows, which lists the value of each row by itself. The
+ * cells and the bars are not: each value is in one of these lists, with what a tooltip tells of it.
  *********************************************************************/
 
 /** how the cells are colored, see above */
 export type ColorMode = 'compare' | 'level'
 
-/** the column or the row whose values are listed under the heatmap */
-export type Selection = { kind: 'column'; index: number } | { kind: 'row'; index: number }
+/** what is listed under the heatmap: the values of a column or of a row, or the value of each row by itself */
+export type Selection = { kind: 'column'; index: number } | { kind: 'row'; index: number } | { kind: 'rowValues' }
 
-/** a value of the selected column or row */
+/** a value of the selected column or row, or the value of a row by itself */
 export type DetailItem = {
-	/** of the row of a value of the selected column, or of the column of a value of the selected row */
+	/** of the row of a value of the selected column or of a row by itself, or of the column of a value of the
+	 * selected row */
 	name: string
 	/** null: the sample has no value */
 	cell: SampleTermGridCell | null
@@ -124,9 +126,9 @@ export function renderFace(face: any, data: SampleTermGridData) {
 	const div = face.append('div').attr('data-testid', `${TESTID}-face`).style('padding', '6px 2px 0')
 	const nrows = data.rows.length
 	const ncols = data.columns.length
+	const w = getFaceCellSize(ncols, FACE_W)
+	const h = getFaceCellSize(nrows, FACE_H)
 	// a gap between the cells only when they are wide enough to keep most of their width
-	const w = Math.max(1, Math.min(12, Math.floor(FACE_W / ncols)))
-	const h = Math.max(1, Math.min(12, Math.floor(FACE_H / nrows)))
 	const gap = Math.min(w, h) >= 4 ? 1 : 0
 	const svg = div
 		.append('svg')
@@ -144,7 +146,8 @@ export function renderFace(face: any, data: SampleTermGridData) {
 				.attr('width', w - gap)
 				.attr('height', h - gap)
 				.attr('fill', color || '#fff')
-			if (!color) rect.attr('stroke', EMPTY_STROKE).attr('stroke-width', 0.5)
+			// not around a cell of less than a pixel, which the outline would cover
+			if (!color && Math.min(w, h) >= 1) rect.attr('stroke', EMPTY_STROKE).attr('stroke-width', 0.5)
 			rect.append('title').text(getCellTitle(data, i, j))
 		}
 	}
@@ -156,6 +159,13 @@ export function renderFace(face: any, data: SampleTermGridData) {
 		.style('color', MUTED_COLOR)
 		.text(getFaceCaption(data, mode))
 	renderLegend(div.append('div').style('margin-top', '4px'), data, mode, FACE_W - 20, true)
+}
+
+/** the side of a cell of the face, of count cells along a length: whole pixels, at most 12; a part of a pixel when
+ * there are more cells than pixels, so that the heatmap of a large grid is not wider or higher than the face */
+export function getFaceCellSize(count: number, length: number): number {
+	const size = Math.floor(length / count)
+	return size >= 1 ? Math.min(12, size) : length / count
 }
 
 /** the expanded tile: how to color the cells, the heatmap, and the values of the selected column or row */
@@ -236,11 +246,24 @@ export function getLevelDomain(data: SampleTermGridData): [number, number] {
 	return [min, max]
 }
 
-/** the values of the selected column, one per row, or of the selected row, one per column, in the order of the grid */
+/** the values of the selected column, one per row, of the selected row, one per column, or of the rows by
+ * themselves, in the order of the grid */
 export function getDetailItems(data: SampleTermGridData, selection: Selection): DetailItem[] {
 	if (selection.kind == 'column')
 		return data.rows.map((name, i) => ({ name, cell: data.cells[i]?.[selection.index] ?? null }))
+	if (selection.kind == 'rowValues') return data.rows.map((name, i) => ({ name, cell: data.rowCells[i] ?? null }))
 	return data.columns.map((name, j) => ({ name, cell: data.cells[selection.index]?.[j] ?? null }))
+}
+
+/** whether a selection is that of another: of the same column or row, or both of the values of the rows */
+export function isSameSelection(a: Selection | undefined, b: Selection): boolean {
+	if (!a || a.kind != b.kind) return false
+	return a.kind == 'rowValues' || (b.kind != 'rowValues' && a.index == b.index)
+}
+
+/** what the value of a row by itself is, e.g. Fraction of cells */
+export function getRowValueLabel(data: SampleTermGridData): string {
+	return data.rowValueLabel || 'Value'
 }
 
 /** e.g. 1,234, 12.35, 0.675, 0.0553 */
@@ -363,14 +386,14 @@ function renderHeatmap(div: any, data: SampleTermGridData, state: ViewState, tip
 	const x0 = nameW + rowValueW + 8
 	const y0 = Math.ceil(Math.max(...data.columns.map(n => n.length)) * CHAR_W) + 10
 	const select = (selection: Selection) => {
-		const s = state.selection
 		// a click on what is selected takes the selection back
-		state.selection = s?.kind == selection.kind && s.index == selection.index ? undefined : selection
+		state.selection = isSameSelection(state.selection, selection) ? undefined : selection
 		tip.hide()
 		draw()
 	}
-	const isSelected = (kind: Selection['kind'], index: number) =>
-		state.selection?.kind == kind && state.selection.index == index
+	/** makes the name of a column or of a row, or the heading of the bars, the button of a selection */
+	const setButton = (text: any, selection: Selection, label: string, title: string) =>
+		setSelectable(text, selection, label, title, isSameSelection(state.selection, selection), select)
 
 	const svg = div
 		.append('svg')
@@ -391,12 +414,16 @@ function renderHeatmap(div: any, data: SampleTermGridData, state: ViewState, tip
 		.attr('y', y0 - 6)
 		.attr('text-anchor', 'end')
 		.text(data.rowLabel)
-	if (hasRowValues && data.rowValueLabel)
-		header
+	if (hasRowValues) {
+		const label = header
 			.append('text')
+			.attr('data-testid', `${TESTID}-rowvalues`)
 			.attr('x', nameW + 10)
 			.attr('y', y0 - 6)
-			.text(data.rowValueLabel)
+			.text(getRowValueLabel(data))
+		const of = `${getRowValueLabel(data).toLowerCase()} of each ${data.rowLabel.toLowerCase()}`
+		setButton(label, { kind: 'rowValues' }, `${getRowValueLabel(data)}, list the ${of}`, `Click for the ${of}`)
+	}
 
 	for (const [j, name] of data.columns.entries()) {
 		const x = x0 + j * pitch + CELL / 2
@@ -406,7 +433,12 @@ function renderHeatmap(div: any, data: SampleTermGridData, state: ViewState, tip
 			.attr('transform', `translate(${x + FONT_SIZE / 3},${y0 - 6}) rotate(-90)`)
 			.attr('fill', TEXT_COLOR)
 			.text(name)
-		setSelectable(label, { kind: 'column', index: j }, name, data.columnLabel, isSelected('column', j), select)
+		setButton(
+			label,
+			{ kind: 'column', index: j },
+			`${data.columnLabel} ${name}, list its values`,
+			`Click for the values of ${name}`
+		)
 	}
 
 	const rowBar = getRowBarScale(data)
@@ -422,7 +454,12 @@ function renderHeatmap(div: any, data: SampleTermGridData, state: ViewState, tip
 			.attr('text-anchor', 'end')
 			.attr('fill', TEXT_COLOR)
 			.text(name)
-		setSelectable(label, { kind: 'row', index: i }, name, data.rowLabel, isSelected('row', i), select)
+		setButton(
+			label,
+			{ kind: 'row', index: i },
+			`${data.rowLabel} ${name}, list its values`,
+			`Click for the values of ${name}`
+		)
 
 		const rowCell = data.rowCells[i]
 		if (rowCell) {
@@ -459,8 +496,10 @@ function renderHeatmap(div: any, data: SampleTermGridData, state: ViewState, tip
 				.attr('width', ROW_BAR_W + ROW_VALUE_W)
 				.attr('height', CELL)
 				.attr('fill', 'transparent')
+				.style('cursor', 'pointer')
 				.on('mouseover', event => showTip(tip, event, rowCell, [[data.rowLabel, name]], data.rowValueLabel))
 				.on('mouseout', () => tip.hide())
+				.on('click', () => select({ kind: 'rowValues' }))
 		}
 
 		for (const [j, cell] of data.cells[i].entries()) {
@@ -493,17 +532,23 @@ function renderHeatmap(div: any, data: SampleTermGridData, state: ViewState, tip
 		}
 	}
 
-	// the selected column or row is outlined, in the middle of the gaps around its cells
+	// what is selected is outlined: a column or a row in the middle of the gaps around its cells, or the bars
 	const s = state.selection
 	if (s) {
 		const [width, height] = [data.columns.length * pitch - GAP, data.rows.length * pitch - GAP]
+		const box =
+			s.kind == 'column'
+				? { x: x0 + s.index * pitch, y: y0, width: CELL, height }
+				: s.kind == 'row'
+				? { x: x0, y: y0 + s.index * pitch, width, height: CELL }
+				: { x: nameW + 8, y: y0, width: ROW_BAR_W + ROW_VALUE_W + 4, height }
 		svg
 			.append('rect')
 			.attr('data-testid', `${TESTID}-selected`)
-			.attr('x', (s.kind == 'column' ? x0 + s.index * pitch : x0) - GAP / 2)
-			.attr('y', (s.kind == 'column' ? y0 : y0 + s.index * pitch) - GAP / 2)
-			.attr('width', (s.kind == 'column' ? CELL : width) + GAP)
-			.attr('height', (s.kind == 'column' ? height : CELL) + GAP)
+			.attr('x', box.x - GAP / 2)
+			.attr('y', box.y - GAP / 2)
+			.attr('width', box.width + GAP)
+			.attr('height', box.height + GAP)
 			.attr('rx', 3)
 			.attr('fill', 'none')
 			.attr('stroke', TEXT_COLOR)
@@ -512,13 +557,13 @@ function renderHeatmap(div: any, data: SampleTermGridData, state: ViewState, tip
 	}
 }
 
-/** makes the name of a column or of a row a button that lists its values: by a click, and for the keyboard, by
- * Enter or the space bar when it has the focus. label: what the column or the row is, e.g. Marker */
+/** makes a text of the heatmap the button of a selection: by a click, and for the keyboard, by Enter or the space
+ * bar when it has the focus. label: what the button is for one who does not see it; title: its tooltip */
 function setSelectable(
 	text: any,
 	selection: Selection,
-	name: string,
 	label: string,
+	title: string,
 	selected: boolean,
 	select: (selection: Selection) => void
 ) {
@@ -526,8 +571,8 @@ function setSelectable(
 		.attr('role', 'button')
 		.attr('tabindex', 0)
 		.attr('aria-pressed', String(selected))
-		.attr('aria-label', `${label} ${name}, list its values`)
-		.attr(FOCUS_KEY, `${selection.kind}:${selection.index}`)
+		.attr('aria-label', label)
+		.attr(FOCUS_KEY, selection.kind == 'rowValues' ? selection.kind : `${selection.kind}:${selection.index}`)
 		.attr('font-weight', selected ? 'bold' : null)
 		.style('cursor', 'pointer')
 		.on('click', () => select(selection))
@@ -543,7 +588,7 @@ function setSelectable(
 			if (isActivationKey(event)) event.stopPropagation()
 		})
 		.append('title')
-		.text(`Click for the values of ${name}`)
+		.text(title)
 }
 
 /** Enter or the space bar, which press a button */
@@ -606,8 +651,8 @@ function showTip(
 	tip.show(event.clientX, event.clientY)
 }
 
-/** the values of the selected column or row: a table of one line per value, on the range of the other samples
- * and as numbers; without a selection, how to make one */
+/** the values of the selected column or row, or of the rows by themselves: a table of one line per value, on the
+ * range of the other samples and as numbers; without a selection, how to make one */
 function renderDetail(div: any, data: SampleTermGridData, state: ViewState) {
 	const holder = div.append('div').attr('data-testid', `${TESTID}-detail`).style('margin-top', '14px')
 	const s = state.selection
@@ -620,21 +665,34 @@ function renderDetail(div: any, data: SampleTermGridData, state: ViewState) {
 		return
 	}
 	const items = getDetailItems(data, s)
-	const [name, by] =
-		s.kind == 'column' ? [data.columns[s.index], data.rowLabel] : [data.rows[s.index], data.columnLabel]
+	// the unit is that of the values of the cells
+	const [name, by, unit] =
+		s.kind == 'column'
+			? [data.columns[s.index], data.rowLabel, data.unit]
+			: s.kind == 'row'
+			? [data.rows[s.index], data.columnLabel, data.unit]
+			: [getRowValueLabel(data), data.rowLabel, undefined]
 	holder
 		.append('div')
 		.attr('data-testid', `${TESTID}-detail-title`)
 		.style('font-weight', 'bold')
 		.style('margin-bottom', '6px')
-		.text(`${name}${data.unit ? ', ' + data.unit : ''}, by ${by.toLowerCase()}`)
+		.text(`${name}${unit ? ', ' + unit : ''}, by ${by.toLowerCase()}`)
 
 	const scale = getTrackScale(items)
 	const table = holder.append('table').style('border-collapse', 'collapse')
 	const head = table.append('tr').style('color', MUTED_COLOR).style('font-size', '.85em')
-	const th = () => head.append('td').style('padding', '0 14px 2px 0').style('vertical-align', 'bottom')
+	// header cells, so that a value is told with what it is, in the look of the other cells
+	const th = () =>
+		head
+			.append('th')
+			.attr('scope', 'col')
+			.style('padding', '0 14px 2px 0')
+			.style('vertical-align', 'bottom')
+			.style('font-weight', 'normal')
+			.style('text-align', 'left')
 	th().text(by)
-	appendAxis(th(), scale)
+	appendAxis(th().attr('aria-label', 'Value among the other samples'), scale)
 	th().style('text-align', 'right').text('This sample')
 	th().text('Higher than')
 	th().text('Other samples')
@@ -643,8 +701,13 @@ function renderDetail(div: any, data: SampleTermGridData, state: ViewState) {
 		const tr = table.append('tr').attr('data-testid', `${TESTID}-detail-row`)
 		const td = () => tr.append('td').style('padding', '1px 14px 1px 0').style('white-space', 'nowrap')
 		const cell = item.cell
-		td()
+		tr.append('th')
+			.attr('scope', 'row')
 			.attr('data-testid', `${TESTID}-detail-name`)
+			.style('padding', '1px 14px 1px 0')
+			.style('white-space', 'nowrap')
+			.style('font-weight', 'normal')
+			.style('text-align', 'left')
 			.style('color', cell ? TEXT_COLOR : MUTED_COLOR)
 			.text(item.name)
 		appendTrack(td(), cell, scale)
@@ -710,6 +773,8 @@ function appendAxis(td: any, scale: ScaleLinear<number, number>) {
 	const svg = td
 		.append('svg')
 		.attr('data-testid', `${TESTID}-detail-axis`)
+		// a drawing of what the next columns tell as numbers
+		.attr('aria-hidden', 'true')
 		.attr('width', TRACK_W)
 		.attr('height', AXIS_FONT_SIZE + 6)
 		.style('display', 'block')
@@ -727,6 +792,7 @@ function appendTrack(td: any, cell: SampleTermGridCell | null, scale: ScaleLinea
 	const svg = td
 		.append('svg')
 		.attr('data-testid', `${TESTID}-detail-track`)
+		.attr('aria-hidden', 'true')
 		.attr('width', TRACK_W)
 		.attr('height', TRACK_H)
 		.style('display', 'block')

@@ -41,6 +41,7 @@ Tests:
 	getSampleTermGrid(): the samples of the sample type of the terms
 	getSampleTermGrid(): a sample without a value
 	getSampleTermGrid(): a db with a sample hierarchy, and a filter of a term of the samples below
+	getSampleTermGrid(): a db, and a term of the samples of a type and of those above them
 	getSampleTermGrid(): a db, and a grid of more terms than a statement combines
 	termdb/sampleTermGrid: a request that is not served
 */
@@ -119,7 +120,8 @@ function mkHierarchyDs(sampleValues: Record<string, any> = {}) {
 }
 
 /** a ds with a db: 30 patients (type 1, ids 1001 to 1030), patient i with the value i of each patient term, and
- * each with two samples (type 2), three for the first; every sample has kind=keep. patientTermIds: float terms of
+ * each with two samples (type 2, the id of the patient and 1 or 2), three for the first; every sample has
+ * kind=keep. patientTermIds: float terms of
  * the patients. The values of the sample of a request are read from the db, as those of the others */
 function mkDbDs(patientTermIds: string[]) {
 	const connection = guardDb(new Database(':memory:'), 'off')
@@ -133,6 +135,8 @@ function mkDbDs(patientTermIds: string[]) {
 		kind: { id: 'kind', name: 'Kind', type: 'categorical', values: { keep: { label: 'keep' } } }
 	}
 	for (const id of patientTermIds) dbTerms[id] = { id, name: id, type: 'float' }
+	// a term of the patients and of the samples: patient i has the value i, an even one on its first sample instead
+	dbTerms.mixed = { id: 'mixed', name: 'mixed', type: 'float', sampleTypes: [1, 2] }
 	const sampleId2Type = new Map<number, number>()
 	const sampleAncestry: any[] = []
 	const addSample = connection.prepare('INSERT INTO sampleidmap VALUES (?, ?)')
@@ -145,6 +149,7 @@ function mkDbDs(patientTermIds: string[]) {
 			addSample.run(patient, 1)
 			sampleId2Type.set(patient, 1)
 			for (const id of patientTermIds) addValue.run(patient, id, i)
+			addValue.run(i % 2 ? patient : patient * 10 + 1, 'mixed', i)
 			for (const j of upTo(i == 1 ? 3 : 2)) {
 				const sample = patient * 10 + j
 				addSample.run(sample, 2)
@@ -166,7 +171,11 @@ function mkDbDs(patientTermIds: string[]) {
 					1: { name: 'patient', plural_name: 'patients', parent_id: null },
 					2: { name: 'sample', plural_name: 'samples', parent_id: 1 }
 				},
-				term2SampleType: new Map(Object.keys(dbTerms).map(id => [id, id == 'kind' ? 2 : 1])),
+				term2SampleType: new Map(
+					Object.keys(dbTerms)
+						.filter(id => id != 'mixed')
+						.map(id => [id, id == 'kind' ? 2 : 1])
+				),
 				sampleAncestry,
 				q: {
 					termjsonByOneid: (id: string) => dbTerms[id],
@@ -424,11 +433,19 @@ tape('getCohortQueries(): the sample types of the terms, in a dataset with a sam
 		],
 		'should ask for the terms of a sample type together, as the samples of that type'
 	)
-	const typed = { $id: 'x', term: { id: 'x', type: 'float', sampleTypes: [2, 1, 2] } }
+	// two sample types under the patients
+	ds.cohort.termdb.sampleTypes[3] = { name: 'model', parent_id: 1 }
+	const typed = { $id: 'x', term: { id: 'x', type: 'float', sampleTypes: [3, 2, 3] } }
 	test.deepEqual(
 		getCohortQueries([typed], ds),
-		[{ terms: [typed], sampleMapping: 'toSampleTypes', sampleTypes: [1, 2] }],
+		[{ terms: [typed], sampleMapping: 'toSampleTypes', sampleTypes: [2, 3] }],
 		'should use the sample types that a term names, each once, in order'
+	)
+	const nested = { $id: 'z', term: { id: 'z', type: 'float', sampleTypes: [3, 1, 2] } }
+	test.deepEqual(
+		getCohortQueries([nested], ds),
+		[{ terms: [nested], sampleMapping: 'toSampleTypes', sampleTypes: [1] }],
+		'should use the sample type above the others, for a term of a sample type and of those below it'
 	)
 	const untyped = { $id: 'y', term: { id: 'y', type: 'float' } }
 	test.deepEqual(
@@ -636,6 +653,32 @@ tape('getSampleTermGrid(): a db with a sample hierarchy, and a filter of a term 
 			[first.cells[0][0]?.reference?.n, first.cells[0][0]?.reference?.lower],
 			[29, 0],
 			'should leave out a patient with three samples that pass the filter'
+		)
+	} finally {
+		connection.close()
+	}
+	test.end()
+})
+
+tape('getSampleTermGrid(): a db, and a term of the samples of a type and of those above them', async test => {
+	await ensureOpenAuth()
+	const { ds, connection } = mkDbDs([])
+	const mixedGrid = { ...grid, rows: [{ name: 'A' }], columns: [{ name: 'm1' }], termIds: [['mixed']] }
+	const getCell = async (sampleId: number) => {
+		const q = { genome: 'hg38', dslabel: 'ds', grid: grid.name, sampleId }
+		const cell = (await getSampleTermGrid(q, ds, mixedGrid)).cells[0][0]
+		return [cell?.value, cell?.reference?.n, cell?.reference?.median, cell?.reference?.lower]
+	}
+	try {
+		test.deepEqual(
+			await getCell(1011),
+			[11, 29, 16, (100 * 10) / 29],
+			'should compare a patient that has the value with the other patients, each once'
+		)
+		test.deepEqual(
+			await getCell(10101),
+			[10, 29, 16, (100 * 9) / 29],
+			'should compare a sample that has the value with the other patients, its own left out'
 		)
 	} finally {
 		connection.close()
