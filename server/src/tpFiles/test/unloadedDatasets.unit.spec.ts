@@ -10,8 +10,10 @@ import {
 	getUnloadedDatasetsAsWritten,
 	getUnloadedDatasetOfPath,
 	getAllDataDirs,
-	reportDsDataDirs
+	reportDsDataDirs,
+	getPathsOutsideClaims
 } from '#src/tpFiles/unloadedDatasets.ts'
+import { readDsClaims, clearDsClaims } from '#src/tpFiles/claims.ts'
 
 /*
 Tests:
@@ -475,31 +477,54 @@ tape('reportDsDataDirs() reports each pair of datasets whose data folders overla
 	test.end()
 })
 
-tape('reportDsDataDirs() reports a dataset with credentials and paths outside of its data folders', test => {
+tape('reportDsDataDirs() reports a dataset with credentials and paths outside of its data folders', async test => {
 	reset()
+	// In: its path is in a folder of its claims. Out: in no folder of claims. NoClaims: without claims, with
+	// dataDirs in its dataset file. Lent: in a folder that the claims of In share with it. NotLent: in a
+	// folder of the claims of In that is not shared with it. Case: in its folder only in other letter case.
+	// Two: in folders of the claims of two datasets. Open: as Out, without credentials.
 	const genomes = {
 		g: {
 			datasets: {
-				In: loaded('In', 'files/in', ['files/in']),
-				Out: loaded('Out', 'files/elsewhere', ['files/out']),
-				NoDirs: loaded('NoDirs', 'files/nodirs'),
-				Open: loaded('Open', 'files/other', ['files/open'])
+				In: loaded('In', 'files/in'),
+				Out: loaded('Out', 'files/elsewhere'),
+				NoClaims: loaded('NoClaims', 'files/noclaims', ['files/noclaims']),
+				Lent: loaded('Lent', 'files/in/lent'),
+				NotLent: loaded('NotLent', 'files/in/own'),
+				Case: loaded('Case', 'files/CASE'),
+				Two: loaded('Two', 'files/two/in'),
+				Open: loaded('Open', 'files/other')
 			}
 		}
 	}
-	const serverconfig = config(['In', 'Out', 'NoDirs', 'Open', 'Skipped'].map(name => ({ name, jsfile: 'x.js' })))
+	const serverconfig = await withClaims({
+		In: { dataDirs: ['files/in'], shares: [{ path: 'files/in/lent', with: ['Lent'], onlyIfProtected: true }] },
+		Out: { dataDirs: ['files/out'] },
+		NoClaims: undefined,
+		Lent: { dataDirs: [] },
+		NotLent: { dataDirs: ['files/notlent'] },
+		Case: { dataDirs: ['files/case'] },
+		Two: { dataDirs: ['files/two'] },
+		Open: { dataDirs: ['files/open'] },
+		Skipped: { dataDirs: ['files/two/in'] }
+	})
+	const line = (name: string, n: number, path: string) =>
+		`g/${name} has credentials, and ${n} of its paths are outside of its data folders, such as "${path}"`
 	const asked: string[] = []
 	const hasCredentials = (dslabel: string) => (asked.push(dslabel), dslabel != 'Open')
 	const without = report(serverconfig, genomes)
 	const withCreds = report(serverconfig, genomes, hasCredentials)
 	const added = [
-		'g/Out has credentials, and 1 of its paths are outside of its data folders, such as "files/elsewhere/db"',
-		'g/NoDirs has credentials, and 1 of its paths are outside of its data folders, such as "files/nodirs/db"'
+		line('Out', 1, 'files/elsewhere/db'),
+		line('NoClaims', 1, 'files/noclaims/db'),
+		line('NotLent', 1, 'files/in/own/db'),
+		line('Case', 1, 'files/CASE/db'),
+		line('Two', 1, 'files/two/in/db')
 	]
 	test.deepEqual(
 		withCreds.messages.filter(m => !without.messages.includes(m)),
 		added,
-		'should report a dataset with credentials whose paths are not all in its data folders, or that has none'
+		'should report a dataset with credentials for a path that is not in a folder of its claims, or shared with it'
 	)
 	test.deepEqual(
 		withCreds.messages.filter(m => !added.includes(m)),
@@ -510,7 +535,11 @@ tape('reportDsDataDirs() reports a dataset with credentials and paths outside of
 		added.every(m => withCreds.warned.includes(`!!! ${m}`)),
 		'should print each one as a warning'
 	)
-	test.deepEqual(asked, ['Out', 'NoDirs', 'Open'], 'should ask only for a loaded dataset with a path outside')
+	test.deepEqual(
+		asked,
+		['Out', 'NoClaims', 'NotLent', 'Case', 'Two', 'Open'],
+		'should ask only for a loaded dataset with such a path'
+	)
 	test.equal(
 		without.messages.some(m => m.includes('credentials')),
 		false,
@@ -521,23 +550,83 @@ tape('reportDsDataDirs() reports a dataset with credentials and paths outside of
 	})
 	test.equal(
 		failing.messages.filter(m => m.includes('has credentials')).length,
-		3,
+		6,
 		'should not throw, and report the dataset, when its credentials cannot be determined'
+	)
+	const ds = (dslabel: string) => [genomes.g.datasets[dslabel], { genome: 'g', dslabel }, serverconfig] as const
+	test.deepEqual(getPathsOutsideClaims(...ds('In')), [], 'should give no path for a dataset whose paths are its own')
+	test.deepEqual(getPathsOutsideClaims(...ds('Lent')), [], 'nor for one whose paths are shared with it')
+	test.deepEqual(getPathsOutsideClaims(...ds('Open')), ['files/other/db'], 'should give the paths that are not')
+	test.deepEqual(
+		getPathsOutsideClaims(genomes.g.datasets.In, { genome: 'h', dslabel: 'In' }, serverconfig),
+		['files/in/db'],
+		'should not take the claims of a dataset with its name of another genome'
+	)
+	test.deepEqual(
+		getPathsOutsideClaims({}, { genome: 'g', dslabel: 'In' }, serverconfig),
+		[],
+		'should give none for a dataset that is not registered'
+	)
+	clearDsClaims()
+	test.equal(
+		report(serverconfig, genomes, () => true).messages.filter(m => m.includes('has credentials')).length,
+		8,
+		'should report every dataset that declares a path, after the claims are cleared'
 	)
 
 	reset()
-	// a dataset whose key paths are in its data folder, and that adds paths during its init
-	const tracks = loaded('Tracks', 'files/tracks', ['files/tracks'])
-	const one = config([{ name: 'Tracks', jsfile: 'x.js' }])
+	// a dataset whose key paths are in a folder of its claims, and that adds paths during its init
+	const tracks = loaded('Tracks', 'files/tracks')
+	const one = await withClaims({ Tracks: { dataDirs: ['files/tracks'] } })
 	const loadedOne = { g: { datasets: { Tracks: tracks } } }
-	test.deepEqual(report(one, loadedOne, () => true).messages, [], 'should report nothing while all are inside')
+	const credentials = (messages: string[]) => messages.filter(m => m.includes('has credentials'))
+	test.deepEqual(
+		credentials(report(one, loadedOne, () => true).messages),
+		[],
+		'should report nothing while all are inside'
+	)
 	addDsDeclaredPaths(tracks, ['files/tracks/a.bw', 'files/tracks', 'other/b.bw', 'other/dir/'])
 	test.deepEqual(
-		report(one, loadedOne, () => true).messages,
-		['g/Tracks has credentials, and 2 of its paths are outside of its data folders, such as "other/b.bw"'],
+		credentials(report(one, loadedOne, () => true).messages),
+		[line('Tracks', 2, 'other/b.bw')],
 		'should report the paths outside that the dataset added during its init'
 	)
-	test.deepEqual(report(one, loadedOne).messages, [], 'should not report them without the function')
+	test.deepEqual(credentials(report(one, loadedOne).messages), [], 'should not report them without the function')
+
+	reset()
+	// a dataset whose keys were not all read
+	const partial: any = { isMds3: true, label: 'Partial', genomename: 'g', cohort: { db: { file: 'files/partial/db' } } }
+	setDsTpFiles(partial, { ...walkDsFileKeys(partial), truncated: true } as any)
+	const two = await withClaims({ Partial: undefined })
+	const messages = report(two, { g: { datasets: { Partial: partial } } }, () => true).messages
+	test.deepEqual(
+		credentials(messages),
+		[line('Partial', 1, 'files/partial/db')],
+		'should report the paths that are known of a dataset whose keys were not all read'
+	)
+	test.equal(messages.length, 2, 'should report it after the line about its paths that are not known')
+	clearDsClaims()
 	reset()
 	test.end()
 })
+
+/** a serverconfig whose dataset entries have these claims, read as the server does before it loads a dataset
+ * claims{}: dataset name => its claims, or undefined for a dataset file without the export */
+async function withClaims(claims: { [name: string]: any }) {
+	const serverconfig: any = {
+		binpath: '/bin',
+		tpmasterdir: '/tp',
+		genomes: [{ name: 'g', datasets: Object.keys(claims).map(name => ({ name, jsfile: `${name}.js` })) }]
+	}
+	const warn = console.warn
+	console.warn = () => {}
+	try {
+		await readDsClaims(serverconfig, async file => {
+			const name = path.basename(file, '.js')
+			return claims[name] ? { claims: { [`g/${name}`]: claims[name] } } : {}
+		})
+	} finally {
+		console.warn = warn
+	}
+	return serverconfig
+}
