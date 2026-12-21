@@ -241,7 +241,7 @@ export function userCanAccessDsData(req: any, auth: any = authApi): boolean {
 	return hasRealAuth || fromAuthorizedDemoReferer
 }
 
-/** Match the prompt against sample names using the name->id map from getSamplesByName(). */
+/** Match the prompt against sample names and aliases using the name->id map from getSamplesByName(). */
 async function searchSamples(req: any, ds: any, prompt: string): Promise<{ matches: SampleMatch[]; total: number }> {
 	// Fail closed if auth has not been initialized.
 	if (!authApi) return { matches: [], total: 0 }
@@ -267,7 +267,7 @@ async function searchSamples(req: any, ds: any, prompt: string): Promise<{ match
 	// ponytail: O(all samples) substring scan per keystroke; count every match for `total` (no early break)
 	// but only collect up to the cap. Index the names if counting all matches gets slow on a large ds.
 	for (const [name, v] of Object.entries(sampleName2Id as { [k: string]: any })) {
-		if (!name?.toLowerCase().includes(str)) continue
+		if (!sampleMatches(name, v.aliases, str)) continue
 		total++
 		if (collected.length < MAX_SAMPLE_MATCHES) collected.push({ name, v })
 	}
@@ -284,12 +284,19 @@ async function searchSamples(req: any, ds: any, prompt: string): Promise<{ match
 		return {
 			id: m.v.id,
 			name: m.name,
+			...(m.v.aliases?.length ? { aliases: m.v.aliases } : {}),
 			...(scSample ? { singleCell: scSample } : {}),
 			...(assays.length ? { assays } : {}),
 			...(slideFlags[i] ? { wsimages: true } : {})
 		}
 	})
 	return { matches, total }
+}
+
+/** Whether the name or an alias of a sample includes str, which is in lower case. */
+function sampleMatches(name: string, aliases: string[] | undefined, str: string): boolean {
+	if (name?.toLowerCase().includes(str)) return true
+	return !!aliases?.some(alias => alias.toLowerCase().includes(str))
 }
 
 /** Index assay names by sample from the parsed track-list facet configuration. `validate_query_trackLst()`

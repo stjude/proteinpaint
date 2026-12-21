@@ -2008,6 +2008,68 @@ tape('click overlay bar segment to hide the overlay value', function (test) {
 	}
 })
 
+tape('click bar to list samples: the alias column', function (test) {
+	test.timeoutAfter(10000)
+
+	runpp({
+		state: {
+			plots: [{ chartType: 'barchart', term: { id: 'diaggrp' } }]
+		},
+		barchart: {
+			callbacks: {
+				'postRender.test': runTests
+			}
+		}
+	})
+
+	async function runTests(barchart) {
+		barchart.on('postRender.test', null)
+		const bar = barchart.Inner
+		const barDiv = bar.dom.barDiv.node()
+		await detectOne({ elem: barDiv, selector: '.pp-bars-svg' })
+
+		// sample 2646 of TermdbTest has aliases, and is in this bar
+		const seriesId = 'Acute lymphoblastic leukemia'
+		const rect = [...barDiv.querySelectorAll('.bars-cell rect')].find(r => r.__data__.seriesId == seriesId)
+		test.ok(rect, `should have a bar for ${seriesId}`)
+		if (!rect) return test.end()
+		rect.dispatchEvent(new Event('click', { bubbles: true }))
+		await detectLst({ elem: bar.app.tip.d.node(), selector: '.sja_menuoption', count: 1, matchAs: '>=' })
+		const listOpt = bar.app.tip.dnode.querySelector(`[data-testid="sjpp-barchart-list-samples-${seriesId}"]`)
+		test.ok(listOpt, 'should show a menu option to list the samples of the clicked bar')
+		if (!listOpt) return test.end()
+
+		const table = await detectOne({
+			elem: document.body,
+			selector: '[data-testid="sjpp-listsampletable"]',
+			trigger: () => listOpt.dispatchEvent(new Event('click', { bubbles: true }))
+		})
+		const headers = [...table.querySelectorAll('thead th')].map(th => (th.textContent || '').trim())
+		const aliasIdx = headers.indexOf('Alias')
+		test.equal(headers[aliasIdx - 1], 'Sample', 'the alias column follows the sample column')
+		// by the name of a sample, the text of the cell that follows the cell of its name
+		const aliasBySample = new Map<string, string>()
+		for (const tr of table.querySelectorAll('tbody tr')) {
+			const nameButton = tr.querySelector('td button')
+			const aliasCell = nameButton?.closest('td')?.nextElementSibling
+			if (nameButton?.textContent) aliasBySample.set(nameButton.textContent, (aliasCell?.textContent || '').trim())
+		}
+		test.equal(aliasBySample.get('2646'), 'SJ-2646, TB-2646-D', 'the row of a sample has its aliases')
+		const withoutAlias = [...aliasBySample].filter(([name]) => name != '2646' && name != '3416')
+		test.ok(
+			withoutAlias.length && withoutAlias.every(([, alias]) => alias == ''),
+			'the alias cell of a sample without an alias is empty'
+		)
+
+		if (test['_ok']) {
+			// the menu of the table is not of the app: the next test detects one table of samples
+			table.closest('.sja_menu_div')?.remove()
+			bar.app.destroy()
+		}
+		test.end()
+	}
+})
+
 tape('click bar to list samples: the name of a sample opens sample view', function (test) {
 	test.timeoutAfter(10000)
 

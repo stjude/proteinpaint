@@ -8,6 +8,9 @@ import {
 	getSampleNameDisplay,
 	getSampleNameLink,
 	getSampleNameCell,
+	getSampleAliasCell,
+	hasSampleAlias,
+	sampleAliasLabel,
 	openSampleView
 } from '#plots/sampleView/sampleName.ts'
 import {
@@ -299,7 +302,7 @@ export class ListSamples {
 		if (foundInvalidGvTerm) throw new Error('q.type = values are not supported for gene variant terms')
 
 		//Formatting rows
-		const rows: { value: string | number }[][] = []
+		const rows: TableRow[] = []
 		// the name of a sample is a button to open sample view, a link or text
 		const display = getSampleNameDisplay(
 			this.app.vocabApi.termdbConfig,
@@ -307,6 +310,8 @@ export class ListSamples {
 		)
 
 		const samples: AnnotatedSampleEntry[] = []
+		// the aliases of the sample of each row, for the alias column
+		const rowAliases = new Map<TableRow, string[] | undefined>()
 		for (const s of Object.values(data.lst)) {
 			const filterSample = this.mayFilterGVSample(s)
 			if (filterSample) continue
@@ -317,6 +322,7 @@ export class ListSamples {
 				openSampleView(this.app, { sampleId: s.sample, sampleName })
 			})
 			const row: any[] = [getSampleNameCell(sampleName, link)]
+			rowAliases.set(row, data.refs.bySampleId[sampleId].aliases)
 			const term1Sample = s[this.t1.$id!]
 			if (term1Sample) {
 				/** Forcing 'value' property because ts requires explicit property access
@@ -346,6 +352,11 @@ export class ListSamples {
 		const { Sample } = Object.assign({}, defaultUiLabels, this.app.vocabApi?.termdbConfig?.uiLabels || {})
 		//Formatting columns
 		const columns: TableColumn[] = [{ label: Sample }]
+		// the alias column follows the sample column, when a listed sample has an alias
+		if (hasSampleAlias(rows, row => rowAliases.get(row))) {
+			columns.push({ label: sampleAliasLabel })
+			for (const row of rows) row.splice(1, 0, getSampleAliasCell(rowAliases.get(row)))
+		}
 		this.addColValue(this.t1, columns)
 		if (this.t2) this.addColValue(this.t2, columns)
 		if (this.t0) this.addColValue(this.t0, columns)

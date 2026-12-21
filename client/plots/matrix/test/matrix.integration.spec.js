@@ -16,6 +16,7 @@ import {
 
 only dictionary terms
 click menu: the name of the sample opens sample view
+click menu: the aliases of the sample
 termCollection
 with divide by terms
 long column group labels
@@ -159,6 +160,63 @@ tape('click menu: the name of the sample opens sample view', function (test) {
 		test.equal(plot?.sample?.sampleName, sampleName, 'a click of the name opens the sample in sample view')
 		test.equal(plot?.sample?.sampleId, rect.__data__.row.sample, 'with the id of the sample')
 		test.equal(menu.d.style('display'), 'none', 'and hides the click menu')
+
+		if (test._ok) matrix.Inner.app.destroy()
+		test.end()
+	}
+})
+
+tape('click menu: the aliases of the sample', function (test) {
+	test.timeoutAfter(10000)
+	runpp({
+		state: {
+			plots: [
+				{
+					chartType: 'matrix',
+					settings: { matrix: { availContentWidth: 1200 } },
+					termgroups: [{ name: 'Demographics', lst: [{ id: 'sex' }] }]
+				}
+			]
+		},
+		matrix: {
+			callbacks: {
+				'postRender.test': runTests
+			}
+		}
+	})
+
+	async function runTests(matrix) {
+		matrix.on('postRender.test', null)
+		const rects = matrix.Inner.dom.seriesesG.selectAll('.sjpp-mass-series-g rect').nodes()
+		const menu = matrix.Inner.dom.clickMenu
+		// the rows of the click menu of the sample of a cell, each as the texts of its cells
+		const getMenuRows = async rect => {
+			const { x, y } = rect.getBoundingClientRect()
+			await matrix.Inner.mouseclick({ target: rect, clientX: x, clientY: y })
+			return menu.d
+				.selectAll('tr')
+				.nodes()
+				.map(tr => [...tr.querySelectorAll('td')].map(td => td.textContent.trim()))
+		}
+
+		// sample 2646 of TermdbTest has aliases
+		const withAlias = rects.find(r => r.__data__.row._ref_.label == '2646')
+		test.ok(withAlias, 'the matrix has sample 2646')
+		const rows = await getMenuRows(withAlias)
+		const nameIdx = rows.findIndex(row => row[1] == '2646')
+		test.deepEqual(
+			rows[nameIdx + 1],
+			['Alias', 'SJ-2646, TB-2646-D'],
+			'the aliases of the sample are in the row under its name'
+		)
+
+		const withoutAlias = rects.find(r => !r.__data__.row._ref_.aliases)
+		const rows2 = await getMenuRows(withoutAlias)
+		test.ok(rows2.length, 'the click menu of a sample without an alias has rows')
+		test.notOk(
+			rows2.some(row => row[0] == 'Alias'),
+			'a sample without an alias has no alias row'
+		)
 
 		if (test._ok) matrix.Inner.app.destroy()
 		test.end()

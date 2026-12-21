@@ -69,6 +69,8 @@ export interface GeneMatch {
 export interface SampleMatch {
 	id: number | string
 	name: string
+	/** The other names of the sample, when it has any. A sample is also matched by an alias. */
+	aliases?: string[]
 	/** Sample selection for the single-cell viewer, when this sample has single-cell data. */
 	singleCell?: { sID: string; eID?: string }
 	/** Facet-table assays available for this sample, when track-list facet data exists. */

@@ -1,6 +1,7 @@
 import type { OmnisearchResult } from '#types'
 import { addActionButton } from '../buttons.ts'
 import type { HandlerDeps, OmnisearchHandler, SearchInput } from '../types.ts'
+import { formatSampleAliases } from '#plots/sampleView/sampleName.ts'
 
 /** Sample actions, in display order. An action appears only when the server confirmed it applies to this
  * particular sample. `config` is the plot config to launch (may be async to load code lazily). */
@@ -41,7 +42,7 @@ export const SAMPLE_ACTIONS: {
 	}
 ]
 
-/* Result kind: samples, matched by name. Searched only when the user presses Enter (the server scans every sample 
+/* Result kind: samples, matched by name or by alias. Searched only when the user presses Enter (the server scans every sample 
 name), and only for datasets that display sample ids. The server also enforces access.*/
 
 export class SearchResultHandler implements OmnisearchHandler<SampleRow> {
@@ -65,6 +66,7 @@ export class SearchResultHandler implements OmnisearchHandler<SampleRow> {
 			.filter(s => s?.name)
 			.map(s => ({
 				name: s.name,
+				...(s.aliases?.length ? { aliases: s.aliases } : {}),
 				sampleId: s.id,
 				singleCell: s.singleCell,
 				facetTracks: s.assays,
@@ -73,7 +75,18 @@ export class SearchResultHandler implements OmnisearchHandler<SampleRow> {
 	}
 
 	renderRow(tr: any, row: SampleRow, deps: HandlerDeps) {
-		tr.append('td').text(row.name).style('padding', '5px 10px')
+		const nameTd = tr.append('td').style('padding', '5px 10px')
+		nameTd.append('span').text(row.name)
+		// a sample is also found by an alias, shown after the name
+		if (row.aliases?.length) {
+			nameTd
+				.append('span')
+				.attr('data-testid', `sjpp-mass-search-sample-alias-${row.sampleId}`)
+				.style('margin-left', '10px')
+				.style('font-size', '.8em')
+				.style('color', '#6b7280')
+				.text(formatSampleAliases(row.aliases))
+		}
 		const actionsTd = tr.append('td')
 		for (const action of SAMPLE_ACTIONS) {
 			if (!action.available(row)) continue
@@ -97,6 +110,8 @@ export function includeResult(termdbConfig: any): boolean {
 
 export type SampleRow = {
 	name: string
+	/** the other names of the sample, when it has any */
+	aliases?: string[]
 	sampleId: number | string
 	/** present only when the server confirmed this sample has single-cell data */
 	singleCell?: { sID: string; eID?: string }

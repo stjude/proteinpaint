@@ -4,6 +4,7 @@ import { mayCheckSampleAccess } from './termdb.sampleAccess.ts'
 import { authApi } from './auth.js'
 import { isUsableTerm } from '#shared/termdb.usecase.js'
 import { DEFAULT_SAMPLE_TYPE, numericTypes } from '#shared/terms.js'
+import { parseSampleAliases } from '#shared/sampleAliases.js'
 import type { isSupportedChartCallbacks, GeomapSite } from '#types'
 //import { interpolateSqlValues } from './termdb.sql.js'
 
@@ -132,18 +133,24 @@ export function server_init_db_queries(ds) {
 	if (tables.has('sampleidmap')) {
 		const i2s = new Map(),
 			s2i = new Map(),
-			i2type = new Map()
+			i2type = new Map(),
+			// only the samples that have an alias; a db made before the aliases column has none
+			i2aliases = new Map<number, string[]>()
 		const rows = cn.prepare('SELECT * FROM sampleidmap').all()
 		let totalCount = 0
-		for (const { id, name, sample_type } of rows) {
+		for (const { id, name, sample_type, aliases } of rows) {
 			i2s.set(id, name)
 			s2i.set(name, id)
 			i2type.set(id, sample_type)
+			const lst = parseSampleAliases(aliases, name)
+			if (lst.length) i2aliases.set(id, lst)
 			totalCount++ //for dbs without cohorts or types
 		}
 		q.id2sampleName = id => i2s.get(id)
 		q.sampleName2id = s => s2i.get(s)
 		q.id2sampleType = id => i2type.get(id)
+		/** the aliases of a sample, undefined when it has none. the array is shared, do not modify */
+		q.id2sampleAliases = (id: number | string): string[] | undefined => i2aliases.get(Number(id))
 
 		// when the dataset has sample ancestry, store each sample's ancestors in its ref,
 		// so downstream (e.g. matrix) can group/label samples by ancestry. Built once here.
@@ -183,6 +190,8 @@ export function server_init_db_queries(ds) {
 			const name = i2s.get(key)
 			if (name === undefined) return undefined
 			const refs: any = { label: name, sample: key, sampleType: i2type.get(key) }
+			const aliases = i2aliases.get(key)
+			if (aliases) refs.aliases = [...aliases]
 			const ancestors = i2ancestors.get(key)
 			if (ancestors) refs.ancestors = structuredClone(ancestors)
 			return refs

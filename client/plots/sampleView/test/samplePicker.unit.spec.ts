@@ -5,6 +5,7 @@ import { findSamples, getRootSampleNames } from '../samplePicker.ts'
 Tests:
 	getRootSampleNames()
 	findSamples()
+	findSamples(): by an alias
 */
 
 tape('\n', test => {
@@ -50,5 +51,24 @@ tape('findSamples()', test => {
 	test.deepEqual(names(' SJ1-D '), ['SJ1'], 'Should match a related sample, ignoring case and spaces')
 	test.deepEqual(names('sj1', 3), ['SJ10', 'SJ1', 'ab-SJ1'], 'Should stop at the limit')
 	test.deepEqual(names('none'), [], 'Should list no sample without a match')
+	test.end()
+})
+
+tape('findSamples(): by an alias', test => {
+	const matches = [
+		{ name: 'P7', label: 'XSJ1-csf' },
+		{ name: 'P8', label: 'P8', aliases: ['SJ1-old', 'T-22'] },
+		{ name: 'ab-SJ1', label: 'ab-SJ1' },
+		{ name: 'P9', label: 'P9', aliases: [] }
+	]
+	const names = (str: string, limit = 10) => findSamples(matches, str, limit).map(m => m.name)
+	test.deepEqual(names('t-22'), ['P8'], 'Should find a sample by an alias, ignoring case')
+	test.deepEqual(
+		names('sj1'),
+		['ab-SJ1', 'P8', 'P7'],
+		'Should list the samples found by name, then by an alias, then by a related sample'
+	)
+	test.deepEqual(names('p8'), ['P8'], 'Should list once a sample found by its name')
+	test.deepEqual(names('old', 0), [], 'Should stop at the limit')
 	test.end()
 })

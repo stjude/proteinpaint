@@ -77,12 +77,23 @@ async function getRelatedSamples(q: TermdbRelatedSamplesRequest, ds: any): Promi
 		id,
 		ancestor_id: getParentId(id) ?? ancestor_id
 	}))
-	return relateSamples(
+	const related = relateSamples(
 		rows,
 		sampleId,
 		id => tdbq.id2sampleName(id),
 		id => tdbq.id2sampleType(id)
 	)
+	if ('samples' in related) {
+		for (const sample of related.samples) addAliases(sample, tdbq)
+		if (related.root) addAliases(related.root, tdbq)
+	}
+	return related
+}
+
+/** adds the aliases of the sample, when it has any */
+function addAliases(sample: RelatedSample, tdbq: any): void {
+	const aliases = tdbq.id2sampleAliases?.(sample.sampleId)
+	if (aliases) sample.aliases = [...aliases]
 }
 
 /** the samples under the root of sampleId among rows, in tree order with children sorted by name, each with the id

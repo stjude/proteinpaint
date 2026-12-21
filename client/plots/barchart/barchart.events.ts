@@ -27,6 +27,9 @@ import {
 	getSampleNameDisplay,
 	getSampleNameLink,
 	getSampleNameCell,
+	getSampleAliasCell,
+	hasSampleAlias,
+	sampleAliasLabel,
 	openSampleView
 } from '#plots/sampleView/sampleName.ts'
 
@@ -670,6 +673,8 @@ export async function listSamples(arg, seriesId, dataId, chartId) {
 	const display = getSampleNameDisplay(self.app.vocabApi.termdbConfig, getCurrentCohortChartTypes(self.app.getState()))
 	// the menu that shows the table, hidden when a sample is opened in sample view
 	let menu: Menu | undefined = tip
+	// the aliases of the sample of each row, for the alias column
+	const rowAliases = new Map<TableRow, string[] | undefined>()
 	for (const sample of data.lst) {
 		const pass = mayFilterByGeneVariant(sample, self, geneVariant)
 		if (!pass) continue
@@ -679,6 +684,7 @@ export async function listSamples(arg, seriesId, dataId, chartId) {
 			openSampleView(self.app, { sampleId: sample.sample, sampleName })
 		})
 		const row: TableRow = [getSampleNameCell(sampleName, link)]
+		rowAliases.set(row, data.refs.bySampleId[sample.sample].aliases)
 		const t1entry = sample[self.config.term.$id]
 		if (!t1entry) continue
 		/** Don't show hidden values in the results
@@ -749,6 +755,11 @@ export async function listSamples(arg, seriesId, dataId, chartId) {
 
 	// fill table columns with term metadata
 	const columns = [{ label: uiLabels.Sample }]
+	// the alias column follows the sample column, when a listed sample has an alias
+	if (hasSampleAlias(rows, row => rowAliases.get(row))) {
+		columns.push({ label: sampleAliasLabel })
+		for (const row of rows) row.splice(1, 0, getSampleAliasCell(rowAliases.get(row)))
+	}
 	if (termIsNumeric) {
 		columns.push({ label: self.config.term.term.name })
 	} else if (termIsGv) {

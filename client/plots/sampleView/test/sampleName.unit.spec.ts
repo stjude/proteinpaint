@@ -6,7 +6,12 @@ import {
 	getSampleNameCell,
 	renderSampleName,
 	mayOfferDisco,
-	openSampleView
+	openSampleView,
+	formatSampleAliases,
+	formatSampleNameWithAliases,
+	hasSampleAlias,
+	getSampleAliasCell,
+	sampleAliasLabel
 } from '../sampleName.ts'
 
 /**
@@ -19,6 +24,9 @@ import {
 	- renderSampleName(): a link, and text
 	- getSampleNameCell(): the cell of a table row
 	- openSampleView(): creates a sample view plot
+	- formatSampleAliases(), formatSampleNameWithAliases(): the aliases as text
+	- hasSampleAlias(): whether a table of samples has the alias column
+	- getSampleAliasCell(): the cell of a table row
  */
 
 const urlTemplates = { sample: { base: 'https://site/case/', namekey: 'case_uuid' } }
@@ -158,5 +166,32 @@ tape('openSampleView(): creates a sample view plot', function (test) {
 		[{ type: 'plot_create', config: { chartType: 'sampleView', sample: { sampleId: 3, sampleName: 'S1' } } }],
 		'of the sample'
 	)
+	test.end()
+})
+
+tape('formatSampleAliases(), formatSampleNameWithAliases(): the aliases as text', function (test) {
+	test.equal(formatSampleAliases(['A1']), 'A1', 'one alias')
+	test.equal(formatSampleAliases(['A1', 'B 2']), 'A1, B 2', 'several aliases, in their order')
+	test.equal(formatSampleAliases([]), '', 'no text for a sample with an empty list')
+	test.equal(formatSampleAliases(undefined), '', 'no text for a sample without aliases')
+	test.equal(formatSampleNameWithAliases('S1', ['A1', 'B 2']), 'S1 (A1, B 2)', 'the aliases follow the name')
+	test.equal(formatSampleNameWithAliases('S1', []), 'S1', 'only the name for a sample with an empty list')
+	test.equal(formatSampleNameWithAliases('S1'), 'S1', 'only the name for a sample without aliases')
+	test.end()
+})
+
+tape('hasSampleAlias(): whether a table of samples has the alias column', function (test) {
+	type S = { aliases?: string[] }
+	const getAliases = (s: S) => s.aliases
+	test.equal(hasSampleAlias<S>([{}, { aliases: ['A1'] }], getAliases), true, 'one of the samples has an alias')
+	test.equal(hasSampleAlias<S>([{}, { aliases: [] }], getAliases), false, 'no sample has an alias')
+	test.equal(hasSampleAlias<S>([], getAliases), false, 'no sample')
+	test.end()
+})
+
+tape('getSampleAliasCell(): the cell of a table row', function (test) {
+	test.equal(sampleAliasLabel, 'Alias', 'the header of the column')
+	test.deepEqual(getSampleAliasCell(['A1', 'B 2']), { value: 'A1, B 2' }, 'the aliases as text')
+	test.deepEqual(getSampleAliasCell(undefined), { value: '' }, 'an empty cell for a sample without aliases')
 	test.end()
 })

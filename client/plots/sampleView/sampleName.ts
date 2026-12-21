@@ -10,6 +10,11 @@ import type { TableCell } from '#dom'
  * - else the name is text
  * Without sample view, a plot may offer disco next to the name, see
  * mayOfferDisco().
+ *
+ * A sample may have aliases, its other names. They are shown as text
+ * next to the name: in a column of their own in a table of samples, see
+ * hasSampleAlias() and getSampleAliasCell(), and in a row of their own in
+ * a click menu.
  *********************************************************************/
 
 /** how a dataset shows the name of a sample */
@@ -102,6 +107,32 @@ export function getSampleNameCell(name: string, link: SampleNameLink): TableCell
 	}
 	if (link.kind == 'url') return { value: name, url: link.href }
 	return { value: name }
+}
+
+/** the header of the column, or the label of the row, that shows the aliases of a sample */
+export const sampleAliasLabel = 'Alias'
+
+/** the aliases of a sample as text, empty for a sample without an alias */
+export function formatSampleAliases(aliases?: string[]): string {
+	return aliases?.length ? aliases.join(', ') : ''
+}
+
+/** the name of a sample followed by its aliases, as one text: for a place that has no room of its own for the
+ * aliases, such as a header */
+export function formatSampleNameWithAliases(name: string, aliases?: string[]): string {
+	return aliases?.length ? `${name} (${formatSampleAliases(aliases)})` : name
+}
+
+/** whether any of the samples has an alias: a table of samples has the alias column only then.
+ * getAliases: gives the aliases of a sample of the list */
+export function hasSampleAlias<T>(samples: Iterable<T>, getAliases: (sample: T) => string[] | undefined): boolean {
+	for (const sample of samples) if (getAliases(sample)?.length) return true
+	return false
+}
+
+/** the cell of the aliases of a sample, in a row of renderTable() */
+export function getSampleAliasCell(aliases?: string[]): TableCell {
+	return { value: formatSampleAliases(aliases) }
 }
 
 /** opens a sample in sample view, as a new plot of a mass app */

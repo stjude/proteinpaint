@@ -1,5 +1,6 @@
 import { DEFAULT_SAMPLE_TYPE, ROOT_SAMPLE_TYPE } from '#shared/terms.js'
 import type { Sample } from './sampleView.tiles.ts'
+import { formatSampleAliases } from './sampleName.ts'
 
 /*********************************************************************
  * samplePicker
@@ -28,11 +29,17 @@ export type SamplePickerOpts = {
 
 /** the samples of getSamplesByName: by sample name */
 type SamplesByName = {
-	[name: string]: { id: number; name?: string; ancestor_name?: string; sample_type?: number | null }
+	[name: string]: {
+		id: number
+		name?: string
+		aliases?: string[]
+		ancestor_name?: string
+		sample_type?: number | null
+	}
 }
 
-/** a listed sample, with its related samples as text */
-type Match = { name: string; label: string }
+/** a listed sample, with its related samples as text, and the aliases of the sample and of its related samples */
+type Match = { name: string; label: string; aliases?: string[] }
 
 const DEFAULT_LIMIT = 10
 
@@ -53,7 +60,12 @@ export async function showSamplePicker(opts: SamplePickerOpts) {
 		return
 	}
 	const { childrenByParent, rootFor } = buildHierarchy(samplesData)
-	const matches: Match[] = names.map(name => ({ name, label: getSampleLabel(name, childrenByParent, rootFor) }))
+	const aliasesByRoot = getAliasesByRoot(samplesData, rootFor)
+	const matches: Match[] = names.map(name => ({
+		name,
+		label: getSampleLabel(name, childrenByParent, rootFor),
+		aliases: aliasesByRoot.get(name)
+	}))
 	const select = (name: string) => opts.onSelect({ sampleId: samplesData[name].id, sampleName: name })
 
 	dom.input.property('disabled', false).on('input', update)
@@ -89,6 +101,14 @@ export async function showSamplePicker(opts: SamplePickerOpts) {
 					.style('font-size', '.8em')
 					.style('color', '#6b7280')
 					.text(m.label)
+			if (m.aliases?.length)
+				row
+					.append('span')
+					.attr('data-testid', 'sjpp-samplepicker-option-alias')
+					.style('margin-left', '10px')
+					.style('font-size', '.8em')
+					.style('color', '#6b7280')
+					.text(formatSampleAliases(m.aliases))
 		}
 		dom.status.style('color', '#6b7280').text(getStatus(str, shown.length, found.length > limit, names.length))
 	}
@@ -116,8 +136,8 @@ function getStatus(str: string, shown: number, more: boolean, total: number) {
 	return more ? `Showing the first ${shown} matches` : `${shown} match${shown > 1 ? 'es' : ''}`
 }
 
-/** up to limit samples whose name, or the name of a related sample, includes str: first the names that start with
- * str, then the other names that include it, then by a related sample. Case-insensitive */
+/** up to limit samples whose name, alias, or the name of a related sample, includes str: first the names that start
+ * with str, then the other names that include it, then by an alias, then by a related sample. Case-insensitive */
 export function findSamples(matches: Match[], str: string, limit: number): Match[] {
 	const s = str.trim().toLowerCase()
 	if (!s) return matches.slice(0, limit)
@@ -125,6 +145,7 @@ export function findSamples(matches: Match[], str: string, limit: number): Match
 	const tiers = [
 		(m: Match) => m.name.toLowerCase().startsWith(s),
 		(m: Match) => m.name.toLowerCase().includes(s),
+		(m: Match) => !!m.aliases?.some(alias => alias.toLowerCase().includes(s)),
 		(m: Match) => m.label.toLowerCase().includes(s)
 	]
 	const listed = new Set<string>()
@@ -245,6 +266,19 @@ function getSampleLabel(sampleName: string, childrenByParent: Map<string, string
 		parts.push(chain.length > 1 ? chain.join(' > ') : child)
 	}
 	return parts.join(', ')
+}
+
+/** by the name of a listed sample: its aliases and those of the samples under it, which the sample is also found by */
+function getAliasesByRoot(samplesData: SamplesByName, rootFor: Map<string, string>): Map<string, string[]> {
+	const aliasesByRoot = new Map<string, string[]>()
+	for (const name in samplesData) {
+		const aliases = samplesData[name].aliases
+		if (!aliases?.length) continue
+		const root = rootFor.get(name) || name
+		if (!aliasesByRoot.has(root)) aliasesByRoot.set(root, [])
+		aliasesByRoot.get(root)!.push(...aliases)
+	}
+	return aliasesByRoot
 }
 
 function buildHierarchy(samplesData: any) {

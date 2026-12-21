@@ -311,6 +311,7 @@ tape('Single .sample{}', function (test) {
 	// A single pre-chosen sample, as dispatched by the mass omnisearch's "Sample View" button and by a
 	// scatter point click. Its data renders on opening, and the header names it.
 	const sample = { sampleId: 41, sampleName: '2646' }
+	const sampleAliases = ['SJ-2646', 'TB-2646-D']
 
 	runpp({
 		state: {
@@ -406,8 +407,10 @@ tape('Single .sample{}', function (test) {
 			elem: sv.dom.plotsDiv.node(),
 			selector: '[data-testid="sjpp-sampleview-dictionary"]'
 		})
-		const findSample = [...table.querySelectorAll('th')].some(n => n.textContent === sample.sampleName)
-		test.ok(findSample, `Should render ${sample.sampleName} data on opening.`)
+		// sample 2646 of TermdbTest has aliases, shown after its name
+		const header = `${sample.sampleName} (${sampleAliases.join(', ')})`
+		const findSample = [...table.querySelectorAll('th')].some(n => n.textContent === header)
+		test.ok(findSample, `Should render ${sample.sampleName} data on opening, with the aliases of the sample.`)
 		const downloadBtn = sv.dom.plotsDiv
 			.select('[data-testid="sjpp-sampleview-tile-dictionary"] [data-testid="sjpp-sampleview-dictionary-download"]')
 			.node()
@@ -438,6 +441,7 @@ tape('Single .sample{}', function (test) {
 			.trim()
 			.split('\n')
 		test.equal(lines[0], `Sample\t${sample.sampleName}`, 'Should download a column of values for the sample.')
+		test.equal(lines[1], `Alias\t${sampleAliases.join(', ')}`, 'Should download the aliases of the sample.')
 		test.ok(lines.length > 1 && lines.slice(1).every(l => l.split('\t').length == 2), 'Should download a row per term.')
 		test.equal(downloadBtn.textContent, 'Download', 'Should enable the download button again after the download.')
 

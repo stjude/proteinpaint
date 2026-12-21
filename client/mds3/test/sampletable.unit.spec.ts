@@ -1,10 +1,11 @@
 import tape from 'tape'
-import { value2urlsOrText } from '../sampletable'
+import { value2urlsOrText, samples2columnsRows } from '../sampletable'
 
 /***
 test sections:
 
 value2urlsOrText()
+samples2columnsRows(): the alias column
 */
 
 tape('\n', test => {
@@ -79,5 +80,38 @@ tape('value2urlsOrText()', test => {
 		'<a href=https://doi.org/10.1/%3Cbad%3E%26%22 target=_blank>doi: 10.1/&lt;bad&gt;&amp;&quot;</a>',
 		'should URL-encode DOI path segments and HTML-escape the link text'
 	)
+	test.end()
+})
+
+tape('samples2columnsRows(): the alias column', async test => {
+	// a track of a dataset without sample view or a url template: the name of a sample is text
+	const tk = { mds: { termdbConfig: { variant2samples: {} } } }
+	{
+		const samples = [{ sample_id: 'S1', sample_aliases: ['A1', 'B 2'] }, { sample_id: 'S2' }]
+		const [columns, rows] = await samples2columnsRows(samples, tk, null)
+		test.deepEqual(
+			columns.map(c => c.label),
+			['Sample', 'Alias'],
+			'should have the alias column after the sample column when a sample has an alias'
+		)
+		test.deepEqual(
+			rows,
+			[
+				[{ value: 'S1' }, { value: 'A1, B 2' }],
+				[{ value: 'S2' }, { value: '' }]
+			],
+			'should show the aliases of a sample, and an empty cell for a sample without one'
+		)
+	}
+	{
+		const samples = [{ sample_id: 'S1', sample_aliases: [] }, { sample_id: 'S2' }]
+		const [columns, rows] = await samples2columnsRows(samples, tk, null)
+		test.deepEqual(
+			columns.map(c => c.label),
+			['Sample'],
+			'should not have the alias column when no sample has an alias'
+		)
+		test.deepEqual(rows, [[{ value: 'S1' }], [{ value: 'S2' }]], 'should only have the cell of the name')
+	}
 	test.end()
 })
