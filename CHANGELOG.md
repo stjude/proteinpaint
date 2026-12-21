@@ -7,6 +7,7 @@ All notable changes to this project will be documented in this file.
 Features:
 - Sample view: a patient that only groups its samples is shown above them, with the sample type of each, also when the samples are of one level or the patient has a single sample.
 - Sample view: the patient of the samples is a sample to choose in the switcher, to show the tiles of the patient itself. A patient that is opened still starts with its first sample.
+- Sample view: a tile for a grid of numeric dictionary terms that a dataset defines, such as the level of each protein in each cell type of a sample. It shows the values of the sample as a heatmap, each compared with those of the other samples, and lists the values of a column or row that is clicked.
 
 
 ## 2.240.0
