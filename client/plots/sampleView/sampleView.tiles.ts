@@ -20,6 +20,7 @@ import {
 import { SINGLECELL_LR_PLOT_NAME, type SingleCellLRSampleData } from '#types'
 import { renderDriverFace, renderDriverTable } from './sampleView.drivers.ts'
 import { getTermCollectionTool } from './sampleView.termCollection.ts'
+import { getTermGridTool } from './sampleView.termGrid.ts'
 import {
 	fetchSampleEvents,
 	getEventLocus,
@@ -163,6 +164,7 @@ export function getSampleTools(termdbConfig: any): SampleTool[] {
 		})
 	}
 	for (const collection of termdbConfig?.termCollections || []) tools.push(getTermCollectionTool(collection))
+	for (const grid of termdbConfig?.sampleView?.termGrids || []) tools.push(getTermGridTool(grid))
 	for (const k in q.singleSampleGenomeQuantification || {}) {
 		tools.push({
 			key: 'ssgq:' + k,

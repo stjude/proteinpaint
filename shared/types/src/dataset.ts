@@ -2824,6 +2824,31 @@ type SampleViewConfig = {
 		none of them: the first 8 terms with a value */
 		coverTermIds?: string[]
 	}
+	/** a tile per grid of numeric dictionary terms, e.g. the level of each protein in each cell type of a sample:
+	the values of a sample as a heatmap, each compared with those of the other samples (termdb/sampleTermGrid) */
+	termGrids?: SampleViewTermGrid[]
+}
+
+/** see SampleViewConfig.termGrids */
+export type SampleViewTermGrid = {
+	/** the title of the tile, which also identifies the grid among those of the dataset */
+	name: string
+	/** what a row and a column are, e.g. 'Cell type' and 'Protein' */
+	rowLabel: string
+	columnLabel: string
+	rows: {
+		name: string
+		/** id of a numeric dictionary term of a value of the row by itself, shown beside its name, e.g. the
+		fraction of the cells of a sample that are of the cell type */
+		termId?: string
+	}[]
+	columns: { name: string }[]
+	/** termIds[i][j]: the id of the numeric dictionary term of rows[i] and columns[j], or null when there is none */
+	termIds: (string | null)[][]
+	/** unit of the values of the cells, e.g. 'mean arcsinh' */
+	unit?: string
+	/** what the value of a row (rows[].termId) is, e.g. 'Fraction of cells' */
+	rowValueLabel?: string
 }
 
 /** see SampleViewConfig.outliers; every setting is optional */
