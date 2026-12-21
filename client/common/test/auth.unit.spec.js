@@ -239,3 +239,11 @@ tape('getLoginUrl()', test => {
 	}
 	test.end()
 })
+
+// The datasets that require a login are kept in the module, which the specs that run in the same page share. Left
+// as set by the tests above, the requests of the specs that follow would each be sent with an embedder.
+tape('no dataset requires a login after this spec', async test => {
+	await auth.setDsAuthOk({ dsAuth: [] })
+	test.equal(auth.includeEmbedder, false, 'should not include the embedder in the requests of the specs that follow')
+	test.end()
+})

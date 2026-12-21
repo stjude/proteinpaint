@@ -156,5 +156,8 @@ tape('setAuth()', async test => {
 	df.setAuth(opts)
 	test.equal(await df.isInSession('abc'), false, 'should detect a dslabel that is not in session')
 	test.equal(await df.isInSession('xyz'), true, 'should detect a dslabel that is in session')
+	// these datasets are kept in the module, which the specs that run in the same page share: with them, the
+	// requests of the specs that follow would each be sent with an embedder
+	df.setAuth({ dsAuth: [] })
 	test.end()
 })

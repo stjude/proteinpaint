@@ -1,6 +1,6 @@
 import tape from 'tape'
 import { bampileload } from '../block.tk.bampile.js'
-import { setTokenByDsRoute } from '#common/dofetch'
+import { setAuth, setTokenByDsRoute } from '#common/dofetch'
 import { recordRequests } from './trackRequests.helpers.ts'
 
 /*
@@ -41,6 +41,9 @@ tape('\n', test => {
 })
 
 tape('the request of a bampile track', async test => {
+	// the values of a request are compared whole, and a request has no embedder when no dataset requires a login:
+	// a spec that ran before in the same page may have left one that does
+	setAuth({ dsAuth: [] })
 	setTokenByDsRoute(dslabel, 'termdb', 'session-jwt')
 	// the values of the request as the server reads them from its URL
 	const values = {
