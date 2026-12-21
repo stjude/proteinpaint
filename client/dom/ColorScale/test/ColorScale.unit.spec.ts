@@ -324,6 +324,37 @@ tape('.numericInputs', async test => {
 	test.end()
 })
 
+tape('.numericInputs.fixedOnly', async test => {
+	test.timeoutAfter(1000)
+	const holder = getHolder() as any
+	const calls: any[] = []
+	const testColorScale = getColorScale({
+		holder,
+		domain: [5, 100],
+		numericInputs: { cutoffMode: 'auto', fixedOnly: true, callback: obj => calls.push(obj) }
+	})
+	test.equal(testColorScale.menu!.cutoffMode, 'fixed', 'Should set cutoffMode = "fixed" whatever is given')
+
+	holder.select('[data-testid="sjpp-color-scale"]').node().dispatchEvent(new Event('click'))
+	const menus = [...document.querySelectorAll('.sja_menu_div')].filter(m => (m as HTMLElement).offsetParent != null)
+	const menu = menus[menus.length - 1] as HTMLElement
+	test.equal(menu.querySelectorAll('select').length, 0, 'Should not show the dropdown of cutoff modes')
+	const inputs = [...menu.querySelectorAll('input[type="number"]')] as HTMLInputElement[]
+	test.deepEqual(
+		inputs.map(i => i.value),
+		['5', '100'],
+		'Should show the min and max inputs with the ends of the domain'
+	)
+
+	inputs[0].value = '10'
+	inputs[0].dispatchEvent(new KeyboardEvent('keyup', { code: 'Enter' }))
+	await new Promise(resolve => setTimeout(resolve, 10))
+	test.deepEqual(calls, [{ cutoffMode: 'fixed', min: 10, max: 100 }], 'Should call back with the entered min')
+
+	if (test['_ok']) holder.remove()
+	test.end()
+})
+
 tape.skip('Show ticks in scientific notation', async test => {
 	test.timeoutAfter(3000)
 
