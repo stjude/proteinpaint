@@ -16,7 +16,8 @@ import {
 	validate_query_itd,
 	setFile,
 	svfusionByNameGetter_file,
-	plotSampleGenomeQuantification
+	plotSampleGenomeQuantification,
+	parseNIdataCenterOfMass
 } from '../mds3.init.js'
 import { toBreakpointPos } from '../svfusion.breakpoint.ts'
 import serverconfig from '../serverconfig.js'
@@ -70,6 +71,7 @@ Tests:
 	setFile: validates and resolves files
 	toBreakpointPos: parses breakpoint positions
 	svfusionByNameGetter_file: breakpoint positions of the file
+	parseNIdataCenterOfMass: the center of mass of each sample
 */
 
 test('\n', t => {
@@ -496,6 +498,39 @@ test('filterByItem: mname restricted by gene', t => {
 		filterByItem(filter, mlst, values)
 		t.deepEqual(values, [kras], 'values[] has only the matching gene mutation')
 	}
+})
+
+test('parseNIdataCenterOfMass: the center of mass of each sample', t => {
+	const name = "NIdata.references['Ref'].centerOfMass"
+	const bySample = parseNIdataCenterOfMass('sample\tcenter\nA\t-12.5000\nB\t0.0000\nC\t3.2\n', name)
+	t.deepEqual(
+		[...bySample],
+		[
+			['A', -12.5],
+			['B', 0],
+			['C', 3.2]
+		],
+		'a number per sample, also 0'
+	)
+
+	const invalid = [
+		['sample\tvoxels\tleft\tright\tcenter\nA\t100\t90\t8\t-12.5\n', 'a table of the format with the voxel counts'],
+		['sample\tcenter\nA\n', 'a row without a center'],
+		['sample\tcenter\nA\t\n', 'an empty center'],
+		['sample\tcenter\nA\tx\n', 'a center that is not a number'],
+		['sample\tcenter\nA\t1.5\t2\n', 'a row with one more column'],
+		['sample\tcenter\n\t1.5\n', 'a row without a sample']
+	]
+	for (const [text, what] of invalid)
+		t.throws(() => parseNIdataCenterOfMass(text, name), /centerOfMass\.file/, `rejects ${what}`)
+
+	// rows that are valid, under a header that is not that of the table
+	for (const [text, what] of [
+		['sample\tdistance\nA\t1.5\n', 'another column name'],
+		['A\t1.5\nB\t-2\n', 'a table without a header']
+	])
+		t.throws(() => parseNIdataCenterOfMass(text, name), /header is not "sample center"/, `rejects ${what}`)
+	t.end()
 })
 
 /*

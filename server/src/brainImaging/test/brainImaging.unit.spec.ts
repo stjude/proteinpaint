@@ -6,8 +6,11 @@ import { getImagingSampleData } from '../brainImagingSamples.ts'
 import {
 	getCategories,
 	getCategoryColor,
-	getLateralSide,
-	setScaleMax,
+	isMirror,
+	isRightSided,
+	setScale,
+	getScaleRange,
+	getHiddenSpots,
 	getLayerColor,
 	getHeatLayerColors,
 	getHeatLegendColors,
@@ -24,9 +27,13 @@ Tests:
 	getCategories: a multivalue term gives one category per value
 	getCategories: a geneVariant value gives its group, not its mutations
 	getCategoryColor: term values, numeric bins, then groupset groups
-	getLateralSide: the side with at least the cutoff percent of the voxels
+	isMirror: mirror mode of a request, which needs the center of mass of the tumors
+	isRightSided: a tumor with its center of mass right of the midline
 	getLayerColor: a light color is darkened to medium lightness
-	setScaleMax: one color scale shared by all groups, or in percent one per group
+	setScale: one color scale shared by all groups, or in percent one per group
+	setScale: every spot is drawn without a range, and a range in samples or in percent
+	getScaleRange: the range of the color scale of a request
+	getHiddenSpots: the spots that are not drawn, for the label of the images
 	getHeatLayerColors, getHeatLegendColors: the heat scale of the image and of the legend
 	getTumorOpacity: the opacity at the top of a color scale
 	getDefaultSlice: the slice of the parameters, else the middle slice
@@ -206,44 +213,139 @@ tape('getCategoryColor: term values, numeric bins, then groupset groups', t => {
 	t.end()
 })
 
-tape('getLateralSide: the side with at least the cutoff percent of the voxels', t => {
-	t.equal(getLateralSide({ voxels: 100, left: 95, right: 5 }, 90), 'left', 'left-sided')
-	t.equal(getLateralSide({ voxels: 100, left: 5, right: 95 }, 90), 'right', 'right-sided')
-	t.equal(getLateralSide({ voxels: 100, left: 10, right: 90 }, 90), 'right', 'exactly at the cutoff is lateralized')
-	t.equal(getLateralSide({ voxels: 1000, left: 101, right: 899 }, 90), undefined, 'just below the cutoff is not')
-	t.equal(getLateralSide({ voxels: 100, left: 55, right: 45 }, 90), undefined, 'across the midline is not')
-	t.equal(getLateralSide({ voxels: 100, left: 85, right: 15 }, 80), 'left', 'a lower cutoff admits it')
-	t.equal(
-		getLateralSide({ voxels: 100, left: 99, right: 0 }, 100),
-		undefined,
-		'a voxel on the midline plane fails a cutoff of 100'
-	)
-	t.equal(getLateralSide({ voxels: 100, left: 0, right: 100 }, 100), 'right', 'all on one side passes 100')
-	t.equal(getLateralSide({ voxels: 0, left: 0, right: 0 }, 90), undefined, 'an empty mask has no side')
-	t.equal(getLateralSide({ voxels: 1000, left: 500, right: 500 }, 50.1), undefined, 'an even split has no side at 50.1')
-	t.equal(getLateralSide({ voxels: 1000, left: 501, right: 499 }, 50.1), 'left', '50.1% of the voxels passes 50.1')
-	t.equal(getLateralSide({ voxels: 1000, left: 499, right: 501 }, 50.1), 'right', 'on the right as well')
+tape('isMirror: mirror mode of a request, which needs the center of mass of the tumors', t => {
+	const centerOfMass = { bySample: new Map() }
+	t.equal(isMirror(undefined, centerOfMass), false, 'not without mirror in the request')
+	t.equal(isMirror(false, centerOfMass), false, 'not when mirror is false')
+	t.equal(isMirror(true, centerOfMass), true, 'mirror mode for a template with the center of mass')
+	t.throws(() => isMirror(true, undefined), /not available/, 'rejected for a template without the center of mass')
 	t.end()
 })
 
-tape('setScaleMax: one color scale shared by all groups, or in percent one per group', t => {
-	const files = (n: number): { samples: string[]; scaleMax?: number } => ({
+tape('isRightSided: a tumor with its center of mass right of the midline', t => {
+	t.equal(isRightSided(0.5), true, 'right of the midline')
+	t.equal(isRightSided(-0.5), false, 'left of the midline')
+	t.equal(isRightSided(0), false, 'on the midline: the tumor is not mirrored')
+	t.end()
+})
+
+tape('setScale: one color scale shared by all groups, or in percent one per group', t => {
+	const files = (n: number): { samples: string[]; scaleMax?: number; scaleMin?: number } => ({
 		samples: Array.from({ length: n }, (_, i) => `${i}.nii`)
 	})
 	const getCats = () => ({ rowA: { big: files(40), small: files(3) }, rowB: { big: files(10), small: files(6) } })
 
 	const shared = getCats()
-	t.equal(setScaleMax(shared, false), 40, 'returns the sample count of the largest group')
+	t.equal(setScale(shared, false), 40, 'returns the sample count of the largest group')
 	t.equal(shared.rowA.big.scaleMax, 40, 'the largest group has the full color at its sample count')
 	t.equal(shared.rowA.small.scaleMax, 40, 'another overlay category shares that scale')
 	t.equal(shared.rowB.big.scaleMax, 40, 'another divide-by category shares it')
 	t.equal(shared.rowB.small.scaleMax, 40, 'so does every other group')
 
 	const percent = getCats()
-	t.equal(setScaleMax(percent, true), 40, 'returns the same count in percent')
+	t.equal(setScale(percent, true), 40, 'returns the same count in percent')
 	t.equal(percent.rowA.big.scaleMax, 40, 'in percent, the scale of a group is its own sample count')
 	t.equal(percent.rowB.big.scaleMax, 10, 'in percent, a smaller divide-by category reaches the full color too')
 	t.equal(percent.rowA.small.scaleMax, 3, 'in percent, a smaller overlay category as well')
+	t.end()
+})
+
+tape('setScale: every spot is drawn without a range, and a range in samples or in percent', t => {
+	const files = (n: number): { samples: string[]; scaleMax?: number; scaleMin?: number } => ({
+		samples: Array.from({ length: n }, (_, i) => `${i}.nii`)
+	})
+	const getCats = () => ({ rowA: { big: files(40), small: files(3) }, rowB: { big: files(20), small: files(1) } })
+
+	const none = getCats()
+	setScale(none, false)
+	t.deepEqual(
+		[none.rowA.big, none.rowA.small, none.rowB.big, none.rowB.small].map(g => g.scaleMin),
+		[1, 1, 1, 1],
+		'without a range, every spot with a sample is drawn in every group'
+	)
+
+	const fixed = getCats()
+	t.equal(setScale(fixed, false, { min: 5, max: 25 }), 40, 'with a range, still returns the largest group')
+	t.deepEqual(
+		[fixed.rowA.big, fixed.rowA.small, fixed.rowB.big].map(g => [g.scaleMin, g.scaleMax]),
+		[
+			[5, 25],
+			[5, 25],
+			[5, 25]
+		],
+		'a range in samples is the same for every group'
+	)
+	const percent = getCats()
+	setScale(percent, true, { min: 5, max: 100 })
+	t.deepEqual([percent.rowA.big.scaleMin, percent.rowA.big.scaleMax], [2, 40], '5% to 100% of 40 samples')
+	t.deepEqual([percent.rowB.big.scaleMin, percent.rowB.big.scaleMax], [1, 20], 'of 20 samples')
+	t.deepEqual(
+		[percent.rowB.small.scaleMin, percent.rowB.small.scaleMax],
+		[0.05, 1],
+		'of a single sample, which is drawn'
+	)
+	t.end()
+})
+
+tape('getScaleRange: the range of the color scale of a request', t => {
+	t.equal(getScaleRange(undefined, false), undefined, 'none when the request has none')
+	t.deepEqual(getScaleRange({ min: 0, max: 10 }, false), { min: 0, max: 10 }, 'a min of 0 is valid')
+	t.deepEqual(getScaleRange({ min: 5, max: 500 }, false), { min: 5, max: 500 }, 'in samples, max may be above 100')
+	t.deepEqual(getScaleRange({ min: 5, max: 100 }, true), { min: 5, max: 100 }, 'in percent, max may be 100')
+	t.throws(() => getScaleRange({ min: 5, max: 101 }, true), /at most 100/, 'in percent, rejects a max above 100')
+	for (const range of [
+		{ min: 5, max: 5 },
+		{ min: 6, max: 5 },
+		{ min: -1, max: 5 },
+		{ min: '1', max: 5 },
+		{ min: 1 },
+		{}
+	])
+		t.throws(() => getScaleRange(range, false), /scaleRange/, `rejects ${JSON.stringify(range)}`)
+	t.end()
+})
+
+tape('getHiddenSpots: the spots that are not drawn, for the label of the images', t => {
+	const group = (n: number, scaleMin: number) => ({
+		samples: Array.from({ length: n }, (_, i) => `${i}.nii`),
+		scaleMin
+	})
+	t.equal(getHiddenSpots({ default: group(40, 1) }, true), undefined, 'none without a range')
+	t.deepEqual(
+		getHiddenSpots({ default: group(40, 2) }, true, { min: 5, max: 100 }),
+		{ below: 5, percent: true },
+		'5% of 40 samples is 2 samples: the spots with one sample are not drawn'
+	)
+	t.equal(
+		getHiddenSpots({ default: group(10, 0.5) }, true, { min: 5, max: 100 }),
+		undefined,
+		'5% of 10 samples is less than one sample: every spot with a sample is drawn'
+	)
+	t.deepEqual(
+		getHiddenSpots({ F: group(40, 2), M: group(10, 0.5) }, true, { min: 5, max: 100 }),
+		{ below: 5, percent: true },
+		'when one of the color-by categories leaves spots out'
+	)
+	t.equal(
+		getHiddenSpots({ F: group(0, 2), M: group(10, 0.5) }, true, { min: 5, max: 100 }),
+		undefined,
+		'a category without a sample does not count'
+	)
+	t.deepEqual(
+		getHiddenSpots({ default: group(40, 5) }, false, { min: 5, max: 25 }),
+		{ below: 5, percent: false },
+		'with a range in samples, its min'
+	)
+	t.equal(
+		getHiddenSpots({ default: group(40, 1) }, false, { min: 1, max: 25 }),
+		undefined,
+		'a min of 1 sample hides no spot'
+	)
+	t.equal(
+		getHiddenSpots({ default: group(40, 0) }, true, { min: 0, max: 50 }),
+		undefined,
+		'nor does a min of 0 percent'
+	)
 	t.end()
 })
 
@@ -267,10 +369,10 @@ tape('getHeatLayerColors, getHeatLegendColors: the heat scale of the image and o
 		layer.every(c => /^#[0-9a-f]{8}$/.test(c)),
 		'a layer color is #rrggbbaa, which plotBrainImaging.py reads'
 	)
-	t.equal(layer[0], '#ff000033', 'the bottom of the layer is see-through')
+	t.equal(layer[0], '#ff00001a', 'the bottom of the layer is see-through')
 	t.equal(layer.at(-1), '#ffffffcc', 'the top of the layer is white and mostly solid')
 	t.deepEqual(getHeatLayerColors(true), ['#ff0000cc', '#ff0000cc'], 'a single sample is drawn in one red')
-	t.equal(legend[0], '#ffcccc', 'the legend starts at the tint that the bottom of the layer gives over white')
+	t.equal(legend[0], '#ffe6e6', 'the legend starts at the tint that the bottom of the layer gives over white')
 	t.deepEqual(
 		legend.slice(1),
 		layer.slice(1).map(c => c.slice(0, 7)),
@@ -288,8 +390,8 @@ tape('getTumorOpacity: the opacity at the top of a color scale', t => {
 	}
 	t.deepEqual(
 		getHeatLayerColors(false, 1).map(c => c.slice(7)),
-		['40', 'ff', 'ff', 'ff', 'ff'],
-		'at 1, the heat layer is solid from the second color on, and a quarter of that at the bottom'
+		['20', 'ff', 'ff', 'ff', 'ff'],
+		'at 1, the heat layer is solid from the second color on, and an eighth of that at the bottom'
 	)
 	t.deepEqual(getHeatLayerColors(true, 1), ['#ff0000ff', '#ff0000ff'], 'at 1, a single sample is solid')
 	t.deepEqual(getHeatLayerColors(true, 0.5), ['#ff000080', '#ff000080'], 'at 0.5, a single sample is half solid')
