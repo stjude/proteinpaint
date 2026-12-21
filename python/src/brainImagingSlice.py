@@ -1,6 +1,6 @@
 """
-Slices of NIfTI volumes for the brain imaging plot (plotBrainImaging.py), and the left and right
-voxel counts and the projections of a tumor mask (brainImagingLaterality.py).
+Slices of NIfTI volumes for the brain imaging plot (plotBrainImaging.py), and the center of mass and
+the projections of a tumor mask (brainImagingLaterality.py).
 
 A volume is indexed [x, y, z]. Plane L (sagittal) is a slice at x, F (coronal) at y, T (axial) at z.
 """
@@ -15,7 +15,7 @@ OPPOSITE = {'R': 'L', 'L': 'R', 'A': 'P', 'P': 'A', 'S': 'I', 'I': 'S'}
 def read_slice(file_path, plane, index, mirrored=False):
 	"""One slice of a volume as float32, read without loading the rest of the volume.
 	mirrored: the slice is taken from the volume reflected across the centre of its x axis.
-	count_sides() verifies that this centre is the midline of the brain"""
+	center_of_mass() verifies that this centre is the midline of the brain"""
 	img = nib.load(file_path)
 	if plane == 'L':
 		if mirrored:
@@ -50,16 +50,6 @@ def read_projection(file_path, plane, mirrored=False):
 	return data
 
 
-def right_side(file_path, plane, index):
-	"""Which voxels of a slice from read_slice() are on the right side of the brain: True or False for a
-	whole sagittal slice, and a column of booleans along x for the other planes, to broadcast over the slice.
-	Voxels on the centre plane of x are on neither side, as in count_sides()"""
-	img = nib.load(file_path)
-	x = index if plane == 'L' else np.arange(img.shape[0])[:, np.newaxis]
-	centre = (img.shape[0] - 1) / 2
-	return x > centre if nib.aff2axcodes(img.affine)[0] == 'R' else x < centre
-
-
 def orient_slice(data, plane):
 	"""Turns a slice from read_slice() to how it is drawn: the second in-plane volume axis goes up.
 	The first goes right in the sagittal plane, and left in the other two"""
@@ -77,9 +67,9 @@ def edge_labels(file_path, plane):
 	return left, right, codes[vertical], OPPOSITE[codes[vertical]]
 
 
-def count_sides(file_path):
-	"""The numbers of non-zero voxels of a mask: all, left of the midline, and right of it. Voxels on
-	the midline plane are on neither side.
+def center_of_mass(file_path):
+	"""The distance of the center of mass of a mask from the midline, in voxels: above 0 on the right side,
+	below 0 on the left side, and 0 for a mask without a voxel.
 	Raises ValueError unless x is the left-right axis and its centre is the midline, which is what
 	lets read_slice() mirror a mask by reflecting x"""
 	img = nib.load(file_path)
@@ -93,8 +83,8 @@ def count_sides(file_path):
 	midline = -affine[0, 3] / affine[0, 0]
 	if not np.isclose(midline, centre, rtol=0, atol=1e-5):
 		raise ValueError(f'the midline (x={midline:g}) is not the centre of the x axis (x={centre:g}): {file_path}')
-	mask = np.asanyarray(img.dataobj) != 0
-	low = int(np.count_nonzero(mask[: int(np.ceil(centre))]))
-	high = int(np.count_nonzero(mask[int(np.floor(centre)) + 1 :]))
-	left, right = (low, high) if codes[0] == 'R' else (high, low)
-	return int(np.count_nonzero(mask)), left, right
+	# voxels at each x, to get the center of mass along x
+	per_x = np.count_nonzero(np.asanyarray(img.dataobj), axis=(1, 2))
+	voxels = int(per_x.sum())
+	offset = float(np.dot(per_x, np.arange(len(per_x))) / voxels - centre) if voxels else 0.0
+	return offset if codes[0] == 'R' else -offset

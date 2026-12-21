@@ -675,36 +675,40 @@ async function validate_query_NIdata(ds) {
 			if (!ds.cohort?.termdb?.q?.termjsonByOneid(c.termid))
 				throw `invalid termid '${c.termid}' in NIdata.references['${refKey}'].sampleColumns`
 		}
-		if (ref.laterality) await loadNIdataLaterality(ref, refKey)
+		if (ref.centerOfMass) await loadNIdataCenterOfMass(ref, refKey)
 		if (ref.projections) await validateNIdataProjections(ref, refKey)
 	}
 }
 
-/* loads ref.laterality.file into ref.laterality.bySample, a map of sample name to {voxels, left, right}.
-every mask in the samples folder must have a row, so that a table older than the masks fails at launch.
-fills in ref.laterality.cutoff when the dataset does not set it */
-async function loadNIdataLaterality(ref, refKey) {
-	const name = `NIdata.references['${refKey}'].laterality`
-	// the "Lateralized cutoff (%)" that the brain imaging chart starts with, when the dataset does not set one
-	if (ref.laterality.cutoff == undefined) ref.laterality.cutoff = 95
-	const { file, cutoff } = ref.laterality
+/* loads ref.centerOfMass.file into ref.centerOfMass.bySample, see parseNIdataCenterOfMass().
+every mask in the samples folder must have a row, so that a table older than the masks fails at launch */
+async function loadNIdataCenterOfMass(ref, refKey) {
+	const name = `NIdata.references['${refKey}'].centerOfMass`
+	const { file } = ref.centerOfMass
 	if (!file) throw `${name}.file missing`
-	if (!Number.isFinite(cutoff) || cutoff <= 50 || cutoff > 100) throw `${name}.cutoff must be above 50, up to 100`
-	const lines = (await utils.read_file(path.join(serverconfig.tpmasterdir, file))).trim().split('\n')
-	if (lines[0] != 'sample\tvoxels\tleft\tright') throw `${name}.file: header is not "sample voxels left right"`
-	const bySample = new Map()
-	for (const line of lines.slice(1)) {
-		const [sample, ...counts] = line.split('\t')
-		const [voxels, left, right] = counts.map(Number)
-		if (!sample || counts.length != 3 || ![voxels, left, right].every(Number.isInteger) || left + right > voxels)
-			throw `${name}.file: invalid line "${line}"`
-		bySample.set(sample, { voxels, left, right })
-	}
+	const bySample = parseNIdataCenterOfMass(await utils.read_file(path.join(serverconfig.tpmasterdir, file)), name)
 	for (const f of await fs.promises.readdir(path.join(serverconfig.tpmasterdir, ref.samples))) {
 		if (f.endsWith('.nii') && !bySample.has(f.slice(0, -4)))
 			throw `${name}.file has no row for ${f}; rebuild it with python/src/brainImagingLaterality.py`
 	}
-	ref.laterality.bySample = bySample
+	ref.centerOfMass.bySample = bySample
+}
+
+/* reads the text of a center of mass table, made by python/src/brainImagingLaterality.py: tab-delimited with
+the header "sample center". returns a map of sample name to center, the distance of the center of mass of
+the tumor from the midline in voxels, above 0 on the right side.
+name: the dataset setting of the table, for the error messages */
+export function parseNIdataCenterOfMass(text, name) {
+	const lines = text.trim().split('\n')
+	if (lines[0] != 'sample\tcenter') throw `${name}.file: header is not "sample center"`
+	const bySample = new Map()
+	for (const line of lines.slice(1)) {
+		const [sample, center, ...rest] = line.split('\t')
+		if (!sample || !center || rest.length || !Number.isFinite(Number(center)))
+			throw `${name}.file: invalid line "${line}"`
+		bySample.set(sample, Number(center))
+	}
+	return bySample
 }
 
 /* every mask in the samples folder must have a file in the ref.projections folder, so that a folder older

@@ -8,6 +8,8 @@ export class ColorScaleMenu {
 	colors: string[] = ['white', 'red']
 	default?: { min: number; max: number; percentile?: number }
 	cutoffMode?: CutoffMode
+	/** no dropdown to choose a cutoff mode: only the min and max inputs of the fixed mode */
+	fixedOnly?: boolean
 	percentile?: number
 	setColorsCallback?: (val: string, idx: number) => void
 	numInputCallback?: (f?: { cutoffMode: CutoffMode; min?: number; max?: number; percentile?: number }) => void
@@ -19,6 +21,7 @@ export class ColorScaleMenu {
 		if (opts.setNumbersCallback) {
 			this.numInputCallback = opts.setNumbersCallback
 			this.cutoffMode = opts.cutoffMode
+			this.fixedOnly = opts.fixedOnly
 			this.default = {
 				min: this.domain[0],
 				max: this.domain[this.domain.length - 1]
@@ -63,11 +66,15 @@ export class ColorScaleMenu {
 				const minMaxPromptRow = table
 					.append('tr')
 					.style('text-align', 'center')
-					.style('display', this.setColorsCallback ? 'table-row' : 'none')
+					.style('display', this.setColorsCallback || this.fixedOnly ? 'table-row' : 'none')
 				minMaxPromptRow.append('td').text('Min').style('padding-left', '5px').style('text-align', 'left')
 				minMaxPromptRow.append('td').style('padding-left', '5px').style('text-align', 'left').text('Max')
 
-				if (this.numInputCallback) {
+				if (this.numInputCallback && this.fixedOnly) {
+					const minMaxInputRow = table.append('tr')
+					this.appendValueInput(minMaxInputRow.append('td'), this.domain[0])
+					this.appendValueInput(minMaxInputRow.append('td'), this.domain[this.domain.length - 1])
+				} else if (this.numInputCallback) {
 					const options = [
 						{ label: 'Automatic', value: 'auto', selected: this.cutoffMode == 'auto' },
 						{ label: 'Fixed', value: 'fixed', selected: this.cutoffMode == 'fixed' }

@@ -81,6 +81,7 @@ export type ColorScaleMenuOpts = {
 	barG: SvgG
 	colors: string[]
 	cutoffMode?: CutoffMode
+	fixedOnly?: boolean
 	domain: number[]
 	defaultPercentile?: number
 	percentile?: number
@@ -112,6 +113,10 @@ export type CutoffMode = 'auto' | 'fixed' | 'percentile'
 export type NumericInputs = {
 	/** Default cutoff mode on init */
 	cutoffMode: CutoffMode
+	/** Optional. The menu has only the min and max inputs of the 'Fixed' mode, without the dropdown
+	 * to choose a mode. For a scale whose min and max are always set, such as to defaults that
+	 * the caller applies. The cutoff mode is then always 'fixed'. */
+	fixedOnly?: boolean
 	/** If default percentile value provided, 'Percentile' added to dropdown.
 	 * Value is show by default. */
 	defaultPercentile?: number

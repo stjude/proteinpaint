@@ -6,7 +6,7 @@ import io
 import json
 import os
 
-from brainImagingSlice import read_slice, read_projection, orient_slice, edge_labels, right_side
+from brainImagingSlice import read_slice, read_projection, orient_slice, edge_labels
 
 
 # read input data from stdin
@@ -34,8 +34,6 @@ try:
 		sampleFiles = json.loads(parsed_data["filesByCat"])
 		# opacity of a layer of a color-by category, at the bottom and at the top of its color scale
 		layerOpacity = parsed_data["layerOpacity"]
-		# optional: the right half of the template is not drawn, for a picture with the tumors mirrored to the left
-		hideRight = parsed_data.get("hideRight", False)
 		# optional: the folder of the projections of the sample masks. when given, a sample is drawn where it has
 		# tumor in any slice of the plane, instead of in the slice at index, which is then only that of the template
 		projectionsDir = parsed_data.get("projectionsDir")
@@ -65,8 +63,6 @@ if(plane != 'L' and plane != 'F' and plane != 'T'):
 # the slice of the template; only the requested slice of each file is read
 fig, ax = plt.subplots(1, 1)
 template = read_slice(templateFile, plane, index)
-if hideRight:
-	template = np.where(right_side(templateFile, plane, index), 0, template)
 ax.imshow(orient_slice(template, plane), 'gray', filternorm=False, vmin=0, vmax=100)
 ax.axis('off')
 
@@ -85,14 +81,17 @@ for key, value in sampleFiles.items():
 			data = read_slice(file_path, plane, index, file_path in mirrored)
 		label = data if label is None else label + data
 
-	label = np.ma.masked_where(label == 0, label) # Mask where no sample has tumor
-	label = orient_slice(label, plane)
-
-	# the number of overlapping samples that gets the full color of this category
+	# the number of overlapping samples that gets the full color of this category, and the smallest number
+	# that is drawn. they may be fractions, when they are a percent of the samples of the category
 	scaleMax = value['scaleMax']
-	if not isinstance(scaleMax, int) or scaleMax < 1:
-		print("Error: 'scaleMax' of a category must be a positive integer", file=sys.stderr)
-		sys.exit(1)
+	scaleMin = value.get('scaleMin', 1)
+	for name, number in (('scaleMax', scaleMax), ('scaleMin', scaleMin)):
+		if isinstance(number, bool) or not isinstance(number, (int, float)) or number < 0 or (name == 'scaleMax' and number == 0):
+			print(f"Error: '{name}' of a category must be a number, above 0 for scaleMax and from 0 for scaleMin", file=sys.stderr)
+			sys.exit(1)
+	# Mask where no sample has tumor, and where fewer samples than scaleMin have
+	label = np.ma.masked_where((label == 0) | (label < scaleMin), label)
+	label = orient_slice(label, plane)
 	if key == 'default':
 		# not colored by a term: one layer, in the evenly spaced colors of the heat scale. each color has its
 		# opacity (#rrggbbaa)
@@ -110,7 +109,7 @@ for key, value in sampleFiles.items():
 edges = ((0.02, 0.5, 'left', 'center'), (0.98, 0.5, 'right', 'center'), (0.5, 0.98, 'center', 'top'), (0.5, 0.02, 'center', 'bottom'))
 for (x, y, ha, va), text in zip(edges, edge_labels(templateFile, plane)):
 	if text in ('R', 'L', 'A', 'S'):
-		ax.text(x, y, text, transform=ax.transAxes, ha=ha, va=va, color='white', fontsize=10)
+		ax.text(x, y, text, transform=ax.transAxes, ha=ha, va=va, color='white', fontsize=16)
 
 if projectionsDir:
 	# in the top left corner, which is outside the head
