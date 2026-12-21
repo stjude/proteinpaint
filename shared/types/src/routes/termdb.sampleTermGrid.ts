@@ -10,7 +10,8 @@ export type TermdbSampleTermGridRequest = {
 	grid: string
 	/** id of the sample whose values are returned */
 	sampleId: number
-	/** the filter of the mass app: the other samples that pass it are the reference of the sample */
+	/** the filter of the mass app: the other samples that pass it are the reference of the sample. In a dataset
+	 * with a sample hierarchy, these are of the sample type of each term of the grid */
 	filter?: Filter
 }
 
@@ -22,7 +23,10 @@ export type SampleTermGridReference = {
 	p05: number
 	median: number
 	p95: number
-	/** percent of them with a lower value than the sample, and half of those with the same value; 0 to 100 */
+	/** percent of them with a lower value than the sample; 0 to 100 */
+	lower: number
+	/** where the value of the sample is among theirs: the percent of them with a lower value, and half of those
+	 * with the same value; 0 to 100, 50 for a sample whose value is that of all of them */
 	percentile: number
 }
 

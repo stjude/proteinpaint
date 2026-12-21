@@ -2,6 +2,7 @@ import { authApi } from '#src/auth.js'
 import { protectedRoutes } from '#src/auth/protectedRoutes.ts'
 import { getData } from '#src/termdb.matrix.js'
 import { validGenomeDs } from '#routes/common.ts'
+import { getTwSampleTypes } from '#shared/terms.js'
 import { canGetSampleData, isCallerChartSupported } from '#routes/termdb.singleSampleData.ts'
 import type {
 	RouteApi,
@@ -24,6 +25,10 @@ import type {
  request and have a value of the term, the sample left out. With fewer than MIN_REFERENCE of them, the value has
  no reference.
 
+ In a dataset with a sample hierarchy, the other samples are those of the sample type of the term, whatever the
+ sample types of the terms of the filter: e.g. the patients, each counted once, for a term of the patients and a
+ filter of a term of their specimens. See getCohortQueries().
+
  The values of the sample are those of termdb/singleSampleData, and a request is served under the same conditions,
  see there. The values of the other samples are read as those of any plot of many samples (getData()), which
  applies the access filter of the dataset.
@@ -44,6 +49,11 @@ export const api: RouteApi = {
 
 /** least number of other samples with a value of a term to compare the value of the sample with */
 export const MIN_REFERENCE = 20
+
+/** most terms of one request for the values of the other samples: a dataset with a db reads the values of the terms
+ * of a request in one statement, of one SELECT per term, or two for a term whose samples are mapped, and the db
+ * limits how many a statement combines (500) */
+export const MAX_TERMS_PER_QUERY = 200
 
 /** the chart that requests a grid */
 const callerChartTypes = ['sampleView']
@@ -138,18 +148,75 @@ export async function getSampleTermGrid(
 		term: tdbq.termjsonByOneid(id),
 		q: { mode: 'continuous' }
 	}))
-	const data = await getCohortData(
-		{
-			filter: q.filter,
-			filter0: q.filter0,
-			terms: twLst,
-			__protected__: q.__protected__,
-			__abortSignal: q.__abortSignal
-		},
-		ds
-	)
-	if (data.error) throw data.error
-	return makeGrid(grid, sampleValues, getOtherValues(data.samples, twLst, q.sampleId))
+	const ownIds = getOwnSampleIds(q.sampleId, ds)
+	const otherValues = new Map<string, number[]>()
+	for (const query of getCohortQueries(twLst, ds)) {
+		const data = await getCohortData(
+			{
+				filter: q.filter,
+				filter0: q.filter0,
+				...query,
+				__protected__: q.__protected__,
+				__abortSignal: q.__abortSignal
+			},
+			ds
+		)
+		if (data.error) throw data.error
+		for (const [id, values] of getOtherValues(data.samples, query.terms, ownIds)) otherValues.set(id, values)
+	}
+	return makeGrid(grid, sampleValues, otherValues)
+}
+
+/** what getData() is asked for besides the filter: some of the terms, and in a dataset with a sample hierarchy,
+ * the sample types that their samples are */
+export type CohortQuery = { terms: any[]; sampleMapping?: 'toSampleTypes'; sampleTypes?: number[] }
+
+/** The requests for the values of the other samples of these terms: at most size terms each (see
+ * MAX_TERMS_PER_QUERY), and the terms of one request of the same sample types.
+ *
+ * In a dataset with a sample hierarchy, a request names the sample types of its terms as those of its samples.
+ * Left to be inferred from the terms and the filter, the samples could be those of a term of the filter: with a
+ * filter of a term of the samples below, a value would be given to each sample below the one that has it, and so
+ * counted as many times, under ids that are not that of the sample to leave out. */
+export function getCohortQueries(twLst: any[], ds: any, size = MAX_TERMS_PER_QUERY): CohortQuery[] {
+	const groups = new Map<string, { terms: any[]; sampleTypes?: number[] }>()
+	for (const tw of twLst) {
+		const sampleTypes = getTermSampleTypes(tw, ds)
+		const key = sampleTypes ? sampleTypes.join() : ''
+		if (!groups.has(key)) groups.set(key, { terms: [], sampleTypes })
+		groups.get(key)!.terms.push(tw)
+	}
+	const queries: CohortQuery[] = []
+	for (const { terms, sampleTypes } of groups.values()) {
+		for (let i = 0; i < terms.length; i += size) {
+			const query: CohortQuery = { terms: terms.slice(i, i + size) }
+			if (sampleTypes) Object.assign(query, { sampleMapping: 'toSampleTypes', sampleTypes })
+			queries.push(query)
+		}
+	}
+	return queries
+}
+
+/** the sample types of a term, in ascending order; undefined when the dataset has no sample hierarchy, or does not
+ * tell the sample type of the term: the samples of its request are then left to be inferred */
+function getTermSampleTypes(tw: any, ds: any): number[] | undefined {
+	const tdb = ds.cohort.termdb
+	if (!tdb.hasSampleAncestry) return
+	if (!tw.term?.sampleTypes?.length && !tdb.term2SampleType?.has(tw.term?.id)) return
+	const sampleTypes = getTwSampleTypes(tw, ds).sampleTypes
+	if (!sampleTypes?.length) return
+	return [...new Set<number>(sampleTypes.map(Number))].sort((a, b) => a - b)
+}
+
+/** the ids that the values of the sample of a request may be under among those of the cohort, as strings: its own,
+ * and those of the samples above it in the hierarchy of the dataset, since a sample may be shown with the values
+ * of the one that it is of, e.g. of its patient */
+export function getOwnSampleIds(sampleId: number, ds: any): Set<string> {
+	const ids = new Set([String(sampleId)])
+	for (const row of ds.cohort.termdb.sampleAncestry || []) {
+		if (String(row.sample_id) == String(sampleId)) ids.add(String(row.ancestor_id))
+	}
+	return ids
 }
 
 /** the ids of the terms of a grid: those of its cells, by row, then those of its rows */
@@ -172,11 +239,12 @@ async function getSampleValues(q: any, ds: any, termIds: string[]): Promise<Map<
 	return values
 }
 
-/** the values of the samples of getData() other than the sample, by term id, in ascending order */
-export function getOtherValues(samples: any, twLst: any[], sampleId: number): Map<string, number[]> {
+/** the values of the samples of getData() other than the sample, by term id, in ascending order. ownIds: the ids
+ * that the values of the sample may be under, see getOwnSampleIds() */
+export function getOtherValues(samples: any, twLst: any[], ownIds: Set<string>): Map<string, number[]> {
 	const others = new Map<string, number[]>(twLst.map(tw => [tw.$id, []]))
 	for (const [id, sample] of Object.entries(samples || {}) as [string, any][]) {
-		if (id == String(sampleId)) continue
+		if (ownIds.has(id)) continue
 		for (const tw of twLst) {
 			const value = toNumber(sample[tw.$id]?.value, tw.term)
 			if (value != undefined) others.get(tw.$id)!.push(value)
@@ -237,6 +305,7 @@ export function getReference(value: number, sorted: number[]): SampleTermGridRef
 		p05: getQuantile(sorted, 0.05),
 		median: getQuantile(sorted, 0.5),
 		p95: getQuantile(sorted, 0.95),
+		lower: (100 * below) / n,
 		percentile: (100 * (below + equal / 2)) / n
 	}
 }

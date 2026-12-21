@@ -9,6 +9,8 @@ import {
 	getLevelDomain,
 	getDetailItems,
 	getTrackScale,
+	getRowBarScale,
+	getRowBar,
 	getFaceCaption,
 	formatValue,
 	getCompareText,
@@ -34,6 +36,9 @@ Tests:
 	renderFace(): a sample without other samples to compare with
 	renderExpanded(): the heatmap, the names, the row values and the legend
 	renderExpanded(): a click lists the values of a column or a row
+	renderExpanded(): the keyboard lists the values of a column or a row, and the focus is kept
+	getRowBarScale() and getRowBar()
+	renderExpanded(): the bars of negative row values
 	renderExpanded(): the mode colors the cells, and is kept with the selection when the tile is opened again
 	renderExpanded(): the tooltip of a cell and of a row value
 	renderExpanded(): a sample without other samples, and a grid without row values
@@ -41,9 +46,10 @@ Tests:
 
 const TESTID = 'sjpp-sampleview-termgrid'
 
-/** a cell with a reference of 100 other samples: percentile is the percent of them below the value */
+/** a cell with a reference of 100 other samples: percentile is the percent of them below the value, none of them
+ * having the value */
 function cell(value: number, percentile: number): SampleTermGridCell {
-	return { value, reference: { n: 100, p05: 0.1, median: 0.5, p95: 2, percentile } }
+	return { value, reference: { n: 100, p05: 0.1, median: 0.5, p95: 2, lower: percentile, percentile } }
 }
 
 /** two cell types by three markers: cell type B has no value of m3 and none of its own, and its m2 has no reference */
@@ -95,6 +101,15 @@ function getFills(holder: any) {
 
 function click(node: Element) {
 	node.dispatchEvent(new MouseEvent('click', { bubbles: true }))
+}
+
+/** presses and releases a key on a node; returns whether the key keeps its own effect, e.g. the space bar to
+ * scroll. The key is released on what has the focus by then, as in a browser */
+function press(node: Element, key: string): boolean {
+	const kept = node.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }))
+	const target = document.activeElement && document.activeElement != document.body ? document.activeElement : node
+	target.dispatchEvent(new KeyboardEvent('keyup', { key, bubbles: true }))
+	return kept
 }
 
 const ctx = { onDestroy: () => {} }
@@ -242,7 +257,7 @@ tape('getTrackScale()', test => {
 	const scale = getTrackScale(getDetailItems(getData(), { kind: 'row', index: 0 }))
 	test.deepEqual(scale.domain(), [0, 4], 'Should range from 0 over the values and the ranges of the other samples')
 	const wide = getTrackScale([
-		{ name: 'a', cell: { value: 1, reference: { n: 50, p05: -3.3, median: 0, p95: 9.2, percentile: 60 } } }
+		{ name: 'a', cell: { value: 1, reference: { n: 50, p05: -3.3, median: 0, p95: 9.2, lower: 60, percentile: 60 } } }
 	])
 	test.deepEqual(wide.domain(), [-4, 10], 'Should include a range of the other samples beyond the value, at round ends')
 	test.deepEqual(getTrackScale([{ name: 'a', cell: null }]).domain(), [0, 1], 'Should have a range without a value')
@@ -257,7 +272,7 @@ tape('formatValue() and the texts of a value', test => {
 	)
 	const c: SampleTermGridCell = {
 		value: 0.675,
-		reference: { n: 1957, p05: 0.211, median: 0.61, p95: 1.274, percentile: 57.4 }
+		reference: { n: 1957, p05: 0.211, median: 0.61, p95: 1.274, lower: 57.4, percentile: 57.4 }
 	}
 	test.equal(
 		getCompareText(c),
@@ -265,6 +280,16 @@ tape('formatValue() and the texts of a value', test => {
 		'Should tell the percent of the other samples below'
 	)
 	test.equal(getHigherThanText(c), '57% of 1,957 other samples', 'Should tell it without the first words')
+	// a value of 0 that most of the other samples have too: in the middle of them, and higher than none
+	const tied: SampleTermGridCell = {
+		value: 0,
+		reference: { n: 200, p05: 0, median: 0, p95: 3, lower: 0, percentile: 45 }
+	}
+	test.equal(
+		getCompareText(tied),
+		'Higher than 0% of 200 other samples',
+		'Should not count the other samples with the same value as lower'
+	)
 	test.equal(
 		getRangeText(c),
 		'median 0.61, 5th to 95th percentile 0.211 to 1.27',
@@ -400,7 +425,7 @@ tape('renderExpanded(): the heatmap', test => {
 	test.deepEqual(getTexts(holder, 'legend'), ['LowerHigher than other samples'], 'Should label the ends of the colors')
 	test.deepEqual(
 		getTexts(holder, 'detail'),
-		['Click a marker or a cell type to list its values in this sample.'],
+		['Select a marker or a cell type to list its values in this sample.'],
 		'Should tell how to list the values of a column or a row'
 	)
 	test.equal(getNodes(holder, 'selected').length, 0, 'Should have no selection')
@@ -489,6 +514,127 @@ tape('renderExpanded(): a click lists the values of a column or a row', test => 
 	test.equal(getNodes(holder, 'detail-title').length, 0, 'Should take the selection back on a second click')
 	test.equal(getNodes(holder, 'selected').length, 0, 'Should remove the outline')
 	if (test['_ok']) holder.remove()
+	test.end()
+})
+
+tape('renderExpanded(): the keyboard', test => {
+	const holder = getHolder()
+	// as the app does for a holder with a click of its own: the release of Enter within it clicks what has the focus
+	holder.on('keyup', (event: KeyboardEvent) => {
+		if (event.key == 'Enter') click(event.target as Element)
+	})
+	renderExpanded(holder, getData(), ctx)
+	const column = (j: number) => getNodes(holder, 'column')[j]
+	const row = (i: number) => getNodes(holder, 'row')[i]
+	test.deepEqual(
+		[...getNodes(holder, 'column'), ...getNodes(holder, 'row')].map(n =>
+			['role', 'tabindex', 'aria-pressed', 'aria-label'].map(a => n.getAttribute(a))
+		),
+		[
+			['button', '0', 'false', 'Marker m1, list its values'],
+			['button', '0', 'false', 'Marker m2, list its values'],
+			['button', '0', 'false', 'Marker m3, list its values'],
+			['button', '0', 'false', 'Cell type A, list its values'],
+			['button', '0', 'false', 'Cell type B, list its values']
+		],
+		'Should make the name of each column and row a button that Tab moves to, named by what it lists'
+	)
+
+	column(1).focus()
+	test.equal(document.activeElement, column(1), 'Should give the focus to the name of a column')
+	test.equal(press(column(1), 'Enter'), false, 'Should take the Enter key')
+	test.deepEqual(
+		getTexts(holder, 'detail-title'),
+		['m2, mean arcsinh, by cell type'],
+		'Should list the values of the column on Enter, once: not taken back by a click from its holder'
+	)
+	test.equal(column(1).getAttribute('aria-pressed'), 'true', 'Should tell that the column is selected')
+	test.equal(document.activeElement, column(1), 'Should keep the focus on the name of the column, drawn again')
+
+	row(1).focus()
+	test.equal(press(row(1), ' '), false, 'Should take the space bar, which would scroll the page')
+	test.deepEqual(
+		getTexts(holder, 'detail-title'),
+		['B, mean arcsinh, by marker'],
+		'Should list the values of the row on the space bar'
+	)
+	test.equal(document.activeElement, row(1), 'Should keep the focus on the name of the row')
+	test.deepEqual(
+		[column(1), row(1)].map(n => n.getAttribute('aria-pressed')),
+		['false', 'true'],
+		'Should tell that the row is selected, and the column no more'
+	)
+
+	test.equal(press(row(1), 'Tab'), true, 'Should leave another key to the browser')
+	test.deepEqual(getTexts(holder, 'detail-title'), ['B, mean arcsinh, by marker'], 'Should not change the selection')
+	press(row(1), 'Enter')
+	test.equal(getNodes(holder, 'detail-title').length, 0, 'Should take the selection back on a second Enter')
+	test.equal(document.activeElement, row(1), 'Should still keep the focus')
+
+	// the choice of the mode draws again too
+	const radios = () => getNodes(holder, 'modes')[0].querySelectorAll('input')
+	radios()[1].focus()
+	radios()[1].checked = true
+	radios()[1].dispatchEvent(new Event('change', { bubbles: true }))
+	test.equal(document.activeElement, radios()[1], 'Should keep the focus on the chosen mode')
+
+	click(getNodes(holder, 'cell')[0])
+	test.equal(document.activeElement, radios()[1], 'Should not move the focus on a click of a cell')
+	if (test['_ok']) holder.remove()
+	test.end()
+})
+
+tape('getRowBarScale() and getRowBar()', test => {
+	const data = getData()
+	const scale = getRowBarScale(data)
+	test.deepEqual(scale.domain(), [0, 0.25], 'Should range from 0 to the greatest value of a row')
+	test.deepEqual(getRowBar(scale, 0.25), { x: 0, width: 56 }, 'Should fill the width for the greatest value')
+	test.deepEqual(getRowBar(scale, 0), { x: 0, width: 1 }, 'Should show a value of 0 as a bar of 1')
+
+	data.rowCells = [cell(-3, 10), cell(1, 90)]
+	const signed = getRowBarScale(data)
+	test.deepEqual(signed.domain(), [-3, 1], 'Should range from the least value when it is negative')
+	test.deepEqual(getRowBar(signed, 1), { x: 42, width: 14 }, 'Should draw a positive value from 0 to the right')
+	test.deepEqual(getRowBar(signed, -3), { x: 0, width: 42 }, 'Should draw a negative value from 0 to the left')
+	test.deepEqual(
+		[getRowBar(signed, -1.5), getRowBar(signed, -0.001)].map(b => Math.round(b.x + b.width)),
+		[42, 42],
+		'Should end each negative bar at 0, also a narrow one'
+	)
+	test.ok(
+		getRowBar(signed, -3).width > getRowBar(signed, -1.5).width,
+		'Should draw a longer bar for a more negative value'
+	)
+
+	data.rowCells = [cell(-2, 10), cell(-1, 90)]
+	const negative = getRowBarScale(data)
+	test.deepEqual(negative.domain(), [-2, 0], 'Should range to 0 when all values are negative')
+	test.deepEqual(getRowBar(negative, -1), { x: 28, width: 28 }, 'Should draw from 0 at the right end')
+	data.rowCells = [cell(0, 50), null]
+	test.deepEqual(getRowBarScale(data).domain(), [0, 1], 'Should have a range when all values are 0')
+	data.rowCells = [null, null]
+	test.deepEqual(getRowBarScale(data).domain(), [0, 1], 'Should have a range without a value')
+	test.end()
+})
+
+tape('renderExpanded(): the bars of negative row values', test => {
+	const holder = getHolder()
+	const data = getData()
+	data.rowCells = [cell(-3, 10), cell(1, 90)]
+	renderExpanded(holder, data, ctx)
+	test.deepEqual(getTexts(holder, 'rowvalue'), ['-3', '1'], 'Should show the values')
+	const bars = getNodes(holder, 'rowbar').map(n => n.getBoundingClientRect())
+	const zeros = getNodes(holder, 'rowzero').map(n => n.getBoundingClientRect())
+	test.equal(zeros.length, 2, 'Should mark 0 in each row')
+	test.ok(Math.abs(bars[0].right - zeros[0].left) < 1.5, 'Should end the bar of a negative value at 0')
+	test.ok(Math.abs(bars[1].left - zeros[1].left) < 1.5, 'Should start the bar of a positive value at 0')
+	test.ok(bars[0].width > bars[1].width * 2.5, 'Should size a bar by its value, not as that of 0')
+
+	const positive = getHolder()
+	renderExpanded(positive, getData(), ctx)
+	test.equal(getNodes(positive, 'rowzero').length, 0, 'Should not mark 0 when no value is negative')
+	test.equal(getNodes(positive, 'rowbar').length, 1, 'Should draw the bar of the row that has a value')
+	if (test['_ok']) for (const h of [holder, positive]) h.remove()
 	test.end()
 })
 

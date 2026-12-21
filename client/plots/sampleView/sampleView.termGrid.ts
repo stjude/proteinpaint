@@ -15,9 +15,9 @@ import type { Sample, SampleTool, ToolContext } from './sampleView.tiles.ts'
  * sample with no value of any term of the grid has no tile.
  *
  * A cell is colored in one of two ways:
- * - compare: by the percent of the other samples with a lower value, from blue (lower than all) over gray (the
- *   middle) to red (higher than all). This is what stands out in the sample. The default, when there are other
- *   samples to compare with.
+ * - compare: by where the value is among those of the other samples, from blue (lower than all) over gray (the
+ *   middle, also of a value that all have) to red (higher than all). This is what stands out in the sample. The
+ *   default, when there are other samples to compare with.
  * - level: by the value itself, light to dark, over the values of the grid of the sample. This is what is high or
  *   low within the sample, e.g. which cell types have a protein.
  *
@@ -25,6 +25,9 @@ import type { Sample, SampleTool, ToolContext } from './sampleView.tiles.ts'
  * row by itself as a bar (e.g. the fraction of the cells of the cell type), and a click on a column, a row or a
  * cell lists the values of that column or row: each on the range of the other samples, with the numbers, which
  * are thus not only read from a color or a tooltip.
+ *
+ * The name of a column or of a row is a button, for the keyboard too: Tab moves to it, and Enter or the space bar
+ * lists its values. The cells are not: each value is in the list of its column and in that of its row.
  *********************************************************************/
 
 /** how the cells are colored, see above */
@@ -75,6 +78,10 @@ const ROW_VALUE_W = 50
 const TRACK_W = 240
 const TRACK_H = 16
 const AXIS_FONT_SIZE = 10
+
+/** attribute of a part of the expanded drawing that can have the focus, by which the part that replaces it is
+ * found when the drawing is drawn again */
+const FOCUS_KEY = 'data-focus-key'
 
 /** what is shown of a drawing, kept when its tile is closed and opened again */
 const viewStates = new WeakMap<object, ViewState>()
@@ -174,13 +181,22 @@ export function renderExpanded(holder: any, data: SampleTermGridData, ctx: Pick<
 		// a grid of many columns is wider than a narrow window
 		.style('overflow-x', 'auto')
 	const draw = () => {
+		// what has the focus is drawn again: the focus goes to what replaces it, for one who uses the keyboard
+		const focused = getFocusKey(div.node())
 		div.selectAll('*').remove()
 		const view = state!
 		renderControls(div, data, view, draw)
 		renderHeatmap(div, data, view, tip!, draw)
 		renderDetail(div, data, view)
+		if (focused) div.select(`[${FOCUS_KEY}="${focused}"]`).node()?.focus()
 	}
 	draw()
+}
+
+/** the key (FOCUS_KEY) of the part of a drawing that has the focus; null when none has */
+function getFocusKey(node: Element): string | null {
+	const active = document.activeElement
+	return active && node.contains(active) ? active.getAttribute(FOCUS_KEY) : null
 }
 
 /** the mode a drawing opens in: compare, unless no value of the sample has other samples to compare with */
@@ -246,11 +262,12 @@ export function getCompareText(cell: SampleTermGridCell): string {
 	return `Higher than ${getHigherThanText(cell)}`
 }
 
-/** the other samples with a lower value than a cell, e.g. 58% of 957 other samples; '' without other samples */
+/** the other samples with a lower value than a cell, e.g. 58% of 957 other samples; '' without other samples.
+ * Those with the same value are not counted: a value that all others have is higher than 0% of them */
 export function getHigherThanText(cell: SampleTermGridCell): string {
 	const r = cell.reference
 	if (!r) return ''
-	return `${Math.round(r.percentile)}% of ${r.n.toLocaleString()} other samples`
+	return `${Math.round(r.lower)}% of ${r.n.toLocaleString()} other samples`
 }
 
 /** the values of the other samples, e.g. median 0.61, 5th to 95th percentile 0.21 to 1.27 */
@@ -294,6 +311,7 @@ function renderControls(div: any, data: SampleTermGridData, state: ViewState, dr
 				.attr('type', 'radio')
 				.attr('name', name)
 				.attr('value', mode)
+				.attr(FOCUS_KEY, `mode:${mode}`)
 				.property('checked', state.mode == mode)
 				.style('margin-right', '4px')
 				.on('change', () => {
@@ -382,25 +400,20 @@ function renderHeatmap(div: any, data: SampleTermGridData, state: ViewState, tip
 
 	for (const [j, name] of data.columns.entries()) {
 		const x = x0 + j * pitch + CELL / 2
-		svg
+		const label = svg
 			.append('text')
 			.attr('data-testid', `${TESTID}-column`)
 			.attr('transform', `translate(${x + FONT_SIZE / 3},${y0 - 6}) rotate(-90)`)
 			.attr('fill', TEXT_COLOR)
-			.attr('font-weight', isSelected('column', j) ? 'bold' : null)
-			.style('cursor', 'pointer')
 			.text(name)
-			.on('click', () => select({ kind: 'column', index: j }))
-			.append('title')
-			.text(`Click for the values of ${name}`)
+		setSelectable(label, { kind: 'column', index: j }, name, data.columnLabel, isSelected('column', j), select)
 	}
 
-	const rowBar = scaleLinear()
-		.domain([0, Math.max(...data.rowCells.map(c => c?.value || 0)) || 1])
-		.range([0, ROW_BAR_W])
+	const rowBar = getRowBarScale(data)
+	const hasNegativeRowValue = rowBar.domain()[0] < 0
 	for (const [i, name] of data.rows.entries()) {
 		const y = y0 + i * pitch
-		svg
+		const label = svg
 			.append('text')
 			.attr('data-testid', `${TESTID}-row`)
 			.attr('x', nameW)
@@ -408,12 +421,8 @@ function renderHeatmap(div: any, data: SampleTermGridData, state: ViewState, tip
 			.attr('dominant-baseline', 'central')
 			.attr('text-anchor', 'end')
 			.attr('fill', TEXT_COLOR)
-			.attr('font-weight', isSelected('row', i) ? 'bold' : null)
-			.style('cursor', 'pointer')
 			.text(name)
-			.on('click', () => select({ kind: 'row', index: i }))
-			.append('title')
-			.text(`Click for the values of ${name}`)
+		setSelectable(label, { kind: 'row', index: i }, name, data.rowLabel, isSelected('row', i), select)
 
 		const rowCell = data.rowCells[i]
 		if (rowCell) {
@@ -421,12 +430,24 @@ function renderHeatmap(div: any, data: SampleTermGridData, state: ViewState, tip
 				.append('g')
 				.attr('data-testid', `${TESTID}-rowvalue`)
 				.attr('transform', `translate(${nameW + 10},${y})`)
+			const bar = getRowBar(rowBar, rowCell.value)
 			g.append('rect')
+				.attr('data-testid', `${TESTID}-rowbar`)
+				.attr('x', bar.x)
 				.attr('y', 3)
-				.attr('width', Math.max(1, rowBar(Math.max(0, rowCell.value))))
+				.attr('width', bar.width)
 				.attr('height', CELL - 6)
 				.attr('rx', 2)
 				.attr('fill', BAR_COLOR)
+			// where 0 is, when a bar may be to its left
+			if (hasNegativeRowValue)
+				g.append('line')
+					.attr('data-testid', `${TESTID}-rowzero`)
+					.attr('x1', rowBar(0))
+					.attr('x2', rowBar(0))
+					.attr('y1', 0)
+					.attr('y2', CELL)
+					.attr('stroke', MUTED_COLOR)
 			g.append('text')
 				.attr('x', ROW_BAR_W + 6)
 				.attr('y', CELL / 2)
@@ -491,6 +512,62 @@ function renderHeatmap(div: any, data: SampleTermGridData, state: ViewState, tip
 	}
 }
 
+/** makes the name of a column or of a row a button that lists its values: by a click, and for the keyboard, by
+ * Enter or the space bar when it has the focus. label: what the column or the row is, e.g. Marker */
+function setSelectable(
+	text: any,
+	selection: Selection,
+	name: string,
+	label: string,
+	selected: boolean,
+	select: (selection: Selection) => void
+) {
+	text
+		.attr('role', 'button')
+		.attr('tabindex', 0)
+		.attr('aria-pressed', String(selected))
+		.attr('aria-label', `${label} ${name}, list its values`)
+		.attr(FOCUS_KEY, `${selection.kind}:${selection.index}`)
+		.attr('font-weight', selected ? 'bold' : null)
+		.style('cursor', 'pointer')
+		.on('click', () => select(selection))
+		.on('keydown', (event: KeyboardEvent) => {
+			if (!isActivationKey(event)) return
+			// the space bar would scroll the page
+			event.preventDefault()
+			select(selection)
+		})
+		// the release of the key ends here: a holder of the drawing may turn that of Enter into a click on what has
+		// the focus (src/app.observer.js), which would take the selection back
+		.on('keyup', (event: KeyboardEvent) => {
+			if (isActivationKey(event)) event.stopPropagation()
+		})
+		.append('title')
+		.text(`Click for the values of ${name}`)
+}
+
+/** Enter or the space bar, which press a button */
+function isActivationKey(event: KeyboardEvent): boolean {
+	return event.key == 'Enter' || event.key == ' '
+}
+
+/** the scale of the bars of the values of the rows: over 0 and the values, so that a bar is from 0 to its value,
+ * to the left for a negative one */
+export function getRowBarScale(data: SampleTermGridData): ScaleLinear<number, number> {
+	const values = data.rowCells.flatMap(c => (c ? [c.value] : []))
+	const [min, max] = [Math.min(0, ...values), Math.max(0, ...values)]
+	return scaleLinear()
+		.domain([min, max > min ? max : min + 1])
+		.range([0, ROW_BAR_W])
+}
+
+/** where the bar of a value of a row is: from 0 to the value, at least 1 wide so that a value of 0 shows */
+export function getRowBar(scale: ScaleLinear<number, number>, value: number): { x: number; width: number } {
+	const zero = scale(0)
+	const width = Math.max(1, Math.abs(scale(value) - zero))
+	return { x: value < 0 ? zero - width : zero, width }
+}
+
 /** the tooltip of a value: the value first, then what it is of (the names, each with its label), then how it
  * compares with the other samples. cell: null when the sample has no value */
 function showTip(
@@ -538,7 +615,7 @@ function renderDetail(div: any, data: SampleTermGridData, state: ViewState) {
 		holder
 			.style('color', MUTED_COLOR)
 			.text(
-				`Click a ${data.columnLabel.toLowerCase()} or a ${data.rowLabel.toLowerCase()} to list its values in this sample.`
+				`Select a ${data.columnLabel.toLowerCase()} or a ${data.rowLabel.toLowerCase()} to list its values in this sample.`
 			)
 		return
 	}
