@@ -229,13 +229,13 @@ export class IDCTableView {
 								studyRow,
 								`https://viewer.imaging.datacommons.cancer.gov/slim/studies/${study.StudyInstanceUID}`,
 								'Open Study',
-								study.hasWSI
+								study.studyType == 'slide'
 							)
 							this.addCellLinkToRow(
 								studyRow,
 								`https://viewer.imaging.datacommons.cancer.gov/v3/viewer/?StudyInstanceUIDs=${study.StudyInstanceUID}`,
 								'Open Study',
-								study.hasRadiology
+								study.studyType == 'radiology'
 							)
 						})
 					} else {

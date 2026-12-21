@@ -57,7 +57,6 @@
     "@sjcrh/proteinpaint-types": "2.240.0",
     "@types/d3": "^7.4.3",
     "@types/ol-ext": "npm:@siedlerchr/types-ol-ext@^3.4.0",
-    "@types/semver": "^7.7.1",
     "@typescript-eslint/eslint-plugin": "^8.13.0",
     "babel-loader": "^8.2.2",
     "css-loader": "^6.7.1",
@@ -70,8 +69,6 @@
     "highlight.js": "~11.2.0",
     "html-to-image": "^1.11.13",
     "html-webpack-plugin": "^5.5.0",
-    "hyparquet": "^1.26.1",
-    "hyparquet-compressors": "^1.1.1",
     "install": "^0.13.0",
     "jspdf": "^4.2.1",
     "monocart-coverage-reports": "^2.12.1",
@@ -112,8 +109,5 @@
   ],
   "bugs": {
     "url": "https://github.com/stjude/pp-dist"
-  },
-  "dependencies": {
-    "semver": "^7.8.6"
   }
 }

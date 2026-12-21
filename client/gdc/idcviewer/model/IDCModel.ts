@@ -1,161 +1,69 @@
-import { compressors } from 'hyparquet-compressors'
-import { parquetReadObjects, parquetMetadata } from 'hyparquet'
-import semver from 'semver'
 import type {
 	CasesResponse,
-	IDCParquetData,
-	IDCParquetIndexResult,
-	IDCParquetLoadResult,
-	IDCVersionedEntry,
-	IDCViewerOpts
+	GdcFilter,
+	IDCIndex,
+	IDCPatient,
+	IDCStudyRow,
+	IDCVersion,
+	IDCViewerOpts,
+	ResponseHit
 } from '../IDCTypes'
-import {
-	IDC_BUCKET_URL,
-	IDC_CURRENT_VERSION_LABEL,
-	IDC_DATA_VERSION_METADATA_KEY,
-	IDC_PARQUET_COLUMNS,
-	IDC_PARQUET_CURRENT_URL,
-	IDC_PARQUET_KEY_SUFFIX
-} from '../settings/defaults'
+import { IDC_API, IDC_SQL_PAGE_SIZE } from '../settings/defaults'
+import { buildCaseFilter, mapCollectionsToProjects, mapProjectsToCollections } from './collectionProjects'
 
-// ---------------------------------------------------------------------------
-// SHA-256 helpers (used to verify downloaded parquet integrity)
-// ---------------------------------------------------------------------------
+type Fetch = (url: string, init?: RequestInit) => Promise<Response>
 
-function bytesToHex(bytes: Uint8Array): string {
-	return Array.from(bytes)
-		.map(b => b.toString(16).padStart(2, '0'))
-		.join('')
+/** The response of the /sql endpoint of the IDC API */
+type IDCSqlResponse<Row> = {
+	rows: Row[]
+	/** true when the query has more rows than the API returns in one response */
+	truncated: boolean
 }
 
-async function sha256FromArrayBuffer(buffer: ArrayBuffer): Promise<string> {
-	const digest = await crypto.subtle.digest('SHA-256', buffer)
-	return bytesToHex(new Uint8Array(digest))
-}
-
-function parseSha256Sidecar(text: string): string {
-	const firstLine = text.trim().split(/\r?\n/)[0]?.trim() || ''
-	return firstLine.split(/\s+/)[0].toLowerCase()
-}
-
-async function verifyParquetUrlWithSidecar(parquetBuffer: ArrayBuffer, sidecarResp: Response): Promise<boolean> {
-	const sidecarText = await sidecarResp.text()
-	const actual = (await sha256FromArrayBuffer(parquetBuffer)).toLowerCase()
-	const expected = parseSha256Sidecar(sidecarText)
-	return expected.length > 0 && actual === expected
-}
-
-// ---------------------------------------------------------------------------
-// IDCModel — server-interaction layer
-// ---------------------------------------------------------------------------
-
-/** Handles all data fetching for the IDC viewer: parquet loading and GDC API calls. */
+/** Handles all data fetching for the IDC viewer, from the IDC API and the GDC API. */
 export class IDCModel {
 	#GDC_API: string
+	#fetch: Fetch
 
-	constructor(GDC_API?: string) {
+	/** The fetch argument is for tests */
+	constructor(GDC_API?: string, fetchFn: Fetch = (url, init) => fetch(url, init)) {
 		let api = GDC_API || 'https://api.gdc.cancer.gov'
 		while (api.endsWith('/')) api = api.slice(0, -1)
 		this.#GDC_API = api
+		this.#fetch = fetchFn
 	}
 
-	/** Load the IDC parquet mapping, falling back through versioned archives if "current" is unavailable or invalid. */
-	async loadParquetWithFallback(retries: number): Promise<IDCParquetLoadResult | undefined> {
-		const current = await this.tryLoadValidatedParquet(IDC_PARQUET_CURRENT_URL, IDC_CURRENT_VERSION_LABEL)
-		if (current !== undefined) return current
-
-		const versioned = await this.fetchVersionedParquetEntries(retries)
-		for (const entry of versioned) {
-			const result = await this.tryLoadValidatedParquet(entry.url, entry.version)
-			if (result) {
-				console.warn(
-					`[IDC] Using fallback IDC mapping version "${entry.version}" because the current artifact was unavailable or invalid.`
-				)
-				return result
-			}
-		}
-		return undefined
+	/** Load what is needed to find the GDC cases that have images in IDC, see collectionProjects.ts */
+	async loadIdcIndex(): Promise<IDCIndex> {
+		const [version, projectIds, collectionIds] = await Promise.all([
+			this.getIdcVersion(),
+			this.getGdcProjectIds(),
+			this.getIdcCollectionIds()
+		])
+		const collectionProjects = mapCollectionsToProjects(collectionIds, projectIds)
+		const patients = await this.getIdcPatients([...collectionProjects.keys()])
+		const caseFilter = buildCaseFilter(patients, collectionProjects)
+		if (!caseFilter) throw new Error('No IDC collection matches a GDC project')
+		return { caseFilter, projectCollections: mapProjectsToCollections(collectionProjects), version }
 	}
 
-	/** Fetch cases from the GDC API matching the given filter. */
+	/** Fetch cases from the GDC API matching the search of the user, the page and the sorting.
+	 *  With a caseFilter, only the cases that it matches are returned. */
 	async getCaseFromCurrentCohort(
 		{ searchFilter = '', pageSize = 20, currentPage = 1, filter0, sortBy, sortDirection }: IDCViewerOpts,
-		caseIDsForFilter: string[] = []
+		caseFilter?: GdcFilter
 	): Promise<CasesResponse['data']> {
-		// Search is case-sensitve, and these asterisks are used to match substrings as wildcards replacement,
-		// Could tighten search by sending every possible case-variant, but seems overkill
-		// or if they actually have regular expression , but it doesnt seem that way
-
-		// I'm allowing to search multiple queries with comma separated filter
-		let normalizedSearchFilter: string[] = []
-
-		searchFilter
-			.split(',')
-			.map(s => s.trim())
-			.filter(s => s.length > 0)
-			.map(s => {
-				normalizedSearchFilter = normalizedSearchFilter.concat([
-					`*${s.toUpperCase()}*`,
-					`*${s.toLowerCase()}*`,
-					`*${s}*`
-				])
-			})
-		const operator = 'in'
-
-		const hasSearchOrCaseFilter = normalizedSearchFilter.length > 0 || caseIDsForFilter.length > 0
-		const searchFilters = {
-			op: 'or',
-			content: [
-				{ op: operator, content: { field: 'case_id', value: normalizedSearchFilter } },
-				{ op: operator, content: { field: 'submitter_id', value: normalizedSearchFilter } },
-				{ op: operator, content: { field: 'samples.sample_id', value: normalizedSearchFilter } },
-				{ op: operator, content: { field: 'samples.submitter_id', value: normalizedSearchFilter } },
-				{ op: operator, content: { field: 'samples.portions.portion_id', value: normalizedSearchFilter } },
-				{ op: operator, content: { field: 'samples.portions.submitter_id', value: normalizedSearchFilter } },
-				{
-					op: operator,
-					content: { field: 'samples.portions.analytes.analyte_id', value: normalizedSearchFilter }
-				},
-				{
-					op: operator,
-					content: { field: 'samples.portions.analytes.submitter_id', value: normalizedSearchFilter }
-				},
-				{
-					op: operator,
-					content: { field: 'samples.portions.analytes.aliquots.aliquot_id', value: normalizedSearchFilter }
-				},
-				{
-					op: operator,
-					content: { field: 'samples.portions.analytes.aliquots.submitter_id', value: normalizedSearchFilter }
-				}
-			]
-		}
-		const filters = hasSearchOrCaseFilter
-			? {
-					op: 'and',
-					content: [
-						...(caseIDsForFilter.length > 0
-							? [
-									{
-										op: 'in',
-										content: { field: 'case_id', value: caseIDsForFilter }
-									}
-							  ]
-							: []),
-						...(normalizedSearchFilter.length > 0 ? [searchFilters] : [])
-					]
-			  }
-			: undefined
+		const filters = [caseFilter, getSearchFilter(searchFilter)].filter(f => f !== undefined)
 		const body = {
 			fields: 'case_id,submitter_id,disease_type,primary_site,project.project_id',
 			case_filters: filter0,
 			from: (currentPage - 1) * pageSize,
 			size: pageSize,
-			...(filters ? { filters } : {}),
+			...(filters.length ? { filters: { op: 'and', content: filters } } : {}),
 			expand: 'samples.portions.slides,project.program',
 			sort: `${sortBy}:${sortDirection}`
 		}
-		const re: CasesResponse = await fetch(`${this.#GDC_API}/cases`, {
+		const re: CasesResponse = await this.#fetch(`${this.#GDC_API}/cases`, {
 			method: 'POST',
 			headers: { 'Content-Type': 'application/json', Accept: 'application/json', connection: 'close' },
 			body: JSON.stringify(body)
@@ -169,89 +77,122 @@ export class IDCModel {
 		return { hits: caseHits, pagination: re.data.pagination }
 	}
 
-	isValidIDCParquetData(rows: unknown): rows is IDCParquetData[] {
-		if (!Array.isArray(rows) || rows.length === 0) return false
-		const sample = rows[0]
-		if (!sample || typeof sample !== 'object') return false
-		return IDC_PARQUET_COLUMNS.every(col => col in (sample as object))
+	/** Fetch the imaging studies of the cases from the IDC API, one row per study.
+	 *  The rows are of the patients with the submitter_id of a case, in the collections of the projects of the cases:
+	 *  they can include a patient of another project, so match each case by both its project and its submitter_id. */
+	async getStudies(caseHits: ResponseHit[], projectCollections: Map<string, string[]>): Promise<IDCStudyRow[]> {
+		const collectionIds = unique(caseHits.flatMap(hit => projectCollections.get(hit.project.project_id) || []))
+		const patientIds = unique(caseHits.map(hit => hit.submitter_id))
+		if (!collectionIds.length || !patientIds.length) return []
+		return await this.queryIdc<IDCStudyRow>(
+			`SELECT collection_id, PatientID, StudyInstanceUID,
+				min(StudyDate) AS StudyDate,
+				min(StudyDescription) AS StudyDescription,
+				max(CASE WHEN Modality = 'SM' THEN 1 ELSE 0 END) AS hasSlide
+			FROM index
+			WHERE collection_id IN (${placeholders(collectionIds)}) AND PatientID IN (${placeholders(patientIds)})
+			GROUP BY collection_id, PatientID, StudyInstanceUID
+			ORDER BY min(StudyDate), StudyInstanceUID, collection_id, PatientID`,
+			[...collectionIds, ...patientIds]
+		)
 	}
 
-	readIDCDataVersion(arrayBuffer: ArrayBuffer): string | undefined {
-		try {
-			const metadata = parquetMetadata(arrayBuffer)
-			const entry = metadata?.key_value_metadata?.find(kv => kv.key === IDC_DATA_VERSION_METADATA_KEY)
-			return entry?.value
-		} catch {
-			return undefined
-		}
+	private async getIdcVersion(): Promise<IDCVersion> {
+		const response = await this.#fetch(`${IDC_API}/version`)
+		if (!response.ok) throw new Error(`IDC API: ${response.status} ${response.statusText}`)
+		const version = await response.json()
+		if (typeof version?.idc_version != 'string') throw new Error('IDC API: no idc_version')
+		return { idc_version: version.idc_version, api_version: String(version.api_version) }
 	}
 
-	async readParquetIndex(idc_index_file: any): Promise<IDCParquetIndexResult> {
-		const raw_rows = await parquetReadObjects({
-			file: idc_index_file,
-			columns: IDC_PARQUET_COLUMNS,
-			compressors
+	private async getGdcProjectIds(): Promise<string[]> {
+		// GDC has about 100 projects
+		const response = await this.#fetch(`${this.#GDC_API}/projects?size=10000&fields=project_id`)
+		if (!response.ok) throw new Error(`GDC API: ${response.status} ${response.statusText}`)
+		const re = await response.json()
+		if (!Array.isArray(re?.data?.hits)) throw new Error('GDC API: projects not array')
+		return re.data.hits.map(hit => {
+			if (typeof hit.project_id != 'string') throw new Error('GDC API: no project_id')
+			return hit.project_id
 		})
-		const idc_data = raw_rows || []
-		if (!this.isValidIDCParquetData(idc_data)) {
-			throw new Error('Parquet file is not in the expected IDC mapping format')
+	}
+
+	private async getIdcCollectionIds(): Promise<string[]> {
+		const rows = await this.queryIdc<{ collection_id: string }>(
+			'SELECT DISTINCT collection_id FROM index ORDER BY collection_id',
+			[]
+		)
+		return rows.map(row => row.collection_id)
+	}
+
+	private async getIdcPatients(collectionIds: string[]): Promise<IDCPatient[]> {
+		if (!collectionIds.length) return []
+		return await this.queryIdc<IDCPatient>(
+			`SELECT DISTINCT collection_id, PatientID FROM index
+			WHERE collection_id IN (${placeholders(collectionIds)}) AND PatientID IS NOT NULL
+			ORDER BY collection_id, PatientID`,
+			collectionIds
+		)
+	}
+
+	/** Get all rows of a query of the IDC API, which returns a limited number of rows per request.
+	 *  The query must have an ORDER BY that gives the rows a fixed order, and no LIMIT. */
+	private async queryIdc<Row>(sql: string, params: string[]): Promise<Row[]> {
+		const rows: Row[] = []
+		for (;;) {
+			const page = await this.postIdcSql<Row>(`${sql} LIMIT ${IDC_SQL_PAGE_SIZE} OFFSET ${rows.length}`, params)
+			// a page is truncated when the API has lowered its limit below the page size: rows would be skipped
+			if (page.truncated) throw new Error('IDC API: the result of a query is truncated')
+			rows.push(...page.rows)
+			if (page.rows.length < IDC_SQL_PAGE_SIZE) return rows
 		}
-		const gdcCaseIdSet = new Set<string>()
-		idc_data.forEach((o: any) => {
-			const cid = o?.gdc_case_id
-			if (cid) gdcCaseIdSet.add(String(cid))
+	}
+
+	private async postIdcSql<Row>(sql: string, params: string[]): Promise<IDCSqlResponse<Row>> {
+		const response = await this.#fetch(`${IDC_API}/sql`, {
+			method: 'POST',
+			headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+			body: JSON.stringify({ sql, params, max_rows: IDC_SQL_PAGE_SIZE })
 		})
-		const gdcCaseIds = Array.from(gdcCaseIdSet) as readonly string[]
-		const dataVersion = idc_index_file instanceof ArrayBuffer ? this.readIDCDataVersion(idc_index_file) : undefined
-		return { idc_data: idc_data as IDCParquetData[], case_ids: gdcCaseIds, dataVersion }
+		const re = await response.json().catch(() => undefined)
+		if (!response.ok) throw new Error(`IDC API: ${re?.error?.message || `${response.status} ${response.statusText}`}`)
+		if (!Array.isArray(re?.rows)) throw new Error('IDC API: rows not array')
+		return { rows: re.rows, truncated: re.truncated === true }
 	}
+}
 
-	async loadParquetFromUrl(url: string = IDC_PARQUET_CURRENT_URL): Promise<IDCParquetIndexResult> {
-		const [parquetResp, sidecarResp] = await Promise.all([fetch(url), fetch(`${url}.sha256`)])
-		if (!parquetResp.ok) throw new Error(`Failed to fetch parquet: ${parquetResp.status} ${parquetResp.statusText}`)
-		if (!sidecarResp.ok) throw new Error(`Failed to fetch sidecar: ${sidecarResp.status} ${sidecarResp.statusText}`)
-		const arrayBuffer = await parquetResp.arrayBuffer()
-		const hashValidated = await verifyParquetUrlWithSidecar(arrayBuffer, sidecarResp)
-		if (hashValidated) return this.readParquetIndex(arrayBuffer)
-		throw new Error('File download failed validation. Please refresh to retry.')
-	}
+/** Make the filter for the text that the user typed in the search box: comma separated parts of the ids of
+ *  a case or of its samples, portions, analytes and aliquots. Returns undefined when there is nothing to search. */
+function getSearchFilter(searchFilter: string): GdcFilter | undefined {
+	// Search is case-sensitve, and these asterisks are used to match substrings as wildcards replacement,
+	// Could tighten search by sending every possible case-variant, but seems overkill
+	// or if they actually have regular expression , but it doesnt seem that way
+	const value = searchFilter
+		.split(',')
+		.map(s => s.trim())
+		.filter(s => s.length > 0)
+		.flatMap(s => [`*${s.toUpperCase()}*`, `*${s.toLowerCase()}*`, `*${s}*`])
+	if (!value.length) return undefined
+	const fields = [
+		'case_id',
+		'submitter_id',
+		'samples.sample_id',
+		'samples.submitter_id',
+		'samples.portions.portion_id',
+		'samples.portions.submitter_id',
+		'samples.portions.analytes.analyte_id',
+		'samples.portions.analytes.submitter_id',
+		'samples.portions.analytes.aliquots.aliquot_id',
+		'samples.portions.analytes.aliquots.submitter_id'
+	]
+	return { op: 'or', content: fields.map(field => ({ op: 'in', content: { field, value } })) }
+}
 
-	compareVersions(a: string, b: string): number {
-		const sa = semver.coerce(a) ?? '0.0.0'
-		const sb = semver.coerce(b) ?? '0.0.0'
-		return semver.compare(sa, sb)
-	}
+function unique(values: string[]): string[] {
+	return [...new Set(values)]
+}
 
-	async fetchVersionedParquetEntries(retries: number): Promise<IDCVersionedEntry[]> {
-		try {
-			const resp = await fetch(IDC_BUCKET_URL)
-			if (!resp.ok) return []
-			const text = await resp.text()
-			const doc = new DOMParser().parseFromString(text, 'application/xml')
-			const versions = Array.from(doc.getElementsByTagName('Key'))
-				.map(el => el.textContent || '')
-				.filter(k => k.endsWith(IDC_PARQUET_KEY_SUFFIX))
-				.map(k => k.slice(0, -IDC_PARQUET_KEY_SUFFIX.length))
-				.filter(v => v !== IDC_CURRENT_VERSION_LABEL && /^\d+(\.\d+)*$/.test(v))
-			const sorted = Array.from(new Set(versions)).sort((a, b) => this.compareVersions(b, a))
-			return sorted
-				.map(version => ({ version, url: `${IDC_BUCKET_URL}${version}${IDC_PARQUET_KEY_SUFFIX}` }))
-				.slice(0, retries)
-		} catch {
-			return []
-		}
-	}
-
-	private async tryLoadValidatedParquet(url: string, version: string): Promise<IDCParquetLoadResult | undefined> {
-		try {
-			const data = await this.loadParquetFromUrl(url)
-			return { ...data, metadataVersion: data.dataVersion, urlVersion: version, url }
-		} catch (err) {
-			console.warn(
-				`[IDC] Parquet artifact "${version}" is unavailable, inaccessible, or invalid and will be skipped:`,
-				err instanceof Error ? err.message : err
-			)
-			return undefined
-		}
-	}
+/** The "?, ?, ?" of a SQL list with one parameter per value */
+function placeholders(values: string[]): string {
+	return values.map(() => '?').join(', ')
 }
