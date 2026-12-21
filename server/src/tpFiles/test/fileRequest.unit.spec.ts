@@ -32,6 +32,7 @@ with a dataset, for a path in a data folder of the claims of a dataset:
 	a session that names a dataset, in a data folder of the claims of another dataset
 	a request with a dataset: a shared session folder that the dataset declares as sent without its login
 	a request with a dataset: a shared session folder that only one of two datasets declares as sent without its login
+	a request with a dataset: a path in a data folder of claims that other datasets declare as well
 	a request with a dataset: a path in a data folder of claims only in another spelling
 	a request with a dataset: a dataset of another genome with the name of the one that shares
 	a path that a dataset declares as sent without its login, in a data folder of its claims
@@ -43,8 +44,10 @@ with a dataset, for a path in a data folder of the claims of a dataset:
 	a request without a dataset: a path in a data folder of the claims of one dataset
 	a request without a dataset: a path of the claims of a dataset that another dataset declares
 	a request without a dataset: a dataset that requires a credential and has none
+	a request with a dataset: a dataset that requires a credential and has none
 	a request without a dataset: a path in a data folder of claims only in another spelling
 	a request without a dataset: a session file in a data folder of claims
+	a request without a dataset: the session folder is one of the dataset of the claims
 	a request without a dataset: a link from a path of the claims of a dataset
 	a request without a dataset: every state of the dataset of the claims and of another dataset
 	no request is answered while the dataset entries of serverconfig cannot be relied on
@@ -828,11 +831,11 @@ tape('a request with a dataset: a shared path, and the login of the two datasets
 			'403 no credentials set up for this embedder',
 			'should not for a dataset of the request whose credentials do not apply'
 		)
-		// a third dataset that declares the path is still compared with the dataset of the request
+		// a third dataset that declares the path is not compared with the dataset of the request
 		test.equal(
 			await dsTrack(ctx, 'O', 'p/third.gz'),
-			notAvailable,
-			'should not allow a file that a third dataset with a login declares, for a dataset without one'
+			'ok',
+			'should allow a file that a third dataset with a login declares as well, for a dataset without one'
 		)
 		// only with a dataset that has a credential
 		await readClaims(share({ onlyIfProtected: true }))
@@ -962,11 +965,16 @@ tape('a session that names a dataset, in a data folder of the claims of another 
 			'should send one of a folder that is shared'
 		)
 		write('p/sessions/s.json', 'P')
-		// the other dataset declares the folder as well, without a login: the two are compared, as before
+		// the other dataset declares the folder as well, without a login: the two are not compared
 		test.equal(
 			await sent(ctx, 'p/sessions/s.json'),
-			notAvailable,
-			'should not send one that names the dataset of the claims, which has a login'
+			loginAsked,
+			'should ask the login of the dataset of the claims for one that names it'
+		)
+		test.match(
+			await sent(ctx, 'p/sessions/s.json', 'json', undefined, sessionOf(ctx, 'P')),
+			/^ok with {"from":"session"/,
+			'should send it with that login'
 		)
 	} finally {
 		clearDsClaims()
@@ -1093,6 +1101,113 @@ tape(
 	}
 )
 
+tape('a request with a dataset: a path in a data folder of claims that other datasets declare as well', async test => {
+	const forbidden = { type: 'forbidden' }
+	// O, without a login, and P, with one, each have a folder of track files with a link to a file of a
+	// second such folder, and a second session folder, with a link to it from the first one
+	const make = (dir: string) => {
+		const ds = makeDs(dir)
+		ds.queries.singleSampleGbtk.more = { folder: `${dir}/more` }
+		ds.cohort.massSessionDirs.push({ dir: `${dir}/s2` })
+		return ds
+	}
+	// T, with a login, declares the plot file of each of them as a track file, a track file of each as a
+	// plot file, and their second folders; S, without one, declares their second session folders as sent
+	// without a login; F, whose init failed, and N, whose credential is of another route, declare the same
+	const other = (dir: string, skipLogin = false) => {
+		const ds = makeDs(dir)
+		for (const of of ['o', 'p']) {
+			ds.cohort.matrixplots.plots.push({ name: of, file: `${of}/gbtk/1.gz` })
+			ds.queries.singleSampleGbtk[of] = { folder: `${of}/more` }
+			ds.cohort.massSessionDirs.push({ dir: `${of}/s2`, skipLogin })
+		}
+		return ds
+	}
+	const setupAll = (claimsDirs?: { [dslabel: string]: string[] }) => {
+		const ctx = setup({
+			datasets: { O: make('o'), P: make('p'), T: other('t'), S: other('s', true), F: other('f'), N: other('n') },
+			files: [
+				...['o', 'p', 't', 's', 'f', 'n'].flatMap(dsFiles),
+				...['o', 'p'].flatMap(d => [`${d}/more/1.gz`, `${d}/s2/s.json`])
+			],
+			links: {
+				'o/gbtk/l.gz': '../more/1.gz',
+				'p/gbtk/l.gz': '../more/1.gz',
+				'o/sessions/l.json': '../s2/s.json',
+				'p/sessions/l.json': '../s2/s.json'
+			},
+			tracks: { T: ['o/m.json', 'p/m.json'], F: ['o/m.json', 'p/m.json'], N: ['o/m.json', 'p/m.json'] },
+			creds: {
+				P: { termdb: { '*': jwt } },
+				T: { termdb: { 'bad.org': forbidden, '*': jwt } },
+				N: { burden: { '*': jwt } }
+			},
+			claimsDirs
+		})
+		delete ctx.genomes[genome].datasets.F
+		return ctx
+	}
+	const files: [string, 'track' | 'file', string][] = [
+		['m.json', 'file', 'its plot file'],
+		['gbtk/1.gz', 'track', 'its track file'],
+		['more/1.gz', 'track', 'a track file of its second folder'],
+		['gbtk/l.gz', 'track', 'a link to that file'],
+		['s2/s.json', 'file', 'a file of its second session folder'],
+		['sessions/l.json', 'file', 'a link to that file']
+	]
+	const answer = (ctx: Ctx, dslabel: string, file: string, use: 'track' | 'file', embedder?: string, cookies?: any) =>
+		use == 'track' ? dsTrack(ctx, dslabel, file, embedder, cookies) : dsSent(ctx, dslabel, file, { embedder, cookies })
+	let ctx = setupAll()
+	try {
+		// without claims, the datasets that declare a path are compared
+		for (const [file, use, name] of files) {
+			test.match(await answer(ctx, 'O', `o/${file}`, use), /^404 /, `should not allow ${name} without claims`)
+		}
+		ctx.done()
+		ctx = setupAll({ O: ['o'], P: ['p'] })
+		await readClaims({ O: { dataDirs: ['o'] }, P: { dataDirs: ['p'] } })
+		const cookies = sessionOf(ctx, 'P')
+		for (const [file, use, name] of files) {
+			const sentAs = use == 'track' ? 'ok' : file.endsWith('m.json') ? 'matrixPlot' : 'massSession'
+			test.equal(await answer(ctx, 'O', `o/${file}`, use), sentAs, `should allow ${name} for a dataset without a login`)
+			test.equal(
+				await answer(ctx, 'O', `o/${file}`, use, 'bad.org'),
+				sentAs,
+				`also ${name} for an embedder that only another dataset does not allow`
+			)
+			test.equal(await answer(ctx, 'P', `p/${file}`, use), '401 login of P', `should ask its login for ${name}`)
+			test.equal(await answer(ctx, 'P', `p/${file}`, use, undefined, cookies), sentAs, `should allow ${name} with it`)
+			test.equal(
+				await answer(ctx, 'P', `p/${file}`, use, undefined, sessionOf(ctx, 'T')),
+				'401 login of P',
+				`should not take the session of another dataset for ${name}`
+			)
+		}
+		// what the other datasets declare is still theirs to ask for, and is not theirs here
+		test.equal(
+			await dsTrack(ctx, 'T', 'o/m.json'),
+			notAvailable,
+			'should not allow the file for a dataset that only declares it'
+		)
+		test.equal(await dsTrack(ctx, 'S', 'o/more/1.gz'), notAvailable, 'nor for one without a login')
+		test.equal(
+			await dsSent(ctx, 'S', 'p/s2/s.json'),
+			notAvailable,
+			'nor a file that it declares as sent without a login'
+		)
+		test.equal(
+			await dsTrack(ctx, 'O', 'o/m.json'),
+			notAvailable,
+			'should not allow a plot file as a track for its dataset'
+		)
+		test.equal(await dsSent(ctx, 'O', 'o/gbtk/x.json'), notAvailable, 'nor send a file of its folder of track files')
+	} finally {
+		clearDsClaims()
+		ctx.done()
+	}
+	test.end()
+})
+
 tape('a request with a dataset: a path in a data folder of claims only in another spelling', async test => {
 	const a = makeDs('a')
 	a.cohort.matrixplots.plots.push({ name: 'x', file: 'X/m.json' }, { name: 'two', file: 'a/two.json' })
@@ -1157,7 +1272,7 @@ tape('a request with a dataset: a dataset of another genome with the name of the
 		other.label = 'A'
 		other.genomename = 'h'
 		setDsListEntries(other, {}, trackDsFileKeys(other))
-		test.equal(await dsTrack(ctx, 'B', 'a/t.json'), notAvailable, 'should compare the dataset of the other genome')
+		test.equal(await dsTrack(ctx, 'B', 'a/t.json'), 'ok', 'should not compare the dataset of the other genome')
 	} finally {
 		clearDsClaims()
 		ctx.done()
@@ -1264,32 +1379,22 @@ tape('a path that a dataset declares as sent without its login, and that another
 	}
 	const claims = () =>
 		readClaims({ P: { dataDirs: ['p'], shares: [{ path: 'p', with: '*' }] }, Q: { dataDirs: ['q'] } })
-	let ctx = make(true)
-	try {
-		await claims()
-		test.equal(
-			await dsSent(ctx, 'P', 'p/n.json'),
-			notAvailable,
-			'should compare the datasets by what each declares: not available when the other one asks its login'
-		)
-		test.equal(await dsSent(ctx, 'P', 'p/n.json', { cookies: sessionOf(ctx, 'P') }), notAvailable, 'nor with the login')
-		clearDsClaims()
-		ctx.done()
-		ctx = make(false)
-		await claims()
-		test.equal(
-			await dsSent(ctx, 'P', 'p/n.json'),
-			'401 login of P',
-			'should ask the login of the dataset when the other one has none'
-		)
-		test.equal(
-			await dsSent(ctx, 'P', 'p/n.json', { cookies: sessionOf(ctx, 'P') }),
-			'matrixPlot',
-			'should send the file with that login'
-		)
-	} finally {
-		clearDsClaims()
-		ctx.done()
+	// the other dataset is not compared: the answer is the one of the dataset of the claims
+	for (const qCreds of [true, false]) {
+		const ctx = make(qCreds)
+		const when = `when the other one has ${qCreds ? 'a login' : 'none'}`
+		try {
+			await claims()
+			test.equal(await dsSent(ctx, 'P', 'p/n.json'), '401 login of P', `should ask the login of the dataset ${when}`)
+			test.equal(
+				await dsSent(ctx, 'P', 'p/n.json', { cookies: sessionOf(ctx, 'P') }),
+				'matrixPlot',
+				`should send the file with that login ${when}`
+			)
+		} finally {
+			clearDsClaims()
+			ctx.done()
+		}
 	}
 	test.end()
 })
@@ -1490,8 +1595,8 @@ tape('a request with a dataset: a link to a path in a data folder of the claims 
 		test.equal(await dsTrack(ctx, 'R', 'r/ly.gz'), 'ok', 'should allow a link to a file that is shared with it')
 		test.equal(
 			await dsTrack(ctx, 'R', 'r/third.gz'),
-			cannotRead,
-			'should not allow a link to a shared file that a third dataset with a login declares'
+			'ok',
+			'should allow a link to a shared file that a third dataset with a login declares as well'
 		)
 		test.equal(await dsTrack(ctx, 'R', 'r/lx.gz'), 'ok', 'also of a dataset with a login, which is not asked')
 		test.equal(
@@ -1517,8 +1622,8 @@ tape('a request with a dataset: a link to a path in a data folder of the claims 
 		)
 		test.equal(
 			await dsSent(ctx, 'R', 'r/sessions/b.json'),
-			cannotRead,
-			'should not when a third dataset with a login, which the folder is shared with as well, declares it'
+			'massSession',
+			'also when a third dataset with a login, which the folder is shared with as well, declares it'
 		)
 		// the same links, for a request without a dataset: the dataset is the one that the saved session names
 		for (const file of ['y/sessions/s.json', 'y/s2/s.json']) {
@@ -1529,7 +1634,7 @@ tape('a request with a dataset: a link to a path in a data folder of the claims 
 			/^ok with {"from":"session"/,
 			'should send the session of an allowed link, for the dataset that the session names'
 		)
-		test.equal(await sent(ctx, 'r/sessions/b.json'), cannotRead, 'should not send the session of the other link')
+		test.match(await sent(ctx, 'r/sessions/b.json'), /^ok with {"from":"session"/, 'also the session of the other link')
 		test.equal(await dsSent(ctx, 'R', 'y/s3/s.json'), 'massSession', 'should send a shared session by its own path')
 		test.equal(
 			await dsSent(ctx, 'R', 'r/open/c.json'),
@@ -1556,7 +1661,7 @@ tape('a request with a dataset: a link to a path in a data folder of the claims 
 		other.label = 'Y'
 		other.genomename = 'h'
 		setDsListEntries(other, {}, trackDsFileKeys(other))
-		test.equal(await dsTrack(ctx, 'R', 'r/ly.gz'), cannotRead, 'should compare a dataset of another genome')
+		test.equal(await dsTrack(ctx, 'R', 'r/ly.gz'), 'ok', 'should not compare a dataset of another genome')
 	} finally {
 		clearDsClaims()
 		ctx.done()
@@ -1930,6 +2035,107 @@ tape('a request without a dataset: a dataset that requires a credential and has 
 	test.end()
 })
 
+tape('a request with a dataset: a dataset that requires a credential and has none', async test => {
+	const noCredential = '403 no credentials set up for this dataset'
+	const write = (file: string, dslabel: string) =>
+		fs.writeFileSync(path.join(serverconfig.tpmasterdir, file), JSON.stringify({ vocab: { genome, dslabel } }))
+	// D by its dataset file, C by its claims; each also has a plot file and a track file in the folder of A,
+	// and a session folder that it declares as sent without a login
+	const make = (dir: string) => {
+		const ds = makeDs(dir)
+		ds.cohort.matrixplots.plots.push({ name: 'other', file: `a/${dir}.json` })
+		ds.cohort.massSessionDirs.push({ dir: `${dir}/open`, skipLogin: true })
+		return ds
+	}
+	const d = make('d')
+	d.requiresAuthCred = true
+	// W requires one and has one; U has no claims, and requires one by its dataset file
+	const w = makeDs('w')
+	w.requiresAuthCred = true
+	const u = makeDs('u')
+	u.requiresAuthCred = true
+	const ctx = setup({
+		datasets: { A: makeDs('a'), D: d, C: make('c'), W: w, U: u },
+		files: [
+			...['a', 'd', 'c', 'w', 'u'].flatMap(dsFiles),
+			...['d', 'c'].flatMap(dir => [`a/${dir}.json`, `a/${dir}.gz`, `${dir}/open/s.json`])
+		],
+		tracks: { D: ['a/d.gz'], C: ['a/c.gz'] },
+		creds: { W: { termdb: { '*': jwt } } },
+		claimsDirs: { A: ['a'], D: ['d'], C: ['c'], W: ['w'] }
+	})
+	const claims = (c: boolean) => ({
+		A: { dataDirs: ['a'], shares: [{ path: 'a', with: '*' }] },
+		D: { dataDirs: ['d'] },
+		C: { dataDirs: ['c'], requiresAuthCred: c },
+		W: { dataDirs: ['w'], requiresAuthCred: true }
+	})
+	try {
+		await readClaims(claims(false))
+		test.equal(
+			await dsTrack(ctx, 'C', 'c/gbtk/1.gz'),
+			'ok',
+			'should allow a track file of a dataset that requires none'
+		)
+		test.equal(await dsSent(ctx, 'C', 'a/c.json'), 'matrixPlot', 'should send a shared file for it')
+		await readClaims(claims(true))
+		for (const [dslabel, dir, by] of [
+			['D', 'd', 'by its dataset file'],
+			['C', 'c', 'by its claims']
+		]) {
+			const of = `for a dataset that requires a credential ${by}`
+			test.equal(await dsTrack(ctx, dslabel, `${dir}/gbtk/1.gz`), noCredential, `should not allow its track file ${of}`)
+			test.equal(await dsSent(ctx, dslabel, `${dir}/m.json`), noCredential, `should not send its plot file ${of}`)
+			test.equal(await dsSent(ctx, dslabel, `${dir}/m.json`, { name: 'm' }), noCredential, `nor by its name ${of}`)
+			test.equal(await dsTrack(ctx, dslabel, `a/${dir}.gz`), noCredential, `should not allow a shared track file ${of}`)
+			test.equal(await dsSent(ctx, dslabel, `a/${dir}.json`), noCredential, `should not send a shared plot file ${of}`)
+			test.equal(
+				await dsSent(ctx, dslabel, `${dir}/open/s.json`),
+				noCredential,
+				`should not send a file that it declares as sent without a login ${of}`
+			)
+			write(`${dir}/sessions/s.json`, dslabel)
+			test.equal(
+				await sent(ctx, `${dir}/sessions/s.json`),
+				noCredential,
+				`should not send a session that names it ${of}`
+			)
+			test.equal(
+				await dsTrack(ctx, dslabel, `${dir}/m.json`),
+				notAvailable,
+				`should not say so for a file that it does not declare for the use ${of}`
+			)
+			test.equal(await dsSent(ctx, dslabel, 'a/m.json'), notAvailable, `nor for a file that it does not declare ${of}`)
+			test.equal(await dsSent(ctx, dslabel, 'w/m.json'), notAvailable, `nor for a file of another dataset ${of}`)
+		}
+		test.equal(
+			await dsSent(ctx, 'U', 'u/m.json'),
+			noCredential,
+			'should not send a file of such a dataset without claims'
+		)
+		test.equal(await dsTrack(ctx, 'U', 'u/gbtk/1.gz'), noCredential, 'nor allow its track file')
+		test.equal(
+			await dsTrack(ctx, 'A', 'a/gbtk/1.gz'),
+			'ok',
+			'should still allow a file of a dataset that requires none'
+		)
+		test.equal(
+			await dsSent(ctx, 'W', 'w/m.json'),
+			'401 login of W',
+			'should ask the login of a dataset that has a credential'
+		)
+		test.equal(
+			await dsSent(ctx, 'W', 'w/m.json', { cookies: sessionOf(ctx, 'W') }),
+			'matrixPlot',
+			'should send its file with its login'
+		)
+	} finally {
+		clearDsClaims()
+		ctx.done()
+	}
+	test.end()
+})
+
 tape('a request without a dataset: a path in a data folder of claims only in another spelling', async test => {
 	// a folder whose name is the one of the claims in another form of its letter, with its own files
 	const wide = 'ａ'
@@ -1994,10 +2200,140 @@ tape('a request without a dataset: a session file in a data folder of claims', a
 		test.equal(await sent(ctx, 'c/m.json'), 'matrixPlot', 'should send another file of that dataset')
 		test.equal(
 			await sent(ctx, 'a/m.json'),
+			'matrixPlot',
+			'should send a file of a dataset that another dataset has in a session folder: it is not read as a session'
+		)
+		test.equal(
+			await sent(ctx, 'a/sessions/s.json'),
 			notAvailable,
-			'should not send a file that another dataset has in a session folder, and that names no dataset'
+			'should not send a session of the dataset that names no dataset, in such a folder'
 		)
 		test.equal(await track(ctx, 'a/gbtk/1.gz'), 'ok', 'should allow a track file of the dataset in such a folder')
+	} finally {
+		clearDsClaims()
+		ctx.done()
+	}
+	test.end()
+})
+
+tape('a request without a dataset: the session folder is one of the dataset of the claims', async test => {
+	const session = /^ok with {"from":"session"/
+	const one = (file: string) => ({ value: file, access: 'download', kind: 'massSession' })
+	const write = (file: string, dslabel?: string) =>
+		fs.writeFileSync(
+			path.join(serverconfig.tpmasterdir, file),
+			JSON.stringify(dslabel ? { vocab: { genome, dslabel } } : {})
+		)
+	// O, without a login, declares as its own: the session folder of P, with a login, and of X, without
+	// one; a file of the session folder of P as a plot file; and another one as one session file
+	const o = makeDs('o')
+	o.cohort.massSessionDirs.push({ dir: 'p/sessions' }, { dir: 'x/sessions' }, { dir: 'f/sessions' }, { dir: 'x' })
+	o.cohort.matrixplots.plots.push({ name: 'plot', file: 'p/sessions/plot.json' })
+	const p = makeDs('p')
+	p.cohort.massSessionDirs.push({ dir: 'p/open', skipLogin: true })
+	const make = (claimsDirs?: { [dslabel: string]: string[] }) => {
+		const ctx = setup({
+			datasets: { P: p, X: makeDs('x'), O: o, F: makeDs('f'), U: makeDs('u') },
+			files: [
+				...['p', 'x', 'o', 'f', 'u'].flatMap(dsFiles),
+				...['p/sessions/plot.json', 'p/sessions/file.json', 'p/sessions/none.json', 'p/open/s.json'],
+				...['p/one.json', 'x/one.json', 'u/one.json']
+			],
+			creds: { P: { termdb: { '*': jwt } } },
+			claimsDirs,
+			// each of P, X and U declares one file as a session, and not a folder; O declares each of them too
+			entries: {
+				P: [one('p/one.json')],
+				X: [one('x/one.json')],
+				U: [one('u/one.json')],
+				O: [one('p/one.json'), one('x/one.json'), one('p/sessions/file.json')]
+			}
+		} as any)
+		// a dataset whose init failed keeps what it declares
+		delete ctx.genomes[genome].datasets.F
+		for (const dir of ['p', 'x', 'f']) write(`${dir}/sessions/s.json`, 'O')
+		for (const file of ['p/sessions/plot.json', 'p/sessions/file.json', 'p/one.json', 'x/one.json', 'x/m.json']) {
+			write(file, 'O')
+		}
+		write('p/sessions/none.json')
+		write('p/open/s.json', 'P')
+		write('u/one.json', 'U')
+		return ctx
+	}
+	const claims = (shares: any[] = []) => {
+		const of = (dir: string) => ({ dataDirs: [dir], shares: shares.map(s => ({ ...s, path: dir })) })
+		return readClaims({ P: of('p'), X: of('x'), O: { dataDirs: ['o'] }, F: of('f') })
+	}
+	const ctx = make({ P: ['p'], X: ['x'], O: ['o'], F: ['f'] })
+	try {
+		await claims()
+		write('p/sessions/s.json', 'P')
+		test.equal(
+			await sent(ctx, 'p/sessions/s.json'),
+			loginAsked,
+			'should ask the login of the dataset that its session names'
+		)
+		test.match(
+			await sent(ctx, 'p/sessions/s.json', 'json', undefined, sessionOf(ctx, 'P')),
+			session,
+			'should send the session with that login'
+		)
+		test.match(await sent(ctx, 'p/open/s.json'), session, 'should send one of its folder that is sent without a login')
+		test.equal(await sent(ctx, 'p/sessions/none.json'), notAvailable, 'should not send a session that names no dataset')
+		test.equal(await track(ctx, 'p/sessions/s.json'), notAvailable, 'should not read a session for a track route')
+		test.equal(await track(ctx, 'x/sessions/s.json'), notAvailable, 'also of a dataset without a login')
+		write('p/sessions/s.json', 'O')
+		test.equal(
+			await sent(ctx, 'p/sessions/s.json'),
+			notAvailable,
+			'should not send a session that names a dataset which the folder is not shared with'
+		)
+		await claims([{ with: ['O'] }])
+		test.match(
+			await sent(ctx, 'p/sessions/s.json'),
+			session,
+			'should send a session that names a dataset without a login which the folder is shared with'
+		)
+		test.equal(
+			await sent(ctx, 'p/sessions/plot.json'),
+			notAvailable,
+			'should not when the dataset that the session names declares the file as a plot'
+		)
+		test.equal(
+			await sent(ctx, 'p/sessions/file.json'),
+			notAvailable,
+			'nor when it declares the file as one session file, and not as a file of a session folder'
+		)
+		// a file that the dataset of the claims declares as one session file is not read as a session
+		test.equal(
+			await sent(ctx, 'p/one.json'),
+			notAvailable,
+			'should not send one session file of a dataset with a login, whatever dataset its content names'
+		)
+		test.equal(
+			await sent(ctx, 'x/one.json'),
+			'massSession',
+			'should send one session file of a dataset without a login as a file of that dataset'
+		)
+		// a session folder that only another dataset declares in the folder of the dataset of the claims
+		test.equal(
+			await sent(ctx, 'x/m.json'),
+			'matrixPlot',
+			'should send a plot file of the dataset as its file, also in a session folder of another dataset'
+		)
+		// a dataset that is not loaded is not asked what it declares
+		test.equal(
+			await sent(ctx, 'f/sessions/s.json'),
+			notAvailable,
+			'should not read a session in a session folder of a dataset that is not loaded'
+		)
+		test.equal(
+			await dsSent(ctx, 'O', 'f/sessions/s.json'),
+			'massSession',
+			'should send that file for a request that names the dataset which it is shared with'
+		)
+		// in no data folder of claims: as before, also for a file that is declared as one session file
+		test.match(await sent(ctx, 'u/one.json'), session, 'should read one session file of a dataset without claims')
 	} finally {
 		clearDsClaims()
 		ctx.done()
@@ -2058,7 +2394,7 @@ tape('a request without a dataset: a link from a path of the claims of a dataset
 		['a/gbtk/free.gz', 'ok', 'a file of no dataset'],
 		['a/gbtk/more.gz', 'ok', 'a file that the dataset declares in the same way'],
 		['a/gbtk/b.gz', 'ok', 'a file of no dataset that a dataset without a login declares, as the link'],
-		['a/gbtk/same.gz', cannotRead, 'a file of the dataset that the dataset with a login declares as well'],
+		['a/gbtk/same.gz', 'ok', 'a file of the dataset that the dataset with a login declares as well'],
 		['a/gbtk/plot.gz', cannotRead, 'a file that the dataset declares in another way'],
 		['a/gbtk/p.gz', cannotRead, 'a file of no dataset that the dataset with a login declares'],
 		['a/gbtk/f.gz', cannotRead, 'a file of no dataset that a dataset that is not loaded declares, as the link'],

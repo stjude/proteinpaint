@@ -124,7 +124,7 @@ export class AuthApi implements AuthInterface {
 		setAuthMiddleware(app, genomes, this, this.#auth)
 		/*** call app.use() before any await lines ***/
 		// the datasets are loaded by now
-		reportSharedTpFiles(this.#auth)
+		reportSharedTpFiles(this.#auth, serverconfig)
 		reportDsDataDirs(serverconfig, genomes, dslabel => this.#auth.getMatchedDsEntries(dslabel).length > 0)
 
 		// app.use() from other route setters must be called before app.get|post|all

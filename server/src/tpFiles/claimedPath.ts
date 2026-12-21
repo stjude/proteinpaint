@@ -167,12 +167,9 @@ export function getPathClaims(file: unknown, serverconfig: any): PathClaims {
 	if (!path) return { claimedBy: 'none' }
 	const folded = foldSpelling(path)
 	const found: ClaimingDataset[] = []
-	// the datasets whose claims require a credential, in any entry with their genome and name
-	const requiring: { genome: string; dslabel: string }[] = []
 	for (const { genome, entry } of dsEntries(serverconfig)) {
 		const claims = getEntryClaims(entry)
 		if (claims.claims != 'stated') continue
-		if (claims.requiresAuthCred) requiring.push({ genome, dslabel: entry.name })
 		if (!claims.dataDirs.some(dir => isSameOrUnder(folded, foldSpelling(dir)))) continue
 		const spelling = claims.dataDirs.some(dir => isSameOrUnder(path, dir)) ? 'asWritten' : 'folded'
 		const same = found.find(f => f.genome == genome && f.dslabel == entry.name)
@@ -186,8 +183,24 @@ export function getPathClaims(file: unknown, serverconfig: any): PathClaims {
 	if (!found.length) return { claimedBy: 'none' }
 	if (found.length > 1) return { claimedBy: 'several' }
 	const dataset = found[0]
-	dataset.requiresAuthCred = requiring.some(r => r.genome == dataset.genome && r.dslabel == dataset.dslabel)
+	dataset.requiresAuthCred = claimsRequireCredential(dataset, serverconfig)
 	return { claimedBy: 'one', dataset }
+}
+
+/**
+ True when the claims of a dataset say that it requires a credential, in any entry of serverconfig with its
+ genome and name: also in an entry whose data folders do not have the path of a request.
+
+ dataset: the genome and the name of the dataset
+ serverconfig: as for getRequestClaim()
+*/
+export function claimsRequireCredential(dataset: { genome: string; dslabel: string }, serverconfig: any): boolean {
+	for (const { genome, entry } of dsEntries(serverconfig)) {
+		if (genome != dataset.genome || entry.name != dataset.dslabel) continue
+		const claims = getEntryClaims(entry)
+		if (claims.claims == 'stated' && claims.requiresAuthCred) return true
+	}
+	return false
 }
 
 // a name is of a dataset of the genome of the dataset that shares; genome/name is of a dataset of any genome

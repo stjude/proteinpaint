@@ -3,6 +3,7 @@ import { toListEntry } from './pathList.ts'
 import { foldSpelling } from './listEntries.js'
 import { getDsDataDirs, getDsDeclaredPaths, getDsAddedPaths, getDataDirsOfDatasets } from './registry.ts'
 import { getEntryClaims } from './claims.ts'
+import { getRequestClaim } from './claimedPath.ts'
 
 /*
 The data folders of the datasets of serverconfig.genomes[].datasets[], for the termdb/file route, see
@@ -115,8 +116,8 @@ export function getUnloadedDatasetOfPath(file: string, serverconfig: any, genome
  - a dataDirs value of serverconfig that is not usable
  - a loaded dataset that declares a path outside of its dataDirs[], which then do not name all of its data
  - the loaded datasets that declare paths and have no dataDirs[], in one line
- - a loaded dataset that has credentials and declares a path outside of its data folders, or has none; with
-   the paths that it added during its init
+ - a loaded dataset that has credentials and declares a path that is not its own by the claims of the
+   datasets, see getPathsOutsideClaims(): with the number of such paths and one of them
  - each pair of datasets, loaded or not, whose data folders overlap: the same folder, or one inside the other
 
  The datasets that are not loaded are reported last, in one line that is not a warning: such a dataset was
@@ -144,6 +145,8 @@ export function reportDsDataDirs(
 			notLoaded.push(id)
 			continue
 		}
+		const ds = getLoaded(genomes, genome, entry.name)
+		const credentialsMessage = getCredentialsMessage(ds, genome, entry.name, serverconfig, hasCredentials)
 		if (!isLoaded(genomes, genome, entry.name)) {
 			const dirs = getEntryDataDirs(entry, serverconfig.tpmasterdir)
 			messages.push(
@@ -154,23 +157,16 @@ export function reportDsDataDirs(
 						? `no folder, since its claims have no dataDirs`
 						: `a folder named "${entry.name}", since its serverconfig entry has no dataDirs`)
 			)
+			if (credentialsMessage) messages.push(credentialsMessage)
 			continue
 		}
+		if (credentialsMessage) messages.push(credentialsMessage)
 		// of the dataset file and of the serverconfig entry
-		const ds = getLoaded(genomes, genome, entry.name)
 		const { dirs } = getDsDataDirs(ds)
 		const paths = getDsDeclaredPaths(ds)
 		const lower = (dirs || []).map(dir => dir.toLowerCase())
 		const isOutside = (p: string) => !lower.some(dir => p.toLowerCase() == dir || p.toLowerCase().startsWith(dir + '/'))
 		const outside = paths.filter(isOutside)
-		// with the paths that the dataset added during its init
-		const allOutside = [...outside, ...getDsAddedPaths(ds).filter(isOutside)]
-		if (allOutside.length && hasCredentialsEntry(hasCredentials, entry.name)) {
-			messages.push(
-				`${id} has credentials, and ${allOutside.length} of its paths are outside of its data folders, ` +
-					`such as "${allOutside[0]}"`
-			)
-		}
 		if (!dirs) {
 			if (paths.length) noDataDirs.push(id)
 			continue
@@ -195,6 +191,50 @@ export function reportDsDataDirs(
 		messages.push(message)
 	}
 	return messages
+}
+
+// The message for a loaded dataset that has credentials and declares paths that are not its own by the
+// claims of the datasets, see getPathsOutsideClaims(); undefined for any other dataset, and without the
+// function. The credentials are asked only for a dataset with such a path.
+function getCredentialsMessage(
+	ds: object,
+	genome: string,
+	dslabel: string,
+	serverconfig: any,
+	hasCredentials?: (dslabel: string) => boolean
+): string | undefined {
+	if (!hasCredentials) return
+	const outside = getPathsOutsideClaims(ds, { genome, dslabel }, serverconfig)
+	if (!outside.length || !hasCredentialsEntry(hasCredentials, dslabel)) return
+	return (
+		`${genome}/${dslabel} has credentials, and ${outside.length} of its paths are not its own by the claims of the datasets, ` +
+		`such as "${outside[0]}"`
+	)
+}
+
+/**
+ The paths that a loaded dataset declares, under any key or as a path that it added during its init, and
+ that are not its own by the claims of the datasets, see claimedPath.ts: a path that is neither in a data
+ folder of the claims of the dataset, nor one that the claims of another dataset share with it. Compared as
+ written, as for a request that names the dataset: so is a path in data folders of the claims of more than
+ one dataset, or in one only in another spelling, and every path of a dataset without claims, whatever
+ dataDirs[] its dataset file or its serverconfig entry has.
+
+ A share with onlyIfProtected counts: this is asked for a dataset that has credentials.
+
+ ds: the dataset object
+ dataset: its genome and name in serverconfig
+*/
+export function getPathsOutsideClaims(
+	ds: object,
+	dataset: { genome: string; dslabel: string },
+	serverconfig: any
+): string[] {
+	const hasCredential = () => true
+	return [...getDsDeclaredPaths(ds), ...getDsAddedPaths(ds)].filter(path => {
+		const claim = getRequestClaim(path, dataset, hasCredential, serverconfig)
+		return claim.path != 'own' && claim.path != 'shared'
+	})
 }
 
 // one message per pair of datasets whose data folders overlap, with the first two such folders. Folders are

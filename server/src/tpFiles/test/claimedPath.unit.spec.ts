@@ -1,6 +1,12 @@
 import tape from 'tape'
 import { readDsClaims, clearDsClaims } from '#src/tpFiles/claims.ts'
-import { getPathClaims, getRequestClaim, getLinkClaim, getPathAloneClaim } from '#src/tpFiles/claimedPath.ts'
+import {
+	getPathClaims,
+	getRequestClaim,
+	getLinkClaim,
+	getPathAloneClaim,
+	claimsRequireCredential
+} from '#src/tpFiles/claimedPath.ts'
 
 /*
 Tests:
@@ -14,6 +20,7 @@ Tests:
 	getRequestClaim(): a share with onlyIfProtected
 	getRequestClaim(): a path that is a path of no dataset
 	getPathAloneClaim(): the dataset of the claims, for a request without a dataset
+	claimsRequireCredential(): the claims of a dataset, by its genome and name
 	getLinkClaim(): the path on disk of a link, for a request without a dataset
 */
 
@@ -327,6 +334,39 @@ tape('getPathAloneClaim(): the dataset of the claims, for a request without a da
 		test.deepEqual(of(file), { path: 'unclaimed' }, `should say that ${JSON.stringify(file)} is not claimed`)
 	}
 	clearDsClaims()
+	test.end()
+})
+
+tape('claimsRequireCredential(): the claims of a dataset, by its genome and name', async test => {
+	const serverconfig = await setup(
+		{
+			hg38: {
+				PPP: { dataDirs: [PPP], requiresAuthCred: true },
+				OOO: { dataDirs: ['files/hg38/ooo'], requiresAuthCred: false },
+				Plain: { dataDirs: [] },
+				Empty: { dataDirs: [], requiresAuthCred: true },
+				None: undefined,
+				Bad: { dataDirs: 'files', requiresAuthCred: true },
+				Twice: [{ dataDirs: ['files/hg38/one'] }, { dataDirs: ['files/hg38/other'], requiresAuthCred: true }]
+			},
+			hg19: { PPP: { dataDirs: ['files/hg19/ppp'] } }
+		},
+		{ 'hg38/None': { requiresAuthCred: true } }
+	)
+	const of = (dslabel: string, genome?: string) => claimsRequireCredential(ds(dslabel, genome), serverconfig)
+	test.equal(of('PPP'), true, 'should be true for claims that say so')
+	test.equal(of('OOO'), false, 'should be false for claims that say that it does not')
+	test.equal(of('Plain'), false, 'also for claims that do not say')
+	test.equal(of('Empty'), true, 'should be true for claims without a data folder')
+	test.equal(of('Twice'), true, 'should take it from any entry with the name')
+	test.equal(of('PPP', 'hg19'), false, 'should not take it from a dataset with that name of another genome')
+	test.equal(of('ppp'), false, 'nor from one whose name differs in letter case')
+	test.equal(of('None'), false, 'should be false for an entry without claims, whatever the entry says')
+	test.equal(of('Bad'), false, 'also for claims that cannot be used')
+	test.equal(of('Unknown'), false, 'also for a dataset that is no entry')
+	test.equal(claimsRequireCredential(ds('PPP'), undefined), false, 'also without serverconfig')
+	clearDsClaims()
+	test.equal(of('PPP'), false, 'should be false after the claims are cleared')
 	test.end()
 })
 

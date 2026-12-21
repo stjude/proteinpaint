@@ -1,6 +1,7 @@
 import pm from 'picomatch'
 import { stripBasepath, getHostHeaderEmbedder } from './Auth.ts'
 import { getSharedTpFiles, getDsDeclaration, type TpFileDataset, type DsDeclaration } from '../tpFiles/registry.ts'
+import { getPathAloneClaim } from '../tpFiles/claimedPath.ts'
 import type { TpFileLogin, TpFileLoginResult } from '../tpFiles/fileRequest.ts'
 
 /*
@@ -108,17 +109,20 @@ export function getDsProtected(req: any, dataset: TpFileDataset): object {
 	Not reported, since it depends on the embedder of a request: a path that both send without a login, which
 	the route does not send for an embedder that one of the two does not allow; and a path that both send
 	only with a login, which the route does not send when only one of the two has a credential for the route
-	and the embedder of a request.
+	and the embedder of a request. Nor a path in a data folder of the claims of a dataset, see
+	tpFiles/claimedPath.ts: the route does not compare the datasets that declare such a path.
 
 	auth: the Auth instance
+	serverconfig: to find the claims; without it every path is compared
 	returns the messages
 */
-export function reportSharedTpFiles(auth): string[] {
+export function reportSharedTpFiles(auth, serverconfig?: any): string[] {
 	const messages = new Set<string>()
 	const needsLogin = (d: TpFileDataset, path: string) =>
 		dsHasLogin(auth, d.dslabel) && !sentWithoutLogin(getDsDeclaration(d.ds, path))
 	for (const { path, dataset, other } of getSharedTpFiles()) {
 		if (needsLogin(dataset, path) == needsLogin(other, path)) continue
+		if (serverconfig && getPathAloneClaim(path, serverconfig).path != 'unclaimed') continue
 		messages.add(
 			`${dataset.genome}/${dataset.dslabel}: "${path}" is also declared by ${other.genome}/${other.dslabel}, ` +
 				`and only one of the two requires a login: the termdb/file route does not send what both declare`
