@@ -22,8 +22,6 @@ tape('buildTableData()', function (test) {
 		getStudyRow('tcga_brca', 'P1', '1.2', 0),
 		getStudyRow('cptac_luad', 'P2', '2.1', 0),
 		getStudyRow('cptac_sar', 'P2', '2.2', 1),
-		// the same study in two collections of the project
-		getStudyRow('cptac_sar', 'P2', '2.1', 0),
 		// a patient with the id of the BRCA case, in a collection of another project
 		getStudyRow('cptac_luad', 'P1', '3.1', 1),
 		{ ...getStudyRow('tcga_ov', 'P4', '4.1', 0), StudyDate: null, StudyDescription: null }
@@ -58,7 +56,7 @@ tape('buildTableData()', function (test) {
 			['2.1', 'cptac_luad', 'radiology'],
 			['2.2', 'cptac_sar', 'slide']
 		],
-		'should give a case the studies of its patient in all collections of its project, each study once'
+		'should give a case the studies of its patient in all collections of its project'
 	)
 	test.deepEqual(
 		rows.map(row => [row.studiesCount, row.wsiCount, row.radiologyCount]),

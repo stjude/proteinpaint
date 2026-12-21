@@ -41,18 +41,13 @@ function groupByPatient(studyRows: ReadonlyArray<IDCStudyRow>): Map<string, Map<
 	return rowsByPatient
 }
 
-/** One study per StudyInstanceUID, in the order of the rows */
+/** A study of IDC is in one collection, so the rows of a case are of different studies */
 function getStudies(rows: IDCStudyRow[]): IDCStudy[] {
-	const studies = new Map<string, IDCStudy>()
-	for (const row of rows) {
-		if (studies.has(row.StudyInstanceUID)) continue
-		studies.set(row.StudyInstanceUID, {
-			StudyInstanceUID: row.StudyInstanceUID,
-			collectionId: row.collection_id,
-			studyType: row.hasSlide ? 'slide' : 'radiology',
-			StudyDate: row.StudyDate ?? 'n/a',
-			StudyDescription: row.StudyDescription ?? 'n/a'
-		})
-	}
-	return [...studies.values()]
+	return rows.map(row => ({
+		StudyInstanceUID: row.StudyInstanceUID,
+		collectionId: row.collection_id,
+		studyType: row.hasSlide ? 'slide' : 'radiology',
+		StudyDate: row.StudyDate ?? 'n/a',
+		StudyDescription: row.StudyDescription ?? 'n/a'
+	}))
 }
