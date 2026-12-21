@@ -18,6 +18,8 @@ export type TermdbRelatedSamplesRequest = {
 export type RelatedSample = {
 	sampleId: number
 	sampleName: string
+	/** the other names of the sample, when it has any */
+	aliases?: string[]
 	/** the id of the parent sample, which is another of .samples or the root; absent for the root */
 	parentId?: number
 	/** the id of the sample type of the sample, a key of sampleTypes of the termdb config; absent when the dataset

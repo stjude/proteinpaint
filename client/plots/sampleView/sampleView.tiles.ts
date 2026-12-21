@@ -42,6 +42,8 @@ import {
 export type Sample = {
 	sampleId: any
 	sampleName: string
+	/** of a sample related to the chosen sample, its other names, when it has any */
+	aliases?: string[]
 	/** of a sample related to the chosen sample, the id of its parent sample, see TermdbRelatedSamplesResponse */
 	parentId?: number
 	/** of a sample related to the chosen sample, the id of its sample type, a key of termdbConfig.sampleTypes */

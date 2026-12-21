@@ -7,6 +7,7 @@ import { makeTileGrid, makeTileCard, makeAsyncCard, tileExpandState } from '../t
 import { getSampleTools, type Sample, type SampleTool, type ToolContext } from './sampleView.tiles.ts'
 import { showSamplePicker } from './samplePicker.ts'
 import { renderSampleSwitcher } from './sampleView.switcher.ts'
+import { formatSampleAliases, formatSampleNameWithAliases, sampleAliasLabel } from './sampleName.ts'
 
 /*********************************************************************
  * sampleView
@@ -259,6 +260,14 @@ class SampleView extends PlotBase implements RxComponent {
 			}
 		}
 		this.samples = passed || this.related?.samples || []
+	}
+
+	/** the aliases of a shown sample. A sample passed in config.samples does not have them: they are those of
+	 * the related sample of the same id */
+	getAliases(sample: Sample): string[] | undefined {
+		if (sample.aliases) return sample.aliases
+		const { samples = [], root } = this.related || {}
+		return [...samples, ...(root ? [root] : [])].find(s => s.sampleId == sample.sampleId)?.aliases
 	}
 
 	/** the samples related to a sample, of the samples passing the filter. Not cached here: dofetch3() reuses a
@@ -711,6 +720,8 @@ class SampleView extends PlotBase implements RxComponent {
 			const data = await this.getSampleValues(sample)
 			if ('error' in data) throw data.error
 			let lines = `Sample\t${sample.sampleName}\n`
+			const aliases = this.getAliases(sample)
+			if (aliases?.length) lines += `${sampleAliasLabel}\t${formatSampleAliases(aliases)}\n`
 			for (const termId in data) {
 				const term = data[termId].term
 				lines += `${term.name}\t${getTermValue(term, data) ?? 'Missing'}\n`
@@ -775,7 +786,10 @@ class SampleView extends PlotBase implements RxComponent {
 		const tbody = table.append('tbody')
 		// the sample chosen in the switcher
 		const sample = this.sampleDataByTermId[this.activeSample.sampleId] || {}
-		this.renderTHead(['', this.activeSample.sampleName], theadrow)
+		this.renderTHead(
+			['', formatSampleNameWithAliases(this.activeSample.sampleName, this.getAliases(this.activeSample))],
+			theadrow
+		)
 		const tBodyData = this.orderedVisibleTerms.map(term => [
 			{ term }, // first column, no sample data
 			{ term, sample }

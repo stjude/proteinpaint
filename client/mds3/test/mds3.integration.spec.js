@@ -119,6 +119,57 @@ tape('Official data on TP53, extensive ui test', test => {
 	}
 })
 
+tape('Official - sample table has the alias column', test => {
+	test.timeoutAfter(20000)
+	const holder = getHolder()
+	runproteinpaint({
+		holder,
+		noheader: true,
+		genome: 'hg38-test',
+		gene: 'TP53',
+		tracks: [{ type: 'mds3', dslabel: 'TermdbTest', callbackOnRender }]
+	})
+	async function callbackOnRender(tk) {
+		delete tk.callbackOnRender
+		try {
+			// list the samples of the track
+			tk.leftlabels.doms.samples.node().dispatchEvent(new Event('click'))
+			await whenVisible(tk.menutip.dnode, 10000)
+			const option = await detectOne({ elem: tk.menutip.dnode, selector: '.sja_mds3_slb_sampletablebtn' })
+			option.dispatchEvent(new Event('click'))
+			const table = await detectOne({ elem: tk.menutip.dnode, selector: '[data-testid="sjpp-mds3tk-sampletable"]' })
+
+			// samples 2646 and 3416 of TermdbTest have aliases
+			const headers = [...table.querySelectorAll('thead th')].map(th => th.textContent.trim())
+			const aliasIdx = headers.indexOf('Alias')
+			test.equal(headers[aliasIdx - 1], 'Sample', 'the alias column follows the sample column')
+			// by the name of a sample, the text of the cell that follows the cell of its name
+			const aliasBySample = new Map()
+			for (const tr of table.querySelectorAll('tbody tr')) {
+				const nameButton = tr.querySelector('td button')
+				const aliasCell = nameButton?.closest('td')?.nextElementSibling
+				if (nameButton) aliasBySample.set(nameButton.textContent, aliasCell?.textContent.trim())
+			}
+			// the samples of the track that have aliases
+			const aliases = { 2646: 'SJ-2646, TB-2646-D', 3416: 'SJ-3416' }
+			const withAlias = Object.keys(aliases).filter(name => aliasBySample.has(name))
+			test.ok(withAlias.length, 'the table has a sample with aliases: ' + withAlias)
+			for (const name of withAlias) {
+				test.equal(aliasBySample.get(name), aliases[name], `the row of sample ${name} has its aliases`)
+			}
+			const withoutAlias = [...aliasBySample].filter(([name]) => !(name in aliases))
+			test.ok(
+				withoutAlias.length && withoutAlias.every(([, alias]) => alias == ''),
+				'the alias cell of a sample without an alias is empty'
+			)
+			if (test._ok) holder.remove()
+		} catch (e) {
+			test.fail(e?.message || e)
+		}
+		test.end()
+	}
+})
+
 tape('Official - sample name opens sample view', test => {
 	test.timeoutAfter(20000)
 	const holder = getHolder()

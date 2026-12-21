@@ -242,6 +242,44 @@ tape('sample search: omits single-cell action for samples without single-cell da
 	t.end()
 })
 
+tape('sample search: finds a sample by an alias, and gives its aliases', async t => {
+	await ensureOpenAuth()
+	const ds = makeSampleDs(true)
+	// sample 41 has two aliases, sample 96 has none
+	ds.cohort.termdb.q.id2sampleAliases = (id: number) => (id == 41 ? ['SJ-Alpha', 'T-7'] : undefined)
+
+	const byAlias = await runOmnisearch({ prompt: 'alpha', include: ['samples'] }, req, ds, genome)
+	t.deepEqual(
+		byAlias.samples,
+		[{ id: 41, name: '2646', aliases: ['SJ-Alpha', 'T-7'] }],
+		'should find the sample by a part of an alias, in any case'
+	)
+	t.equal(byAlias.totals?.samples, 1, 'should count the sample found by an alias')
+
+	const byName = await runOmnisearch({ prompt: '2646', include: ['samples'] }, req, ds, genome)
+	t.deepEqual(
+		byName.samples,
+		[{ id: 41, name: '2646', aliases: ['SJ-Alpha', 'T-7'] }],
+		'should give the aliases of a sample found by its name'
+	)
+
+	const noAlias = await runOmnisearch({ prompt: '3416', include: ['samples'] }, req, ds, genome)
+	t.deepEqual(noAlias.samples, [{ id: 96, name: '3416' }], 'should not give aliases for a sample without one')
+
+	const none = await runOmnisearch({ prompt: 'beta', include: ['samples'] }, req, ds, genome)
+	t.deepEqual(none.samples, [], 'should find no sample for a text that is in no name or alias')
+	t.end()
+})
+
+tape('sample search: does not give an alias when the dataset does not allow displaying sample ids', async t => {
+	await ensureOpenAuth()
+	const ds = makeSampleDs(false)
+	ds.cohort.termdb.q.id2sampleAliases = (id: number) => (id == 41 ? ['SJ-Alpha'] : undefined)
+	const data = await runOmnisearch({ prompt: 'alpha', include: ['samples'] }, req, ds, genome)
+	t.deepEqual(data.samples, [], 'should find no sample by an alias')
+	t.end()
+})
+
 tape('gene search: skipped when genes are not included, found by default', async t => {
 	const skipped = await runOmnisearch({ prompt: gene, include: ['dictionaryTerms'] }, req, ds, genome)
 	t.deepEqual(skipped.genes, [], 'no genes should be returned when genes are not included')

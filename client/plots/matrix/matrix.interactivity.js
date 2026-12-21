@@ -22,6 +22,8 @@ import {
 	getSampleNameDisplay,
 	getSampleNameLink,
 	renderSampleName,
+	formatSampleAliases,
+	sampleAliasLabel,
 	mayOfferDisco,
 	openSampleView
 } from '#plots/sampleView/sampleName.ts'
@@ -423,6 +425,12 @@ export function setInteractivity(self) {
 			const [c1, c2] = table.addRow()
 			c1.text(l.Sample)
 			renderSampleName(c2, sampleName, link)
+			const aliases = sampleData.row._ref_?.aliases
+			if (aliases?.length) {
+				const [c1, c2] = table.addRow()
+				c1.text(sampleAliasLabel)
+				c2.text(formatSampleAliases(aliases))
+			}
 		}
 		if (sampleData.term?.type == 'geneVariant' && sampleData.tw.q?.type == 'values') {
 			if (sampleData.value) {

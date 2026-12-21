@@ -149,6 +149,8 @@ tape('termdb/relatedSamples: derives ancestry from the termdb sample list', asyn
 		[10, 1],
 		[20, 2]
 	])
+	// no sample has an alias at first
+	const sampleAliasesById = new Map<number, string[]>()
 	const ds = {
 		cohort: {
 			db: { connection },
@@ -162,7 +164,8 @@ tape('termdb/relatedSamples: derives ancestry from the termdb sample list', asyn
 					}),
 					id2sampleName: id => sampleNamesById.get(id),
 					sampleName2id: name => [...sampleNamesById].find(([, n]) => n === name)?.[0],
-					id2sampleType: id => sampleTypesById.get(id)
+					id2sampleType: id => sampleTypesById.get(id),
+					id2sampleAliases: id => sampleAliasesById.get(id)
 				}
 			}
 		},
@@ -183,6 +186,15 @@ tape('termdb/relatedSamples: derives ancestry from the termdb sample list', asyn
 		test.deepEqual(result, related, 'should return the same for the sample by its name')
 		await handler({ query: { genome: 'hg38', dslabel: 'ds', sampleName: 'none' } }, { send: data => (result = data) })
 		test.deepEqual(result, { samples: [] }, 'should return no sample for a name that is not of a sample')
+
+		// the sample has aliases, its root has none
+		sampleAliasesById.set(20, ['A10', 'B10'])
+		await handler({ query: { genome: 'hg38', dslabel: 'ds', sampleId: 20 } }, { send: data => (result = data) })
+		test.deepEqual(
+			result,
+			{ samples: [{ ...related.samples[0], aliases: ['A10', 'B10'] }], root: related.root },
+			'should return the aliases of a sample that has them'
+		)
 	} finally {
 		connection.close()
 	}

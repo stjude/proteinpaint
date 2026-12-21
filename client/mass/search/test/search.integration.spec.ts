@@ -7,6 +7,7 @@ import { fetchOmnisearch } from '../search.ts'
         - typed coordinate WITHOUT candidates is not resolved (server gates coord resolution on the client regex)
         - dictionary term search returns matching terms
         - sample search returns matching samples (dataset allows displaying sample ids)
+        - sample search finds a sample by an alias
 
         fetchOmnisearch() is the server-call half of the mass omnisearch (see client/mass/search.ts, where it
         is separated from the rendering). These tests hit the termdb/chat omnisearch route directly against the
@@ -25,6 +26,8 @@ const TP53_COORD = { chr: 'chr17', start: 7666657, stop: 7688274 }
 const coordPrompt = `${TP53_COORD.chr}:${TP53_COORD.start}-${TP53_COORD.stop}`
 // a sample name present in TermdbTest (same sample the plots/sampleView tests use)
 const SAMPLE_NAME = '2646'
+// the aliases of that sample
+const SAMPLE_ALIASES = ['SJ-2646', 'TB-2646-D']
 
 /**************
  test sections
@@ -136,5 +139,23 @@ tape('sample search returns matching samples', async function (test) {
 	const match = (data.samples || []).find(s => s.name == SAMPLE_NAME)
 	test.ok(match, `samples should include the sample named "${SAMPLE_NAME}"`)
 	test.ok(match?.id != null, 'the matched sample should carry its sample id')
+	test.end()
+})
+
+tape('sample search finds a sample by an alias', async function (test) {
+	test.timeoutAfter(10000)
+	// a part of the second alias, in another case
+	const data = await fetchOmnisearch({ genome, dslabel, prompt: 'tb-2646', include: ['samples'] })
+
+	test.deepEqual(
+		(data.samples || []).map(s => s.name),
+		[SAMPLE_NAME],
+		'samples should be the one sample that has the alias'
+	)
+	test.deepEqual(data.samples?.[0]?.aliases, SAMPLE_ALIASES, 'the matched sample should carry its aliases')
+
+	const byName = await fetchOmnisearch({ genome, dslabel, prompt: SAMPLE_NAME, include: ['samples'] })
+	const match = (byName.samples || []).find(s => s.name == SAMPLE_NAME)
+	test.deepEqual(match?.aliases, SAMPLE_ALIASES, 'a sample matched by its name should carry its aliases')
 	test.end()
 })

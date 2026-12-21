@@ -9,6 +9,10 @@ import {
 	getSampleNameDisplay,
 	getSampleNameLink,
 	getSampleNameCell,
+	getSampleAliasCell,
+	hasSampleAlias,
+	formatSampleAliases,
+	sampleAliasLabel,
 	renderSampleName,
 	mayOfferDisco
 } from '#plots/sampleView/sampleName.ts'
@@ -165,6 +169,11 @@ async function make_singleSampleTable(s, arg) {
 			m = arg.tk.skewer?.rawmlst?.find(i => i.ssm_id == s.ssm_id_lst[0])
 		}
 		printSampleName(s, arg.tk, cell2, arg.block, m)
+		if (s.sample_aliases?.length) {
+			const [cell1, cell2] = table.addRow()
+			cell1.text(sampleAliasLabel)
+			cell2.text(formatSampleAliases(s.sample_aliases))
+		}
 	}
 
 	/////////////
@@ -372,7 +381,8 @@ async function createDiscoInSandbox(tk, block, sample, thisMutation) {
  */
 export async function samples2columnsRows(samples, tk, block) {
 	// detect if these columns appear in the samples
-	const has_caseAccess = samples.some(i => 'caseIsOpenAccess' in i),
+	const has_alias = hasSampleAlias(samples, i => i.sample_aliases),
+		has_caseAccess = samples.some(i => 'caseIsOpenAccess' in i),
 		has_ssm = samples.some(i => i.ssm_id) || samples.some(i => i.ssm_id_lst),
 		has_format = samples.some(i => i.ssmid2format) && tk.mds.termdbConfig.queries?.snvindel?.format
 	const displayedFormatKeySet = new Set() // set of format keys for display, to skip keys not in display
@@ -382,6 +392,10 @@ export async function samples2columnsRows(samples, tk, block) {
 		rows = [] // each row is an array of same length as columns
 
 	///////////////// fill in columns[]
+	if (has_alias) {
+		columns.push({ label: sampleAliasLabel })
+	}
+
 	if (has_caseAccess) {
 		columns.push({ label: 'Access' })
 	}
@@ -428,6 +442,10 @@ export async function samples2columnsRows(samples, tk, block) {
 		// elements are by the same order as columns[]
 		const link = getSampleNameLink(display, sample, sample.sample_id, () => openSampleView(tk, block, sample))
 		const row = [getSampleNameCell(sample.sample_id, link)]
+
+		if (has_alias) {
+			row.push(getSampleAliasCell(sample.sample_aliases))
+		}
 
 		// generate list of ssm
 		// so as to show per-ssm data in consistent order

@@ -18,6 +18,8 @@ export type SampleByName = {
 	id: number
 	/** sample name */
 	name?: string
+	/** the other names of the sample, when it has any */
+	aliases?: string[]
 	/** nearest ancestor, when the sample has one */
 	ancestor_id?: number | null
 	ancestor_name?: string

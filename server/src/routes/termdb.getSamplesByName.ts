@@ -119,23 +119,36 @@ export async function getSamplesByName(q: any, ds: any): Promise<SamplesByName> 
 			const refs = ds.cohort.termdb.q?.id2sampleRefs?.(sample.id)
 			// nearest ancestor
 			const ancestor_id = refs?.ancestors?.[0]?.ancestor_id
-			sampleName2Id.set(name, {
-				id: sample.id,
+			sampleName2Id.set(
 				name,
-				ancestor_id,
-				ancestor_name: ds.sampleId2Name?.get?.(ancestor_id),
-				sample_type: ds.sampleId2Type?.get?.(sample.id)
-			})
+				withAliases(
+					{
+						id: sample.id,
+						name,
+						ancestor_id,
+						ancestor_name: ds.sampleId2Name?.get?.(ancestor_id),
+						sample_type: ds.sampleId2Type?.get?.(sample.id)
+					},
+					ds
+				)
+			)
 		}
 	} else {
 		// no sample ancestry
 		for (const sample of samples) {
 			const name = sample.name ?? ds.sampleId2Name?.get?.(sample.id)
-			sampleName2Id.set(name, { id: sample.id, name })
+			sampleName2Id.set(name, withAliases({ id: sample.id, name }, ds))
 		}
 	}
 
 	return Object.fromEntries(sampleName2Id)
+}
+
+/** adds the aliases of the sample to its entry, when the sample has any */
+function withAliases(sample: SampleByName, ds: any): SampleByName {
+	const aliases = ds.cohort?.termdb?.q?.id2sampleAliases?.(sample.id)
+	if (aliases) sample.aliases = [...aliases]
+	return sample
 }
 
 export function addParentSamples(samples: any[], ds: any): void {

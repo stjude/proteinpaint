@@ -5,6 +5,8 @@ export type AnnotatedSampleData = {
 		bySampleId: {
 			[index: string]: {
 				label: string
+				/** the other names of the sample, when it has any */
+				aliases?: string[]
 			}
 		}
 		byTermId: {

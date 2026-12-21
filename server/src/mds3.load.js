@@ -1,6 +1,6 @@
 import { fileurl } from './utils.js'
 import { snvindelByRangeGetter_bcf } from './mds3.init.js'
-import { validate_variant2samples } from './mds3.variant2samples.js'
+import { validate_variant2samples, setSampleName } from './mds3.variant2samples.js'
 import {
 	dtsnvindel,
 	dtsv,
@@ -110,11 +110,8 @@ export async function finalize_result(q, ds, result) {
 				for (const s of c.samples) {
 					sampleSet.add(s.sample_id)
 
-					if (ds.cohort?.termdb?.q?.id2sampleName) {
-						// sample_id is always sent to client for display; right now its value is integer id. convert to string name for proper display
-						const n = ds.cohort.termdb.q.id2sampleName(s.sample_id)
-						if (n) s.sample_id = n
-					}
+					// sample_id is always sent to client for display; right now its value is integer id. convert to string name for proper display
+					setSampleName(s, ds)
 				}
 			}
 		}

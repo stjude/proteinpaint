@@ -173,7 +173,7 @@ async function variant2samples_getresult(q, ds) {
 		if (!q.useIntegerSampleId && ds?.cohort?.termdb?.q?.id2sampleName) {
 			// dataset can map integer to string sample name, and query does not ask to keep integer id, thus convert to string id
 			// this is default behavior for client display
-			out.samples.forEach(i => (i.sample_id = ds.cohort.termdb.q.id2sampleName(i.sample_id)))
+			for (const s of out.samples) setSampleName(s, ds)
 		}
 		return out
 	}
@@ -311,6 +311,22 @@ async function queryMutatedSamples(q, ds) {
 		samples.push(s)
 	}
 	return { samples }
+}
+
+/*
+for display: replaces the integer id in s.sample_id with the name of the sample, and sets its aliases as
+s.sample_aliases when the sample has any. the id is kept when the dataset has no name for it
+s: a sample object { sample_id: integer }
+*/
+export function setSampleName(s, ds) {
+	const q = ds.cohort?.termdb?.q
+	if (!q?.id2sampleName) return
+	const id = s.sample_id
+	const name = q.id2sampleName(id)
+	if (!name) return
+	s.sample_id = name
+	const aliases = q.id2sampleAliases?.(id)
+	if (aliases) s.sample_aliases = [...aliases]
 }
 
 /*

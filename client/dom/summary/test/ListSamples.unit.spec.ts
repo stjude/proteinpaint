@@ -24,6 +24,7 @@ Tests:
 	- isContinuousOrBinned() returns correct boolean values per term type
 	- isContinuousOrBinned() returns false when mode is not in term query
 	- mayFilterGVSample() returns false for non-gene variant terms
+	- setTableData() has the alias column only when a listed sample has an alias
 */
 
 /*************************
@@ -533,5 +534,67 @@ tape('mayFilterGVSample() returns false for non-gene variant terms', test => {
 
 	test.equal(result, false, 'Should return false when no gene variant terms present')
 
+	test.end()
+})
+
+tape('setTableData() has the alias column only when a listed sample has an alias', test => {
+	const term: any = { $id: 't1', term: getTermCopy('sex'), q: {} }
+	// a dataset without sample view or a url template: the name of a sample is text
+	const app = { vocabApi: { termdbConfig: {} }, getState: () => ({ termdbConfig: {} }) } as unknown as AppApi
+	const listSamples = new ListSamples({
+		app,
+		termfilter: { filter: 'test' },
+		term,
+		plot: { key: 'Male', seriesId: '1' }
+	})
+	const lst: any[] = [
+		{ sample: 1, t1: { key: '1', value: '1' } },
+		{ sample: 2, t1: { key: '1', value: '1' } },
+		// not listed: no value for the term
+		{ sample: 3 }
+	]
+	// the label of the value of the term that the listed samples have
+	const label = term.term.values['1'].label
+	function getData(bySampleId: any): any {
+		return { lst, samples: lst, refs: { byTermId: {}, bySampleId } }
+	}
+
+	{
+		const [rows, columns] = listSamples.setTableData(
+			getData({ 1: { label: 'S1', aliases: ['A1', 'B 2'] }, 2: { label: 'S2' }, 3: { label: 'S3' } })
+		)
+		test.deepEqual(
+			columns.map(c => c.label),
+			['Sample', 'Alias', term.term.name],
+			'should have the alias column after the sample column'
+		)
+		test.deepEqual(
+			rows.map(row => row.map(cell => cell.value)),
+			[
+				['S1', 'A1, B 2', label],
+				['S2', '', label]
+			],
+			'should show the aliases of a sample, and an empty cell for a sample without one'
+		)
+	}
+	{
+		// only a sample that is not listed has an alias
+		const [rows, columns] = listSamples.setTableData(
+			getData({ 1: { label: 'S1' }, 2: { label: 'S2' }, 3: { label: 'S3', aliases: ['A3'] } })
+		)
+		test.deepEqual(
+			columns.map(c => c.label),
+			['Sample', term.term.name],
+			'should not have the alias column when no listed sample has an alias'
+		)
+		test.deepEqual(
+			rows.map(row => row.map(cell => cell.value)),
+			[
+				['S1', label],
+				['S2', label]
+			],
+			'should have a cell for the name and for the term'
+		)
+	}
 	test.end()
 })
