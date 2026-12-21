@@ -1,6 +1,5 @@
 import { protectedRoutes } from '#src/auth/protectedRoutes.ts'
 import { canListSamples, getSamplesByName } from '#routes/termdb.getSamplesByName.ts'
-import { ROOT_SAMPLE_TYPE } from '#shared/terms.js'
 import { validGenomeDs } from '#routes/common.ts'
 import { getSampleAncestry } from '#src/utils/sampleAncestry.ts'
 import type {
@@ -12,8 +11,8 @@ import type {
 } from '#types'
 
 /*
- termdb/relatedSamples — the samples related to a sample, for the sample view: the samples under its root sample
- (e.g. a patient's primary, PDX and CSF samples), and the root sample. Only the samples passing q.filter are
+ termdb/relatedSamples — the samples related to a sample, for the sample view: its root sample (e.g. the patient)
+ and the samples under it (e.g. the patient's primary, PDX and CSF samples). Only the samples passing q.filter are
  included, as the sample list of termdb/getSamplesByName gives them, so that both list the same samples. The request
  may read them as decided for termdb/getSamplesByName, see canListSamples().
 */
@@ -96,8 +95,9 @@ function addAliases(sample: RelatedSample, tdbq: any): void {
 	if (aliases) sample.aliases = [...aliases]
 }
 
-/** the samples under the root of sampleId among rows, in tree order with children sorted by name, each with the id
- * of its parent and of its sample type, and the root */
+/** the root of sampleId among rows, then the samples under it in tree order with children sorted by name, each with
+ * the id of its sample type, and of its parent but for the root. The root is a sample of the dataset like the
+ * others, so it is listed also when it is a patient whose samples have the assay data */
 export function relateSamples(
 	rows: SampleRow[],
 	sampleId: number,
@@ -137,10 +137,8 @@ export function relateSamples(
 		return !isNaN(na) && !isNaN(nb) ? na - nb : a.sampleName.localeCompare(b.sampleName)
 	}
 
-	const samples: RelatedSample[] = []
 	const root = toSample(rootId)
-	// a root of the root sample type with children only groups them, e.g. a patient without data of its own
-	if (getType(rootId) !== ROOT_SAMPLE_TYPE || !children.get(rootId)?.length) samples.push(root)
+	const samples: RelatedSample[] = [root]
 	const listed = new Set([rootId])
 	const visit = (id: number) => {
 		for (const kid of (children.get(id) || []).map(toSample).sort(byName)) {

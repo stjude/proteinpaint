@@ -5,22 +5,19 @@ import type { Sample } from './sampleView.tiles.ts'
  * The switcher of sample view: the control above the tiles that chooses,
  * among the shown samples, the sample whose tiles are shown.
  *
- * - tree: the samples under their root sample (e.g. a patient), when they
- *   are of more than one level, such as patient > visit > specimen > sample,
- *   or when the root is not one of them, as a patient that only groups its
- *   samples: the tree is then what shows the root, even above one sample.
- *   Each sample has a row, indented by its level under the root, with a
- *   line from its parent, and its sample type after its name
- * - buttons: a few samples of one level
- * - dropdown: many samples of one level
+ * - tree: a root sample (e.g. a patient) and the samples under it, of one
+ *   level or of more, such as patient > visit > specimen > sample. Each
+ *   sample has a row to click, the root too, indented by its level under the
+ *   root, with a line from its parent, and its sample type after its name
+ * - buttons: a few samples that are not a tree, as those passed in by
+ *   another plot
+ * - dropdown: many samples that are not a tree
  * - none: a single sample
  *********************************************************************/
 
 /** a sample in the tree of the shown samples */
 export type SampleNode = {
 	sample: Sample
-	/** whether the sample is one of the shown samples: a root that only groups its samples is not */
-	selectable: boolean
 	children: SampleNode[]
 }
 
@@ -35,7 +32,7 @@ export type SwitcherOpts = {
 	holder: any
 	/** the shown samples, with .parentId when they are the samples related to a sample */
 	samples: Sample[]
-	/** the root sample of the shown samples, e.g. the patient, when known */
+	/** the root sample of the shown samples, e.g. the patient, when known: one of the samples related to a sample */
 	root?: Sample
 	/** the sample whose tiles are shown, one of samples */
 	active: Sample
@@ -70,37 +67,27 @@ export function renderSampleSwitcher(opts: SwitcherOpts) {
 }
 
 export function getSwitcherLayout(samples: Sample[], root?: Sample): SwitcherLayout {
-	if (!samples.length) return { kind: 'none' }
+	if (samples.length < 2) return { kind: 'none' }
 	const tree = getSampleTree(samples, root)
 	if (tree) return { kind: 'tree', root: tree }
-	if (samples.length < 2) return { kind: 'none' }
 	return { kind: samples.length > buttonsLimit ? 'dropdown' : 'buttons', samples }
 }
 
-/** The tree of the samples under the root, by .parentId, in the order of the samples. None when a sample is not
- * under the root, as the samples that another plot passed in, or when the root is a shown sample and every other
- * sample is its child: one level is shown as a list, which has the root. A root that is not a shown sample is
- * only in the tree, so its samples are a tree also when they are of one level */
+/** The tree of the root and the samples under it, by .parentId, in the order of the samples. None when the samples
+ * are not the root and samples under it, as the samples that another plot passed in */
 function getSampleTree(samples: Sample[], root?: Sample): SampleNode | null {
 	if (!root) return null
-	// the root as it is among the shown samples, if it is: the active sample is one of these
-	const shownRoot = samples.find(sample => sample.sampleId == root.sampleId)
-	const rootNode: SampleNode = { sample: shownRoot || root, selectable: !!shownRoot, children: [] }
-	const nodes = new Map<any, SampleNode>([[root.sampleId, rootNode]])
-	for (const sample of samples) {
-		if (sample == shownRoot) continue
-		nodes.set(sample.sampleId, { sample, selectable: true, children: [] })
-	}
-	let hasLevels = false
-	for (const sample of samples) {
-		const node = nodes.get(sample.sampleId)!
+	const nodes = new Map<any, SampleNode>(samples.map(sample => [sample.sampleId, { sample, children: [] }]))
+	// the root as it is among the shown samples: the active sample is one of these
+	const rootNode = nodes.get(root.sampleId)
+	if (!rootNode) return null
+	for (const node of nodes.values()) {
 		if (node == rootNode) continue
-		const parent = sample.parentId == null ? undefined : nodes.get(sample.parentId)
+		const parent = node.sample.parentId == null ? undefined : nodes.get(node.sample.parentId)
 		if (!parent) return null
 		parent.children.push(node)
-		if (parent != rootNode) hasLevels = true
 	}
-	return hasLevels || !shownRoot ? rootNode : null
+	return rootNode
 }
 
 function renderTree(root: SampleNode, opts: SwitcherOpts) {
@@ -119,8 +106,7 @@ function renderTreeNode(holder: any, node: SampleNode, opts: SwitcherOpts) {
 		.style('display', 'flex')
 		.style('align-items', 'center')
 		.style('height', rowHeight + 'px')
-	if (node.selectable) renderTreeSample(row, node.sample, opts)
-	else renderTreeLabel(row, node.sample)
+	renderTreeSample(row, node.sample, opts)
 	renderSampleType(row, node.sample, opts)
 	if (!node.children.length) return
 	const children = holder.append('div').style('margin-left', childrenIndent + 'px')
@@ -177,11 +163,6 @@ function renderTreeSample(row: any, sample: Sample, opts: SwitcherOpts) {
 		.on('mouseover', event => select(event.currentTarget).style('background', isActive ? background : '#f3f4f6'))
 		.on('mouseout', event => select(event.currentTarget).style('background', background))
 		.on('click', () => choose(sample.sampleName, opts))
-}
-
-/** a sample that is not one of the shown samples, e.g. a patient that only groups its samples: not to click */
-function renderTreeLabel(row: any, sample: Sample) {
-	row.append('span').style('padding', '2px 6px').style('color', '#6b7280').text(sample.sampleName)
 }
 
 /** the name of the sample type of a sample after its name, when the dataset gives the sample a type with a name */

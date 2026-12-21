@@ -5,16 +5,14 @@ import type { Sample } from '../sampleView.tiles.ts'
 
 /**
  Tests:
-	- getSwitcherLayout(): one sample, and samples of one level
-	- getSwitcherLayout(): samples of more than one level are a tree
-	- getSwitcherLayout(): samples under a root that is not shown are a tree
-	- getSwitcherLayout(): samples that are not all under the root are a list
+	- getSwitcherLayout(): one sample, and samples that are not a tree
+	- getSwitcherLayout(): a root and the samples under it are a tree
+	- getSwitcherLayout(): samples that are not a root and the samples under it are a list
 	- renderSampleSwitcher(): a tree of rows, one per sample, indented by level
 	- renderSampleSwitcher(): lines from a sample to its child samples
 	- renderSampleSwitcher(): the sample type after the name of a sample
-	- renderSampleSwitcher(): a root that is a shown sample can be chosen
-	- renderSampleSwitcher(): samples of one level under a root that is not shown
-	- renderSampleSwitcher(): buttons and dropdown of one level
+	- renderSampleSwitcher(): a root with samples of one level
+	- renderSampleSwitcher(): buttons and dropdown of samples that are not a tree
  */
 
 /** a patient with two visits: the first with marrow (two samples) and blood (one), the second with marrow (one) */
@@ -30,6 +28,9 @@ const samples: Sample[] = [
 	{ sampleId: 9, sampleName: 'P1_2_BM', parentId: 8 },
 	{ sampleId: 10, sampleName: 'other', parentId: 9 }
 ]
+/** the shown samples, as the samples related to a sample: the patient, then the samples under it. The patient is
+ * also given as their root, as another object of the same sample */
+const shown: Sample[] = [{ ...patient }, ...samples]
 const names = (lst: Sample[]) => lst.map(s => s.sampleName)
 /** samples of one level under the patient */
 const getFlatSamples = (n: number): Sample[] =>
@@ -52,7 +53,7 @@ tape('\n', function (test) {
 	test.end()
 })
 
-tape('getSwitcherLayout(): one sample, and samples of one level', function (test) {
+tape('getSwitcherLayout(): one sample, and samples that are not a tree', function (test) {
 	test.deepEqual(getSwitcherLayout([], patient), { kind: 'none' }, 'Should have no switcher without a sample.')
 	test.deepEqual(
 		getSwitcherLayout([{ ...patient }], patient),
@@ -64,35 +65,30 @@ tape('getSwitcherLayout(): one sample, and samples of one level', function (test
 		{ kind: 'none' },
 		'Should have no switcher for one sample whose root is not known.'
 	)
-	// the root is a shown sample, e.g. a primary sample with its derived samples
-	const few = [{ ...patient }, ...getFlatSamples(7)]
+	const few = getFlatSamples(8)
 	test.deepEqual(
-		getSwitcherLayout(few, patient),
+		getSwitcherLayout(few),
 		{ kind: 'buttons', samples: few },
-		'Should show a few samples as buttons, when they are the root and the samples under it.'
+		'Should show a few samples whose root is not known as buttons.'
 	)
-	const many = [{ ...patient }, ...getFlatSamples(8)]
+	const many = getFlatSamples(9)
 	test.deepEqual(
-		getSwitcherLayout(many, patient),
+		getSwitcherLayout(many),
 		{ kind: 'dropdown', samples: many },
-		'Should show many samples as a dropdown, when they are the root and the samples under it.'
+		'Should show many samples whose root is not known as a dropdown.'
 	)
 	test.end()
 })
 
-tape('getSwitcherLayout(): samples of more than one level are a tree', function (test) {
-	const layout = getSwitcherLayout(samples, patient)
+tape('getSwitcherLayout(): a root and the samples under it are a tree', function (test) {
+	const layout = getSwitcherLayout(shown, patient)
 	if (layout.kind != 'tree') {
 		test.fail(`Should be a tree, and not ${layout.kind}.`)
 		test.end()
 		return
 	}
 	const root = layout.root
-	test.deepEqual(
-		[root.sample.sampleName, root.selectable],
-		['P1', false],
-		'Should have the root at the top, which cannot be chosen when it is not a shown sample.'
-	)
+	test.equal(root.sample, shown[0], 'Should have the root at the top, as it is among the shown samples.')
 	const flatten = (node: SampleNode, level = 0): [string, number][] => [
 		[node.sample.sampleName, level],
 		...node.children.flatMap(child => flatten(child, level + 1))
@@ -112,40 +108,35 @@ tape('getSwitcherLayout(): samples of more than one level are a tree', function 
 		],
 		'Should place each sample under its parent, in the order of the samples.'
 	)
-	const withRoot = getSwitcherLayout([patient, ...samples], patient)
-	test.ok(
-		withRoot.kind == 'tree' && withRoot.root.selectable && withRoot.root.children.length == 2,
-		'Should have a root that can be chosen when it is a shown sample.'
-	)
-	test.end()
-})
-
-tape('getSwitcherLayout(): samples under a root that is not shown are a tree', function (test) {
 	for (const n of [1, 3, 9]) {
 		const flat = getFlatSamples(n)
-		const layout = getSwitcherLayout(flat, patient)
+		const oneLevel = getSwitcherLayout([shown[0], ...flat], patient)
 		test.ok(
-			layout.kind == 'tree' &&
-				layout.root.sample == patient &&
-				!layout.root.selectable &&
-				layout.root.children.length == n &&
-				layout.root.children.every((child, i) => child.sample == flat[i] && child.selectable && !child.children.length),
-			`Should show ${n} sample(s) of one level under the root, which cannot be chosen.`
+			oneLevel.kind == 'tree' &&
+				oneLevel.root.sample == shown[0] &&
+				oneLevel.root.children.length == n &&
+				oneLevel.root.children.every((child, i) => child.sample == flat[i] && !child.children.length),
+			`Should show a root with ${n} sample(s) of one level as a tree.`
 		)
 	}
 	test.end()
 })
 
-tape('getSwitcherLayout(): samples that are not all under the root are a list', function (test) {
-	const passed = samples.map(({ sampleId, sampleName }) => ({ sampleId, sampleName }))
+tape('getSwitcherLayout(): samples that are not a root and the samples under it are a list', function (test) {
+	const passed = shown.map(({ sampleId, sampleName }) => ({ sampleId, sampleName }))
 	test.equal(
 		getSwitcherLayout(passed, patient).kind,
 		'dropdown',
 		'Should list samples without a parent, as those passed in by another plot.'
 	)
-	test.equal(getSwitcherLayout(samples).kind, 'dropdown', 'Should list the samples when the root is not known.')
+	test.equal(getSwitcherLayout(shown).kind, 'dropdown', 'Should list the samples when the root is not known.')
 	test.equal(
-		getSwitcherLayout([...samples.slice(0, 3), { sampleId: 50, sampleName: 'X', parentId: 40 }], patient).kind,
+		getSwitcherLayout(samples, patient).kind,
+		'dropdown',
+		'Should list the samples when the root is not one of them.'
+	)
+	test.equal(
+		getSwitcherLayout([...shown.slice(0, 3), { sampleId: 50, sampleName: 'X', parentId: 40 }], patient).kind,
 		'buttons',
 		'Should list the samples when the parent of one is not among them.'
 	)
@@ -155,7 +146,8 @@ tape('getSwitcherLayout(): samples that are not all under the root are a list', 
 tape('renderSampleSwitcher(): a tree of rows, one per sample, indented by level', function (test) {
 	const holder = getHolder()
 	const chosen: string[] = []
-	renderSampleSwitcher({ holder, samples, root: patient, active: samples[2], onChoose: name => chosen.push(name) })
+	// the active sample is P1_1_BM_neg
+	renderSampleSwitcher({ holder, samples: shown, root: patient, active: shown[3], onChoose: name => chosen.push(name) })
 
 	test.equal(
 		holder.selectAll('[data-testid="sjpp-sampleview-switcher-tree"]').size(),
@@ -166,47 +158,43 @@ tape('renderSampleSwitcher(): a tree of rows, one per sample, indented by level'
 	const tabs = getTabs(holder)
 	test.deepEqual(
 		tabs.map(t => t.name),
-		names(samples),
-		'Should render a button per sample in the order of the samples, by its name.'
+		names(shown),
+		'Should render a button per sample in the order of the samples, by its name, the root first.'
 	)
 	test.deepEqual(
 		tabs.filter(t => t.selected).map(t => t.name),
 		['P1_1_BM_neg'],
 		'Should select the button of the active sample alone.'
 	)
-	test.ok(
-		!tabs.some(t => t.name == 'P1') && holder.text().startsWith('P1'),
-		'Should show a root that is not a shown sample as a label, and not as a button.'
-	)
 
-	const boxes = (holder.selectAll('[role="tab"]').nodes() as HTMLElement[]).map(tab => tab.getBoundingClientRect())
+	const buttons = holder.selectAll('[role="tab"]').nodes() as HTMLElement[]
+	const boxes = buttons.map(tab => tab.getBoundingClientRect())
 	test.ok(
 		boxes.every((box, i) => i == 0 || box.top >= boxes[i - 1].bottom),
 		'Should show each sample on its own row, in the order of the samples.'
 	)
-	const rootLabel = holder.select('span').node() as HTMLElement
-	const indent = boxes[0].left - rootLabel.getBoundingClientRect().left
+	const indent = boxes[1].left - boxes[0].left
 	test.ok(indent > 0, 'Should indent the samples under the root.')
 	test.deepEqual(
-		boxes.map(box => Math.round((box.left - boxes[0].left) / indent) + 1),
-		[1, 2, 3, 3, 2, 3, 1, 2, 3],
+		boxes.map(box => Math.round((box.left - boxes[0].left) / indent)),
+		[0, 1, 2, 3, 3, 2, 3, 1, 2, 3],
 		'Should indent each sample by its level under the root.'
 	)
 
-	const buttons = holder.selectAll('[role="tab"]').nodes() as HTMLElement[]
-	buttons[2].click()
+	buttons[3].click()
 	test.deepEqual(chosen, [], 'Should not choose the active sample again.')
-	buttons[7].click()
+	buttons[8].click()
+	buttons[1].click()
 	buttons[0].click()
-	test.deepEqual(chosen, ['P1_2_BM', 'P1_1'], 'Should choose a sample by its name, of any level.')
+	test.deepEqual(chosen, ['P1_2_BM', 'P1_1', 'P1'], 'Should choose a sample by its name, of any level, also the root.')
 
-	renderSampleSwitcher({ holder, samples, root: patient, active: samples[8], onChoose: () => {} })
+	renderSampleSwitcher({ holder, samples: shown, root: patient, active: shown[0], onChoose: () => {} })
 	test.deepEqual(
 		getTabs(holder)
 			.filter(t => t.selected)
 			.map(t => t.name),
-		['other'],
-		'Should replace the tree when rendered again, with the new active sample selected.'
+		['P1'],
+		'Should replace the tree when rendered again, with the new active sample selected: the root.'
 	)
 	if (test['_ok']) holder.remove()
 	test.end()
@@ -214,7 +202,7 @@ tape('renderSampleSwitcher(): a tree of rows, one per sample, indented by level'
 
 tape('renderSampleSwitcher(): lines from a sample to its child samples', function (test) {
 	const holder = getHolder()
-	renderSampleSwitcher({ holder, samples, root: patient, active: samples[2], onChoose: () => {} })
+	renderSampleSwitcher({ holder, samples: shown, root: patient, active: shown[3], onChoose: () => {} })
 	const tabs = holder.selectAll('[role="tab"]').nodes() as HTMLElement[]
 	const box = (name: string) => tabs.find(tab => tab.textContent == name)!.getBoundingClientRect()
 	const middle = (name: string) => (box(name).top + box(name).bottom) / 2
@@ -253,11 +241,11 @@ tape('renderSampleSwitcher(): lines from a sample to its child samples', functio
 
 tape('renderSampleSwitcher(): the sample type after the name of a sample', function (test) {
 	const holder = getHolder()
-	// by level under the patient: visit, specimen, sample. The last sample has a type without a name
-	const typeIds = [2, 3, 4, 4, 3, 4, 2, 3, 9]
-	const typed = samples.map((sample, i) => ({ ...sample, sampleType: typeIds[i] }))
+	// the patient, then by level under it: visit, specimen, sample. The last sample has a type without a name
+	const typeIds = [1, 2, 3, 4, 4, 3, 4, 2, 3, 9]
+	const typed = shown.map((sample, i) => ({ ...sample, sampleType: typeIds[i] }))
 	// the first specimen has no type
-	delete (typed[1] as Sample).sampleType
+	delete (typed[2] as Sample).sampleType
 	const sampleTypes = {
 		1: { name: 'patient' },
 		2: { name: 'visit' },
@@ -265,7 +253,7 @@ tape('renderSampleSwitcher(): the sample type after the name of a sample', funct
 		4: { name: 'sample' },
 		9: {}
 	}
-	const opts = { holder, samples: typed, root: { ...patient, sampleType: 1 }, active: typed[2], onChoose: () => {} }
+	const opts = { holder, samples: typed, root: { ...patient, sampleType: 1 }, active: typed[3], onChoose: () => {} }
 	const getRows = () =>
 		(holder.selectAll('[data-testid="sjpp-sampleview-switcher-sampletype"]').nodes() as HTMLElement[]).map(
 			type => type.parentElement!.textContent
@@ -298,81 +286,71 @@ tape('renderSampleSwitcher(): the sample type after the name of a sample', funct
 	test.end()
 })
 
-tape('renderSampleSwitcher(): a root that is a shown sample can be chosen', function (test) {
-	const holder = getHolder()
-	const chosen: string[] = []
-	// the root as the related samples list it, and as their root: two objects of one sample
-	const shown = [{ ...patient }, ...samples]
-	renderSampleSwitcher({ holder, samples: shown, root: patient, active: shown[0], onChoose: name => chosen.push(name) })
-	const tabs = getTabs(holder)
-	test.deepEqual(
-		tabs.map(t => t.name),
-		names(shown),
-		'Should render the root as the first button.'
-	)
-	test.deepEqual(
-		tabs.filter(t => t.selected).map(t => t.name),
-		['P1'],
-		'Should select the root when it is the active sample.'
-	)
-	if (test['_ok']) holder.remove()
-	test.end()
-})
-
-tape('renderSampleSwitcher(): samples of one level under a root that is not shown', function (test) {
+tape('renderSampleSwitcher(): a root with samples of one level', function (test) {
 	const holder = getHolder()
 	const chosen: string[] = []
 	// a patient with a diagnosis sample and two germline samples
-	const flat = getFlatSamples(3).map((sample, i) => ({ ...sample, sampleType: i ? 4 : 2 }))
+	const typed = [
+		{ ...patient, sampleType: 1 },
+		...getFlatSamples(3).map((sample, i) => ({ ...sample, sampleType: i ? 4 : 2 }))
+	]
 	const opts = {
 		holder,
-		samples: flat,
+		samples: typed,
 		root: { ...patient, sampleType: 1 },
-		active: flat[0],
+		active: typed[1],
 		sampleTypes: { 1: { name: 'patient' }, 2: { name: 'diagnosis sample' }, 4: { name: 'germline sample' } },
 		onChoose: name => chosen.push(name)
 	}
 	renderSampleSwitcher(opts)
-	test.equal(
-		holder.selectAll('[data-testid="sjpp-sampleview-switcher-tree"]').size(),
-		1,
-		'Should render a tree, which has the root.'
-	)
+	test.equal(holder.selectAll('[data-testid="sjpp-sampleview-switcher-tree"]').size(), 1, 'Should render a tree.')
 	test.deepEqual(
 		getTabs(holder),
 		[
+			{ name: 'P1', selected: false },
 			{ name: 'S0', selected: true },
 			{ name: 'S1', selected: false },
 			{ name: 'S2', selected: false }
 		],
-		'Should render a button per sample, and none for the root.'
+		'Should render a button for the root, then one per sample, with the active one selected.'
 	)
 	test.deepEqual(
 		(holder.selectAll('[data-testid="sjpp-sampleview-switcher-sampletype"]').nodes() as HTMLElement[]).map(
 			type => type.parentElement!.textContent
 		),
 		['P1patient', 'S0diagnosis sample', 'S1germline sample', 'S2germline sample'],
-		'Should show the root as the first row, and the sample type of the root and of each sample.'
+		'Should show the sample type of the root and of each sample.'
 	)
 	test.equal(
 		holder.selectAll('.sjpp-sampleview-switcher-hline').size(),
 		3,
 		'Should render a line from the root to each sample.'
 	)
-	;(holder.selectAll('[role="tab"]').nodes() as HTMLElement[])[2].click()
-	test.deepEqual(chosen, ['S2'], 'Should choose the sample of a clicked button.')
+	const buttons = holder.selectAll('[role="tab"]').nodes() as HTMLElement[]
+	buttons[0].click()
+	buttons[3].click()
+	test.deepEqual(chosen, ['P1', 'S2'], 'Should choose the root or a sample by a click on its button.')
 
-	renderSampleSwitcher({ ...opts, samples: flat.slice(0, 1) })
+	renderSampleSwitcher({ ...opts, samples: typed.slice(0, 2), active: typed[0] })
 	test.deepEqual(
 		[holder.selectAll('[data-testid="sjpp-sampleview-switcher-tree"]').size(), getTabs(holder)],
-		[1, [{ name: 'S0', selected: true }]],
-		'Should render the root above its only sample.'
+		[
+			1,
+			[
+				{ name: 'P1', selected: true },
+				{ name: 'S0', selected: false }
+			]
+		],
+		'Should render a root with a single sample as a tree, with the root selected when it is active.'
 	)
+
+	renderSampleSwitcher({ ...opts, samples: typed.slice(0, 1), active: typed[0] })
+	test.equal(holder.selectAll('*').size(), 0, 'Should render nothing for a root without other samples.')
 	if (test['_ok']) holder.remove()
 	test.end()
 })
 
-tape('renderSampleSwitcher(): buttons and dropdown of one level', function (test) {
+tape('renderSampleSwitcher(): buttons and dropdown of samples that are not a tree', function (test) {
 	const holder = getHolder()
 	const chosen: string[] = []
 	// the root is not known, as for samples that another plot passed in

@@ -1,7 +1,7 @@
 import { getCompInit, copyMerge, type RxComponent, type ComponentApi } from '#rx'
 import { PlotBase } from '#plots/PlotBase.js'
 import { select } from 'd3-selection'
-import { isNumericTerm, getDateStrFromNumber } from '#shared/terms.js'
+import { isNumericTerm, getDateStrFromNumber, ROOT_SAMPLE_TYPE } from '#shared/terms.js'
 import { importPlot } from '#plots/importPlot.js'
 import { makeTileGrid, makeTileCard, makeAsyncCard, tileExpandState } from '../tileCard.ts'
 import { getSampleTools, type Sample, type SampleTool, type ToolContext } from './sampleView.tiles.ts'
@@ -15,10 +15,11 @@ import { formatSampleAliases, formatSampleNameWithAliases, sampleAliasLabel } fr
  * All available data of a sample, as a grid of tiles: the dictionary
  * plus one tile per tool (disco, driver alterations, term collections, methylation array, brain
  * imaging, swimmer, genome browser, single cell, whole slide images, ssGSEA, gene expression
- * , RNA splicing, prebuilt scatter plots). The shown samples are a patient's related
- * samples (or the samples passed in config.samples); a switcher picks
- * the sample whose tiles are shown, while patient-level tiles (swimmer)
- * cover all shown samples.
+ * , RNA splicing, prebuilt scatter plots). The shown samples are the samples related
+ * to the chosen sample: its root sample, e.g. the patient, and the samples under it
+ * (or the samples passed in config.samples); a switcher picks the sample whose tiles
+ * are shown, the patient too, while patient-level tiles (swimmer) cover all shown
+ * samples.
  *
  * The sample is chosen before the plot is opened, e.g. in the menu of the
  * Sample View chart button, and is named in the sandbox header. A plot
@@ -39,8 +40,8 @@ type Drawing = {
 	faces: Map<string, { div: Element; done: Promise<void> }>
 }
 
-/** the samples related to a sample (e.g. its patient's samples), and their root sample (e.g. the patient);
- * see TermdbRelatedSamplesResponse */
+/** the samples related to a sample (e.g. its patient and the patient's samples), and their root sample (e.g. the
+ * patient), which is the first of them; see TermdbRelatedSamplesResponse */
 type RelatedSamples = { samples: Sample[]; root?: Sample }
 
 class SampleView extends PlotBase implements RxComponent {
@@ -168,8 +169,7 @@ class SampleView extends PlotBase implements RxComponent {
 				this.clearDrawings()
 				this.samplesKey = samplesKey
 			}
-			const name = this.config.activeSample || this.config.sample?.sampleName
-			this.activeSample = samples.find(s => s.sampleName == name) || samples[0]
+			this.activeSample = this.getActiveSample()
 
 			this.termsById = this.getTermsById(this.state)
 			this.sampleDataByTermId = {}
@@ -238,9 +238,28 @@ class SampleView extends PlotBase implements RxComponent {
 				this.app.dispatch({
 					type: 'plot_edit',
 					id: this.id,
-					config: { sample, samples: null, activeSample: sample.sampleName }
+					// no sample is chosen in the switcher yet, see getActiveSample()
+					config: { sample, samples: null, activeSample: null }
 				})
 		})
+	}
+
+	/** the sample whose tiles are shown: the one chosen in the switcher, else the opened sample, else the first
+	 * shown sample. A patient that is opened starts with its first sample, as the sample picker lists the patients
+	 * and the assay data is of their samples: the tiles of the patient itself are shown when it is chosen in the
+	 * switcher. None when no sample is shown */
+	getActiveSample(): Sample {
+		const samples = this.samples
+		const chosen = samples.find(s => s.sampleName == this.config.activeSample)
+		if (chosen) return chosen
+		const opened = samples.find(s => s.sampleName == this.config.sample?.sampleName) || samples[0]
+		// of the related samples the first is their root, and the second its first sample
+		const isPatientWithSamples =
+			samples.length > 1 &&
+			samples == this.related?.samples &&
+			opened == samples[0] &&
+			opened.sampleType === ROOT_SAMPLE_TYPE
+		return isPatientWithSamples ? samples[1] : opened
 	}
 
 	/** the shown samples: those passed in config.samples, else the samples related to the chosen sample. The samples
@@ -266,8 +285,7 @@ class SampleView extends PlotBase implements RxComponent {
 	 * the related sample of the same id */
 	getAliases(sample: Sample): string[] | undefined {
 		if (sample.aliases) return sample.aliases
-		const { samples = [], root } = this.related || {}
-		return [...samples, ...(root ? [root] : [])].find(s => s.sampleId == sample.sampleId)?.aliases
+		return this.related?.samples.find(s => s.sampleId == sample.sampleId)?.aliases
 	}
 
 	/** the samples related to a sample, of the samples passing the filter. Not cached here: dofetch3() reuses a

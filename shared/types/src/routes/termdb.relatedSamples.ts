@@ -28,12 +28,12 @@ export type RelatedSample = {
 }
 
 type ValidResponse = {
-	/** the samples under the root sample of the requested sample (e.g. a patient's primary, PDX and CSF samples),
-	in tree order with children sorted by name, each with the id of its parent; the root is listed first, except
-	a root of the root sample type that has children, as it groups them. Empty when the requested sample does not
-	pass the filter */
+	/** the root sample of the requested sample (e.g. the patient), then the samples under it (e.g. the patient's
+	primary, PDX and CSF samples), in tree order with children sorted by name, each with the id of its parent.
+	Empty when the requested sample does not pass the filter */
 	samples: RelatedSample[]
-	/** the root sample (e.g. the patient), which may be the requested sample; absent when .samples is empty */
+	/** the root sample (e.g. the patient), which is the first of .samples and may be the requested sample; absent
+	when .samples is empty */
 	root?: RelatedSample
 }
 
