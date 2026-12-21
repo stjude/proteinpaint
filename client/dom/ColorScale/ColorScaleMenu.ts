@@ -156,6 +156,12 @@ export class ColorScaleMenu {
 			})
 	}
 
+	/** Removes the menu from the page. The menu is outside
+	 * of the holder of the color scale, so it stays in the page when only the holder is removed. */
+	destroy() {
+		this.tip.destroy()
+	}
+
 	appendColorInput = (td: Td, idx: number, testId = 'sjpp-color-input') => {
 		const colorInput = td
 			.append('input')

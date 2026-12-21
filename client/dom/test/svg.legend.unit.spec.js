@@ -4,6 +4,7 @@ import { select } from 'd3-selection'
 /**
  Tests: 
 	default behavior
+	color scale menus are removed when the legend is rendered again
  */
 tape('default behavior', test => {
 	test.timeoutAfter(100)
@@ -69,6 +70,38 @@ tape('default behavior', test => {
 		'should have the expected color for each legend item'
 	)
 	if (test._ok) holder.remove()
+	test.end()
+})
+
+tape('color scale menus are removed when the legend is rendered again', test => {
+	test.timeoutAfter(1000)
+	const svg = select('body').append('svg').attr('width', 400).attr('height', 100).attr('overflow', 'visible')
+	const holder = svg.append('g')
+	const legendRenderer = svgLegend({ holder })
+	const getData = () => [
+		{
+			items: ['a', 'b'].map(key => ({
+				key,
+				text: key,
+				width: 100,
+				domain: [0, 10],
+				colors: ['white', 'red'],
+				numericInputs: { cutoffMode: 'auto', callback: () => {} }
+			}))
+		}
+	]
+	const overrides = { settings: { dimensions: { xOffset: 0 } } }
+	const menuNum = () => document.querySelectorAll('.sja_menu_div').length
+	const before = menuNum()
+	legendRenderer(getData(), overrides)
+	test.equal(menuNum(), before + 2, 'should have one menu per color scale')
+	legendRenderer(getData(), overrides)
+	legendRenderer(getData(), overrides)
+	test.equal(menuNum(), before + 2, 'should still have one menu per color scale after rendering again')
+	legendRenderer([], overrides)
+	test.equal(menuNum(), before, 'should have no menu left when the legend has no item')
+
+	if (test._ok) svg.remove()
 	test.end()
 })
 

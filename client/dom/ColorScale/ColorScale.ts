@@ -229,6 +229,12 @@ export class ColorScale {
 		return axis
 	}
 
+	/** Call when the color scale is removed from the page, such as before it is rendered again:
+	 * removes its menu, which is not in the holder. */
+	destroy() {
+		this.menu?.destroy()
+	}
+
 	updateColors() {
 		this.dom.gradient.selectAll('stop').remove()
 		this.makeColorBar()

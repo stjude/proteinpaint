@@ -355,6 +355,23 @@ tape('.numericInputs.fixedOnly', async test => {
 	test.end()
 })
 
+tape('ColorScale.destroy()', test => {
+	const holder = getHolder() as any
+	const menuNum = () => document.querySelectorAll('.sja_menu_div').length
+	const before = menuNum()
+	const withMenu = getColorScale({ holder, numericInputs: { cutoffMode: 'auto', callback: () => {} } })
+	test.equal(menuNum(), before + 1, 'Should add a menu to the page for a color scale with numericInputs')
+	withMenu.destroy()
+	test.equal(menuNum(), before, 'Should remove the menu from the page')
+
+	const withoutMenu = getColorScale({ holder })
+	withoutMenu.destroy()
+	test.equal(menuNum(), before, 'Should do nothing for a color scale without a menu')
+
+	if (test['_ok']) holder.remove()
+	test.end()
+})
+
 tape.skip('Show ticks in scientific notation', async test => {
 	test.timeoutAfter(3000)
 
