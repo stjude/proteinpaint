@@ -65,14 +65,25 @@ tape('getLegendScale: the colors of a legend bar and their values', test => {
 		{ colors: ['#ffffff', 'white'], domain: [0, 1] },
 		'a hidden category: from white'
 	)
+	const heat = ['#ffe6e6', '#ff0000', '#ff8000', '#ffff00', '#ffffff']
 	test.deepEqual(
-		getLegendScale({ color: '#ffffff', colors: ['#000000', '#ff0000', '#ffffff'], maxLength: 100, minLength: 50 }),
-		{ colors: ['#ff0000', '#ff4040', '#ff8080', '#ffbfbf', '#ffffff'], domain: [50, 62.5, 75, 87.5, 100] },
-		'a scale that starts above 0: the part of the colors from there to the top'
+		getLegendScale({ color: '#ffffff', colors: heat, maxLength: 100, minLength: 5 }),
+		{ colors: ['#ffb8b8', '#ff0000', '#ff8000', '#ffff00', '#ffffff'], domain: [5, 25, 50, 75, 100] },
+		'a scale that starts above 0: the color at its start, then the colors above it at their own values'
 	)
 	test.deepEqual(
-		getLegendScale({ color: '#ff0000', maxLength: 40, minLength: 20, lowOpacity: 0.5 }).domain,
-		[20, 25, 30, 35, 40],
+		getLegendScale({ color: '#ffffff', colors: heat, maxLength: 100, minLength: 25 }),
+		{ colors: ['#ff0000', '#ff8000', '#ffff00', '#ffffff'], domain: [25, 50, 75, 100] },
+		'a start at the value of a color: that color, once'
+	)
+	test.deepEqual(
+		getLegendScale({ color: '#ffffff', colors: heat, maxLength: 200, minLength: 120 }),
+		{ colors: ['#ffb300', '#ffff00', '#ffffff'], domain: [120, 150, 200] },
+		'a start above some of the colors, on a scale that tops at 200'
+	)
+	test.deepEqual(
+		getLegendScale({ color: '#ff0000', maxLength: 40, minLength: 20, lowOpacity: 0.5 }),
+		{ colors: ['#ff4040', '#ff0000'], domain: [20, 40] },
 		'also for a color-by category'
 	)
 	test.end()

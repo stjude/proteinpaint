@@ -782,7 +782,8 @@ from 0 to the top of the scale:
   see-through layer, of opacity lowOpacity, to a solid layer of the color
 - a category hidden in the legend: from white to its color
 when the scale starts above 0 (minLength), since a spot with less is not drawn, the bar is the part of
-these colors from there to the top, as evenly spaced colors */
+these colors from there to the top: the color at minLength, then the colors above it at their own values,
+so that the bar has the color of the image at every value */
 export function getLegendScale(v: {
 	color: string
 	colors?: string[]
@@ -801,16 +802,17 @@ export function getLegendScale(v: {
 	const last = colors.length - 1
 	const domain = colors.map((_, i) => (v.maxLength * i) / last)
 	if (!v.minLength) return { colors, domain }
+	const min = v.minLength
 	const scale = scaleLinear(domain, colors).clamp(true)
-	const stops = LEGEND_STOPS.map(share => v.minLength! + (v.maxLength - v.minLength!) * share)
-	return { colors: stops.map(value => rgb(scale(value)).formatHex()), domain: stops }
+	const above = domain.map((value, i) => ({ value, color: colors[i] })).filter(stop => stop.value > min)
+	return {
+		colors: [rgb(scale(min)).formatHex(), ...above.map(stop => stop.color)],
+		domain: [min, ...above.map(stop => stop.value)]
+	}
 }
 
 // how long the images may take before the loading text is shown, in milliseconds
 const LOADING_DELAY_MS = 300
-
-// where the colors of a legend bar that starts above 0 are taken, as shares of the way from its start to its top
-const LEGEND_STOPS = [0, 0.25, 0.5, 0.75, 1]
 
 /** the range of the color scale of an image request, in the unit of the scale: in percent of the samples,
 or in samples. undefined when none is set for the unit, and then the server draws every spot with a sample */
