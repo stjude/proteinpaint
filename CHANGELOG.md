@@ -2,7 +2,7 @@
 
 All notable changes to this project will be documented in this file.
 
-## Unreleased
+## 2.240.0
 
 Features:
 - Sample aliases: a sample of a dataset can have other names, from the aliases column of the sampleidmap table of its db, as a JSON array of names. A sample is found by an alias in the search box of the app and in the sample picker of sample view. The aliases are shown in an Alias column of a table of samples (mutation track, the sample list of a bar, violin or box plot), under the sample name in the menu of one sample (mutation track, matrix), and after the sample name in the search results and in sample view
