@@ -16,7 +16,6 @@ Tests:
 	term1 = Cardiovascular System, term0 = agedx, numeric custom bins
 	hidden uncomputable
 	skipped series
-	term1 = Cardiovascular System, term2 = samplelst
 
 TODOs: 
 	Test tipline functionality and rendering
@@ -628,109 +627,6 @@ tape('skipped series', function (test) {
 		// db rebuilt on 8/30/23 no longer shows Asian skipped for "No event"
 		//test.equal(skippedDivs && skippedDivs.size(), 2, 'should render 2 skipped series')
 		test.equal(skippedDivs && skippedDivs.size(), 1, 'should render 1 skipped series')
-
-		if (test['_ok']) cuminc.Inner.app.destroy()
-		test.end()
-	}
-})
-
-tape.skip('term1 = Cardiovascular System, term2 = samplelst', function (test) {
-	test.timeoutAfter(5000)
-	runpp({
-		state: {
-			plots: [
-				{
-					chartType: 'cuminc',
-					term: { id: 'Cardiovascular System' },
-					term2: {
-						term: {
-							name: 'Samplelst term',
-							type: 'samplelst',
-							values: {
-								'Group 1': {
-									key: 'Group 1',
-									label: 'Test 1',
-									inuse: false,
-									list: [
-										{ sampleId: 1, sample: 1 },
-										{ sampleId: 2, sample: 2 }
-									]
-								},
-								'Group 2': {
-									key: 'Group 2',
-									label: 'Test 2',
-									inuse: false,
-									list: [
-										{ sampleId: 3, sample: 3 },
-										{ sampleId: 4, sample: 4 },
-										{ sampleId: 5, sample: 5 }
-									]
-								},
-								'Group 3': { key: 'Group 3', label: 'Test 3', inuse: false, list: [{ sampleId: 6, sample: 6 }] }
-							}
-						},
-						q: {
-							groups: [
-								{
-									name: 'Group 1',
-									in: false,
-									values: [
-										{ sampleId: 1, sample: 1 },
-										{ sampleId: 2, sample: 2 }
-									]
-								},
-								{
-									name: 'Group 2',
-									in: false,
-									values: [
-										{ sampleId: 3, sample: 3 },
-										{ sampleId: 4, sample: 4 },
-										{ sampleId: 5, sample: 5 }
-									]
-								},
-								{
-									name: 'Group 3',
-									in: false,
-									values: [{ sampleId: 6, sample: 6 }]
-								}
-							]
-						}
-					},
-					settings: {
-						cuminc: { minSampleSize: 1, minAtRisk: 0 }
-					}
-				}
-			]
-		},
-		cuminc: {
-			callbacks: {
-				'postRender.test': runTests
-			}
-		}
-	})
-
-	async function runTests(cuminc) {
-		cuminc.on('postRender.test', null)
-
-		const valKeys = Object.keys(cuminc.Inner.config.term2.term.values)
-		const uniqueSeriesIds = Array.from(cuminc.Inner.uniqueSeriesIds)
-		test.equal(JSON.stringify(valKeys), JSON.stringify(uniqueSeriesIds), `Should create custom groups`)
-
-		let numGrpLabelFails = 0
-		const numRiskRowLabels = cuminc.Inner.dom.chartsDiv
-			.selectAll('.sjpp-cuminc-atrisk text')
-			.nodes()
-			.filter(d => !d.__data__?.tickVal && d.className.animVal != 'sjpp-atrisk-title')
-
-		for (const v of Object.values(cuminc.Inner.config.term2.term.values)) {
-			const grp = v as any
-			const findGrpLabel = numRiskRowLabels.some(d => d.__data__.seriesId == grp.key && d.innerHTML == grp.label)
-			if (!findGrpLabel) {
-				test.fail(`Missing group in 'Number at risk' table: group = ${grp.key}, label = ${grp.label}`)
-				++numGrpLabelFails
-			}
-		}
-		if (numGrpLabelFails == 0) test.pass(`All custom groups display`)
 
 		if (test['_ok']) cuminc.Inner.app.destroy()
 		test.end()
