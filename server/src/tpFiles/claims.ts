@@ -33,8 +33,9 @@ skipped or filtered out: it imports the dataset file, and does not call a functi
 The export is the named export of the file; for a .cjs file, it is the property "claims" of module.exports.
 The claims are kept per entry object of serverconfig, see getEntryClaims():
 
-- a dataset file without the export, and no key in claimsOverride: the entry has no claims, and its data
-  folders are found as before, see registry.ts and unloadedDatasets.ts
+- a dataset file without the export, and no key in claimsOverride: the entry has no claims, and no data
+  folder, see registry.ts; while its files are not known, a folder that has its name is taken to hold
+  them, see unloadedDatasets.ts
 - claims that are stated: the data folders of the entry are those of the claims, loaded or not. The dataset
   is not loaded when its object or its serverconfig entry also has dataDirs, see getDataDirsError()
 - claims that are not usable, or an export that has no key for the entry: the dataset is not loaded

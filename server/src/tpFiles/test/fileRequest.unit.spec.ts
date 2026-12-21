@@ -1354,7 +1354,7 @@ tape('a path that a dataset declares as sent without its login, in a data folder
 		for (const [file, kind] of notFolders) {
 			test.equal(await dsSent(ctx, 'P', file, { cookies }), kind, `should send ${file} with the login`)
 		}
-		// a dataset without claims: as it declares the path
+		// a dataset with a credential and without claims: its paths are files of no dataset, and are not sent
 		clearDsClaims()
 		ctx.done()
 		ctx = make()
@@ -1362,9 +1362,10 @@ tape('a path that a dataset declares as sent without its login, in a data folder
 			fs.mkdirSync(path.dirname(path.join(serverconfig.tpmasterdir, file)), { recursive: true })
 			fs.writeFileSync(path.join(serverconfig.tpmasterdir, file), '')
 		}
-		test.equal(await dsSent(ctx, 'P', 'p/open/s.json'), 'massSession', 'should send the session without claims')
-		for (const [file, kind] of notFolders) {
-			test.equal(await dsSent(ctx, 'P', file), kind, `should send ${file} without the login, without claims`)
+		test.equal(await dsSent(ctx, 'P', 'p/open/s.json'), notAvailable, 'should not send the session without claims')
+		for (const [file] of notFolders) {
+			test.equal(await dsSent(ctx, 'P', file), notAvailable, `should not send ${file}, without claims`)
+			test.equal(await dsSent(ctx, 'P', file, { cookies: sessionOf(ctx, 'P') }), notAvailable, 'nor with the login')
 		}
 	} finally {
 		clearDsClaims()
@@ -1540,7 +1541,11 @@ tape('a link to a path in a data folder of the claims of the same dataset', asyn
 			test.equal(await track(ctx, file), 'ok', `should allow ${file} without a dataset, without claims`)
 		}
 		test.equal(await dsSent(ctx, 'A', 'a/img/toPlot.json'), 'matrixPlot', 'should send the plot link without claims')
-		test.equal(await dsSent(ctx, 'S', 's/open/one.json'), 'massSession', 'should send the session link without claims')
+		test.equal(
+			await dsSent(ctx, 'S', 's/open/one.json'),
+			notAvailable,
+			'should not send the session link of a dataset with a credential, without claims'
+		)
 		test.equal(await dsTrack(ctx, 'A', 'a/gbtk/toPlot.gz'), 'ok', 'should allow a link to a plot file without claims')
 	} finally {
 		clearDsClaims()
@@ -2335,10 +2340,10 @@ tape('a request with a dataset: a dataset that requires a credential and has non
 		}
 		test.equal(
 			await dsSent(ctx, 'U', 'u/m.json'),
-			noCredential,
-			'should not send a file of such a dataset without claims'
+			notAvailable,
+			'should not send a file of such a dataset without claims, as a file of no dataset'
 		)
-		test.equal(await dsTrack(ctx, 'U', 'u/gbtk/1.gz'), noCredential, 'nor allow its track file')
+		test.equal(await dsTrack(ctx, 'U', 'u/gbtk/1.gz'), notAvailable, 'nor allow its track file')
 		test.equal(
 			await dsTrack(ctx, 'A', 'a/gbtk/1.gz'),
 			'ok',

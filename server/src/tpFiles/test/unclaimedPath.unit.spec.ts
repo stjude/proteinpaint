@@ -144,7 +144,8 @@ function expected(c: Case): { answer: 'allow' | 'refuse'; by: string } {
 	return refuse('no entry and no key for the use')
 }
 
-// true when a dataset that is not open declares the path of the request
+// true when a dataset that is not open declares the path of the request: such a row is refused, also with
+// the session of that dataset
 function isClosedDeclared(c: State): boolean {
 	if (c.rDecl != 'none' && c.r.credential != 'none') return true
 	if (c.x.declares != 'none' && c.x.credential != 'none') return true
@@ -324,17 +325,11 @@ tape('\n', test => {
 
 tape('a path in no data folder of claims: the table of the cases', async test => {
 	const ctx = makeTp()
-	const rows = { all: 0, allow: 0, refuse: 0, skipped: 0 }
+	const rows = { all: 0, allow: 0, refuse: 0, closed: 0 }
 	const byLine = new Map<string, number>()
 	const differing: string[] = []
 	try {
 		for (const state of allStates()) {
-			// a path that a dataset which is not open declares is answered by the checks of that dataset, see
-			// fileRequest.ts
-			if (isClosedDeclared(state)) {
-				rows.skipped += asks.length
-				continue
-			}
 			const { genomes, login } = build(state)
 			for (const ask of asks) {
 				const c = { ...state, ...ask }
@@ -342,6 +337,13 @@ tape('a path in no data folder of claims: the table of the cases', async test =>
 				const got = await asked(c, genomes, login)
 				rows.all++
 				rows[answer]++
+				if (isClosedDeclared(state)) {
+					rows.closed++
+					// also with the session of every dataset
+					const withSession = await asked(c, genomes, { ...login, require: () => ({ ok: true }) })
+					if (withSession != 'refuse')
+						differing.push(`${withSession} with a session, expected refuse: ${JSON.stringify(c)}`)
+				}
 				byLine.set(by, (byLine.get(by) || 0) + 1)
 				if (got != answer) differing.push(`${got}, expected ${answer} by "${by}": ${JSON.stringify(c)}`)
 			}
@@ -352,11 +354,16 @@ tape('a path in no data folder of claims: the table of the cases', async test =>
 	test.deepEqual(differing.slice(0, 20), [], `should answer each of the ${rows.all} rows as the rules do`)
 	test.equal(differing.length, 0, 'should have no row that differs')
 	test.ok(rows.allow > 1000 && rows.refuse > 1000, `should have rows of both answers: ${JSON.stringify(rows)}`)
+	test.ok(rows.closed > 1000, 'should have rows for a path that a dataset which is not open declares')
 	const lines = [
 		'the path list',
 		'the path on disk: missing',
 		'the path on disk: a folder with the name of a dataset',
 		'the path on disk: a dataset that is not open declares it',
+		'declared by R, which is not open',
+		'declared by X, which is not open',
+		'server: declared by X, not open and not loaded',
+		'declared by a third dataset, which is not open',
 		'by name: the plot of R',
 		'by name',
 		'server: declared as more than one kind',

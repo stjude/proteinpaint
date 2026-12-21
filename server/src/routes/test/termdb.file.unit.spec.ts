@@ -9,6 +9,7 @@ import { startPathList, setDsListEntries, checkListEntriesOfDataDirs } from '#sr
 import { clearGeneratedPaths } from '#src/tpFiles/pathList.ts'
 import { checkWhiteListPaths } from '#src/tpFiles/listEntries.js'
 import { clearTpFileRegistry } from '#src/tpFiles/registry.ts'
+import { readDsClaims, clearDsClaims } from '#src/tpFiles/claims.ts'
 import {
 	validTpFileRequest,
 	resolveTpFileRequest,
@@ -25,8 +26,8 @@ import { AuthApiOpen } from '#src/auth/AuthApiOpen.ts'
 import { reportSharedTpFiles, getTpFileLogin } from '#src/auth/tpFile.ts'
 import { api } from '#routes/termdb.file.ts'
 import { copyTestDatasetFiles } from '../../../genome/copyTestDatasetFiles.js'
-import termdbTest from '../../../dataset/termdb.test.ts'
-import protectedTest from '../../../dataset/protected.test.ts'
+import termdbTest, { claims as termdbTestClaims } from '../../../dataset/termdb.test.ts'
+import protectedTest, { claims as protectedTestClaims } from '../../../dataset/protected.test.ts'
 
 /*
 Tests:
@@ -44,7 +45,7 @@ Tests:
 	a dataset with a credential requires a session, however the file is requested
 	every credential of a dataset that applies to the route requires a session
 	a folder with skipLogin: true is sent without the session of its dataset
-	a path of a dataset with a login and of one without is not sent
+	a path that more than one dataset declares
 	the path on disk is checked when it differs from the requested path
 	a file over the size limit, or outside of the data directory, is not sent
 	toTpFileError()
@@ -113,6 +114,7 @@ type Ctx = {
 	write: (file: string, content: string | Buffer) => void
 	link: (file: string, target: string) => void
 	done: () => void
+	claimsDirs: { [dslabel: string]: string[] }
 }
 
 /*
@@ -120,9 +122,13 @@ type Ctx = {
 	files{}: path relative to the data directory => content
 	creds{}: dsCredentials as the Auth class takes them; without it, the open-access middleware
 	whiteListPaths[]: the hand-written entries of the path list
-	claimsDirs{}: dslabel => the data folders of the claims of the dataset, with which it is registered
+	claimsDirs{}: dslabel => the data folders of the claims of the dataset. Without it, each dataset that is
+	  named in creds has claims with the folder of its db file, as a dataset with a credential has on a host:
+	  without claims, no file of such a dataset is sent
+
+	The claims are read by setup(), which is to be used unless the test cannot wait for it.
 */
-function setup(
+function setupSync(
 	opts: {
 		datasets?: any
 		files?: any
@@ -156,25 +162,57 @@ function setup(
 		}
 	]
 	const genomes: any = { [genome]: { datasets: {} } }
+	const claimsDirs: { [dslabel: string]: string[] } = opts.claimsDirs || {}
+	if (!opts.claimsDirs) {
+		for (const [dslabel, ds] of Object.entries<any>(opts.datasets || {})) {
+			const db = ds.cohort?.db?.file
+			if (Object.hasOwn(opts.creds || {}, dslabel) && typeof db == 'string')
+				claimsDirs[dslabel] = [path.posix.dirname(db)]
+		}
+	}
 	startPathList({}, serverconfig)
 	for (const [dslabel, ds] of Object.entries<any>(opts.datasets || {})) {
 		ds.label = dslabel
 		ds.genomename = genome
 		genomes[genome].datasets[dslabel] = ds
-		setDsListEntries(ds, {}, trackDsFileKeys(ds), opts.claimsDirs?.[dslabel])
+		setDsListEntries(ds, {}, trackDsFileKeys(ds), claimsDirs[dslabel])
 	}
 	const auth = opts.creds ? new Auth(opts.creds, {}, genomes, { port: 3000 }) : undefined
 	const tpFile = auth ? getProtectedRouteMiddlewares({}, auth).tpFile : AuthApiOpen.routeMiddlewares.tpFile
 	const done = () => {
 		clearTpFileRegistry()
 		clearGeneratedPaths()
+		clearDsClaims()
 		for (const [key, value] of Object.entries(saved)) {
 			if (value === undefined) delete serverconfig[key]
 			else serverconfig[key] = value
 		}
 		fs.rmSync(tp, { recursive: true, force: true })
 	}
-	return { tp, genomes, auth, tpFile, write, link, done }
+	return { tp, genomes, auth, tpFile, write, link, done, claimsDirs }
+}
+
+/** as setupSync(), with the claims of the datasets read as initGenomesDs() does before a dataset is loaded */
+async function setup(opts: Parameters<typeof setupSync>[0] = {}): Promise<Ctx> {
+	const ctx = setupSync(opts)
+	await readClaims(Object.fromEntries(Object.entries(ctx.claimsDirs).map(([name, dataDirs]) => [name, { dataDirs }])))
+	return ctx
+}
+
+/** reads the claims of the dataset entries of serverconfig
+ * claims{}: dataset name => its claims; a dataset that is not in it has a dataset file without the export */
+async function readClaims(claims: { [dslabel: string]: any }, g = genome) {
+	const { warn } = console
+	console.warn = () => {}
+	try {
+		await readDsClaims(serverconfig, async file => {
+			const entries = serverconfig.genomes.find(e => e.name == g)?.datasets || []
+			const name = entries.find(d => path.basename(String(d.jsfile)) == path.basename(file))?.name
+			return Object.hasOwn(claims, name) ? { claims: { [`${g}/${name}`]: claims[name] } } : {}
+		})
+	} finally {
+		console.warn = warn
+	}
 }
 
 /** a jwt credential of a route key, with its own cookie */
@@ -404,7 +442,7 @@ tape('the route has the tpFile middleware, and its own request validator', async
 		'should list the tpFile middleware for all methods'
 	)
 	test.deepEqual(Object.keys(api.methods).sort(), ['get', 'post'], 'should have the methods')
-	const ctx = twoOpen()
+	const ctx = await twoOpen()
 	try {
 		for (const method of ['get', 'post']) {
 			test.equal(
@@ -516,7 +554,7 @@ tape('the route has the tpFile middleware, and its own request validator', async
 })
 
 tape('a file of a dataset is sent by name and by path, as the object of its kind', async test => {
-	const ctx = twoOpen()
+	const ctx = await twoOpen()
 	try {
 		test.deepEqual(
 			(await call(ctx, byName('A'))).body,
@@ -619,7 +657,10 @@ tape('a file of a dataset is sent by name and by path, as the object of its kind
 })
 
 tape('a dataset that a request names adds nothing for a path that it does not declare', async test => {
-	const ctx = twoOpen({ whiteListPaths: ['a/', 'b/', 'free/'], files: { 'free/x.json': '{}', 'a/other.json': '{}' } })
+	const ctx = await twoOpen({
+		whiteListPaths: ['a/', 'b/', 'free/'],
+		files: { 'free/x.json': '{}', 'a/other.json': '{}' }
+	})
 	try {
 		// under a hand-written entry: as a request by the path alone answers, see byPath()
 		for (const [file, expected] of [
@@ -658,7 +699,7 @@ tape('a dataset that a request names adds nothing for a path that it does not de
 })
 
 tape('a path that the path list does not have is not sent, by name or by path', async test => {
-	let ctx = twoOpen()
+	let ctx = await twoOpen()
 	try {
 		for (const file of [
 			'a/db',
@@ -684,7 +725,7 @@ tape('a path that the path list does not have is not sent, by name or by path', 
 	}
 
 	// a negated entry of the list also rejects a file that is requested by name
-	ctx = twoOpen({ whiteListPaths: ['!a'] })
+	ctx = await twoOpen({ whiteListPaths: ['!a'] })
 	try {
 		for (const query of [
 			byName('A'),
@@ -708,7 +749,7 @@ tape('a path that the path list does not have is not sent, by name or by path', 
 })
 
 tape('a file that no dataset declares is sent without a dataset, as the format of the request', async test => {
-	const ctx = twoOpen({
+	const ctx = await twoOpen({
 		whiteListPaths: ['free/', 'one/file.txt'],
 		files: {
 			'free/x.json': '{"x":1}',
@@ -787,7 +828,7 @@ tape(
 	'a path that a dataset declares is sent under a hand-written entry only for a dataset without a login',
 	async test => {
 		// a hand-written entry above the folders of the datasets
-		const ctx = openAndLogin(undefined, { whiteListPaths: ['open/', 'login/'] })
+		const ctx = await openAndLogin(undefined, { whiteListPaths: ['open/', 'login/'] })
 		try {
 			ctx.write('open/tracks/t.json', '{}')
 			ctx.write('open/db-wal', 'wal')
@@ -843,7 +884,7 @@ tape(
 
 tape('a path under a key that was not type checked is sent only as a file of no dataset', async test => {
 	const names = ['access', 'kind', 'login', 'free']
-	const ctx = setup({
+	const ctx = await setup({
 		datasets: { Open: { isMds3: true }, Login: { isMds3: true } },
 		creds: { Login: { termdb: { '*': cred('termdb') } } },
 		whiteListPaths: ['extra/'],
@@ -890,9 +931,11 @@ tape('a dataDirs of a dataset file is not read', async test => {
 	open.dataDirs = ['open', 'more/open']
 	const withLogin = makeDs('login')
 	withLogin.dataDirs = ['login']
-	const ctx = setup({
+	const ctx = await setup({
 		datasets: { Open: open, Login: withLogin, Plain: makeDs('plain') },
 		creds: { Login: { termdb: { '*': cred('termdb') } } },
+		// no dataset has claims
+		claimsDirs: {},
 		// hand-written entries above the folders of the datasets
 		whiteListPaths: ['open/', 'login/', 'more/', 'plain/', 'free/'],
 		files: {
@@ -944,11 +987,12 @@ tape('a dataDirs of a dataset file is not read', async test => {
 			'should send a session by its path'
 		)
 		test.equal(await answer(ctx, byDsPath('Open', 'open/img/s1/a.png')), '200 image', 'should send an image')
-		test.equal(await answer(ctx, byName('Login')), noSession, 'should require the session of a dataset with a login')
+		// a dataset with a login and without claims
+		test.equal(await answer(ctx, byName('Login')), notAvailable, 'should not send a file of a key of such a dataset')
 		test.equal(
 			await answer(ctx, byName('Login'), { cookies: login(ctx, 'Login', 'termdb') }),
-			'200 matrixPlot',
-			'should send it with one'
+			notAvailable,
+			'nor with its session'
 		)
 	} finally {
 		ctx.done()
@@ -957,7 +1001,7 @@ tape('a dataDirs of a dataset file is not read', async test => {
 	// such a folder is not an entry of the path list
 	const own = makeDs('own')
 	own.dataDirs = ['own']
-	const ctx2 = setup({ datasets: { Own: own }, files: { ...dsFiles('own', 'Own'), 'own/db-wal': 'wal' } })
+	const ctx2 = await setup({ datasets: { Own: own }, files: { ...dsFiles('own', 'Own'), 'own/db-wal': 'wal' } })
 	try {
 		test.equal(await answer(ctx2, byPath('own/db-wal')), illegal, 'should not take such a folder as listed')
 		test.equal(await answer(ctx2, byDsPath('Own', 'own/db-wal')), illegal, 'and not for its dataset')
@@ -967,7 +1011,7 @@ tape('a dataDirs of a dataset file is not read', async test => {
 	}
 
 	// the keys of a dataset were not read
-	const ctx3 = setup({
+	const ctx3 = await setup({
 		datasets: {},
 		whiteListPaths: ['files/'],
 		dsEntries: [
@@ -1015,7 +1059,7 @@ tape('the server does not start with a path list entry that is in, or above, a d
 	const start = (whiteListPaths: string[], dirs: string[] | null = ['files/hg38/own']) => {
 		const own = makeDs('files/hg38/own')
 		if (!dirs) own.dataDirs = ['files/hg38/own']
-		const ctx = setup({
+		const ctx = setupSync({
 			datasets: { Own: own, Plain: makeDs('files/hg38/plain') },
 			whiteListPaths,
 			claimsDirs: dirs ? { Own: dirs } : undefined
@@ -1066,7 +1110,7 @@ tape('the server does not start with a path list entry that is in, or above, a d
 })
 
 tape('a session file by its path alone is sent as its folder is declared', async test => {
-	const ctx = openAndLogin()
+	const ctx = await openAndLogin()
 	try {
 		test.deepEqual(
 			(await call(ctx, byPath('open/sessions/s.json'))).body,
@@ -1192,7 +1236,7 @@ tape('a session file by its path alone is sent as its folder is declared', async
 	}
 
 	// a session that names a dataset which declares the file as another kind
-	const two = twoOpen()
+	const two = await twoOpen()
 	try {
 		const b = two.genomes[genome].datasets.B
 		b.cohort.matrixplots.plots.push({ name: 'inA', file: 'a/sessions/forB.json' })
@@ -1215,7 +1259,7 @@ tape('a session file by its path alone is sent as its folder is declared', async
 })
 
 tape('a dataset with a credential requires a session, however the file is requested', async test => {
-	const ctx = openAndLogin()
+	const ctx = await openAndLogin()
 	try {
 		const requests: [any, string][] = [
 			[byName('Login'), 'matrixPlot'],
@@ -1284,7 +1328,7 @@ tape('a dataset with a credential requires a session, however the file is reques
 	}
 
 	// an embedder for which the dataset has no credential is not allowed a login
-	const forbidden = openAndLogin({ termdb: { 'portal.org': cred('termdb'), '*': { type: 'forbidden' } } })
+	const forbidden = await openAndLogin({ termdb: { 'portal.org': cred('termdb'), '*': { type: 'forbidden' } } })
 	try {
 		for (const query of [byPath('login/openSessions/s.json'), byDsPath('Login', 'login/openSessions/s.json')]) {
 			test.equal(
@@ -1390,7 +1434,7 @@ tape('every credential of a dataset that applies to the route requires a session
 		'/*/**',
 		'/TERMDB/FILE'
 	]) {
-		const ctx = openAndLogin({ [route]: { '*': cred(route) } })
+		const ctx = await openAndLogin({ [route]: { '*': cred(route) } })
 		try {
 			for (const query of requests) {
 				const label = `${JSON.stringify(query)} with a credential under "${route}"`
@@ -1410,7 +1454,7 @@ tape('every credential of a dataset that applies to the route requires a session
 	// a credential of another route does not apply: the dataset has a login, and none for this route
 	const noCredential = '403 no credentials set up for this embedder'
 	for (const route of ['burden', '/burden/**', '/termdb/matrix', '/textfile']) {
-		const ctx = openAndLogin({ [route]: { '*': cred(route) } })
+		const ctx = await openAndLogin({ [route]: { '*': cred(route) } })
 		try {
 			for (const query of requests) {
 				const label = `${JSON.stringify(query)} with only a credential under "${route}"`
@@ -1450,7 +1494,7 @@ tape('every credential of a dataset that applies to the route requires a session
 	}
 
 	// a termdb key without entries, and a credential for all routes
-	let ctx = openAndLogin({ termdb: {}, '/**': { '*': cred('/**') } })
+	let ctx = await openAndLogin({ termdb: {}, '/**': { '*': cred('/**') } })
 	try {
 		for (const query of requests) {
 			test.equal(
@@ -1466,7 +1510,7 @@ tape('every credential of a dataset that applies to the route requires a session
 	}
 
 	// a termdb credential and one for all routes: a session for each
-	ctx = openAndLogin({ termdb: { '*': cred('termdb') }, '/**': { '*': cred('/**') } })
+	ctx = await openAndLogin({ termdb: { '*': cred('termdb') }, '/**': { '*': cred('/**') } })
 	try {
 		for (const query of requests) {
 			const label = JSON.stringify(query)
@@ -1491,10 +1535,11 @@ tape('every credential of a dataset that applies to the route requires a session
 
 	// credentials by a pattern of the dataset name, and for every dataset
 	for (const dsKey of ['Log*', '*']) {
-		ctx = setup({
+		ctx = await setup({
 			datasets: { Login: makeDs('login') },
 			files: dsFiles('login', 'Login'),
-			creds: { [dsKey]: { termdb: { '*': cred('termdb') } } }
+			creds: { [dsKey]: { termdb: { '*': cred('termdb') } } },
+			claimsDirs: { Login: ['login'] }
 		})
 		try {
 			for (const query of requests)
@@ -1511,7 +1556,7 @@ tape('every credential of a dataset that applies to the route requires a session
 })
 
 tape('a folder with skipLogin: true is sent without the session of its dataset', async test => {
-	const ctx = openAndLogin()
+	const ctx = await openAndLogin()
 	try {
 		for (const query of [byDsPath('Login', 'login/openSessions/s.json'), byPath('login/openSessions/s.json')])
 			test.equal(await answer(ctx, query), '200 massSession', `should send without a session: ${JSON.stringify(query)}`)
@@ -1538,7 +1583,7 @@ tape('a folder with skipLogin: true is sent without the session of its dataset',
 	test.end()
 })
 
-tape('a path of a dataset with a login and of one without is not sent', async test => {
+tape('a path that more than one dataset declares', async test => {
 	const shared = (dir: string) => {
 		const ds = makeDs(dir)
 		ds.cohort.matrixplots.plots.push({ name: 'shared', file: 'shared/m.json' })
@@ -1551,8 +1596,9 @@ tape('a path of a dataset with a login and of one without is not sent', async te
 		'shared/sessions/login.json': session('Login'),
 		'shared/sessions/other.json': session('Other')
 	}
-	// the dataset Other has the same credential as Login
-	let ctx = setup({
+	// In no data folder of claims, and declared by a dataset with a credential: not sent for any request.
+	// The dataset Other has the same credential as Login
+	let ctx = await setup({
 		datasets: { Open: shared('open'), Login: shared('login'), Other: shared('other') },
 		files: { ...files, ...dsFiles('open', 'Open'), ...dsFiles('login', 'Login') },
 		creds: { Login: { termdb: { '*': cred('termdb') } }, Other: { termdb: { '*': cred('termdb') } } }
@@ -1590,33 +1636,29 @@ tape('a path of a dataset with a login and of one without is not sent', async te
 		ctx.done()
 	}
 
-	// two datasets with a credential: the login of the dataset of the request
-	ctx = setup({
+	// two datasets with a credential: not with the login of either
+	ctx = await setup({
 		datasets: { Login: shared('login'), Other: shared('other') },
 		files,
 		creds: { Login: { termdb: { '*': cred('termdb') } }, Other: { termdb: { '*': cred('termdb') } } }
 	})
 	try {
-		const cookies = login(ctx, 'Login', 'termdb')
-		test.equal(
-			await answer(ctx, byName('Login', 'shared'), { cookies }),
-			'200 matrixPlot',
-			'should send for the dataset of the session'
-		)
-		test.equal(await answer(ctx, byName('Other', 'shared'), { cookies }), noSession, 'should not for the other dataset')
-		test.equal(
-			await answer(ctx, byPath('shared/sessions/login.json'), { cookies }),
-			'200 massSession',
-			'should send its session'
-		)
-		test.equal(await answer(ctx, byPath('shared/sessions/other.json'), { cookies }), noSession, 'should not the other')
-		test.deepEqual(reportSharedTpFiles(ctx.auth), [], 'should report nothing')
+		const cookies = { ...login(ctx, 'Login', 'termdb'), ...login(ctx, 'Other', 'termdb') }
+		for (const query of [
+			byName('Login', 'shared'),
+			byName('Other', 'shared'),
+			byPath('shared/sessions/login.json'),
+			byPath('shared/sessions/other.json')
+		]) {
+			test.equal(await answer(ctx, query, { cookies }), notAvailable, `should not send ${JSON.stringify(query)}`)
+			test.equal(await answer(ctx, query), notAvailable, 'nor ask for a login')
+		}
 	} finally {
 		ctx.done()
 	}
 
 	// two datasets without a credential
-	ctx = setup({
+	ctx = await setup({
 		datasets: { A: shared('a'), B: shared('b') },
 		files: { ...files, 'shared/sessions/a.json': session('A') }
 	})
@@ -1627,177 +1669,108 @@ tape('a path of a dataset with a login and of one without is not sent', async te
 		ctx.done()
 	}
 
-	// a folder that one dataset sends without its login, and that a dataset without a credential declares
+	// In a data folder of the claims of one dataset: that dataset decides, and no other dataset that declares
+	// the path is asked.
+	// a folder that the dataset sends without its login, and that a dataset without a credential declares
 	const open = makeDs('open')
 	open.cohort.massSessionDirs.push({ dir: 'login/openSessions' })
-	ctx = setup({
+	ctx = await setup({
 		datasets: { Open: open, Login: makeDs('login') },
-		files: dsFiles('login', 'Login'),
-		creds: { Login: { termdb: { '*': cred('termdb') } } }
-	})
-	try {
-		test.equal(
-			await answer(ctx, byPath('login/openSessions/s.json')),
-			'200 massSession',
-			'should send a path that neither dataset sends only with a login'
-		)
-		test.deepEqual(reportSharedTpFiles(ctx.auth), [], 'should report nothing')
-	} finally {
-		ctx.done()
-	}
-
-	// the same folder, when the dataset with the credential does not allow the embedder
-	const alsoOpen = makeDs('open')
-	alsoOpen.cohort.massSessionDirs.push({ dir: 'login/openSessions' })
-	ctx = setup({
-		datasets: { Open: alsoOpen, Login: makeDs('login') },
 		files: dsFiles('login', 'Login'),
 		creds: { Login: { termdb: { 'portal.org': cred('termdb'), '*': { type: 'forbidden' } } } }
 	})
 	try {
 		const query = byDsPath('Open', 'login/openSessions/s.json')
-		test.equal(await answer(ctx, query), notAvailable, 'should not send it for the dataset without a credential')
+		for (const embedder of [undefined, 'portal.org']) {
+			test.equal(
+				await answer(ctx, { ...query, embedder }),
+				notAvailable,
+				`should not send it for the dataset without a credential, with embedder=${embedder}`
+			)
+		}
 		test.equal(
-			await answer(ctx, { ...query, embedder: 'portal.org' }),
+			await answer(ctx, { ...byPath('login/openSessions/s.json'), embedder: 'portal.org' }),
 			'200 massSession',
-			'should send it for an embedder that the other dataset allows'
+			'should send it by its path alone for an embedder that the dataset allows'
+		)
+		test.notEqual(
+			(await call(ctx, byPath('login/openSessions/s.json'))).statusCode,
+			200,
+			'should not send it for another embedder'
 		)
 	} finally {
 		ctx.done()
 	}
 
-	// two datasets with the same paths, and a credential for another embedder each
+	// two datasets with the same paths, and a credential for another embedder each: the folder is in the
+	// claims of the first one
 	const forEmbedder = (embedder: string) => ({ termdb: { [embedder]: cred('termdb'), '*': { type: 'forbidden' } } })
-	ctx = setup({
+	ctx = await setup({
 		datasets: { Login: makeDs('login'), Other: makeDs('login') },
 		files: dsFiles('login', 'Login'),
-		creds: { Login: forEmbedder('a.org'), Other: forEmbedder('b.org') }
+		creds: { Login: forEmbedder('a.org'), Other: forEmbedder('b.org') },
+		claimsDirs: { Login: ['login'] }
 	})
 	try {
 		test.equal(
 			await answer(ctx, { ...byName('Login'), embedder: 'a.org' }, { cookies: login(ctx, 'Login', 'termdb') }),
 			'200 matrixPlot',
-			'should send a path that both send with a login, with the login of the dataset of the request'
+			'should send a path with the login of the dataset of the claims'
 		)
 		test.equal(
 			await answer(ctx, { ...byDsPath('Login', 'login/openSessions/s.json'), embedder: 'a.org' }),
-			notAvailable,
-			'should not send a path that both send without a login for an embedder that the other does not allow'
+			'200 massSession',
+			'should send a path that it sends without a login, whatever embedder the other dataset allows'
 		)
-	} finally {
-		ctx.done()
-	}
-
-	// two datasets with the same paths; one has a credential for one embedder only, and none for the others,
-	// as in credentials that were not validated: validateDsCredentials() adds a forbidden '*' entry
-	const forOneEmbedder = { termdb: { 'a.org': cred('termdb') } }
-	ctx = setup({
-		datasets: { Login: makeDs('login'), Other: makeDs('login') },
-		files: dsFiles('login', 'Login'),
-		creds: { Login: forOneEmbedder, Other: { termdb: { '*': cred('termdb') } } }
-	})
-	try {
-		for (const query of [byName('Login'), byDsPath('Login', 'login/sessions/s.json'), byPath('login/sessions/s.json')])
+		for (const embedder of ['a.org', 'b.org']) {
 			test.equal(
-				await answer(ctx, { ...query, embedder: 'e.org' }),
+				await answer(ctx, { ...byName('Other'), embedder }, { cookies: login(ctx, 'Other', 'termdb') }),
 				notAvailable,
-				`should not send a path for an embedder for which only the other dataset has a credential: ${JSON.stringify(
-					query
-				)}`
+				`should not send a path for the other dataset, with its login and embedder=${embedder}`
 			)
-		test.equal(
-			await answer(ctx, { ...byName('Login'), embedder: 'a.org' }),
-			noSession,
-			'should ask for the login for the embedder of the credential'
-		)
-		test.equal(
-			await answer(ctx, { ...byName('Login'), embedder: 'a.org' }, { cookies: login(ctx, 'Login', 'termdb') }),
-			'200 matrixPlot',
-			'should send it with that login'
-		)
-	} finally {
-		ctx.done()
-	}
-	ctx = setup({
-		datasets: { Login: makeDs('login'), Other: makeDs('login') },
-		files: dsFiles('login', 'Login'),
-		creds: { Login: forOneEmbedder, Other: { termdb: { 'b.org': cred('termdb') } } }
-	})
-	try {
+		}
 		test.equal(
 			await answer(ctx, { ...byName('Login'), embedder: 'e.org' }),
 			'403 no credentials set up for this embedder',
-			'should not send a path for an embedder for which neither dataset has a credential'
+			'should answer for an embedder that the dataset of the claims does not allow'
 		)
 	} finally {
 		ctx.done()
 	}
 
-	// two datasets with a credential, and a folder that only one of them sends without the login
+	// two datasets with a credential, and a folder of the first that the other declares with the login
 	const withFolder = (dir: string, more: any = {}) => {
 		const ds = makeDs(dir)
 		ds.cohort.massSessionDirs.push({ dir: 'login/openSessions', ...more })
 		return ds
 	}
-	ctx = setup({
+	ctx = await setup({
 		datasets: { Login: makeDs('login'), Other: withFolder('other') },
 		files: { ...dsFiles('login', 'Login'), ...dsFiles('other', 'Other') },
 		creds: { Login: { termdb: { '*': cred('termdb') } }, Other: { termdb: { '*': cred('termdb') } } }
 	})
 	try {
-		const query = byDsPath('Login', 'login/openSessions/s.json')
-		test.equal(await answer(ctx, query), notAvailable, 'should not send a file of that folder')
 		test.equal(
-			await answer(ctx, query, { cookies: login(ctx, 'Login', 'termdb') }),
-			notAvailable,
-			'should not send it with the login of the dataset that sends it without one'
-		)
-	} finally {
-		ctx.done()
-	}
-
-	// three datasets send a folder without a login, and the last one does not allow the embedder
-	ctx = setup({
-		datasets: { Login: makeDs('login'), Open: withFolder('open'), Other: withFolder('other', { skipLogin: true }) },
-		files: { ...dsFiles('login', 'Login'), ...dsFiles('open', 'Open'), ...dsFiles('other', 'Other') },
-		creds: { Login: { termdb: { '*': cred('termdb') } }, Other: forEmbedder('z.org') }
-	})
-	try {
-		const query = byDsPath('Login', 'login/openSessions/s.json')
-		test.equal(await answer(ctx, query), notAvailable, 'should not send it for that embedder')
-		test.equal(await answer(ctx, { ...query, embedder: 'z.org' }), '200 massSession', 'should send it for another')
-	} finally {
-		ctx.done()
-	}
-
-	// two datasets with the same paths and the same credential: the answer of one dataset alone
-	ctx = setup({
-		datasets: { Login: makeDs('login'), Other: makeDs('login') },
-		files: dsFiles('login', 'Login'),
-		creds: { Login: forEmbedder('portal.org'), Other: forEmbedder('portal.org') }
-	})
-	try {
-		for (const query of [byName('Login'), byDsPath('Login', 'login/openSessions/s.json')])
-			test.equal(
-				await answer(ctx, query),
-				'403 no credentials set up for this embedder',
-				`should respond with status 403 for an embedder that neither allows: ${JSON.stringify(query)}`
-			)
-		test.equal(
-			await answer(ctx, { ...byDsPath('Login', 'login/openSessions/s.json'), embedder: 'portal.org' }),
+			await answer(ctx, byDsPath('Login', 'login/openSessions/s.json')),
 			'200 massSession',
-			'should send it for the embedder that both allow'
+			'should send a file of a folder that the dataset of the claims sends without its login'
+		)
+		test.equal(
+			await answer(ctx, byDsPath('Other', 'login/openSessions/s.json'), { cookies: login(ctx, 'Other', 'termdb') }),
+			notAvailable,
+			'should not send it for the other dataset, with its login'
 		)
 	} finally {
 		ctx.done()
 	}
 
-	// a folder that a dataset with a credential sends without the login, in a session folder of a dataset without one
+	// In no data folder of claims: a folder that a dataset with a credential declares, in a session folder
+	// of a dataset without one
 	const outer = makeDs('open')
 	outer.cohort.massSessionDirs.push({ dir: 'both' })
 	const inner = makeDs('login')
 	inner.cohort.massSessionDirs.push({ dir: 'both/open', skipLogin: true }, { dir: 'both/login' })
-	ctx = setup({
+	ctx = await setup({
 		datasets: { Open: outer, Login: inner },
 		files: {
 			'both/s.json': session('Open'),
@@ -1807,24 +1780,18 @@ tape('a path of a dataset with a login and of one without is not sent', async te
 		creds: { Login: { termdb: { '*': cred('termdb') } } }
 	})
 	try {
+		const cookies = login(ctx, 'Login', 'termdb')
 		test.equal(await answer(ctx, byPath('both/s.json')), '200 massSession', 'should send a file of the outer folder')
-		test.equal(await answer(ctx, byPath('both/open/s.json')), '200 massSession', 'should send a file of the inner one')
-		test.equal(
-			await answer(ctx, byPath('both/login/s.json'), { cookies: login(ctx, 'Login', 'termdb') }),
-			notAvailable,
-			'should not send a file of an inner folder that requires the login'
-		)
-		test.deepEqual(
-			reportSharedTpFiles(ctx.auth).map(m => m.split(' is also')[0]),
-			['g/Open: "both/login"', 'g/Login: "both/login"'],
-			'should report only the folder that is not sent'
-		)
+		for (const file of ['both/open/s.json', 'both/login/s.json']) {
+			test.equal(await answer(ctx, byPath(file), { cookies }), notAvailable, `should not send ${file}`)
+			test.equal(await answer(ctx, byDsPath('Login', file), { cookies }), notAvailable, 'nor with its dataset')
+		}
 	} finally {
 		ctx.done()
 	}
 
 	// a dataset with a credential of the route, and one, Other, with only a credential of another route
-	ctx = setup({
+	ctx = await setup({
 		datasets: { Open: makeDs('open'), Login: shared('login'), Other: shared('other') },
 		files: { ...files, ...dsFiles('open', 'Open'), ...dsFiles('login', 'Login'), ...dsFiles('other', 'Other') },
 		creds: { Login: { termdb: { '*': cred('termdb') } }, Other: { burden: { '*': cred('burden') } } }
@@ -1865,7 +1832,7 @@ tape('a path of a dataset with a login and of one without is not sent', async te
 })
 
 tape('the path on disk is checked when it differs from the requested path', async test => {
-	const ctx = openAndLogin(undefined, { whiteListPaths: ['free/'] })
+	const ctx = await openAndLogin(undefined, { whiteListPaths: ['free/'] })
 	try {
 		ctx.write('free/x.json', '{"free":1}')
 		ctx.write('undeclared/x.json', '{"undeclared":1}')
@@ -2016,63 +1983,56 @@ tape('the path on disk is checked when it differs from the requested path', asyn
 })
 
 tape('a path that a dataset declares is also declared by its path on disk', async test => {
-	// the data folder of the dataset with a credential is a link to a folder under a hand-written entry
-	const ctx = setup({
+	// the folder of the dataset with a credential is a link to its data folder, which is in its claims
+	const ctx = await setup({
 		datasets: { Open: makeDs('open'), Login: makeDs('login') },
 		creds: { Login: { termdb: { '*': cred('termdb') } } },
-		whiteListPaths: ['storage/'],
+		claimsDirs: { Login: ['storage/login'] },
+		whiteListPaths: ['login/', 'other/'],
 		files: {
 			...dsFiles('open', 'Open'),
 			'storage/login/sessions/s.json': session('Login'),
 			'storage/login/m.json': '{"m":1}',
 			'storage/login/db': 'db',
-			'storage/other/x.json': '{}'
+			'other/x.json': '{}'
 		},
 		links: { login: 'storage/login' }
 	})
 	try {
 		const cookies = login(ctx, 'Login', 'termdb')
-		test.equal(await answer(ctx, byName('Login'), { cookies }), '200 matrixPlot', 'should send a file by name')
-		test.equal(
-			await answer(ctx, byPath('login/sessions/s.json'), { cookies }),
-			'200 massSession',
-			'should send a session by its path as written'
-		)
-		for (const file of ['storage/login/m.json', 'storage/login/db']) {
+		// the paths of its keys are written through the link: in no data folder of claims
+		for (const query of [byName('Login'), byDsPath('Login', 'login/m.json'), byPath('login/sessions/s.json')]) {
 			test.equal(
-				await answer(ctx, byPath(file)),
+				await answer(ctx, query, { cookies }),
 				notAvailable,
-				`should not send ${file} without a dataset, under a hand-written entry`
+				`should not send a path that is written through the link: ${JSON.stringify(query)}`
 			)
 		}
-		test.equal(
-			(await call(ctx, byPath('storage/login/sessions/s.json'))).statusCode,
-			401,
-			'should require the login for a session by its path on disk'
-		)
-		test.equal(
-			await answer(ctx, byPath('storage/login/sessions/s.json'), { cookies }),
-			'200 massSession',
-			'should send it with the login'
-		)
-		test.equal(
-			await answer(ctx, byDsPath('Open', 'storage/login/m.json')),
-			notAvailable,
-			'should not for another dataset'
-		)
-		test.equal(await answer(ctx, byPath('storage/other/x.json')), '200 json', 'should send a file next to the folder')
-		test.deepEqual(reportSharedTpFiles(ctx.auth), [], 'should report nothing')
+		// the path list has the paths as the keys have them, and not as they are on disk
+		for (const query of [
+			byPath('storage/login/m.json'),
+			byPath('storage/login/sessions/s.json'),
+			byDsPath('Login', 'storage/login/m.json'),
+			byDsPath('Open', 'storage/login/m.json')
+		]) {
+			test.equal(
+				await answer(ctx, query, { cookies }),
+				illegal,
+				`should not send a path on disk that no key has as it is written: ${JSON.stringify(query)}`
+			)
+		}
+		test.equal(await answer(ctx, byPath('other/x.json')), '200 json', 'should send a file of another folder')
 	} finally {
 		ctx.done()
 	}
 	test.end()
 })
 
-tape('a file that a dataset with a login and one without reach by different paths is not sent', async test => {
+tape('a link of a dataset to a file in a data folder of the claims of another dataset is not sent', async test => {
 	// a named file of the dataset without a credential is a link to a named file of the other dataset
 	const open = makeDs('open')
 	open.cohort.matrixplots.plots.push({ name: 'linked', file: 'open/linked.json' })
-	const ctx = setup({
+	const ctx = await setup({
 		datasets: { Open: open, Login: makeDs('login') },
 		creds: { Login: { termdb: { '*': cred('termdb') } } },
 		files: { ...dsFiles('open', 'Open'), ...dsFiles('login', 'Login') },
@@ -2080,8 +2040,14 @@ tape('a file that a dataset with a login and one without reach by different path
 	})
 	try {
 		const cookies = login(ctx, 'Login', 'termdb')
-		for (const query of [byName('Open', 'linked'), byName('Login'), byDsPath('Login', 'login/m.json')]) {
-			test.notEqual((await call(ctx, query, { cookies })).statusCode, 200, `should not send ${JSON.stringify(query)}`)
+		test.equal(await answer(ctx, byName('Open', 'linked'), { cookies }), cannotRead, 'should not send the link')
+		for (const query of [byName('Login'), byDsPath('Login', 'login/m.json')]) {
+			test.equal(
+				await answer(ctx, query, { cookies }),
+				'200 matrixPlot',
+				`should send the file for its dataset, with its login: ${JSON.stringify(query)}`
+			)
+			test.equal(await answer(ctx, query), noSession, 'should ask for that login')
 		}
 		test.equal(await answer(ctx, byName('Open')), '200 matrixPlot', 'should send another file of the first dataset')
 		test.equal(
@@ -2101,7 +2067,7 @@ tape('a file that a dataset with a login and one without reach by different path
 })
 
 tape('a file in a data folder of a dataset that is not loaded is not sent without a dataset', async test => {
-	const ctx = setup({
+	const ctx = await setup({
 		datasets: { Open: makeDs('open') },
 		whiteListPaths: ['files/'],
 		dsEntries: [
@@ -2174,7 +2140,7 @@ tape('a file in a data folder of a dataset that is not loaded is not sent withou
 })
 
 tape('a file over the size limit, or outside of the data directory, is not sent', async test => {
-	const ctx = twoOpen({ whiteListPaths: ['free/'] })
+	const ctx = await twoOpen({ whiteListPaths: ['free/'] })
 	const outside = fs.mkdtempSync(path.join(os.tmpdir(), 'termdbFileSpecOutside-'))
 	try {
 		serverconfig.maxTpFileBytes = 10
@@ -2262,7 +2228,12 @@ tape('toTpFileError()', test => {
 })
 
 tape('the route reads no file without the login check of the middleware', async test => {
-	const ctx = twoOpen({ whiteListPaths: ['free/'], files: { 'free/x.json': '{}' } })
+	// with claims: a dataset is asked for its login for a path in a data folder of its claims
+	const ctx = await twoOpen({
+		whiteListPaths: ['free/'],
+		files: { 'free/x.json': '{}' },
+		claimsDirs: { A: ['a'], B: ['b'] }
+	})
 	try {
 		for (const query of [
 			byName('A'),
@@ -2328,7 +2299,7 @@ tape('the route reads no file without the login check of the middleware', async 
 })
 
 tape('the checks of a request do not read the file', async test => {
-	const ctx = twoOpen({ whiteListPaths: ['free/'], files: { 'free/x.txt': 'free' } })
+	const ctx = await twoOpen({ whiteListPaths: ['free/'], files: { 'free/x.txt': 'free' } })
 	const open = { require: () => ({ ok: true as const }), has: () => false, asks: () => false, forbids: () => false }
 	try {
 		// no file is read with this limit, so a result is one of the checks alone
@@ -2384,7 +2355,7 @@ tape('the checks of a request do not read the file', async test => {
 })
 
 tape('a track file is checked for the dataset that declares it, and is not read', async test => {
-	const ctx = setup({
+	const ctx = await setup({
 		datasets: { A: makeTrackDs('a'), B: makeTrackDs('b') },
 		dsEntries: [
 			{ name: 'A', jsfile: 'a.js' },
@@ -2514,7 +2485,7 @@ tape('a track file is checked for the dataset that declares it, and is not read'
 })
 
 tape('a track file of a dataset with a credential requires a session', async test => {
-	const ctx = setup({
+	const ctx = await setup({
 		datasets: { Open: makeTrackDs('open'), Login: makeTrackDs('login') },
 		creds: { Login: { termdb: { '*': cred('termdb') } } },
 		files: { ...trackDsFiles('open', 'Open'), ...trackDsFiles('login', 'Login') }
@@ -2562,7 +2533,7 @@ tape('a track file of a dataset with a credential requires a session', async tes
 	}
 
 	// a dataset whose only credential is of a route that is not a track route
-	const other = setup({
+	const other = await setup({
 		datasets: { Open: makeTrackDs('open'), Login: makeTrackDs('login') },
 		creds: { Login: { burden: { '*': cred('burden') } } },
 		files: { ...trackDsFiles('open', 'Open'), ...trackDsFiles('login', 'Login') }
@@ -2589,7 +2560,7 @@ tape('a track file of a dataset with a credential requires a session', async tes
 })
 
 tape('the path on disk of a track file is checked when it differs from the requested path', async test => {
-	const ctx = setup({
+	const ctx = await setup({
 		datasets: { A: makeTrackDs('a'), B: makeTrackDs('b') },
 		dsEntries: [
 			{ name: 'A', jsfile: 'a.js' },
@@ -2699,8 +2670,9 @@ tape('the path on disk of a track file is checked when it differs from the reque
 	test.end()
 })
 
-/** TermdbTest and ProtectedTest with server/test/tp as the data directory; ProtectedTest has a termdb credential */
-function setupTestDatasets() {
+/** TermdbTest and ProtectedTest with server/test/tp as the data directory, and with the claims of their
+ * dataset files; ProtectedTest has a termdb credential */
+async function setupTestDatasets() {
 	const tp = path.join(import.meta.dirname, '../../../test/tp')
 	// the copies of the files of TermdbTest in the folder of ProtectedTest, as when the genome is loaded
 	copyTestDatasetFiles(tp)
@@ -2709,17 +2681,23 @@ function setupTestDatasets() {
 	delete serverconfig.maxTpFileBytes
 	const g = 'hg38-test'
 	const genomes: any = { [g]: { datasets: {} } }
+	const claims = { ...termdbTestClaims, ...protectedTestClaims }
+	serverconfig.genomes = [
+		{ name: g, datasets: ['TermdbTest', 'ProtectedTest'].map(name => ({ name, jsfile: `${name}.js` })) }
+	]
 	startPathList({}, serverconfig)
 	for (const [dslabel, ds] of Object.entries<any>({ TermdbTest: termdbTest(), ProtectedTest: protectedTest() })) {
 		ds.label = dslabel
 		ds.genomename = g
 		genomes[g].datasets[dslabel] = ds
-		setDsListEntries(ds, {}, trackDsFileKeys(ds))
+		setDsListEntries(ds, {}, trackDsFileKeys(ds), claims[`${g}/${dslabel}`].dataDirs)
 	}
+	await readClaims(Object.fromEntries(Object.entries(claims).map(([id, value]) => [id.split('/')[1], value])), g)
 	const auth = new Auth({ ProtectedTest: { termdb: { '*': cred('termdb') } } }, {}, genomes, { port: 3000 })
 	const done = () => {
 		clearTpFileRegistry()
 		clearGeneratedPaths()
+		clearDsClaims()
 		for (const [key, value] of Object.entries(saved)) {
 			if (value === undefined) delete serverconfig[key]
 			else serverconfig[key] = value
@@ -2730,7 +2708,7 @@ function setupTestDatasets() {
 }
 
 tape('the files of the test datasets are sent', async test => {
-	const { ctx, g } = setupTestDatasets()
+	const { ctx, g } = await setupTestDatasets()
 	try {
 		const name = (dslabel: string) => ({ by: 'name', genome: g, dslabel, kind: 'matrixPlot', name: 'Matrix plot' })
 		const file = (dslabel: string, rest: string) => `files/hg38/${dslabel}/${rest}`
@@ -2747,9 +2725,8 @@ tape('the files of the test datasets are sent', async test => {
 				'also with the dataset'
 			)
 		}
-		// without the claims of the dataset files: as any file of the folder, whatever dataset its content names
 		for (const rest of ['sessions/otherDataset.json', 'sessions/customTerms.json'])
-			test.equal(await answer(ctx, byPath(file('TermdbTest', rest))), '200 massSession', `should send its ${rest}`)
+			test.equal(await answer(ctx, byPath(file('TermdbTest', rest))), notAvailable, `should not send its ${rest}`)
 		test.equal(
 			await answer(ctx, byPath(file('TermdbTest', 'TermdbTest_matrix.json'))),
 			'200 matrixPlot',
