@@ -2,6 +2,12 @@
 
 All notable changes to this project will be documented in this file.
 
+## Unreleased
+
+Features:
+- Sample view: a patient that only groups its samples is shown above them, with the sample type of each, also when the samples are of one level or the patient has a single sample.
+
+
 ## 2.240.0
 
 Features:
