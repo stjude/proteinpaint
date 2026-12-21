@@ -225,7 +225,10 @@ export class Matrix extends PlotBase {
 			// even though there may not be sampleOrder (matrix columns) to render,
 			// should still compute empty series data, legendData, etc to not break
 			// controls/interactions handlers that use those data
+			// the row labels are measured in fitToRowLabels(), which requires a displayed svg
+			this.dom.svg.style('display', '')
 			this.setLayout()
+			if (this.fitToRowLabels()) this.setLayout()
 			if (this.setHierColorScale) this.setHierColorScale(this.hierClusterData.clustering)
 			if (!this.sampleOrder?.length) {
 				this.showNoMatchingDataMessage()
@@ -256,9 +259,13 @@ export class Matrix extends PlotBase {
 				yGrps: this[yGrps],
 				dimensions: d
 			})
+			const s = this.settings.matrix
+			const rightLabelWidth = this.layout.right.box.node().getBBox().width
 			this.legendRenderer(this.legendData, {
 				settings: Object.assign({}, this.settings.legend, {
-					svgw: Math.max(400, d.mainw + d.xOffset - this.settings.matrix.margin.right),
+					// the legend is rendered from the left edge of the cells, and its items should not
+					// extend beyond what is rendered on the right of the cells
+					svgw: Math.max(400, d.mainw + s.rowlabelgap + rightLabelWidth + s.margin.right),
 					svgh: d.mainh + d.yOffset,
 					dimensions: d,
 					padleft: this.settings.legend.padleft //+ d.xOffset

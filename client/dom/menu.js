@@ -256,11 +256,15 @@ export class Menu {
 		if (x + p.width > width) this.d.style('left', '').style('right', '5px')
 		else this.d.style('left', x + 'px').style('right', '')
 
-		// does not fit to the bottom: flip above the point, matching show(down=false). without
-		// this a menu opened near the window bottom runs off-screen and cannot be scrolled to
-		// when the page itself does not scroll (e.g. a hover tooltip over a tall plot)
-		if (height - _y < middley && _y - window.scrollY > p.height) {
-			this.d.style('top', `${y - p.height}px`).style('bottom', '')
+		// does not fit to the bottom: flip above the point. without this a menu opened near the
+		// window bottom runs off-screen and cannot be scrolled to when the page itself does not
+		// scroll (e.g. a hover tooltip over a tall plot).
+		// The flipped menu ends at offsetY above the point, as it starts at offsetY below the point when
+		// not flipped. So the menu is never over the point, also when it is moved left to fit in the
+		// window: a hover tooltip that covers the cursor triggers a mouseout of the hovered element, and flickers.
+		const roomAbove = _y - this.offsetY
+		if (height - _y < middley && roomAbove > p.height) {
+			this.d.style('top', `${roomAbove + window.scrollY - p.height}px`).style('bottom', '')
 		} else this.d.style('top', y + 'px').style('bottom', '')
 		this.d.transition().style('opacity', 1)
 
