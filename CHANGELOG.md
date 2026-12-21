@@ -6,6 +6,7 @@ All notable changes to this project will be documented in this file.
 
 Features:
 - Sample view: a patient that only groups its samples is shown above them, with the sample type of each, also when the samples are of one level or the patient has a single sample.
+- Sample view: the patient of the samples is a sample to choose in the switcher, to show the tiles of the patient itself. A patient that is opened still starts with its first sample.
 
 
 ## 2.240.0
