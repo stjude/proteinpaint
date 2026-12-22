@@ -1,28 +1,16 @@
 import type { IDCViewerOpts } from '../IDCTypes'
 
-export const IDC_BUCKET_URL = 'https://storage.googleapis.com/idc-index-data-artifacts/'
-export const IDC_PARQUET_KEY_SUFFIX = '/release_artifacts/gdc_idc_mapping.parquet'
-export const IDC_PARQUET_CURRENT_URL = `${IDC_BUCKET_URL}current${IDC_PARQUET_KEY_SUFFIX}`
+/** The REST API of IDC, see https://learn.canceridc.dev/rest-api/api */
+export const IDC_API = 'https://api.imaging.datacommons.cancer.gov/v3'
 
-export const IDC_CURRENT_VERSION_LABEL = 'current'
+/** The number of rows to request in one query of the IDC API, which returns at most 10000 rows per query */
+export const IDC_SQL_PAGE_SIZE = 10000
 
-export const IDC_DATA_VERSION_METADATA_KEY = 'idc_index_data_version'
-
-export const IDC_PARQUET_COLUMNS = [
-	'collection_id',
-	'PatientID',
-	'StudyInstanceUID',
-	'StudyDate',
-	'StudyDescription',
-	'study_type',
-	'gdc_case_id'
-]
 const pageSizeOptions = [10, 20, 50, 100]
 export const IDCViewerDefaults: IDCViewerOpts = {
 	pageSizeOptions,
 	sortBy: 'submitter_id',
 	sortDirection: 'asc',
 	pageSize: pageSizeOptions[1],
-	retries: 10,
 	currentPage: 1
 }

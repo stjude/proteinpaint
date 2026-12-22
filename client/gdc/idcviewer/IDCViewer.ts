@@ -1,6 +1,6 @@
 import type { Selection } from 'd3-selection'
 import { sayerror } from '#dom'
-import type { IDCParquetLoadResult, IDCViewerOpts } from './IDCTypes'
+import type { IDCIndex, IDCViewerOpts } from './IDCTypes'
 import { IDCModel } from './model/IDCModel'
 import { IDCViewModel } from './viewModel/IDCViewModel'
 import { IDCTableView } from './view/IDCTableView'
@@ -38,7 +38,8 @@ export class IDCViewer {
 	private viewModel = new IDCViewModel()
 	private tableView: IDCTableView | undefined
 	private searchView: IDCSearchView | undefined
-	private loadResult: IDCParquetLoadResult | undefined
+	/** loaded once, and again after a failure */
+	private idcIndex: Promise<IDCIndex> | undefined
 	public dom: { [name: string]: any } = {}
 
 	constructor(holder: Selection<HTMLDivElement, unknown, any, any>, GDC_API?: string) {
@@ -77,35 +78,32 @@ export class IDCViewer {
 			this.tableView.setArgs(args)
 		}
 
-		if (!this.loadResult) {
-			try {
-				this.loadResult = await this.model.loadParquetWithFallback(args.retries)
-				if (!this.loadResult) {
-					throw new Error(
-						'Failed to load IDC mapping data from all available sources. Please check your network connection and try refreshing the page.'
-					)
-				}
-			} catch (e: any) {
-				if (this.dom.errorDiv) {
-					sayerror(this.dom.errorDiv, `Error loading IDCViewer: ${e.message || e}`)
-				}
-				return
+		let idcIndex: IDCIndex
+		try {
+			this.dom.loadingDiv.style('display', 'flex')
+			if (!this.idcIndex) this.idcIndex = this.model.loadIdcIndex()
+			idcIndex = await this.idcIndex
+		} catch (e: any) {
+			this.idcIndex = undefined
+			this.dom.loadingDiv.style('display', 'none')
+			if (this.dom.errorDiv) {
+				sayerror(this.dom.errorDiv, `Error loading IDCViewer: ${e.message || e}`)
 			}
+			return
 		}
 
 		try {
 			this.dom.loadingDiv.style('display', 'flex')
-			const caseData = await this.model.getCaseFromCurrentCohort(args, this.loadResult.case_ids as string[])
-			const tableData = this.viewModel.buildTableData(this.loadResult.idc_data, caseData.hits)
+			const caseData = await this.model.getCaseFromCurrentCohort(args, idcIndex.caseFilter)
+			const studyRows = await this.model.getStudies(caseData.hits, idcIndex.projectCollections)
+			const tableData = this.viewModel.buildTableData(studyRows, caseData.hits, idcIndex.projectCollections)
 			this.tableView.render(tableData, caseData.pagination)
 			if (newCohort) {
 				const cohortCaseTotal = (await this.model.getCaseFromCurrentCohort(args)).pagination.total
 				this.searchView.render(caseData.pagination, cohortCaseTotal)
 			}
 			this.dom.versionDiv.text(
-				`IDC URL version: ${this.loadResult.urlVersion || 'N/A'} - IDC metadata file version: ${
-					this.loadResult.metadataVersion || 'N/A'
-				}`
+				`IDC data version: ${idcIndex.version.idc_version} - IDC API version: ${idcIndex.version.api_version}`
 			)
 		} catch (e: any) {
 			if (this.dom.errorDiv) {
