@@ -159,8 +159,8 @@ export async function buildGroupValues(
 
 	if (ds.cohort.termdb.hasSampleAncestry) {
 		// ds has sample ancestry
-		// data for DE/DM (i.e. genomic data) are assumed to be
-		// at sample-level, so map sample ids to sample-level
+		// the data of DE/DM (i.e. genomic data) are at sample-level, so map sample ids to sample-level.
+		// the data may also be of samples above that level, such as dictionary values of the patient, see below
 		const allSamples = [...readable].map(sname => ds.cohort.termdb.q.sampleName2id(sname))
 		/* a sample of the group that is beside the samples with data, and not above them, stands for those that it
 		shares its closest ancestor with: e.g. the tumor sample of a specimen, for the data of its microenvironment
@@ -182,8 +182,10 @@ export async function buildGroupValues(
 		const samples = (await mayLimitSamples(arg, allSamples, ds)) || new Set()
 		/* the mapped samples are added to those of the filter, and not listed in it: they are samples with data
 		already, and the filter reads the sample type of its list from the first sample, so it may leave out a
-		sample of another type */
-		sampleLst = [...new Set([...samples, ...mapped])].map(s => {
+		sample of another type. So are the samples with data that the group has as they are or under a member:
+		the filter gives those of the lowest sample types only, and the data may be of a type above them, such as
+		a value of the patient */
+		sampleLst = [...new Set([...samples, ...across.direct[together.indexOf(values)], ...mapped])].map(s => {
 			return { sampleId: s }
 		})
 	}

@@ -7,6 +7,7 @@ test sections:
 getSampleAncestry: the ancestors and descendants of each sample
 mapGroupsAcross: a sample stands for the samples beside it under their closest shared ancestor
 mapGroupsAcross: a member that is eligible, or above an eligible sample, is not mapped
+mapGroupsAcross: tells the eligible samples that each group has as they are or under a member
 mapGroupsAcross: each group gets the samples that its own members stand for
 mapGroupsAcross: a sample that members of two groups stand for is of the group of the nearest
 mapGroupsAcross: a sample that a group has as it is, or under a member, is not taken by another group
@@ -191,6 +192,19 @@ tape('mapGroupsAcross: a member that is eligible, or above an eligible sample, i
 	t.end()
 })
 
+tape('mapGroupsAcross: tells the eligible samples that each group has as they are or under a member', t => {
+	const ds = makeDs()
+	const direct = (groups: number[][], eligible: number[]) =>
+		mapGroupsAcross(groups, new Set(eligible), ds).direct.map(ids => [...ids].sort())
+	t.deepEqual(direct([[27, 10]], [17, 27, 37]), [[17, 27, 37]], 'an eligible member, and those under a case, each once')
+	t.deepEqual(direct([[11], [21, 31]], [11, 21, 31]), [[11], [21, 31]], 'members that are eligible visits')
+	t.deepEqual(direct([[11], [31]], [12, 22, 33]), [[12], [33]], 'the eligible specimens under a visit')
+	t.deepEqual(direct([[10]], [10, 11, 17]), [[10, 11, 17]], 'an eligible case, and the eligible samples under it')
+	t.deepEqual(direct([[25], [999]], [17, 27]), [[], []], 'none for a member that is mapped, or is no sample')
+	t.deepEqual(direct([[15]], []), [[]], 'none without an eligible sample')
+	t.end()
+})
+
 tape('mapGroupsAcross: each group gets the samples that its own members stand for', t => {
 	const ds = makeDs()
 	t.deepEqual(
@@ -269,6 +283,6 @@ tape('mapGroupsAcross: maps to an eligible sample above the member', t => {
 tape('mapGroupsAcross: returns nothing without the rows of the hierarchy', t => {
 	const ds: any = makeDs()
 	delete ds.cohort.termdb.sampleAncestry
-	t.deepEqual(mapGroupsAcross([[25]], new Set([27]), ds), { mapped: [[]], dropped: [] })
+	t.deepEqual(mapGroupsAcross([[25]], new Set([27]), ds), { mapped: [[]], direct: [[]], dropped: [] })
 	t.end()
 })

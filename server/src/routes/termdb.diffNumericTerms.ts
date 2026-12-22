@@ -312,24 +312,38 @@ export async function getTermSetSamples(
 
 /** the values of the terms that the request may read, by term and sample name */
 async function getTermValues(q: TermSetQuery, ds: any, terms: Term[]): Promise<TermValues> {
-	const data = await getData(
-		{
-			terms: terms.map(t => ({ $id: t.id, term: ds.cohort.termdb.q.termjsonByOneid(t.id), q: { mode: 'continuous' } })),
-			filter0: q.filter0,
-			__protected__: q.__protected__
-		},
-		ds
-	)
+	const tws: ContinuousTw[] = terms.map(t => ({
+		$id: t.id,
+		term: ds.cohort.termdb.q.termjsonByOneid(t.id),
+		q: { mode: 'continuous' }
+	}))
+	const data = await getData({ terms: tws, filter0: q.filter0, __protected__: q.__protected__ }, ds)
 	if (data.error) throw new Error(data.error)
-	const values: TermValues = { samples: new Set(), byTerm: new Map(terms.map(t => [t.id, new Map()])) }
+	return readTermValues(data, tws)
+}
+
+/** a numeric dictionary term as getData() is asked for its values: term.values{} has its categories, if any */
+type ContinuousTw = {
+	$id: string
+	term: { values?: { [value: string]: { uncomputable?: boolean; label?: string } } }
+	q: object
+}
+
+/** The values to test among those that getData() gives for the terms, by term and sample name. Not a value that
+ * is not a number, or one that codes a category of the term that is not computable, such as -9999 for a
+ * measurement that is missing: getData() gives it as a value of the sample. Exported for its unit test. */
+export function readTermValues(
+	data: { samples: { [sid: string]: any }; refs: { bySampleId: { [sid: string]: { label?: string } } } },
+	tws: ContinuousTw[]
+): TermValues {
+	const values: TermValues = { samples: new Set(), byTerm: new Map(tws.map(tw => [tw.$id, new Map()])) }
 	for (const sid in data.samples) {
 		// a sample without a name of its own is known by its id, as a group lists it
 		const name = data.refs.bySampleId[sid]?.label ?? sid
-		for (const t of terms) {
-			const v = data.samples[sid][t.id]?.value
-			// a value that is not a number, such as an uncomputable category, is not a value to test
-			if (typeof v != 'number' || !Number.isFinite(v)) continue
-			values.byTerm.get(t.id)!.set(name, v)
+		for (const tw of tws) {
+			const v = data.samples[sid][tw.$id]?.value
+			if (typeof v != 'number' || !Number.isFinite(v) || tw.term.values?.[v]?.uncomputable) continue
+			values.byTerm.get(tw.$id)!.set(name, v)
 			values.samples.add(name)
 		}
 	}

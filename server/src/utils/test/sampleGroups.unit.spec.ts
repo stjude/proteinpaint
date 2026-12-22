@@ -35,6 +35,7 @@ buildGroupValues skips when id2sampleName returns falsy
 buildGroupValues skips when name is not in allSampleSet
 buildGroupValues resolves the samples of a ds with a sample filter once per request
 buildGroupValues maps a sample to the one beside it, and drops one that both groups are matched to
+buildGroupValues keeps the samples with data that are above the lowest sample types
 droppedSamplesAlert tells the samples that are in neither group
 sampleFilterId is empty only for no sample filter
 sampleFilterScope is empty for a dataset without a sample filter
@@ -357,6 +358,43 @@ tape('buildGroupValues maps a sample to the one beside it, and drops one that bo
 		['s117', 's217'],
 		'a mapped sample is kept when the filter of the listed samples would leave it out'
 	)
+	t.end()
+})
+
+tape('buildGroupValues keeps the samples with data that are above the lowest sample types', async t => {
+	const ds = makeAncestryDs()
+	const build = async (lists: number[][], eligible: string[]) => {
+		const groups = await resolveGroups(
+			lists.map((ids, i) => ({ name: 'g' + i, in: true, values: ids.map(sampleId => ({ sampleId })) })),
+			{},
+			ds
+		)
+		const names: string[][] = []
+		for (const g of groups)
+			names.push((await buildGroupValues(g.values, new Set(eligible), ds, null, null, null, null)).names.sort())
+		return names
+	}
+	t.deepEqual(
+		await build([[100], [200]], ['s100', 's200']),
+		[['s100'], ['s200']],
+		'a group of cases has the cases, for data of the cases'
+	)
+	t.deepEqual(
+		await build([[100], [200]], ['s110', 's210']),
+		[['s110'], ['s210']],
+		'a group of cases has their specimens, for data of the specimens'
+	)
+	t.deepEqual(
+		await build([[110], [210]], ['s110', 's210']),
+		[['s110'], ['s210']],
+		'a group of specimens has the specimens, for data of the specimens'
+	)
+	t.deepEqual(
+		await build([[111], [211]], ['s100', 's200']),
+		[['s100'], ['s200']],
+		'a group of tumor samples has their cases, for data of the cases'
+	)
+	t.deepEqual(await build([[100], [200]], ['s200']), [[], ['s200']], 'a case without data is in no group')
 	t.end()
 })
 

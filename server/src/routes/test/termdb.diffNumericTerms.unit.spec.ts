@@ -6,6 +6,7 @@ import {
 	getTermSetSamples,
 	hasNumericDictTermDADs,
 	init,
+	readTermValues,
 	resolveSampleGroups,
 	runDiffNumericTerms,
 	validDiffNumericTermsRequest,
@@ -20,6 +21,7 @@ import {
  *  - validDiffNumericTermsRequest(): defaults and rejected settings
  *  - getTermSet() and getSetTerms(): the numeric terms below the term of a set
  *  - getTermSetSamples(): the samples with a value of a term of a set
+ *  - readTermValues(): the values to test, without those that are not computable
  *  - resolveSampleGroups(): tested samples, pairs and alerts
  *  - runDiffNumericTerms(): the program input and the rows, by method
  *  - the route handler: pre-analysis, and errors
@@ -296,6 +298,51 @@ tape('getTermSetSamples(): the samples with a value of a term of a set', async t
 		'should reject a set without a numeric term'
 	)
 	await rejectsWith(test, () => getTermSetSamples(q, ds, 'C', deps), 'unknown term set: C', 'and an unknown set')
+	test.end()
+})
+
+tape('readTermValues(): the values to test, without those that are not computable', test => {
+	const tws = [
+		{ $id: 'n1', term: { values: { '-9999': { uncomputable: true }, '0': { label: 'none' } } }, q: {} },
+		{ $id: 'n2', term: {}, q: {} }
+	]
+	const data = {
+		samples: {
+			1: { n1: { value: 1.5 }, n2: { value: -9999 } },
+			2: { n1: { value: -9999 }, n2: { value: 2 } },
+			3: { n1: { value: -9999 } },
+			4: { n1: { value: 0 }, n2: { value: 'x' } },
+			5: { n1: { value: NaN }, n2: { value: null } }
+		},
+		refs: { bySampleId: { 1: { label: 's1' }, 2: { label: 's2' }, 3: { label: 's3' }, 4: { label: 's4' } } }
+	}
+	const values = readTermValues(data, tws)
+	test.deepEqual(
+		[...values.byTerm.get('n1')!],
+		[
+			['s1', 1.5],
+			['s4', 0]
+		],
+		'should leave out a value that codes a category that is not computable, and keep one of a computable category'
+	)
+	test.deepEqual(
+		[...values.byTerm.get('n2')!],
+		[
+			['s1', -9999],
+			['s2', 2]
+		],
+		'should keep the same number of a term that it is no category of, and leave out a value that is not a number'
+	)
+	test.deepEqual(
+		[...values.samples].sort(),
+		['s1', 's2', 's4'],
+		'should not count a sample whose only value is not computable, or that has no value'
+	)
+	test.deepEqual(
+		[...readTermValues({ samples: { 7: { n2: { value: 3 } } }, refs: { bySampleId: {} } }, tws).samples],
+		['7'],
+		'should name a sample without a name of its own by its id'
+	)
 	test.end()
 })
 
