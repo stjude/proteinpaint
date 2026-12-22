@@ -26,7 +26,7 @@ const customTracks = 'files/hg38/customTracks'
 const ownDirs = ['sessions', 'openSessions']
 
 // the files of TermdbTest that name files of its folder: the copy names the copies
-const filesWithPaths = ['trackLst/facet.json']
+const filesWithPaths = ['trackLst/facet.json', 'filesByPath/tracks.json']
 
 if (isMain()) {
 	const tpmasterdir = process.argv[2]
