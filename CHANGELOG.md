@@ -4,6 +4,9 @@ All notable changes to this project will be documented in this file.
 
 ## Unreleased
 
+General:
+- IDC image viewer: get the patients and the imaging studies from the IDC REST API, and match them to GDC cases by project and submitter id, instead of downloading the GDC-IDC mapping file of IDC. A portal that embeds the viewer must allow requests to https://api.imaging.datacommons.cancer.gov
+
 Features:
 - Sample view: a patient that only groups its samples is shown above them, with the sample type of each, also when the samples are of one level or the patient has a single sample.
 - Sample view: the patient of the samples is a sample to choose in the switcher, to show the tiles of the patient itself. A patient that is opened still starts with its first sample.
