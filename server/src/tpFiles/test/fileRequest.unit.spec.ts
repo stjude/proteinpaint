@@ -2018,8 +2018,8 @@ tape('a request without a dataset: the files that a dataset has under filesByPat
 	const byPath = (dir: string) => {
 		const ds = makeDs(dir)
 		ds.filesByPath = {
-			jsonFiles: [`${dir}/tk.json`, `${dir}/tracks/in.json`],
-			trackFiles: [`${dir}/one.bam`],
+			jsonFiles: [`${dir}/tk.json`, `${dir}/tracks/in.json`, `${dir}/both.json`],
+			trackFiles: [`${dir}/one.bam`, `${dir}/both.json`],
 			trackDirs: [`${dir}/tracks`]
 		}
 		return ds
@@ -2032,6 +2032,7 @@ tape('a request without a dataset: the files that a dataset has under filesByPat
 		`${dir}/tracks/other.json`,
 		`${dir}/one.bam`,
 		`${dir}/two.bam`,
+		`${dir}/both.json`,
 		`${dir}/other.json`
 	]
 	// R requires a credential and has none; F is not loaded
@@ -2043,7 +2044,6 @@ tape('a request without a dataset: the files that a dataset has under filesByPat
 		creds: { P: { termdb: { '*': jwt } } },
 		claimsDirs: { A: ['a'], P: ['p'], R: ['r'], F: ['f'], B: ['b'] }
 	})
-	delete ctx.genomes[genome].datasets.F
 	try {
 		await readClaims({
 			A: { dataDirs: ['a'] },
@@ -2052,6 +2052,9 @@ tape('a request without a dataset: the files that a dataset has under filesByPat
 			F: { dataDirs: ['f'] },
 			B: { dataDirs: ['b'] }
 		})
+		test.equal(await sent(ctx, 'f/tk.json'), 'json', 'should send the json file of a dataset while it is loaded')
+		test.equal(await track(ctx, 'f/one.bam'), 'ok', 'should allow its track file while it is loaded')
+		delete ctx.genomes[genome].datasets.F
 		test.equal(await sent(ctx, 'a/tk.json'), 'json', 'should send a json file of a dataset without a login')
 		test.equal(await sent(ctx, 'a/tk.json', 'text'), notAvailable, 'should not send it as another format')
 		test.equal(await track(ctx, 'a/tk.json'), notAvailable, 'should not allow it as a track file')
@@ -2065,15 +2068,29 @@ tape('a request without a dataset: the files that a dataset has under filesByPat
 			'should not send another file of that folder as a whole file'
 		)
 		test.equal(await track(ctx, 'a/tracks/none.bw'), cannotRead, 'should not allow a file that does not exist')
+		test.equal(await sent(ctx, 'a/both.json'), notAvailable, 'should not send a file that is listed as both')
+		test.equal(await track(ctx, 'a/both.json'), notAvailable, 'nor allow it as a track file')
 		for (const [dir, state] of [
 			['p', 'has a login'],
 			['r', 'requires a credential and has none'],
 			['f', 'is not loaded']
 		]) {
 			test.equal(await sent(ctx, `${dir}/tk.json`), notAvailable, `should not send the json file of one that ${state}`)
-			test.equal(await track(ctx, `${dir}/one.bam`), notAvailable, `should not allow its track file`)
-			test.equal(await track(ctx, `${dir}/tracks/1.bw`), notAvailable, `nor a file of its folder of track files`)
-			test.equal(await sent(ctx, `${dir}/tracks/in.json`), notAvailable, `nor send a json file in that folder`)
+			test.equal(
+				await track(ctx, `${dir}/one.bam`),
+				notAvailable,
+				`should not allow the track file of one that ${state}`
+			)
+			test.equal(
+				await track(ctx, `${dir}/tracks/1.bw`),
+				notAvailable,
+				`nor a file of the track folder of one that ${state}`
+			)
+			test.equal(
+				await sent(ctx, `${dir}/tracks/in.json`),
+				notAvailable,
+				`nor send a json file in the folder of one that ${state}`
+			)
 		}
 		const cookies = sessionOf(ctx, 'P')
 		test.equal(
@@ -2088,6 +2105,13 @@ tape('a request without a dataset: the files that a dataset has under filesByPat
 		test.equal(await dsTrack(ctx, 'A', 'a/one.bam'), 'ok', 'should allow the track file for its dataset')
 		test.equal(await dsTrack(ctx, 'A', 'a/tracks/1.bw'), 'ok', 'and a file of its folder of track files')
 		test.equal(await dsSent(ctx, 'A', 'a/tracks/in.json'), 'json', 'should send a json file in that folder as json')
+		test.equal(await dsTrack(ctx, 'A', 'a/tracks/in.json'), notAvailable, 'should not allow that file as a track file')
+		test.equal(await dsTrack(ctx, 'A', 'a/tk.json'), notAvailable, 'nor the json file of the dataset')
+		test.equal(
+			await dsSent(ctx, 'A', 'a/tracks/other.json'),
+			notAvailable,
+			'should not send another file of the folder'
+		)
 		test.equal(await dsSent(ctx, 'P', 'p/tk.json'), '401 login of P', 'should ask the login of a dataset that has one')
 		test.equal(await dsTrack(ctx, 'P', 'p/one.bam'), '401 login of P', 'also for its track file')
 		test.equal(await dsSent(ctx, 'P', 'p/tk.json', { cookies }), 'json', 'should send its json file with it')
@@ -2109,6 +2133,21 @@ tape('a request without a dataset: the files that a dataset has under filesByPat
 	} finally {
 		clearDsClaims()
 		ctx.done()
+	}
+
+	// datasets without claims: every dataset that lists the path decides
+	const again = setup({
+		datasets: { A: byPath('a'), P: byPath('p') },
+		files: ['a', 'p'].flatMap(byPathFiles),
+		creds: { P: { termdb: { '*': jwt } } }
+	})
+	try {
+		test.equal(await sent(again, 'a/tk.json'), 'json', 'should send the json file of a dataset without claims')
+		test.equal(await track(again, 'a/tracks/1.bw'), 'ok', 'should allow a file of its folder of track files')
+		test.equal(await sent(again, 'p/tk.json'), notAvailable, 'should not send the json file of one that has a login')
+		test.equal(await track(again, 'p/tracks/1.bw'), notAvailable, 'nor allow a file of its folder of track files')
+	} finally {
+		again.done()
 	}
 	test.end()
 })
