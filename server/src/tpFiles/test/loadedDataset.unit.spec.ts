@@ -5,7 +5,8 @@ import {
 	isLoadedDataset,
 	hasLogin,
 	requiresCredential,
-	isOpenDataset
+	isOpenDataset,
+	setHasCredentials
 } from '#src/tpFiles/loadedDataset.ts'
 import { readDsClaims, clearDsClaims } from '#src/tpFiles/claims.ts'
 import type { TpFileLogin } from '#src/tpFiles/fileRequest.ts'
@@ -75,6 +76,13 @@ tape('hasLogin(), requiresCredential() and isOpenDataset()', async test => {
 	test.equal(requiresCredential(flagged), true, 'should require a credential by its dataset object')
 	test.equal(isOpenDataset(flagged, noLogin), false, 'should then not be open, also without a credential')
 	test.equal(requiresCredential(plain), false, 'should not require one otherwise')
+
+	// as kept when the server starts, for a dataset that the login of a request does not know
+	const kept = dataset('Kept')
+	setHasCredentials(kept.ds)
+	test.equal(hasLogin(kept, noLogin), false, 'should have no login by the login of the request')
+	test.equal(isOpenDataset(kept, noLogin), false, 'should not be open when its credentials were kept at the start')
+	test.equal(isOpenDataset(dataset('Kept'), noLogin), true, 'should be open as another dataset object of that name')
 
 	// by the claims of the dataset file
 	const saved = serverconfig.genomes

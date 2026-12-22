@@ -9,6 +9,7 @@ import { getDsDataDirs } from '#src/tpFiles/registry.ts'
 import { getEntryClaims, getDsEntryErrors } from '#src/tpFiles/claims.ts'
 import { getPathClaims } from '#src/tpFiles/claimedPath.ts'
 import { getDsInitStatus } from '#src/health.ts'
+import { isOpenDataset } from '#src/tpFiles/loadedDataset.ts'
 
 /*
 Specs for how initGenomesDs() reads the claims of the dataset entries of serverconfig, see tpFiles/claims.ts,
@@ -319,6 +320,19 @@ tape('initGenomesDs() loads the datasets by the claims of their entries', async 
 			'should load such a dataset when the claims of another dataset share the path with it'
 		)
 		test.equal(status('stated'), 'done', 'should load a dataset without a credential that has such a key')
+		const openLogin = {
+			require: () => ({ ok: true as const }),
+			has: () => false,
+			asks: () => false,
+			forbids: () => false
+		}
+		const isOpen = (name: string) =>
+			isOpenDataset({ genome: genomeName, dslabel: name, ds: tracked.filter(ds => ds.label == name).pop() }, openLogin)
+		test.deepEqual(
+			['credOutside', 'credPlain', 'credShared', 'hasCred', 'stated'].map(isOpen),
+			[false, false, false, false, true],
+			'should keep that a dataset has a credential, loaded or not, for a login that does not know it'
+		)
 
 		test.equal(status('cjs'), 'done', 'should load a .cjs dataset whose function has the claims as a property')
 		test.deepEqual(dirs('cjs'), ['cjs/data'], 'should register the folders of these claims')

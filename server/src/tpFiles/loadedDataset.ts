@@ -37,8 +37,24 @@ export function requiresCredential(dataset: TpFileDataset): boolean {
 	return !!(dataset.ds as any).requiresAuthCred || claimsRequireCredential(dataset, serverconfig)
 }
 
-/** True for a dataset whose files are sent without a login: it has no credential, and is not one that
- * requires a credential. Whether it is loaded is not asked here. */
+/** True for a dataset whose files are sent without a login: it has no credential, also none when the server
+ * started, see setHasCredentials(), and is not one that requires a credential. Whether it is loaded is not
+ * asked here. */
 export function isOpenDataset(dataset: TpFileDataset, login: TpFileLogin): boolean {
-	return !hasLogin(dataset, login) && !requiresCredential(dataset)
+	return !hasLogin(dataset, login) && !requiresCredential(dataset) && !withCredentials.has(dataset.ds)
 }
+
+/**
+ Keeps that a dataset has an entry in the credentials of the server, as read when the server starts and
+ before the dataset is loaded, see initGenomesDs.js. The login of a request knows the credentials of the
+ loaded datasets only: those of a dataset that is not loaded are not kept, see validateDsCredentials(), and
+ such a dataset still declares its paths, see registry.ts.
+
+ ds: the dataset object
+*/
+export function setHasCredentials(ds: object) {
+	withCredentials.add(ds)
+}
+
+// the dataset objects of setHasCredentials()
+const withCredentials = new WeakSet<object>()

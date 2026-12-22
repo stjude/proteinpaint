@@ -20,6 +20,7 @@ import {
 	checkListEntriesOfDataDirs
 } from './tpFiles/initPathList.js'
 import { getKeyPathsOutsideClaims } from './tpFiles/unloadedDatasets.ts'
+import { setHasCredentials } from './tpFiles/loadedDataset.ts'
 import { clinsig } from '../dataset/clinvar.ts'
 import { isUsableTerm, joinUrl, ezFetch } from '@sjcrh/proteinpaint-shared'
 import { mayLog } from './helpers.ts'
@@ -512,6 +513,8 @@ export async function initGenomesDs(serverconfig, opts = {}) {
 				ds.genomename = genomename
 				ds.genomeObj = g // this makes genome obj readily accessible to functions that already accepts ds obj as argument, avoid retrofit to add in additional genome obj argument
 				g.datasets[ds.label] = ds
+				// kept for the checks of a request, also when the dataset is then not loaded
+				if (hasCredFor(ds.label, opts.credDslabels)) setHasCredentials(ds)
 				// before init, to see the paths as the dataset file declares them; only logs, does not throw
 				const fileKeys = trackDsFileKeys(ds)
 				if (!fileKeys) dsNotListed()
