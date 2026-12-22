@@ -17,6 +17,7 @@ import { routeFiles } from './app.routes.js'
 import { setPythonBinPath } from '@sjcrh/proteinpaint-python'
 import { CacheManager } from './CacheManager.ts'
 import { freezeRoutes } from './freezeRoutes.ts'
+import { warmUpChatEmbeddings } from './chat/semanticSearch.ts'
 
 // a module-local copy, since serverconfig.cachedir is deleted before the server starts listening
 const cachedir = serverconfig.cachedir
@@ -47,6 +48,7 @@ export async function launch() {
 		// all launch-time writes to serverconfig are done by now, lock it before any route is set
 		lockServerconfig(serverconfig)
 		const { doneLoading, pendingNotification } = processTrackedDs(trackedDatasets)
+		const chatEmbeddingsWarmup = warmUpChatEmbeddings(genomes, serverconfig.AzureGPTOSS120Bllm)
 
 		// no error from server initiation
 		console.log(`\n${new Date()} ${serverconfig.commitHash || ''}`)
@@ -125,6 +127,7 @@ shared/types/src/routes and not when modified.
 			else return
 		}
 
+		await chatEmbeddingsWarmup
 		await startServer(app, routeCallbacks)
 		return app
 	} catch (err: any) {
