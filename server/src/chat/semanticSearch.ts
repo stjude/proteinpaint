@@ -1,12 +1,23 @@
+import fs from 'fs'
+import path from 'path'
+import crypto from 'crypto'
 import type Database from 'better-sqlite3'
-import type { LlmConfig } from '#types'
+import type { LlmConfig, DbRows } from '#types'
 import { mayLog } from '#src/helpers.ts'
+import serverconfig from '#src/serverconfig.js'
 import { route_to_appropriate_embedding_provider } from './routeAPIcall.ts'
 import { parse_dataset_db } from './utils.ts'
 import { isMsgToUser } from './scaffoldTypes.ts'
 
+// declared in cacheRegistry and evicted by CacheManager; also created here, for when this module is
+// used without a CacheManager, such as in spec files (mirrors extApiResponseDir in cachedFetch.js)
+const chatEmbeddingsDir = path.join(serverconfig.cachedir, 'chatEmbeddings')
+if (!fs.existsSync(chatEmbeddingsDir)) fs.mkdirSync(chatEmbeddingsDir, { recursive: true })
+
 // Below this size, findBestMatchLLM can send the full dictionary directly — not worth the embedding cost.
 export const EMBEDDING_NARROWING_THRESHOLD = 300
+// How many candidates to narrow down to before handing them to the classification LLM.
+const NARROWING_TOP_K = 30
 
 // Runs once at server startup (see app.ts) so the cost of embedding a large dictionary is paid before
 // any chat request arrives, instead of by whichever request happens to hit a cold cache first.
@@ -41,12 +52,6 @@ interface TermObj {
 	type: string
 	name: string
 	score: number
-}
-
-// Types
-interface DescriptionEntry {
-	label: string
-	value: string
 }
 
 interface JsonHtml {
@@ -96,14 +101,31 @@ function readTable(db: Database.Database): TermRow[] {
 	return rows
 }
 
+interface DescriptionEntry {
+	label: string
+	value: unknown
+}
+
+// Recursively collects string leaf values from a description entry's value, which may be a
+// string, or a nested array of further {label, value} entries (seen in real dictionaries,
+// e.g. SJLife's "Variants" and "Development samples" fields).
+function flattenDescriptionValue(value: unknown): string[] {
+	if (typeof value === 'string') {
+		const trimmed = value.trim()
+		return trimmed ? [trimmed] : []
+	}
+	if (Array.isArray(value)) {
+		return value.flatMap(entry => flattenDescriptionValue((entry as DescriptionEntry)?.value))
+	}
+	return []
+}
+
 // Extract sentences from the descriptions of the DB
 function extractSentences(row: TermRow): string[] {
 	try {
 		const parsed: JsonHtml = JSON.parse(row.jsonhtml)
-		return parsed.description
-			.filter(d => d.label === 'Details')
-			.map(d => d.value)
-			.filter(v => v && v.trim().length > 0)
+		const combined = (parsed.description ?? []).flatMap(d => flattenDescriptionValue(d.value)).join(' ')
+		return combined ? [combined] : []
 	} catch (e) {
 		mayLog(`Failed to parse jsonhtml for id="${row.id}":`, e)
 		return []
@@ -111,11 +133,21 @@ function extractSentences(row: TermRow): string[] {
 }
 
 const embeddingsCache = new Map<Database.Database, TermEmbedding[]>()
+// Azure (and possibly other providers) rate-limits or caps the number of inputs per embedding
+// request, so a large dictionary must be embedded in batches rather than as one request.
+const EMBEDDING_BATCH_SIZE = 2000
 
-// Build embeddings of the DB
-async function buildEmbeddingStore(db: Database.Database, llm: LlmConfig): Promise<TermEmbedding[]> {
-	const rows = readTable(db)
+async function embedAllInBatches(texts: string[], llm: LlmConfig): Promise<number[][]> {
+	const results: number[][] = []
+	for (let i = 0; i < texts.length; i += EMBEDDING_BATCH_SIZE) {
+		const batch = texts.slice(i, i + EMBEDDING_BATCH_SIZE)
+		results.push(...(await route_to_appropriate_embedding_provider(batch, llm)))
+	}
+	return results
+}
 
+// Build embeddings for the given rows, calling the embedding provider
+async function buildEmbeddingStore(rows: TermRow[], llm: LlmConfig): Promise<TermEmbedding[]> {
 	// Flatten all sentences into one array, tracking which row each belongs to
 	const allSentences: string[] = []
 	const sentenceMap: { rowIndex: number; sentenceIndex: number }[] = []
@@ -130,8 +162,7 @@ async function buildEmbeddingStore(db: Database.Database, llm: LlmConfig): Promi
 	console.log(`Embedding ${allSentences.length} sentences across ${rows.length} rows...`)
 
 	// Skip the API call entirely when there's nothing to embed (e.g. no row has a "Details"-labeled description).
-	const allEmbeddings =
-		allSentences.length === 0 ? [] : await route_to_appropriate_embedding_provider(allSentences, llm)
+	const allEmbeddings = allSentences.length === 0 ? [] : await embedAllInBatches(allSentences, llm)
 
 	// Assemble back into per-row structure
 	const result: TermEmbedding[] = rows.map(row => ({
@@ -149,11 +180,31 @@ async function buildEmbeddingStore(db: Database.Database, llm: LlmConfig): Promi
 	return result
 }
 
-// Load or build the embeddings
+// Hash the dictionary content so a cache file is reused as long as the dictionary hasn't changed,
+// and rebuilt automatically when it has.
+function embeddingsCacheKey(rows: TermRow[]): string {
+	return crypto
+		.createHash('sha1')
+		.update(rows.map(r => `${r.id}\u0000${r.jsonhtml}`).join('\n'))
+		.digest('hex')
+}
+
+// Load or build the embeddings, persisting a built store to disk so a server restart can reuse it
+// instead of re-embedding the whole dictionary (and re-hitting the embedding provider's rate limit).
 export async function loadOrBuildEmbeddings(db: Database.Database, llm: LlmConfig): Promise<TermEmbedding[]> {
 	const cached = embeddingsCache.get(db)
 	if (cached) return cached
-	const store = await buildEmbeddingStore(db, llm)
+
+	const rows = readTable(db)
+	const cacheFile = path.join(chatEmbeddingsDir, embeddingsCacheKey(rows))
+	let store: TermEmbedding[]
+	if (fs.existsSync(cacheFile)) {
+		mayLog(`Loading cached chat embeddings from ${cacheFile}`)
+		store = JSON.parse(fs.readFileSync(cacheFile, 'utf8'))
+	} else {
+		store = await buildEmbeddingStore(rows, llm)
+		fs.writeFileSync(cacheFile, JSON.stringify(store), 'utf8')
+	}
 	embeddingsCache.set(db, store)
 	return store
 }
@@ -177,6 +228,29 @@ async function querySimilar(query: string, store: TermEmbedding[], llm: LlmConfi
 	}
 
 	return scored.sort((a, b) => b.score - a.score).slice(0, topK)
+}
+
+// Narrows rag_docs to the NARROWING_TOP_K terms most similar to the phrase by embedding cosine
+// similarity, so findBestMatchLLM can send only those candidates instead of the full dictionary.
+// Returns null when there's nothing to narrow with (e.g. embeddings aren't built yet, or none of
+// the dataset's terms had any text to embed), so the caller falls back to the full dictionary.
+export async function narrowCandidatesByEmbedding(
+	phrase: string,
+	db: Database.Database,
+	llm: LlmConfig,
+	dbRows: DbRows[],
+	ragDocs: string[]
+): Promise<string[] | null> {
+	const store = await loadOrBuildEmbeddings(db, llm)
+	if (!store.some(term => term.embeddings.length > 0)) return null
+	const matches = await querySimilar(phrase, store, llm, NARROWING_TOP_K)
+	if (matches.length === 0) return null
+	const matchedIds = new Set(matches.map(m => m.id))
+	const narrowed = ragDocs.filter((_, i) => {
+		const id = dbRows[i].id
+		return id !== undefined && matchedIds.has(id)
+	})
+	return narrowed.length > 0 ? narrowed : null
 }
 
 export async function findBestMatch(

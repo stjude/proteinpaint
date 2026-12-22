@@ -238,20 +238,44 @@ export async function callHuggingFaceEmbedding(
 	})
 }
 
+const AZURE_EMBEDDING_RATE_LIMIT_RETRY_DELAY_MS = 60000
+const AZURE_EMBEDDING_MAX_RETRIES = 3
+
+// Azure's RateLimitReached error includes a "retry after N seconds" hint in its message, usually much
+// shorter than a flat worst-case wait; fall back to the flat default when the message doesn't match.
+function parseAzureRetryDelayMs(message: unknown): number {
+	const match = typeof message === 'string' && message.match(/retry after (\d+) seconds?/i)
+	return match ? Number(match[1]) * 1000 : AZURE_EMBEDDING_RATE_LIMIT_RETRY_DELAY_MS
+}
+
 export async function callAzureEmbedding(
 	texts: string[],
 	modelName: string,
 	apilink: string,
 	apiToken: string
 ): Promise<number[][]> {
-	const response = await ezFetch(apilink, {
-		method: 'POST',
-		body: { model: modelName, input: texts },
-		headers: { 'Content-Type': 'application/json', 'api-key': apiToken },
-		timeout: { request: 200000 }
-	})
-	if (response?.data?.length === texts.length) return response.data.map((d: any) => d.embedding)
-	throw new Error(`Unexpected response format from Azure embedding API: ${JSON.stringify(response)}`)
+	for (let attempt = 0; ; attempt++) {
+		try {
+			const response = await ezFetch(apilink, {
+				method: 'POST',
+				body: { model: modelName, input: texts },
+				headers: { 'Content-Type': 'application/json', 'api-key': apiToken },
+				timeout: { request: 200000 }
+			})
+			if (response?.data?.length === texts.length) return response.data.map((d: any) => d.embedding)
+			throw new Error(`Unexpected response format from Azure embedding API: ${JSON.stringify(response)}`)
+		} catch (error: any) {
+			const isRateLimited = error?.error?.code === 'RateLimitReached'
+			if (!isRateLimited || attempt >= AZURE_EMBEDDING_MAX_RETRIES) throw error
+			const delayMs = parseAzureRetryDelayMs(error.error.message)
+			mayLog(
+				`Azure embedding request rate-limited, retrying in ${delayMs / 1000}s (attempt ${
+					attempt + 1
+				}/${AZURE_EMBEDDING_MAX_RETRIES})`
+			)
+			await new Promise(resolve => setTimeout(resolve, delayMs))
+		}
+	}
 }
 
 async function call_azure_llm(

@@ -13,7 +13,7 @@ import type {
 	MsgToUser
 } from './scaffoldTypes.ts'
 import { isMsgToUser } from './scaffoldTypes.ts'
-//import { loadOrBuildEmbeddings, findBestMatch } from './semanticSearch.ts'
+import { narrowCandidatesByEmbedding, EMBEDDING_NARROWING_THRESHOLD } from './semanticSearch.ts'
 import { extractGenesetsFromPromptNew, extractGenesFromPrompt, getGenesetNames } from './utils.ts'
 import { route_to_appropriate_llm_provider } from './routeAPIcall.ts'
 import type Database from 'better-sqlite3'
@@ -504,6 +504,15 @@ async function findBestMatchLLM(
 		mayLog('findBestMatchLLM: no rag_docs in DB')
 		return { type: 'text', text: `Could not match "${phrase}" because the dataset dictionary has no terms to search.` }
 	}
+
+	// Narrow to the most relevant candidates via embeddings before building the prompt, so a large
+	// dictionary doesn't get dumped into the LLM call wholesale. Falls back to the full dictionary
+	// below the threshold, or if no embeddings are available for this dataset yet.
+	let candidateDocs = rag_docs
+	if (rag_docs.length > EMBEDDING_NARROWING_THRESHOLD) {
+		const narrowed = await narrowCandidatesByEmbedding(phrase, db, llm, db_rows, rag_docs)
+		if (narrowed) candidateDocs = narrowed
+	}
 	const prompt = `You are an assistant that maps a user phrase to a dataset dictionary term.
 	IMPORTANT: Your goal is NOT to always select a match. Your goal is to AVOID incorrect matches.
 	
@@ -546,7 +555,7 @@ async function findBestMatchLLM(
 	Always return ONLY valid JSON. No explanation. No markdown. No code fences.
 
 	Dictionary rows:
-	${rag_docs.map((doc, i) => `Row ${i + 1}: ${doc}`).join('\n')}
+	${candidateDocs.map((doc, i) => `Row ${i + 1}: ${doc}`).join('\n')}
 
 	Phrase: "${phrase}"
 
