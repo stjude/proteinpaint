@@ -2014,11 +2014,13 @@ tape('a request without a dataset: a path of the claims of a dataset that anothe
 })
 
 tape('a request without a dataset: the files that a dataset has under filesByPath', async test => {
-	// a dataset with a json file, a track file, and a folder of track files that has a json file of its own
+	// a dataset with a json file, an image file, a track file, and a folder of track files that has a json file
+	// and an image file of its own
 	const byPath = (dir: string) => {
 		const ds = makeDs(dir)
 		ds.filesByPath = {
 			jsonFiles: [`${dir}/tk.json`, `${dir}/tracks/in.json`, `${dir}/both.json`],
+			imageFiles: [`${dir}/legend.png`, `${dir}/tracks/in.png`],
 			trackFiles: [`${dir}/one.bam`, `${dir}/both.json`],
 			trackDirs: [`${dir}/tracks`]
 		}
@@ -2028,6 +2030,10 @@ tape('a request without a dataset: the files that a dataset has under filesByPat
 		...dsFiles(dir),
 		`${dir}/tk.json`,
 		`${dir}/tracks/in.json`,
+		`${dir}/tracks/in.png`,
+		`${dir}/tracks/other.png`,
+		`${dir}/legend.png`,
+		`${dir}/other.png`,
 		`${dir}/tracks/1.bw`,
 		`${dir}/tracks/other.json`,
 		`${dir}/one.bam`,
@@ -2068,6 +2074,17 @@ tape('a request without a dataset: the files that a dataset has under filesByPat
 			'should not send another file of that folder as a whole file'
 		)
 		test.equal(await track(ctx, 'a/tracks/none.bw'), cannotRead, 'should not allow a file that does not exist')
+		test.equal(await sent(ctx, 'a/legend.png', 'image'), 'image', 'should send an image file of the dataset')
+		test.equal(await sent(ctx, 'a/legend.png'), notAvailable, 'should not send it as json')
+		test.equal(await sent(ctx, 'a/legend.png', 'text'), notAvailable, 'nor as text')
+		test.equal(await track(ctx, 'a/legend.png'), notAvailable, 'should not allow it as a track file')
+		test.equal(await sent(ctx, 'a/tracks/in.png', 'image'), 'image', 'should send an image file in the track folder')
+		test.equal(await track(ctx, 'a/tracks/in.png'), notAvailable, 'should not allow that file as a track file')
+		test.equal(
+			await sent(ctx, 'a/tracks/other.png', 'image'),
+			notAvailable,
+			'should not send another image of that folder as a whole file'
+		)
 		test.equal(await sent(ctx, 'a/both.json'), notAvailable, 'should not send a file that is listed as both')
 		test.equal(await track(ctx, 'a/both.json'), notAvailable, 'nor allow it as a track file')
 		for (const [dir, state] of [
@@ -2076,6 +2093,12 @@ tape('a request without a dataset: the files that a dataset has under filesByPat
 			['f', 'is not loaded']
 		]) {
 			test.equal(await sent(ctx, `${dir}/tk.json`), notAvailable, `should not send the json file of one that ${state}`)
+			test.equal(await sent(ctx, `${dir}/legend.png`, 'image'), notAvailable, `nor the image file of one that ${state}`)
+			test.equal(
+				await sent(ctx, `${dir}/tracks/in.png`, 'image'),
+				notAvailable,
+				`nor an image file in the track folder of one that ${state}`
+			)
 			test.equal(
 				await track(ctx, `${dir}/one.bam`),
 				notAvailable,
@@ -2115,6 +2138,17 @@ tape('a request without a dataset: the files that a dataset has under filesByPat
 		test.equal(await dsSent(ctx, 'P', 'p/tk.json'), '401 login of P', 'should ask the login of a dataset that has one')
 		test.equal(await dsTrack(ctx, 'P', 'p/one.bam'), '401 login of P', 'also for its track file')
 		test.equal(await dsSent(ctx, 'P', 'p/tk.json', { cookies }), 'json', 'should send its json file with it')
+		test.equal(await dsSent(ctx, 'A', 'a/legend.png'), 'image', 'should send the image file for its dataset')
+		test.equal(await dsSent(ctx, 'A', 'a/tracks/in.png'), 'image', 'and an image file in the track folder')
+		test.equal(await dsTrack(ctx, 'A', 'a/tracks/in.png'), notAvailable, 'should not allow that file as a track file')
+		test.equal(await dsSent(ctx, 'P', 'p/legend.png'), '401 login of P', 'should ask the login for the image file')
+		test.equal(await dsSent(ctx, 'P', 'p/legend.png', { cookies }), 'image', 'should send the image file with it')
+		test.equal(
+			await dsSent(ctx, 'R', 'r/legend.png'),
+			'403 no credentials set up for this dataset',
+			'should not send the image file of a dataset that requires a credential and has none'
+		)
+		test.equal(await dsSent(ctx, 'B', 'a/legend.png'), notAvailable, 'should not send the image for another dataset')
 		test.equal(await dsTrack(ctx, 'P', 'p/one.bam', undefined, cookies), 'ok', 'should allow its track file with it')
 		test.equal(await dsTrack(ctx, 'P', 'p/tracks/1.bw', undefined, cookies), 'ok', 'and a file of its folder')
 		test.equal(
@@ -2130,6 +2164,7 @@ tape('a request without a dataset: the files that a dataset has under filesByPat
 		serverconfig.whiteListPaths = ['free/', 'a/']
 		test.equal(await sent(ctx, 'a/other.json'), notAvailable, 'should not send a file that the dataset does not list')
 		test.equal(await track(ctx, 'a/two.bam'), notAvailable, 'nor allow a track file that it does not list')
+		test.equal(await sent(ctx, 'a/other.png', 'image'), notAvailable, 'nor send an image that it does not list')
 	} finally {
 		clearDsClaims()
 		ctx.done()
@@ -2143,6 +2178,8 @@ tape('a request without a dataset: the files that a dataset has under filesByPat
 	})
 	try {
 		test.equal(await sent(again, 'a/tk.json'), 'json', 'should send the json file of a dataset without claims')
+		test.equal(await sent(again, 'a/legend.png', 'image'), 'image', 'and its image file')
+		test.equal(await sent(again, 'p/legend.png', 'image'), notAvailable, 'not the image of one that has a login')
 		test.equal(await track(again, 'a/tracks/1.bw'), 'ok', 'should allow a file of its folder of track files')
 		test.equal(await sent(again, 'p/tk.json'), notAvailable, 'should not send the json file of one that has a login')
 		test.equal(await track(again, 'p/tracks/1.bw'), notAvailable, 'nor allow a file of its folder of track files')

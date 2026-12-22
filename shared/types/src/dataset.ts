@@ -3442,6 +3442,8 @@ export type DsShare = {
 export type FilesByPath = {
 	/** json files, each sent as a whole file, such as a file of tracks */
 	jsonFiles?: string[]
+	/** image files, each sent as a whole file, such as the legend image of a track */
+	imageFiles?: string[]
 	/** track files, each read by the track route of its type, such as a bigwig or bam file. The index file
 	 * next to a track file is not listed. */
 	trackFiles?: string[]

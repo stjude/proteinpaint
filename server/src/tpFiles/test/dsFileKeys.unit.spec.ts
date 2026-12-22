@@ -629,6 +629,7 @@ tape('the files that a dataset has under filesByPath give list entries', functio
 		isMds3: true,
 		filesByPath: {
 			jsonFiles: ['files/x/tk.json', '/tp/files/x/tracks/in.json', '/elsewhere/tk.json'],
+			imageFiles: ['files/x/legend.png', 'files/x/tracks/in.png'],
 			trackFiles: ['files/x/one.bam', ''],
 			trackDirs: ['files/x/tracks', 'files/x/../../y']
 		}
@@ -641,11 +642,13 @@ tape('the files that a dataset has under filesByPath give list entries', functio
 			['filesByPath.jsonFiles[0]', 'download', 'json'],
 			['filesByPath.jsonFiles[1]', 'download', 'json'],
 			['filesByPath.jsonFiles[2]', 'download', 'json'],
+			['filesByPath.imageFiles[0]', 'download', 'image'],
+			['filesByPath.imageFiles[1]', 'download', 'image'],
 			['filesByPath.trackFiles[0]', 'route', 'client'],
 			['filesByPath.trackDirs[0]', 'route', 'client'],
 			['filesByPath.trackDirs[1]', 'route', 'client']
 		],
-		'should give an entry for each path: a json file as a file that is sent, the others as read by a route'
+		'should give an entry for each path: a json or image file as a file that is sent, the others as read by a route'
 	)
 	test.deepEqual(
 		result.entries.filter(e => e.isDir).map(e => e.keyPath),
@@ -654,7 +657,14 @@ tape('the files that a dataset has under filesByPath give list entries', functio
 	)
 	test.deepEqual(
 		getListEntries(result, { tpmasterdir: '/tp' }).sort(),
-		['files/x/one.bam', 'files/x/tk.json', 'files/x/tracks/', 'files/x/tracks/in.json'],
+		[
+			'files/x/legend.png',
+			'files/x/one.bam',
+			'files/x/tk.json',
+			'files/x/tracks/',
+			'files/x/tracks/in.json',
+			'files/x/tracks/in.png'
+		],
 		'should make a file entry for each file and a folder entry for each folder that is under tpmasterdir'
 	)
 	test.deepEqual(
