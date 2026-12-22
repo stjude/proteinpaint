@@ -631,8 +631,36 @@ function sortByAncestorDistance(a, b) {
 }
 
 /*
-	Centralized (dataset-agnostic) setup of q.getSupportedChartTypes, run once per dataset as a later
-	init step (mds3.init.js validate_termdb) regardless of how the dataset built its q{} — so every ds,
+	The init steps that derive from what a dictionary build sets, tdb.q{} and tdb.termtypeByCohort{}.
+	Run for every dataset once its q{} is ready (mds3.init.js validate_termdb), regardless of how the
+	dataset built it, and again after each later build, see rerunAfterDictionaryBuild().
+*/
+export function afterDictionaryBuild(ds) {
+	setSupportedChartTypes(ds)
+	findLoneTermByType(ds) // requires termtypeByCohort{}, computed by the call above
+}
+
+/*
+	A ds may call its tdb.dictionary.build() again after launch to refresh its dictionary, e.g. gdc when
+	its data release changes. A build can replace tdb.q{} and tdb.termtypeByCohort{} with new objects,
+	which do not have what afterDictionaryBuild() added to the previous ones. Wrap the ds-supplied
+	build(), so that each later call is followed by afterDictionaryBuild().
+
+	Call this once, after the build at launch has succeeded.
+*/
+export function rerunAfterDictionaryBuild(ds) {
+	const dictionary = ds.cohort.termdb.dictionary
+	const build = dictionary.build
+	dictionary.build = async (...args) => {
+		const result = await build.apply(dictionary, args)
+		afterDictionaryBuild(ds)
+		return result
+	}
+}
+
+/*
+	Centralized (dataset-agnostic) setup of q.getSupportedChartTypes, run per dataset as a later
+	init step (afterDictionaryBuild() above) regardless of how the dataset built its q{} — so every ds,
 	including non-sqlite ones (gdc/mmrf), can customize chart support via ds.isSupportedChartOverride{}.
 
 	Extracted out of server_init_db_queries() so it no longer depends on sqlite db setup.
@@ -715,6 +743,10 @@ type ChartAuthInfo = { forbiddenRoutes: string[]; clientAuthResult?: any }
 */
 const loneTermTypes = ['survival', 'condition']
 
+// the loneTermByType{} objects that findLoneTermByType() computed, to tell one apart from a
+// ds-supplied one when it runs again for the same ds
+const computedLoneTermByType = new WeakSet()
+
 /*
 	When a cohort has exactly one term of a type listed in loneTermTypes[], record that term in
 		ds.cohort.termdb.loneTermByType = { <cohort>: { survival: <term>, condition: <term> } }
@@ -731,7 +763,10 @@ const loneTermTypes = ['survival', 'condition']
 export function findLoneTermByType(ds) {
 	const tdb = ds.cohort?.termdb
 	if (!tdb) return
-	if (tdb.loneTermByType) return // ds supplied its own; don't clobber
+	if (tdb.loneTermByType) {
+		if (!computedLoneTermByType.has(tdb.loneTermByType)) return // ds supplied its own; don't clobber
+		delete tdb.loneTermByType // computed here from an earlier dictionary build, to be replaced below
+	}
 	const counts = tdb.termtypeByCohort
 	if (!counts) return // term types unknown for this ds
 	if (typeof tdb.q?.getTermsByTermType != 'function') return // no way to retrieve the term
@@ -748,7 +783,9 @@ export function findLoneTermByType(ds) {
 			loneTermByType[cohort][termType] = structuredClone(terms[0])
 		}
 	}
-	if (Object.keys(loneTermByType).length) tdb.loneTermByType = loneTermByType
+	if (!Object.keys(loneTermByType).length) return
+	tdb.loneTermByType = loneTermByType
+	computedLoneTermByType.add(loneTermByType)
 }
 
 // ds computes term visibility in dictionary based on client auth; returns list of visible terms

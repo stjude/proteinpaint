@@ -35,7 +35,7 @@ import {
 	getColors
 } from '#shared/common.js'
 import { get_samples, get_active_groupset } from './termdb.sql.js'
-import { server_init_db_queries, setSupportedChartTypes, findLoneTermByType } from './termdb.server.init.ts'
+import { server_init_db_queries, afterDictionaryBuild, rerunAfterDictionaryBuild } from './termdb.server.init.ts'
 import { barchart_data } from './termdb.barchart.js'
 import { mayInitiateScatterplots } from '#routes/termdb.sampleScatter.ts'
 import { mayInitiateMatrixplots, mayInitiateNumericDictionaryTermplots } from './termdb.matrix.js'
@@ -282,6 +282,8 @@ export async function validate_termdb(ds) {
 		// ds-supplied builder method
 		if (typeof tdb.dictionary.build != 'function') throw 'termdb.dictionary.build() is not a function'
 		await tdb.dictionary.build(ds)
+		// the ds may call build() again later, to refresh its dictionary
+		rerunAfterDictionaryBuild(ds)
 	} else if (ds.cohort.db) {
 		if (!ds.cohort.db.file && !ds.cohort.db.file_fullpath) throw 'ds.cohort.db.file missing'
 		server_init_db_queries(ds)
@@ -289,8 +291,7 @@ export async function validate_termdb(ds) {
 		throw 'unknown method to initiate dictionary'
 	}
 	// ds.cohort.termdb.q={} ready
-	setSupportedChartTypes(ds) // centralized: runs for every dataset regardless of the init path above
-	findLoneTermByType(ds) // requires termtypeByCohort{}, computed by the call above
+	afterDictionaryBuild(ds) // centralized: runs for every dataset regardless of the init path above
 
 	// blocking launch-time case-sample caching, for datasets whose preInit.cacheSamples must
 	// run before queries (e.g. mmrf: it sets q.id2sampleName/convertSampleId, needed by the
