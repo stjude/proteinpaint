@@ -122,7 +122,7 @@
 				"mds"
 			]
 		},
-		"queries.NIdata.references.*.laterality.file": {
+		"queries.NIdata.references.*.centerOfMass.file": {
 			"access": "init"
 		},
 		"queries.NIdata.references.*.projections": {
