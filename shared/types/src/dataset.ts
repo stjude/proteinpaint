@@ -3442,7 +3442,10 @@ export type DsShare = {
 export type FilesByPath = {
 	/** json files, each sent as a whole file, such as a file of tracks */
 	jsonFiles?: string[]
-	/** image files, each sent as a whole file, such as the legend image of a track */
+	/** image files, each sent as a whole file, such as the legend image of a track. The content of a file is
+	 * png, jpeg, gif or svg: a file of another format is not sent. A dataset that has a login sends such a
+	 * file only for a request that names the dataset, as { by: 'dsPath', genome, dslabel, file }, and not for
+	 * a request by the path alone, which is what a track makes for its legend image. */
 	imageFiles?: string[]
 	/** track files, each read by the track route of its type, such as a bigwig or bam file. The index file
 	 * next to a track file is not listed. */
