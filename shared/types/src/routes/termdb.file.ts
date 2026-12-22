@@ -39,7 +39,7 @@ export type TpFileFormat = Extract<TpFileKind, 'json' | 'text' | 'image'>
 export type TpFileRequest = TpFileByName | TpFileByDsPath | TpFileByPath
 
 /** A file whose content is JSON. For a file of a dataset, the kind says what the JSON is; 'json' is a file
- * that is in no dataset. */
+ * that is in no dataset, or one that a dataset has as a json file without another kind. */
 export type TpFileJson = {
 	kind: 'matrixPlot' | 'numericDictTermClusterPlot' | 'massSession' | 'json'
 	json: unknown

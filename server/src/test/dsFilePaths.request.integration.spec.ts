@@ -7,6 +7,8 @@
 	- a path that a route of the dataset makes from a dataset folder and a request value is read by that route,
 	  and is not in the path list either
 	- a path that the server gives to the client to request from a track route is in the path list
+	- a file that the dataset has under filesByPath is in the path list: a json file is sent as a whole file, and
+	  a file of a folder of track files is read by a track route
 
 	Run from the server dir:
 	npm run test:request
@@ -147,6 +149,38 @@ tape('a path that the server gives to the client is read by a track route', asyn
 	test.ok(facet.body.items?.length > 0, 'should respond with the items of a track of the track list of the dataset')
 	const facetByPath = await post('/tkbedj', { ...bedjArg, file: facetFile })
 	test.ok(facetByPath.body.items?.length > 0, 'should respond with them without the dataset')
+	test.end()
+})
+
+tape('a file that the dataset has under filesByPath is read by its path', async test => {
+	test.timeoutAfter(30000)
+	const { jsonFiles, trackDirs } = ds.filesByPath
+	const jsonFile = jsonFiles[0]
+	// the dataset of this test has no login
+	const byPath = await post('/termdb/file', { by: 'path', file: jsonFile, format: 'json' })
+	test.equal(byPath.status, 200, 'should send the json file without the dataset')
+	test.equal(byPath.body.kind, 'json', 'should send it as json')
+	const trackFile = byPath.body.json?.[0]?.file
+	test.ok(String(trackFile).startsWith(trackDirs[0] + '/'), 'should send the tracks of the file, in the track folder')
+	const byDsPath = await post('/termdb/file', { by: 'dsPath', genome, dslabel, file: jsonFile })
+	test.deepEqual(byDsPath.body, byPath.body, 'should send the same with the dataset')
+
+	const bedj = await post('/tkbedj', { ...bedjArg, file: trackFile })
+	test.ok(
+		bedj.body.items?.length > 0,
+		'should respond with the items of a track file of the folder, without the dataset'
+	)
+	const dsBedj = await post('/tkbedj', { ...bedjArg, dslabel, file: trackFile })
+	test.ok(dsBedj.body.items?.length > 0, 'should respond with them with the dataset')
+
+	const asTrack = await post('/tkbedj', { ...bedjArg, file: jsonFile })
+	test.equal(asTrack.status, 404, 'should not read the json file as a track')
+	test.notOk(asTrack.body.items, 'should not respond with items')
+	// a file next to the json file, which the dataset does not list
+	const notListed = jsonFile.replace(/[^/]+$/, 'notListed.json')
+	const sibling = await post('/termdb/file', { by: 'path', file: notListed, format: 'json' })
+	test.equal(sibling.body.error, illegal, 'should not send a file of the same folder that the dataset does not list')
+	test.notOk(sibling.body.json, 'should not respond with its content')
 	test.end()
 })
 

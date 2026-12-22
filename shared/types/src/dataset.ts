@@ -3438,6 +3438,17 @@ export type DsShare = {
 	onlyIfProtected?: boolean
 }
 
+/** Files of a dataset that a client requests by their path. Each path is relative to tpmasterdir. */
+export type FilesByPath = {
+	/** json files, each sent as a whole file, such as a file of tracks */
+	jsonFiles?: string[]
+	/** track files, each read by the track route of its type, such as a bigwig or bam file. The index file
+	 * next to a track file is not listed. */
+	trackFiles?: string[]
+	/** folders of track files: every file under such a folder is a track file */
+	trackDirs?: string[]
+}
+
 type BaseMds = {
 	genome?: string //Not declared in TermdbTest
 	/** the folders, relative to tpmasterdir, that hold the files of the dataset, such as ['files/hg38/abc'];
@@ -3667,6 +3678,9 @@ export type Mds3 = BaseMds & {
 	}
 	/** option to require an auth dsCredentials entry for this dataset in serverconfig, in order to load this dataset during server startup */
 	requiresAuthCred?: boolean
+	/** files of this dataset that a client requests by their path, such as a json file of tracks that a
+	 * link names, and the files of those tracks */
+	filesByPath?: FilesByPath
 	demoJwtInput?: {
 		[role: string]: {
 			datasets?: string[]

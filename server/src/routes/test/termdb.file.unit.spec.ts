@@ -2899,8 +2899,8 @@ tape('the two test datasets declare no path in common', test => {
 			if (entry.isSymbolicLink()) return true
 			if (!entry.isFile()) return false
 			const source = fs.readFileSync(path.join(dir('TermdbTest'), rest))
-			// the track list names the copies, see above
-			if (rest.split(path.sep).join('/') == 'trackLst/facet.json') {
+			// a file that names track files names the copies, see above
+			if (['trackLst/facet.json', 'filesByPath/tracks.json'].includes(rest.split(path.sep).join('/'))) {
 				return fs.readFileSync(file, 'utf8') != source.toString().replaceAll('hg38/TermdbTest/', 'hg38/ProtectedTest/')
 			}
 			return !fs.readFileSync(file).equals(source)

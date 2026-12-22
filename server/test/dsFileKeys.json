@@ -96,6 +96,19 @@
 		"driverKb.file": {
 			"access": "init"
 		},
+		"filesByPath.jsonFiles[]": {
+			"access": "download",
+			"kind": "json"
+		},
+		"filesByPath.trackDirs[]": {
+			"access": "route",
+			"pathCheck": "client",
+			"dir": true
+		},
+		"filesByPath.trackFiles[]": {
+			"access": "route",
+			"pathCheck": "client"
+		},
 		"gene2mutcount.dbfile": {
 			"access": "init",
 			"dsTypes": [
