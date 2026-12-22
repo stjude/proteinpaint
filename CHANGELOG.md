@@ -2,7 +2,7 @@
 
 All notable changes to this project will be documented in this file.
 
-## Unreleased
+## 2.241.0
 
 General:
 - IDC image viewer: get the patients and the imaging studies from the IDC REST API, and match them to GDC cases by project and submitter id, instead of downloading the GDC-IDC mapping file of IDC. A portal that embeds the viewer must allow requests to https://api.imaging.datacommons.cancer.gov
