@@ -3438,7 +3438,9 @@ export type DsShare = {
 	onlyIfProtected?: boolean
 }
 
-/** Files of a dataset that a client requests by their path. Each path is relative to tpmasterdir. */
+/** Files of a dataset that a client requests by their path. Each path is relative to tpmasterdir.
+ * A file is listed in one of these lists only: a file that is in two of them is neither sent nor read as a
+ * track file. */
 export type FilesByPath = {
 	/** json files, each sent as a whole file, such as a file of tracks */
 	jsonFiles?: string[]
@@ -3450,7 +3452,8 @@ export type FilesByPath = {
 	/** track files, each read by the track route of its type, such as a bigwig or bam file. The index file
 	 * next to a track file is not listed. */
 	trackFiles?: string[]
-	/** folders of track files: every file under such a folder is a track file */
+	/** folders of track files: every file under such a folder is a track file, except for a file of the
+	 * folder that is listed in jsonFiles or imageFiles, which is sent as that file and is not a track file */
 	trackDirs?: string[]
 }
 
