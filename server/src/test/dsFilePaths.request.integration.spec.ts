@@ -7,8 +7,8 @@
 	- a path that a route of the dataset makes from a dataset folder and a request value is read by that route,
 	  and is not in the path list either
 	- a path that the server gives to the client to request from a track route is in the path list
-	- a file that the dataset has under filesByPath is in the path list: a json file is sent as a whole file, and
-	  a file of a folder of track files is read by a track route
+	- a file that the dataset has under filesByPath is in the path list: a json file or an image file is sent as
+	  a whole file, and a file of a folder of track files is read by a track route
 
 	Run from the server dir:
 	npm run test:request
@@ -154,7 +154,7 @@ tape('a path that the server gives to the client is read by a track route', asyn
 
 tape('a file that the dataset has under filesByPath is read by its path', async test => {
 	test.timeoutAfter(30000)
-	const { jsonFiles, trackDirs } = ds.filesByPath
+	const { jsonFiles, imageFiles, trackDirs } = ds.filesByPath
 	const jsonFile = jsonFiles[0]
 	// the dataset of this test has no login
 	const byPath = await post('/termdb/file', { by: 'path', file: jsonFile, format: 'json' })
@@ -176,6 +176,22 @@ tape('a file that the dataset has under filesByPath is read by its path', async 
 	const asTrack = await post('/tkbedj', { ...bedjArg, file: jsonFile })
 	test.equal(asTrack.status, 404, 'should not read the json file as a track')
 	test.notOk(asTrack.body.items, 'should not respond with items')
+
+	// an image file, which is in the folder of track files
+	const imageFile = imageFiles[0]
+	test.ok(imageFile.startsWith(trackDirs[0] + '/'), 'should have the image file in the track folder')
+	const image = await post('/termdb/file', { by: 'path', file: imageFile, format: 'image' })
+	test.equal(image.status, 200, 'should send the image file without the dataset')
+	test.equal(image.body.kind, 'image', 'should send it as an image')
+	test.match(String(image.body.src), /^data:image\/png;base64,/, 'should send its content')
+	test.deepEqual([image.body.width, image.body.height], [1, 1], 'should send its size')
+	const dsImage = await post('/termdb/file', { by: 'dsPath', genome, dslabel, file: imageFile })
+	test.deepEqual(dsImage.body, image.body, 'should send the same with the dataset')
+	const imageAsJson = await post('/termdb/file', { by: 'path', file: imageFile, format: 'json' })
+	test.equal(imageAsJson.status, 404, 'should not send the image file as json')
+	const imageAsTrack = await post('/tkbedj', { ...bedjArg, file: imageFile })
+	test.equal(imageAsTrack.status, 404, 'should not read the image file as a track')
+
 	// a file next to the json file, which the dataset does not list
 	const notListed = jsonFile.replace(/[^/]+$/, 'notListed.json')
 	const sibling = await post('/termdb/file', { by: 'path', file: notListed, format: 'json' })

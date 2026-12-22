@@ -178,6 +178,8 @@ export const dsFileKeys: { [keyPath: string]: DsFileKey } = {
 	/*** filesByPath: files that the client requests by their path ***/
 	// json sent as a whole file: routes/termdb.file.ts
 	'filesByPath.jsonFiles[]': { access: 'download', kind: 'json' },
+	// an image sent as a whole file: routes/termdb.file.ts
+	'filesByPath.imageFiles[]': { access: 'download', kind: 'image' },
 	// read by the track route of the type of the track, see tpFiles/trackRoute.ts
 	'filesByPath.trackFiles[]': { access: 'route', pathCheck: 'client' },
 	'filesByPath.trackDirs[]': { access: 'route', pathCheck: 'client', dir: true },

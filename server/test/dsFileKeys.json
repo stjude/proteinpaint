@@ -96,6 +96,10 @@
 		"driverKb.file": {
 			"access": "init"
 		},
+		"filesByPath.imageFiles[]": {
+			"access": "download",
+			"kind": "image"
+		},
 		"filesByPath.jsonFiles[]": {
 			"access": "download",
 			"kind": "json"

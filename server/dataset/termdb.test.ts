@@ -544,9 +544,11 @@ export default function (name?: unknown): Mds3 {
 				activeTracks: ['bw 1', 'bed 1']
 			}
 		},
-		// a json file of tracks that a client requests by its path, and the folder of the files of those tracks
+		// a json file of tracks that a client requests by its path, the folder of the files of those tracks, and
+		// an image file in that folder
 		filesByPath: {
 			jsonFiles: [`${dir}/filesByPath/tracks.json`],
+			imageFiles: [`${dir}/filesByPath/tracks/legend.png`],
 			trackDirs: [`${dir}/filesByPath/tracks`]
 		}
 	} satisfies Mds3

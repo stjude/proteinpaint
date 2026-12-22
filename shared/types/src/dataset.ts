@@ -3438,14 +3438,22 @@ export type DsShare = {
 	onlyIfProtected?: boolean
 }
 
-/** Files of a dataset that a client requests by their path. Each path is relative to tpmasterdir. */
+/** Files of a dataset that a client requests by their path. Each path is relative to tpmasterdir.
+ * A file is listed in one of these lists only: a file that is in two of them is neither sent nor read as a
+ * track file. */
 export type FilesByPath = {
 	/** json files, each sent as a whole file, such as a file of tracks */
 	jsonFiles?: string[]
+	/** image files, each sent as a whole file, such as the legend image of a track. The content of a file is
+	 * png, jpeg, gif or svg: a file of another format is not sent. A dataset that has a login sends such a
+	 * file only for a request that names the dataset, as { by: 'dsPath', genome, dslabel, file }, and not for
+	 * a request by the path alone, which is what a track makes for its legend image. */
+	imageFiles?: string[]
 	/** track files, each read by the track route of its type, such as a bigwig or bam file. The index file
 	 * next to a track file is not listed. */
 	trackFiles?: string[]
-	/** folders of track files: every file under such a folder is a track file */
+	/** folders of track files: every file under such a folder is a track file, except for a file of the
+	 * folder that is listed in jsonFiles or imageFiles, which is sent as that file and is not a track file */
 	trackDirs?: string[]
 }
 
