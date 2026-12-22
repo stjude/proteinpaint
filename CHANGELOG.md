@@ -12,6 +12,9 @@ Features:
 - Sample view: the patient of the samples is a sample to choose in the switcher, to show the tiles of the patient itself. A patient that is opened still starts with its first sample.
 - Sample view: a tile for a grid of numeric dictionary terms that a dataset defines, such as the level of each protein in each cell type of a sample. It shows the values of the sample as a heatmap, each compared with those of the other samples, and lists the values of a column or row that is clicked.
 
+Fixes:
+- Single-cell sample table: with a filter or a cohort, it lists only the samples that have a plot or a result of their own, and no longer a sample that only has cells in a meta analysis result
+
 
 ## 2.240.0
 
