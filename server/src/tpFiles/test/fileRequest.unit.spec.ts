@@ -8,7 +8,7 @@ import { startPathList, setDsListEntries } from '#src/tpFiles/initPathList.js'
 import { clearGeneratedPaths } from '#src/tpFiles/pathList.ts'
 import { clearTpFileRegistry } from '#src/tpFiles/registry.ts'
 import { readDsClaims, getClaimsOverlapError, clearDsClaims } from '#src/tpFiles/claims.ts'
-import { checkTpPath } from '#src/tpFiles/fileRequest.ts'
+import { checkTpPath, checkTpFileRequest } from '#src/tpFiles/fileRequest.ts'
 import type { TpFileFormat } from '#types'
 import { Auth } from '#src/auth/Auth.ts'
 import { getProtectedRouteMiddlewares } from '#src/auth/AuthMiddleWare.ts'
@@ -2019,8 +2019,8 @@ tape('a request without a dataset: the files that a dataset has under filesByPat
 	const byPath = (dir: string) => {
 		const ds = makeDs(dir)
 		ds.filesByPath = {
-			jsonFiles: [`${dir}/tk.json`, `${dir}/tracks/in.json`, `${dir}/both.json`],
-			imageFiles: [`${dir}/legend.png`, `${dir}/tracks/in.png`],
+			jsonFiles: [`${dir}/tk.json`, `${dir}/tracks/in.json`, `${dir}/both.json`, `${dir}/both.png`],
+			imageFiles: [`${dir}/legend.png`, `${dir}/tracks/in.png`, `${dir}/both.png`],
 			trackFiles: [`${dir}/one.bam`, `${dir}/both.json`],
 			trackDirs: [`${dir}/tracks`]
 		}
@@ -2033,6 +2033,7 @@ tape('a request without a dataset: the files that a dataset has under filesByPat
 		`${dir}/tracks/in.png`,
 		`${dir}/tracks/other.png`,
 		`${dir}/legend.png`,
+		`${dir}/both.png`,
 		`${dir}/other.png`,
 		`${dir}/tracks/1.bw`,
 		`${dir}/tracks/other.json`,
@@ -2060,6 +2061,7 @@ tape('a request without a dataset: the files that a dataset has under filesByPat
 		})
 		test.equal(await sent(ctx, 'f/tk.json'), 'json', 'should send the json file of a dataset while it is loaded')
 		test.equal(await track(ctx, 'f/one.bam'), 'ok', 'should allow its track file while it is loaded')
+		test.equal(await sent(ctx, 'f/legend.png', 'image'), 'image', 'should send its image file while it is loaded')
 		delete ctx.genomes[genome].datasets.F
 		test.equal(await sent(ctx, 'a/tk.json'), 'json', 'should send a json file of a dataset without a login')
 		test.equal(await sent(ctx, 'a/tk.json', 'text'), notAvailable, 'should not send it as another format')
@@ -2084,6 +2086,26 @@ tape('a request without a dataset: the files that a dataset has under filesByPat
 			await sent(ctx, 'a/tracks/other.png', 'image'),
 			notAvailable,
 			'should not send another image of that folder as a whole file'
+		)
+		test.equal(await track(ctx, 'a/tracks/other.png'), 'ok', 'should allow that other file as a track file')
+		test.equal(
+			await sent(ctx, 'a/both.png', 'image'),
+			notAvailable,
+			'should not send a file that is listed as image and json'
+		)
+		test.equal(await sent(ctx, 'a/both.png'), notAvailable, 'neither as an image nor as json')
+		// the content of a listed image file, as the route sends it
+		const png = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg=='
+		fs.writeFileSync(path.join(serverconfig.tpmasterdir, 'a/legend.png'), Buffer.from(png, 'base64'))
+		const content: any = await checkTpFileRequest(
+			{ by: 'path', file: 'a/legend.png', format: 'image' },
+			ctx.genomes,
+			getTpFileLogin(makeReq(ctx, '/termdb/file'))
+		)
+		test.deepEqual(
+			[content.kind, content.width, content.height, content.src],
+			['image', 1, 1, `data:image/png;base64,${png}`],
+			'should send the content of the image file with its size'
 		)
 		test.equal(await sent(ctx, 'a/both.json'), notAvailable, 'should not send a file that is listed as both')
 		test.equal(await track(ctx, 'a/both.json'), notAvailable, 'nor allow it as a track file')
@@ -2141,6 +2163,11 @@ tape('a request without a dataset: the files that a dataset has under filesByPat
 		test.equal(await dsSent(ctx, 'A', 'a/legend.png'), 'image', 'should send the image file for its dataset')
 		test.equal(await dsSent(ctx, 'A', 'a/tracks/in.png'), 'image', 'and an image file in the track folder')
 		test.equal(await dsTrack(ctx, 'A', 'a/tracks/in.png'), notAvailable, 'should not allow that file as a track file')
+		test.equal(
+			await dsSent(ctx, 'A', 'a/tracks/other.png'),
+			notAvailable,
+			'should not send another image of the folder'
+		)
 		test.equal(await dsSent(ctx, 'P', 'p/legend.png'), '401 login of P', 'should ask the login for the image file')
 		test.equal(await dsSent(ctx, 'P', 'p/legend.png', { cookies }), 'image', 'should send the image file with it')
 		test.equal(
