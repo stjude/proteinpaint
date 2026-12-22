@@ -873,8 +873,9 @@ const defaultCommonCharts: isSupportedChartCallbacks = {
 	studyCatalog: ({ ds }) => ds.queries?.proteome?.studyCatalog,
 	proteomeCohortCompare: ({ ds }) => ds.queries?.proteome?.studyCatalog,
 	// differential analysis covers gene expression (needs raw counts for edgeR),
-	// DNA methylation (needs the promoter matrix) and cell-cell communication (needs a
-	// ligand-receptor matrix); any one is enough to offer it
+	// DNA methylation (needs the promoter matrix), cell-cell communication (needs a
+	// ligand-receptor matrix) and the numeric dictionary terms of a term set (needs
+	// termdb.numericDictTermDA); any one is enough to offer it
 	// Any element matrix is enough, not just the legacy .promoter key -- an elements-only
 	// dataset has differential methylation fully configured, and gating on .promoter would
 	// leave it configured and unreachable. Mirrors the same allowance in termdb.config.ts.
@@ -884,6 +885,7 @@ const defaultCommonCharts: isSupportedChartCallbacks = {
 		ds.queries?.dnaMethylation?.promoter ||
 		(ds.queries?.dnaMethylation?.elements && Object.keys(ds.queries.dnaMethylation.elements).length) ||
 		Object.keys(ds.queries?.singleCell?.LR?.matrixInfo || {}).length ||
+		ds.cohort?.termdb?.numericDictTermDA ||
 		Object.values(ds.queries?.singleCell?.pseudobulk || {}).some((assay: any) =>
 			Object.values(assay).some((member: any) => member.enabledMethods?.has('total'))
 		),

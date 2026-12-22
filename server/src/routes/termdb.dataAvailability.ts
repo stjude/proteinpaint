@@ -8,6 +8,7 @@ import type {
 	DataAvailabilityRequest,
 	DataAvailabilityResponse,
 	DataAvailabilitySurvival,
+	DataAvailabilityTermSet,
 	DataAvailabilityType
 } from '#types'
 import {
@@ -21,6 +22,7 @@ import { filterTerms } from '#src/termdb.server.init.ts'
 import { anyMethylationSamples, methylationTermSamples } from '#src/utils/methylationMatrix.ts'
 import { getImagingSampleNames } from '#src/brainImaging/brainImagingSamples.ts'
 import { getSwimmerLanes } from './termdb.swimmer.ts'
+import { getTermSetSamples } from './termdb.diffNumericTerms.ts'
 import { mayLog } from '#src/helpers.ts'
 import { dt2label } from '#shared/common.js'
 import { termType2label } from '#shared/terms.js'
@@ -41,7 +43,10 @@ two groups. Methylation counts all samples with methylation data: those that a m
 for, which a plot of the term shows. They include the samples that a dataset withholds from differential
 methylation (excludeSampleNamesMatching), so the pre-analysis of differential methylation may count fewer. Cell-cell
 communication counts the samples in a ligand-receptor matrix of any feature type; its differential analysis
-tests one of them per patient by default. Also counted:
+tests one of them per patient by default. The links between methylation and expression count the samples of the
+file that they are scanned in. Also counted:
+the samples of a group with a value of a term of each term set of numeric dictionary terms that the dataset tests
+between two groups (termdb.numericDictTermDA), whose analysis tests one of them per patient,
 the patients of a group with longitudinal data (the lanes of the swimmer plot of its samples), and the
 samples of a group that were assayed for each kind of mutation data (ds.assayAvailability), which may be
 child samples of the group's samples, and, for each survival term of the request's cohort, the patients or
@@ -63,6 +68,7 @@ const dataTypeLabels: { [dataType in DataAvailabilityType]: string } = {
 	rnaseqGeneCount: 'Differential Gene Expression',
 	isoformExpressionCount: 'Differential Isoform Expression',
 	dnaMethylation: termType2label(TermTypes.DNA_METHYLATION),
+	methylationLinks: 'Methylation-Expression Links',
 	junction: 'Differential Splicing',
 	ligandReceptor: termType2label(TermTypes.LIGAND_RECEPTOR),
 	NIdata: 'Brain imaging',
@@ -111,6 +117,7 @@ async function getDataAvailability(
 	const groups = validateGroups(q.groups)
 	const cohort = validateCohort(q.cohort, ds)
 	const eligible = await getEligibleSampleSets(q, ds, mayRead)
+	const termSets = await getTermSets(q, ds)
 	const assays = getAssays(ds)
 	let survivalTerms: SurvivalTerm[] = []
 	try {
@@ -130,7 +137,7 @@ async function getDataAvailability(
 		dataTypes.push({ type: 'longitudinal', label: dataTypeLabels.longitudinal, ...(unit ? { unit } : {}) })
 	}
 	// nothing to count, so the groups are not resolved
-	if (!dataTypes.length && !assays.length && !survivalTerms.length)
+	if (!dataTypes.length && !termSets.length && !assays.length && !survivalTerms.length)
 		return { dataTypes, groups: groups.map(g => ({ name: g.name, data: {} })) }
 
 	/* each group is given the samples that its filter selects for this request, with the dataset's
@@ -157,6 +164,13 @@ async function getDataAvailability(
 		}
 		if (lanes) data.longitudinal = countLanes(ds, lanes, values)
 		const counts: DataAvailabilityGroupCounts = { name: groups[i].name, data }
+		if (termSets.length) {
+			counts.termSets = []
+			for (const s of termSets) {
+				const { names } = await buildGroupValues(values, s.samples, ds, null, null, [], [], q.__protected__)
+				counts.termSets.push({ id: s.id, label: s.label, count: names.length })
+			}
+		}
 		if (assays.length) {
 			const ids = new Set<number | string>((resolvedToSamples[i]?.values || []).map((v: any) => v.sampleId))
 			counts.assays = assays.map(a => {
@@ -213,6 +227,27 @@ function countLanes(ds: any, lanes: { sampleId: number }[], values: { sampleId: 
 	const ids = new Set(values.map(v => v.sampleId))
 	const { id2descendantIds } = ds.cohort.termdb.q
 	return lanes.filter(l => ids.has(l.sampleId) || id2descendantIds(l.sampleId).some((d: number) => ids.has(d))).length
+}
+
+type TermSet = Omit<DataAvailabilityTermSet, 'count'> & { samples: Set<string> }
+
+/** The term sets of numeric dictionary terms that the dataset tests between two groups (termdb.numericDictTermDA),
+ *  each with the samples that have a value of a term of the set that the request may read. A set whose samples
+ *  cannot be listed is left out and logged, so that it does not fail the counts of the others */
+export async function getTermSets(
+	q: DataAvailabilityRequest,
+	ds: any,
+	getSamples = getTermSetSamples
+): Promise<TermSet[]> {
+	const sets: TermSet[] = []
+	for (const s of ds.cohort.termdb.numericDictTermDA?.termSets || []) {
+		try {
+			sets.push({ id: s.id, label: s.label || s.id, samples: await getSamples(q, ds, s.id) })
+		} catch (e: any) {
+			mayLog(`[dataAvailability] term set ${s.id} of ${ds.label}:`, e?.message || e)
+		}
+	}
+	return sets
 }
 
 type SurvivalTerm = Omit<DataAvailabilitySurvival, 'count'> & { sampleIds: number[] }
@@ -325,6 +360,7 @@ async function getEligibleSampleSets(
 		['rnaseqGeneCount', () => ds.queries?.rnaseqGeneCount?.allSampleSet],
 		['isoformExpressionCount', () => ds.queries?.isoformExpressionCount?.allSampleSet],
 		['dnaMethylation', () => methylationSamples(ds)],
+		['methylationLinks', () => ds.queries?.dnaMethylation?.expressionLinks?.scan?.samples],
 		['junction', () => ds.queries?.junction?.cluster?.allSampleSet],
 		['ligandReceptor', () => ligandReceptorSamples(ds)],
 		['NIdata', () => getImagingSamples(q, ds, mayRead)]

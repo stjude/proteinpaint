@@ -317,6 +317,9 @@ export class VolcanoPlotView {
 			case/control are slot names, so the role-based wording does not say which direction a
 			positive value points. Fall back to it only when the names are unavailable. */
 			this.volcanoDom.xAxisLabel.text(this.viewData.deltaBetaAxisLabel || 'Δβ (case − control)')
+		} else if (field == 'cohens_d') {
+			this.volcanoDom.xAxisLabel.selectAll('*').remove()
+			this.volcanoDom.xAxisLabel.text(this.viewData.cohensDAxisLabel || "Cohen's d (case − control)")
 		} else {
 			this.volcanoDom.xAxisLabel.text(null)
 			this.setSvgSubscriptLabel(this.volcanoDom.xAxisLabel, 'log', '2', '(fold-change)')

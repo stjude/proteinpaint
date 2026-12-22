@@ -546,4 +546,72 @@ mod tests {
             1.3480170302526593e-25
         );
     }
+
+    /// against the p-values of R's wilcox.test(x, y, paired = TRUE)
+    #[test]
+    fn test_wilcoxon_signed_rank() {
+        use crate::stats_functions::wilcoxon_signed_rank_test;
+        fn p_value(x: &[f64], y: &[f64]) -> Option<f64> {
+            let differences: Vec<f64> = x.iter().zip(y).map(|(a, b)| a - b).collect();
+            wilcoxon_signed_rank_test(&differences, 50, true)
+        }
+        fn assert_close(got: Option<f64>, expected: f64) {
+            let got = got.expect("a p-value");
+            assert!(
+                (got - expected).abs() <= 1e-12 * expected,
+                "{} is not {}",
+                got,
+                expected
+            );
+        }
+
+        // exact: few pairs, and no two differences of the same size
+        assert_close(
+            p_value(
+                &[1.83, 0.50, 1.62, 2.48, 1.68, 1.88, 1.55, 3.06, 1.30],
+                &[0.878, 0.647, 0.598, 2.05, 1.06, 1.29, 1.06, 3.14, 1.29],
+            ),
+            0.0390625,
+        );
+        // exact, with the statistic below its expected value
+        assert_close(p_value(&[1.0, 2.0, 3.0, 4.0, 5.0], &[1.5, 3.2, 5.1, 7.3, 4.6]), 0.125);
+        // normal approximation: differences of the same size
+        assert_close(
+            p_value(
+                &[10.0, 12.0, 9.0, 15.0, 11.0, 14.0, 8.0, 13.0],
+                &[8.0, 11.0, 10.0, 12.0, 9.0, 15.0, 6.0, 10.0],
+            ),
+            0.055930179241916907,
+        );
+        // normal approximation: a pair without a difference, which is left out
+        assert_close(
+            p_value(
+                &[5.0, 7.0, 9.0, 4.0, 6.0, 8.0, 3.0],
+                &[5.0, 6.0, 7.0, 1.0, 2.0, 3.0, 9.0],
+            ),
+            0.40167816646977295,
+        );
+        // normal approximation: 50 pairs or more
+        assert_close(
+            p_value(
+                &[
+                    8.747, 10.367, 8.329, 13.191, 10.659, 8.359, 10.975, 11.477, 11.152, 9.389, 13.024, 10.78, 8.758,
+                    5.571, 12.25, 9.91, 9.968, 11.888, 11.642, 11.188, 11.838, 11.564, 10.149, 6.021, 11.24, 9.888,
+                    9.688, 7.058, 9.044, 10.836, 12.717, 9.794, 10.775, 9.892, 7.246, 9.17, 9.211, 9.881, 12.2, 11.526,
+                    9.671, 9.493, 11.394, 11.113, 8.622, 8.585, 10.729, 11.537, 9.775, 11.762, 10.796, 8.776, 10.682,
+                    7.741, 12.866, 13.961, 9.266, 7.912, 11.139, 9.73,
+                ],
+                &[
+                    12.849, 10.808, 9.864, 13.733, 10.044, 9.142, 8.768, 14.175, 11.882, 13.148, 14.237, 10.215,
+                    10.174, 4.67, 10.87, 10.847, 9.803, 12.39, 12.254, 10.804, 11.485, 11.861, 12.416, 4.236, 12.631,
+                    10.887, 11.783, 7.102, 10.099, 11.737, 12.403, 12.106, 13.016, 11.442, 10.126, 10.508, 7.796,
+                    9.521, 10.863, 11.316, 9.24, 10.056, 10.528, 11.85, 8.14, 11.736, 12.304, 13.402, 10.851, 14.785,
+                    10.342, 8.584, 13.33, 7.265, 13.055, 13.872, 9.286, 7.993, 12.38, 9.964,
+                ],
+            ),
+            0.00099957016214422272,
+        );
+        // no pair with a difference
+        assert_eq!(p_value(&[1.0, 2.0], &[1.0, 2.0]), None);
+    }
 }

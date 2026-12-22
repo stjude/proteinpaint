@@ -17,8 +17,8 @@ import type { DiffLRCacheResult } from '#routes/types.ts'
 import { genomes } from '#src/initGenomesDs.js'
 import { mayLog } from '#src/helpers.ts'
 import { renderVolcano } from '#src/renderVolcano.ts'
-import { id2sampleRef } from '#src/termdb.matrix.ts'
 import { cacheOrRecompute } from '#src/utils/cacheOrRecompute.ts'
+import { firstSampleByPatient } from '#src/utils/sampleAncestry.ts'
 import {
 	buildGroupValues,
 	droppedSamplesAlert,
@@ -359,17 +359,7 @@ export async function resolveDiffLRSampleGroups(
 	}
 }
 
-/** One sample of each patient: the first by name, numbers in a name compared as numbers, so that the choice
- * does not depend on the order of the samples in a group. The patient of a sample is its farthest ancestor;
- * a sample without ancestors is its own patient. */
+/** One sample of each patient, see firstSampleByPatient() */
 export function onePerPatient(names: string[], ds: any): string[] {
-	const byPatient = new Map<string, string>()
-	for (const name of [...names].sort((a, b) => a.localeCompare(b, 'en', { numeric: true }))) {
-		const ancestors = id2sampleRef(ds.cohort.termdb.q.sampleName2id(name), ds)?.ancestors
-		const patient = ancestors?.length
-			? `ancestor ${ancestors.reduce((a, b) => (b.distance > a.distance ? b : a)).ancestor_id}`
-			: `sample ${name}`
-		if (!byPatient.has(patient)) byPatient.set(patient, name)
-	}
-	return [...byPatient.values()]
+	return [...firstSampleByPatient(names, ds).values()]
 }

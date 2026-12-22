@@ -65,11 +65,13 @@ export type VolcanoRenderRequest = {
 	 * of M-values, a logit, so it orders elements correctly but its magnitude does not say how
 	 * much methylation changed. Delta-beta does, on the 0-1 scale the biology is discussed in.
 	 * Differential cell-cell communication can plot 'delta_mean', the difference of the group means.
+	 * The differential analysis of numeric dictionary terms plots 'cohens_d', the standardized difference, since
+	 * its rows have no fold change.
 	 *
 	 * Whichever field is chosen, significanceThresholds.foldChangeCutoff is interpreted in THAT
 	 * field's units -- the caller sends the cutoff matching the axis it asked for. Otherwise the
 	 * threshold lines would sit at coordinates unrelated to what is classified significant. */
-	xField?: 'fold_change' | 'delta_beta' | 'delta_psi' | 'delta_mean'
+	xField?: 'fold_change' | 'delta_beta' | 'delta_psi' | 'delta_mean' | 'cohens_d'
 	/** Recentre the x axis on the median effect size across all tested rows, so the origin is the
 	 * typical row rather than zero. Off by default.
 	 *
@@ -116,7 +118,7 @@ export type VolcanoRenderRequest = {
  * rows to overlay as interactive dots, and the total row count (for stats).
  * Routes nest this under `data` on their response, keeping route-specific
  * metadata (sample sizes, method, etc.) next to it. */
-export type VolcanoData<T extends DataEntry> = {
+export type VolcanoData<T extends VolcanoRow> = {
 	/** Interactive dots for the overlay: rows that passed the client's
 	 * significance thresholds, sorted ascending by the chosen p-value column,
 	 * capped at `maxInteractiveDots`. Each entry is one dot, not one volcano. */
@@ -305,10 +307,14 @@ export type DEResponse = DEPreAnalysisResponse | DEFullResponse
 /** Shared base shape for a single row of differential analysis results — i.e.
  * one dot in a volcano. Used by DE (gene expression), diff methylation, and
  * singlecell DE genes, each of which extends this with route-specific fields. */
-export type DataEntry = {
+export type DataEntry = VolcanoRow & {
+	fold_change: number
+}
+
+/** What every row of a volcano has. Its effect size is the field that VolcanoRenderRequest.xField names */
+export type VolcanoRow = {
 	original_p_value: number
 	adjusted_p_value?: number
-	fold_change: number
 }
 
 export type GeneDEEntry = DataEntry & {

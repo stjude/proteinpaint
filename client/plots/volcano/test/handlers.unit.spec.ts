@@ -16,6 +16,9 @@ import { select } from 'd3-selection'
 	- cell-cell communication request body
 	- the cell-cell communication handler
 	- cell-cell communication controls by what the dataset has
+	- numeric dictionary term request body
+	- the numeric dictionary term handler
+	- numeric dictionary term controls by what the dataset has
 	- an unsupported data type is rejected
 	- getVolcanoHandler()
 	- p-value controls by data type
@@ -637,6 +640,201 @@ tape('cell-cell communication controls by what the dataset has', test => {
 	test.end()
 })
 
+tape('numeric dictionary term request body', async test => {
+	const settings = { termSet: 'setB', method: 'paired', cohensDCutoff: 0.5 }
+	const config = { samplelst: getSamplelst() }
+	test.deepEqual(
+		await getRequestBody(getModel(tt.NUMERIC_TERM_DA, config, getRenderSettings(settings))),
+		{
+			genome: 'hg38-test',
+			dslabel: 'TermdbTest',
+			samplelst: getSamplelst(),
+			filter0: termfilter.filter0,
+			termSet: 'setB',
+			method: 'paired',
+			volcanoRender: getExpectedRender({ xField: 'cohens_d' }, { foldChangeCutoff: 0.5 })
+		},
+		"should send the term set and the method, and plot and threshold on Cohen's d"
+	)
+	test.end()
+})
+
+tape('the numeric dictionary term handler', test => {
+	const h = getVolcanoHandler(tt.NUMERIC_TERM_DA)
+	test.equal(h.route, 'termdb/diffNumericTerms', 'should run on its route')
+	test.equal(h.getRowNoun({}), 'variables', 'should count variables')
+	test.deepEqual(h.directions, { up: 'higher', down: 'lower' }, 'should name the directions of change')
+	test.notOk(h.actions.includes('highlight'), 'should not offer the gene set highlight')
+	test.notOk(h.actions.includes('confounders'), 'should not offer confounding factors')
+
+	const row = { term_id: 't1', term_name: 'Term 1', n1: 20, n2: 30, mean1: 0.25, mean2: 0.5, cohens_d: 1.5 }
+	test.deepEqual(
+		h.getIdColumns({}).map(c => [c.label, c.value(row)]),
+		[['Variable', 'Term 1']],
+		'should name a row by the name of its term'
+	)
+	const run = { settings: {}, config: {} }
+	const effect = h.getTableEffectColumn!(run)!
+	test.deepEqual([effect.label, effect.value(row)], ["Cohen's d", 1.5], "should lead the table with Cohen's d")
+	test.deepEqual(
+		h.getExtraColumns!(run).map(c => [c.label, c.value(row)]),
+		[
+			['Mean (group 1)', 0.25],
+			['Mean (group 2)', 0.5],
+			['Samples (group 1)', 20],
+			['Samples (group 2)', 30]
+		],
+		'should list the mean and the number of samples of each group in the table'
+	)
+	const shared: any = { effect: ['effect', 1.5], pValues: [['p', 0.01]] }
+	test.deepEqual(
+		h.getTooltipRows(row, { settings: {} }, shared),
+		[
+			['Variable', 'Term 1'],
+			['effect', 1.5],
+			['Mean (group 1)', '0.25 of 20 samples'],
+			['Mean (group 2)', '0.5 of 30 samples'],
+			['p', 0.01]
+		],
+		'should list the term, and the mean of each group, in the tooltip'
+	)
+
+	const termdbConfig = {
+		numericDictTermDA: {
+			termSets: [
+				{ id: 'setA', label: 'Set A' },
+				{ id: 'setB', label: 'Set B' }
+			]
+		}
+	}
+	const defaults: any = {}
+	h.addDefaultSettings!(defaults, { app: { vocabApi: { termdbConfig } } })
+	test.deepEqual(
+		defaults,
+		{ termSet: 'setA', method: 'wilcoxon', cohensDCutoff: 0.2 },
+		'should start on the first term set of the dataset, with the rank-sum test'
+	)
+	const without: any = {}
+	h.addDefaultSettings!(without, { app: { vocabApi: { termdbConfig: {} } } })
+	test.equal(without.termSet, '', 'should name no term set for a dataset without one')
+
+	// the methods of the pre-analysis panel
+	const counts = { numControl: 20, numCase: 30, lowMemoryMethods: [], sampleLabel: 'samples' }
+	test.deepEqual(
+		h.preAnalysis!.getMethodOptions!(counts),
+		[
+			{ label: 'Wilcoxon rank-sum', value: 'wilcoxon' },
+			{ label: 'Wilcoxon signed-rank, paired by patient', value: 'paired' }
+		],
+		'should offer both methods when the samples can be paired'
+	)
+	test.deepEqual(
+		h.preAnalysis!.getMethodOptions!({ ...counts, pairAlert: 'too few pairs' }).map(o => [
+			o.value,
+			o.disabled,
+			o.reason
+		]),
+		[
+			['wilcoxon', undefined, undefined],
+			['paired', true, 'too few pairs']
+		],
+		'should gray out the paired method with the reason when it cannot run'
+	)
+
+	// the plots of a row: the value of its term by the groups, which ask for the samples of their patients
+	const launched: any[] = []
+	const filterGroups = [
+		{ name: 'g1', in: true, filter: { type: 'tvslst' } },
+		{ name: 'g2', in: true, values: [{ sampleId: 1 }] }
+	]
+	const filter = { type: 'tvslst', in: true, join: '', lst: [] }
+	const actions = h.getRowActions!(row, {
+		interactions: { launchPlot: (c: any) => launched.push(c) },
+		config: { filter, tw: { term: { type: 'samplelst', name: 'groups' }, q: { groups: filterGroups } } },
+		termdbConfig: { hasSampleAncestry: true },
+		queries: {}
+	})
+	test.deepEqual(
+		actions.map(a => a.label),
+		['Violin plot', 'Box plot'],
+		'should offer the violin and the box plot of a row'
+	)
+	for (const a of actions) (a as any).onClick()
+	test.deepEqual(
+		launched.map(c => [c.chartType, c.childType, c.filter]),
+		[
+			['summary', 'violin', filter],
+			['summary', 'boxplot', filter]
+		],
+		'should launch summary plots with the filter of the volcano'
+	)
+	test.deepEqual(
+		launched[0].term,
+		{ id: 't1', q: { mode: 'continuous' } },
+		'should plot the values of the term of the row'
+	)
+	test.deepEqual(
+		launched[0].term2.q.groups.map((g: any) => g.sampleMapping),
+		['parentToChildren', undefined],
+		'should ask a group defined by a filter for the samples of its patients'
+	)
+
+	test.deepEqual(
+		h.getProvenance!({ ...defaults }, {}),
+		['method: Wilcoxon rank-sum', 'variables: setA', 'one sample per patient in a group'],
+		'should record the settings of a rank-sum run'
+	)
+	test.deepEqual(
+		h.getProvenance!({ ...defaults, method: 'paired' }, {}),
+		[
+			'method: Wilcoxon signed-rank, paired by patient',
+			'variables: setA',
+			'the first sample of a patient in each group'
+		],
+		'should record the settings of a paired run'
+	)
+	test.end()
+})
+
+tape('numeric dictionary term controls by what the dataset has', test => {
+	const config: any = { samplelst: getSamplelst(), settings: { volcano: {} }, termType: tt.NUMERIC_TERM_DA }
+	const getInputs = (termdbConfig?: any) =>
+		new VolcanoControlInputs(config, tt.NUMERIC_TERM_DA, undefined, undefined, termdbConfig).inputs
+	const keys = (inputs: any[]) => inputs.map(i => i.settingsKey)
+	const sets = [
+		{ id: 'setA', label: 'Set A' },
+		{ id: 'setB', label: 'Set B' }
+	]
+
+	const all = getInputs({ numericDictTermDA: { termSets: sets } })
+	test.deepEqual(keys(all).slice(0, 3), ['termSet', 'method', 'cohensDCutoff'], 'should list its controls first')
+	test.notOk(keys(all).includes('foldChangeCutoff'), 'should leave out the fold change cutoff, which it does not plot')
+	test.deepEqual(
+		all.find(i => i.settingsKey == 'termSet')!.options,
+		[
+			{ label: 'Set A', value: 'setA' },
+			{ label: 'Set B', value: 'setB' }
+		],
+		'should offer the term sets of the dataset, by their labels'
+	)
+	test.deepEqual(
+		all.find(i => i.settingsKey == 'method')!.options!.map(o => o.value),
+		['wilcoxon', 'paired'],
+		'should offer both methods'
+	)
+	test.deepEqual(
+		keys(getInputs({ numericDictTermDA: { termSets: sets.slice(0, 1) } })).slice(0, 2),
+		['method', 'cohensDCutoff'],
+		'should leave out the term set without a choice'
+	)
+	test.deepEqual(
+		keys(getInputs()).slice(0, 2),
+		['method', 'cohensDCutoff'],
+		'should build its controls without a dataset config'
+	)
+	test.end()
+})
+
 tape('single-cell cell type request body', async test => {
 	const config = { sample: 's1', termId: 'cluster', categoryName: '3' }
 	test.deepEqual(
@@ -694,7 +892,8 @@ tape('getVolcanoHandler()', test => {
 		tt.JUNCTION,
 		tt.SINGLECELL_CELLTYPE,
 		tt.PROTEOME_DAP,
-		tt.LIGAND_RECEPTOR
+		tt.LIGAND_RECEPTOR,
+		tt.NUMERIC_TERM_DA
 	]) {
 		test.equal(getVolcanoHandler(termType).termType, termType, `should find the handler of ${termType}`)
 	}
@@ -713,7 +912,8 @@ tape('p-value controls by data type', test => {
 		tt.JUNCTION,
 		tt.SINGLECELL_CELLTYPE,
 		tt.PROTEOME_DAP,
-		tt.LIGAND_RECEPTOR
+		tt.LIGAND_RECEPTOR,
+		tt.NUMERIC_TERM_DA
 	]) {
 		const inputs = new VolcanoControlInputs({ ...config, termType }, termType).inputs
 		const pValue = inputs.find(i => i.settingsKey == 'pValue')!
@@ -758,7 +958,8 @@ tape('GSEA tab by data type', test => {
 		[tt.JUNCTION, false],
 		[tt.PROTEOME_DAP, false],
 		[tt.ISOFORM_EXPRESSION, false],
-		[tt.LIGAND_RECEPTOR, false]
+		[tt.LIGAND_RECEPTOR, false],
+		[tt.NUMERIC_TERM_DA, false]
 	] as [string, boolean][]) {
 		const view = new DiffAnalysisView(
 			{} as any,
@@ -810,7 +1011,9 @@ tape('getRowKey() by data type', test => {
 		looked it up by gene_name, and so matched no dot */
 		[tt.JUNCTION, { cluster_id: 'clu_1', genes: 'GENEA' }, 'clu_1'],
 		// a pathway or an interaction has a row for each sender and receiver
-		[tt.LIGAND_RECEPTOR, { source: 'T', target: 'B', feature: 'PATHA' }, 'T|B|PATHA']
+		[tt.LIGAND_RECEPTOR, { source: 'T', target: 'B', feature: 'PATHA' }, 'T|B|PATHA'],
+		// a term is named in the row, and identified by its id
+		[tt.NUMERIC_TERM_DA, { term_id: 't1', term_name: 'Term 1' }, 't1']
 	]
 	for (const [termType, d, key] of cases) {
 		test.equal(getVolcanoHandler(termType).getRowKey(d), key, `a ${termType} row should be keyed by ${key}`)

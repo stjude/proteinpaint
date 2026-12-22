@@ -1,4 +1,4 @@
-import { getSampleTypeAncestors } from '#src/termdb.matrix.js'
+import { getSampleTypeAncestors, id2sampleRef } from '#src/termdb.matrix.js'
 
 /* The sample hierarchy of a dataset (ds.cohort.termdb.sampleAncestry[], the rows of the sample_ancestry table), read
 by sample: for the samples that are neither above nor under one another, and so are not mapped by the direction of a
@@ -34,6 +34,21 @@ export function getSampleAncestry(ds: any): SampleAncestry | undefined {
 	for (const ancestors of ancestry.ancestors.values()) ancestors.sort((a, b) => a.distance - b.distance)
 	byRows.set(rows, ancestry)
 	return ancestry
+}
+
+/** The first sample of each patient among the named samples, by a key of the patient: the first by name, numbers
+ * in a name compared as numbers, so that the choice does not depend on the order of the names. The patient of a
+ * sample is its farthest ancestor; a sample without ancestors is its own patient. */
+export function firstSampleByPatient(names: string[], ds: any): Map<string, string> {
+	const byPatient = new Map<string, string>()
+	for (const name of [...names].sort((a, b) => a.localeCompare(b, 'en', { numeric: true }))) {
+		const ancestors = id2sampleRef(ds.cohort.termdb.q.sampleName2id(name), ds)?.ancestors
+		const patient = ancestors?.length
+			? `ancestor ${ancestors.reduce((a, b) => (b.distance > a.distance ? b : a)).ancestor_id}`
+			: `sample ${name}`
+		if (!byPatient.has(patient)) byPatient.set(patient, name)
+	}
+	return byPatient
 }
 
 /** The samples of `eligible` that the members of each sample group stand for across the hierarchy: a member that is

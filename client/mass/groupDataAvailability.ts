@@ -2,17 +2,18 @@ import { dofetch3 } from '#common/dofetch'
 import type { DataAvailabilityGroup, DataAvailabilityResponse, DataAvailabilityType } from '#types'
 
 /*
-The samples with data of sample groups, from termdb/dataAvailability: the kinds of data, then the assays of
-mutation data (availabilityRows()). For the shared menu of sample groups (groupMenu.ts), used by a custom variable
+The samples with data of sample groups, from termdb/dataAvailability: the kinds of data, the term sets of numeric
+dictionary terms, then the assays of mutation data (availabilityRows()). For the shared menu of sample groups (groupMenu.ts), used by a custom variable
 and by the sunburst: a table of how many samples of each group have each kind of data, whose rows may open a plot
 or an analysis of the groups.
 */
 
 /** a line of the available data: a kind of data and the count of each group */
 export type AvailabilityRow = {
-	/** what the row is of: a kind of data (DataAvailabilityType) or an assay */
-	kind: 'data' | 'assay'
-	/** the data type or the assay key */
+	/** what the row is of: a kind of data (DataAvailabilityType), a term set of numeric dictionary terms, or an
+	 *  assay */
+	kind: 'data' | 'termSet' | 'assay'
+	/** the data type, the id of the term set, or the assay key */
 	key: string
 	label: string
 	/** of the counts, when not the unit of the groups, e.g. "patients" */
@@ -21,8 +22,8 @@ export type AvailabilityRow = {
 	counts: (number | undefined)[]
 }
 
-/** the rows of the counts: the kinds of data, then the assays of mutation data. A row is left out when no group
- *  has a sample with the data */
+/** the rows of the counts: the kinds of data, the term sets of numeric dictionary terms, then the assays of
+ *  mutation data. A row is left out when no group has a sample with the data */
 export function availabilityRows(
 	res: DataAvailabilityResponse,
 	exclude: DataAvailabilityType[] = []
@@ -36,13 +37,19 @@ export function availabilityRows(
 			...(d.unit ? { unit: d.unit } : {}),
 			counts: res.groups.map(g => g.data[d.type])
 		}))
+	const termSets: AvailabilityRow[] = (res.groups[0]?.termSets || []).map(s => ({
+		kind: 'termSet',
+		key: s.id,
+		label: s.label,
+		counts: res.groups.map(g => g.termSets?.find(t => t.id == s.id)?.count)
+	}))
 	const assays: AvailabilityRow[] = (res.groups[0]?.assays || []).map(a => ({
 		kind: 'assay',
 		key: a.key,
 		label: a.label,
 		counts: res.groups.map(g => g.assays?.find(b => b.key == a.key)?.count)
 	}))
-	return [...data, ...assays].filter(r => r.counts.some(n => n && n > 0))
+	return [...data, ...termSets, ...assays].filter(r => r.counts.some(n => n && n > 0))
 }
 
 /** what a row of the counts table does when clicked, if anything */

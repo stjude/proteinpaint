@@ -42,7 +42,8 @@ import { mayInitiateMatrixplots, mayInitiateNumericDictionaryTermplots } from '.
 import { getBcfInfoFilter } from './termdb.snp.js'
 import { readBcfRecords } from './bcf.ts'
 import { validate_correlationVolcano } from './routes/correlationVolcano.ts'
-import { loadExpressionLinks, loadExpressionLinkValues } from './routes/termdb.methylationLinks.ts'
+import { validateNumericDictTermDA } from './routes/termdb.diffNumericTerms.ts'
+import { loadExpressionLinks, loadExpressionLinkValues, loadScanSamples } from './routes/termdb.methylationLinks.ts'
 import { validate_query_singleCell } from './singleCell/samplesRoute.ts'
 import { initAggregateMethods } from './aggregateMatrix/aggregateMethods.ts'
 import { validate_query_proteome } from './routes/termdb.proteome.ts'
@@ -324,6 +325,7 @@ export async function validate_termdb(ds) {
 	await mayInitiateMatrixplots(ds)
 	await mayInitiateNumericDictionaryTermplots(ds)
 	await validate_correlationVolcano(ds)
+	validateNumericDictTermDA(ds)
 	mayValidateTutorials(ds)
 
 	// validate sample types
@@ -2077,6 +2079,7 @@ export async function validate_query_dnaMethylation(ds, genome) {
 			if (q.expressionLinks.scan) {
 				if (!Object.keys(q.expressionLinks.scan.layers || {}).length) throw 'expressionLinks.scan.layers is required'
 				await utils.file_is_readable(path.join(serverconfig.tpmasterdir, q.expressionLinks.scan.file))
+				q.expressionLinks.scan.samples = await loadScanSamples(q.expressionLinks.scan.file)
 			}
 			console.log(`${ds.label}: dnaMethylation expressionLinks file validated. Links:`, q.expressionLinks.links.length)
 		}

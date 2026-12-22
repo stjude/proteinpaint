@@ -15,7 +15,7 @@ import { getColors } from '#shared/common.js'
 import { rgb } from 'd3-color'
 import { termType2label } from '#shared/terms.js'
 import { uiLabel } from '#shared'
-import { TermTypes, DMR_SCAN_ELEMENT_TYPE } from '#types'
+import { TermTypes, DMR_SCAN_ELEMENT_TYPE, NUMERIC_TERM_DA } from '#types'
 import { dofetch2, dofetch3 } from '#common/dofetch'
 import { getBrainImagingSampleSet } from '#plots/getBrainImagingSampleSet.ts'
 import { findVolcanoHandler } from '../plots/volcano/handlers/index.ts'
@@ -681,12 +681,41 @@ function showLigandReceptorPreAnalysis(self, samplelstTW, anchor) {
 		termType: TermTypes.LIGAND_RECEPTOR,
 		// the samples of the matrix that the analysis opens on
 		params: { featureType: getDefaultLRFeatureType(self.app.vocabApi.termdbConfig) },
-		// the counts are of one sample per patient, so they may be under those of the samples with data
-		getNote: res => {
-			const repeated = Object.values(res.repeatedSamples || {}).reduce((sum, n) => sum + n, 0)
-			if (repeated) return `One sample per patient is tested: ${repeated} repeated samples are left out.`
-		}
+		getNote: getRepeatedSamplesNote
 	})
+}
+
+/* The counts of a pre-analysis of one sample per patient may be under those of the samples with data: says how
+many samples are left out. res.repeatedSamples is their number by group, absent when there is none */
+function getRepeatedSamplesNote(res) {
+	const repeated = Object.values(res.repeatedSamples || {}).reduce((sum, n) => sum + n, 0)
+	if (repeated) return `One sample per patient is tested: ${repeated} repeated samples are left out.`
+}
+
+/* The differential analysis of the numeric dictionary terms of a term set of the dataset
+(termdbConfig.numericDictTermDA.termSets[]), between two groups: its pre-analysis panel. It is opened
+from the row of the term set in the counts table of the groups (groupMenu.ts) */
+export function showNumericTermPreAnalysis(self, samplelstTW, anchor, termSet) {
+	return showRoutePreAnalysis(self, samplelstTW, anchor, {
+		route: 'termdb/diffNumericTerms',
+		termType: NUMERIC_TERM_DA,
+		params: { termSet: termSet.id },
+		dataLabel: termSet.label,
+		volcanoSettings: { termSet: termSet.id },
+		getNote: getNumericTermPreAnalysisNote
+	})
+}
+
+/* The line under the counts of the pre-analysis panel of numeric dictionary terms: the samples that are left out as
+another sample of a patient, and the patients that the paired method would test, which the counts of the groups do
+not tell. Exported for its unit test */
+export function getNumericTermPreAnalysisNote(res) {
+	const notes = [getRepeatedSamplesNote(res)]
+	if (res.pairs)
+		notes.push(
+			`${res.pairs} patient${res.pairs == 1 ? ' has' : 's have'} a sample in each group, for the paired method.`
+		)
+	return notes.filter(Boolean).join(' ')
 }
 
 /* The pre-analysis panel of a differential analysis whose route counts the samples with data of the two groups:
@@ -694,7 +723,9 @@ the counts, and the button that runs the analysis.
 opts.route: the route of the analysis, asked with preAnalysis: true
 opts.termType: the data type of the analysis, for the labels and the methods of the panel
 opts.params: what the route needs besides the groups
-opts.getNote(response): a line under the counts, or nothing */
+opts.getNote(response): a line under the counts, or nothing
+opts.dataLabel: what the panel calls the data, when not by the data type
+opts.volcanoSettings: volcano settings of the launch that follow from what the panel is of, such as a term set */
 async function showRoutePreAnalysis(self, samplelstTW, anchor, opts) {
 	const groups = []
 	for (const group of samplelstTW.q.groups) {
@@ -742,7 +773,9 @@ async function showRoutePreAnalysis(self, samplelstTW, anchor, opts) {
 		tip,
 		termType: opts.termType,
 		self,
-		note: opts.getNote?.(preAnalysisData)
+		note: opts.getNote?.(preAnalysisData),
+		dataLabel: opts.dataLabel,
+		volcanoSettings: opts.volcanoSettings
 	})
 }
 
@@ -912,6 +945,8 @@ launchPlot(), so a host of the menu of sample groups that has its own launch() c
 export function renderPreAnalysisData(arg) {
 	const { preAnalysisData, samplelstTW, groups, holder, tip, self } = arg
 	const termType = arg.termType || TermTypes.GENE_EXPRESSION
+	// what the panel calls the data: by the data type, unless the caller names it, such as a term set
+	const dataLabel = arg.dataLabel || termType2label(termType)
 	// the parts of the panel that differ by data type
 	const pre = findVolcanoHandler(termType)?.preAnalysis || {}
 	const termdbConfig = self?.app?.vocabApi?.termdbConfig
@@ -933,7 +968,14 @@ export function renderPreAnalysisData(arg) {
 	alert, which grays out every method below. */
 	const lowMemoryMethods = preAnalysisData.lowMemoryMethods || []
 	const total = numControl + numCase
-	const options = pre.getMethodOptions?.({ numControl, numCase, lowMemoryMethods, sampleLabel }) || []
+	const options =
+		pre.getMethodOptions?.({
+			numControl,
+			numCase,
+			lowMemoryMethods,
+			sampleLabel,
+			pairAlert: preAnalysisData.pairAlert
+		}) || []
 	// with every method grayed out there is nothing to run, so the alert hides the run button
 	if (options.length && options.every(o => o.disabled)) {
 		const msg = `Server memory is too low to run this analysis on ${total} ${sampleLabel}. Please select a smaller cohort.`
@@ -952,7 +994,7 @@ export function renderPreAnalysisData(arg) {
 		.style('font-weight', 'bold')
 		.style('margin', '5px 0 0 5px')
 		// label kept in its natural case: lowercasing turns "DNA Methylation" into "dna methylation"
-		.text(`${uiLabels?.Samples || 'Samples'} with ${termType2label(termType)} data:`)
+		.text(`${uiLabels?.Samples || 'Samples'} with ${dataLabel} data:`)
 	const table = table2col({ holder: menuDiv })
 	table.table.style('margin-left', '5px').style('padding', '5px 10px')
 	addGroupCountRow(table, 'CONTROL', samplelstTW, 0, numControl, sampleLabel)
@@ -1099,9 +1141,9 @@ export function renderPreAnalysisData(arg) {
 			.style('border-radius', '20px')
 			.style('padding', '10px 15px')
 			.attr('data-testid', 'sjpp-da-run-btn')
-			.text(`Differential ${termType2label(termType)} Analysis`)
+			.text(`Differential ${dataLabel} Analysis`)
 			.on('click', async () => {
-				const volcano = {}
+				const volcano = { ...arg.volcanoSettings }
 				// methylation carries no method; passing an undefined one would fail volcano settings validation
 				if (selectedMethod) volcano.method = selectedMethod
 				// settings that follow from the samples with data, such as the scaled splicing filters

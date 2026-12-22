@@ -1,6 +1,6 @@
 import { Canvas } from 'skia-canvas'
 import { scaleLinear } from 'd3-scale'
-import type { DataEntry, VolcanoData, VolcanoRenderRequest } from '#types'
+import type { VolcanoData, VolcanoRenderRequest, VolcanoRow } from '#types'
 import { mayLog } from './helpers.ts'
 import { formatElapsedTime } from '#shared'
 import { createConcurrencyLimiter } from './utils/concurrencyLimiter.ts'
@@ -83,7 +83,7 @@ function finiteAtLeast(value: number, min: number, name: string): number {
 	return value
 }
 
-export async function renderVolcano<T extends DataEntry>(
+export async function renderVolcano<T extends VolcanoRow>(
 	rows: T[],
 	req: VolcanoRenderRequest = DEFAULT_REQ
 ): Promise<VolcanoData<T>> {

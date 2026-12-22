@@ -203,6 +203,8 @@ export type VolcanoViewData = {
 	/** ΔPSI axis label naming the two groups, like deltaBetaAxisLabel.
 	 * Splicing only. */
 	deltaPsiAxisLabel?: string
+	/** Cohen's d axis label naming the two groups, like deltaBetaAxisLabel. Numeric dictionary terms only. */
+	cohensDAxisLabel?: string
 	/** Base64-encoded PNG of the full scatter, rendered by the `da` Rust binary. */
 	volcanoPng: string
 	/** Coordinate extents used by the server-drawn PNG. The view's scales and

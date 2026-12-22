@@ -538,6 +538,16 @@ export async function loadExpressionLinks(file: string): Promise<MethylationLink
 	return parseExpressionLinks(text)
 }
 
+/** The names of the samples of a dataset's scan file, which a scan can be run in, at startup: a bad file stops the
+ * dataset from loading, with the reason. */
+export async function loadScanSamples(file: string): Promise<Set<string>> {
+	const input = { file: path.join(serverconfig.tpmasterdir, file), list: 'samples' }
+	const out = JSON.parse(await run_rust('linkScan', JSON.stringify(input)))
+	if (out.error) throw new Error(out.error)
+	if (!Array.isArray(out.samples) || !out.samples.length) throw new Error(`${file} lists no sample`)
+	return new Set(out.samples)
+}
+
 /** Read a dataset's file of the values behind its links, at startup: a bad file stops the dataset from loading, with
  * the reason. */
 export async function loadExpressionLinkValues(file: string, links: MethylationLink[]): Promise<MethylationLinkValues> {

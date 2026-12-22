@@ -1,3 +1,4 @@
+import { sayerror } from '#dom'
 import { filterJoin, getWrappedTvslst } from '#filter'
 import { TermTypes } from '#types'
 import type { DataAvailabilityGroup, DataAvailabilityType, Filter } from '#types'
@@ -24,6 +25,7 @@ import {
 	mayAddSamplescatterOption,
 	showBrainImagingMenu,
 	showHierClusterMenu,
+	showNumericTermPreAnalysis,
 	showTree,
 	summaryConfig
 } from './groups.js'
@@ -136,9 +138,10 @@ function getContext(arg: GroupMenuArg): Ctx {
 /************ explore: one group ************/
 
 const exploreRoute: Route = {
-	/* the counts that only a differential analysis uses, which compares two groups: of gene and isoform expression,
-	and of splicing. DNA methylation is not excluded, as its row opens the methylation terms of the group */
-	exclude: ['rnaseqGeneCount', 'isoformExpressionCount', 'junction'],
+	/* the counts that only an analysis of two groups uses: of differential gene and isoform expression, of splicing,
+	and of the links between methylation and expression. DNA methylation is not excluded, as its row opens the
+	methylation terms of the group */
+	exclude: ['rnaseqGeneCount', 'isoformExpressionCount', 'junction', 'methylationLinks'],
 	availabilityGroups: ctx => [{ name: 'group', filter: withGlobalFilter(ctx) }],
 	addOptions: (div, ctx) => {
 		addSummarizeOption(div, ctx)
@@ -249,7 +252,8 @@ const compareRoute: Route = {
 }
 
 /** The plots of the groups that are not of a row of the counts, drawn once the counts arrive. A differential
- *  analysis and brain imaging are opened from the row of their data only. Gene expression and mutations are too
+ *  analysis, also of the numeric dictionary terms of a term set, the links between methylation and expression, and
+ *  brain imaging are opened from the row of their data only. Gene expression and mutations are too
  *  where the counts list them; where they do not, e.g. for a dataset without a list of its samples with gene
  *  expression, or without assay availability, each has an option. Survival is not in the counts, and has an option */
 function addCompareOptions(div: any, ctx: Ctx): AddCountedOptions | void {
@@ -267,24 +271,7 @@ function addCompareOptions(div: any, ctx: Ctx): AddCountedOptions | void {
 		mayAddMatrixMenuItems(div, 'Matrix', host.tip2, samplelstTW, id, host, host.state, true, newIdOf(host))
 		mayAddSamplescatterOption(div, host, samplelstTW)
 		if (!hasAssays) mayAddGenomebrowserOption(div, host, samplelstTW)
-		mayAddMethylationLinksOption(div, ctx)
 	}
-}
-
-/** A scan of the samples of two groups for regions whose methylation follows a nearby gene, where the dataset can
- *  scan. Each link then says whether it carries the difference between the groups. */
-function mayAddMethylationLinksOption(div: any, ctx: Ctx) {
-	if (ctx.mode != 'compare') return
-	if (!ctx.queries.dnaMethylation?.linkScanLayers || !ctx.chartTypes.includes('methylationLinks')) return
-	const groups = getAvailabilityGroups(ctx.samplelstTW, ctx.host.state.termfilter)
-	// the server finds the samples of a group by the group's filter
-	if (groups.length != 2 || groups.some(g => !g.filter)) return
-	div
-		.append('div')
-		.attr('class', 'sja_menuoption sja_sharp_border')
-		.attr('data-testid', 'sjpp-methylation-links-option')
-		.text('Compare methylation-expression links')
-		.on('click', () => launch(ctx, { chartType: 'methylationLinks', groups }))
 }
 
 /** a plot of the groups compares two or more of them; with the data in one group only, there is nothing to compare
@@ -304,10 +291,49 @@ function diffAnalysisOf(row: AvailabilityRow, ctx: Ctx) {
 	return getDiffAnalyses(ctx.host).find(a => a.dataType == row.key)
 }
 
+/** The differential analysis of the numeric dictionary terms of the term set of a row, between two groups: its
+ *  pre-analysis panel. Exported for its unit test. */
+export function numericTermDAOf(row: AvailabilityRow, ctx: Ctx): RowAction | undefined {
+	if (ctx.mode != 'compare' || row.kind != 'termSet') return
+	const { host, samplelstTW } = ctx
+	if (samplelstTW.q.groups.length != 2 || !ctx.chartTypes.includes('DA')) return
+	const termSets: { id: string; label: string }[] = host.app.vocabApi.termdbConfig?.numericDictTermDA?.termSets || []
+	const termSet = termSets.find(s => s.id == row.key)
+	if (!termSet) return
+	const [control, test] = samplelstTW.q.groups.map(g => g.name)
+	return {
+		title: `Differential ${termSet.label} Analysis of ${test} (case) vs ${control} (control)`,
+		run: async anchor => {
+			try {
+				await showNumericTermPreAnalysis(host, samplelstTW, anchor, termSet)
+			} catch (e: any) {
+				// such as a group without samples, which is refused before the panel opens
+				sayerror(openSubmenu(host, anchor).d.append('div'), e?.message || e)
+			}
+		}
+	}
+}
+
+/** A scan of the samples of two groups for regions whose methylation follows a nearby gene, where the dataset can
+ *  scan. Each link then says whether it carries the difference between the groups. */
+function methylationLinksOf(row: AvailabilityRow, ctx: Ctx): RowAction | undefined {
+	if (ctx.mode != 'compare' || row.kind != 'data' || row.key != 'methylationLinks') return
+	if (!ctx.queries.dnaMethylation?.linkScanLayers || !ctx.chartTypes.includes('methylationLinks')) return
+	const groups = getAvailabilityGroups(ctx.samplelstTW, ctx.host.state.termfilter)
+	// the server finds the samples of a group by the group's filter
+	if (groups.length != 2 || groups.some(g => !g.filter)) return
+	return {
+		title: 'Scan the samples of the two groups for links, and compare the groups at each link',
+		run: () => launch(ctx, { chartType: 'methylationLinks', groups })
+	}
+}
+
 /** the plot of the groups for a row of their data */
 function compareRowPlot(row: AvailabilityRow, ctx: Ctx): RowAction | undefined {
 	if (ctx.mode != 'compare') return
 	const { host, samplelstTW, chartTypes } = ctx
+	const ofTwoGroups = numericTermDAOf(row, ctx) || methylationLinksOf(row, ctx)
+	if (ofTwoGroups) return ofTwoGroups
 	// the differential analysis of the data, e.g. of the counts of differential gene expression, or DNA methylation
 	const analysis = diffAnalysisOf(row, ctx)
 	if (analysis) {
