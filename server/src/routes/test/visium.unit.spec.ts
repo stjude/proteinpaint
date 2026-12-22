@@ -4,7 +4,6 @@ import os from 'os'
 import path from 'path'
 import serverconfig from '#src/serverconfig.js'
 import { api } from '../visium.ts'
-import { setGeneratedPaths, removeGeneratedPaths } from '#src/tpFiles/pathList.ts'
 import { withTpFileLogin } from '#src/test/testRoutes.js'
 
 /**
@@ -31,8 +30,9 @@ tape('direct path mode with the path list', async function (test) {
 		fs.writeFileSync(path.join(tp, 'visiumSpec', file), 'x')
 	}
 	serverconfig.tpmasterdir = tp
-	const source = 'visium.spec'
-	setGeneratedPaths(source, ['visiumSpec/listed/'])
+	// as an entry that is written by hand: a path of the list without a dataset
+	const whiteListPaths = serverconfig.whiteListPaths
+	serverconfig.whiteListPaths = ['visiumSpec/listed/', ...(whiteListPaths || [])]
 	try {
 		const handler = withTpFileLogin((api.methods.get as any).init({ genomes: {} }))
 		const listed = { image_file: 'visiumSpec/listed/a.png', spatial_data: 'visiumSpec/listed/a.h5ad' }
@@ -70,7 +70,7 @@ tape('direct path mode with the path list', async function (test) {
 	} finally {
 		serverconfig.features = features
 		serverconfig.tpmasterdir = tpmasterdir
-		removeGeneratedPaths(source)
+		serverconfig.whiteListPaths = whiteListPaths
 		fs.rmSync(tp, { recursive: true, force: true })
 	}
 	test.end()
