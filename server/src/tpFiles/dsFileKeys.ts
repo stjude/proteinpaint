@@ -175,6 +175,13 @@ export const dsFileKeys: { [keyPath: string]: DsFileKey } = {
 	// rules read at init: driverRank/kb.ts
 	'driverKb.file': { access: 'init' },
 
+	/*** filesByPath: files that the client requests by their path ***/
+	// json sent as a whole file: routes/termdb.file.ts
+	'filesByPath.jsonFiles[]': { access: 'download', kind: 'json' },
+	// read by the track route of the type of the track, see tpFiles/trackRoute.ts
+	'filesByPath.trackFiles[]': { access: 'route', pathCheck: 'client' },
+	'filesByPath.trackDirs[]': { access: 'route', pathCheck: 'client', dir: true },
+
 	/*** queries: genomic range queries, mds3.init.js ***/
 	'queries.snvindel.byrange.bcffile': { access: 'route', pathCheck: 'none' },
 	'queries.snvindel.byrange.chr2bcffile.*': { access: 'route', pathCheck: 'none' },

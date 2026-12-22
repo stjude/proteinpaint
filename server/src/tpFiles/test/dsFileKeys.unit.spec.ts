@@ -624,6 +624,47 @@ tape('getListEntries() makes file and folder entries', function (test) {
 	test.end()
 })
 
+tape('the files that a dataset has under filesByPath give list entries', function (test) {
+	const ds = {
+		isMds3: true,
+		filesByPath: {
+			jsonFiles: ['files/x/tk.json', '/tp/files/x/tracks/in.json', '/elsewhere/tk.json'],
+			trackFiles: ['files/x/one.bam', ''],
+			trackDirs: ['files/x/tracks', 'files/x/../../y']
+		}
+	}
+	const result = walkDsFileKeys(ds)
+	test.deepEqual(result.unclassified, [], 'should classify its keys')
+	test.deepEqual(
+		result.entries.map(e => [e.dsPath, e.access, e.access == 'download' ? e.kind : e.access == 'route' && e.pathCheck]),
+		[
+			['filesByPath.jsonFiles[0]', 'download', 'json'],
+			['filesByPath.jsonFiles[1]', 'download', 'json'],
+			['filesByPath.jsonFiles[2]', 'download', 'json'],
+			['filesByPath.trackFiles[0]', 'route', 'client'],
+			['filesByPath.trackDirs[0]', 'route', 'client'],
+			['filesByPath.trackDirs[1]', 'route', 'client']
+		],
+		'should give an entry for each path: a json file as a file that is sent, the others as read by a route'
+	)
+	test.deepEqual(
+		result.entries.filter(e => e.isDir).map(e => e.keyPath),
+		['filesByPath.trackDirs[]', 'filesByPath.trackDirs[]'],
+		'should give only the paths of trackDirs as folders'
+	)
+	test.deepEqual(
+		getListEntries(result, { tpmasterdir: '/tp' }).sort(),
+		['files/x/one.bam', 'files/x/tk.json', 'files/x/tracks/', 'files/x/tracks/in.json'],
+		'should make a file entry for each file and a folder entry for each folder that is under tpmasterdir'
+	)
+	test.deepEqual(
+		walkDsFileKeys({ isMds: true, filesByPath: ds.filesByPath }).entries,
+		[],
+		'should give no entry for a dataset of another format'
+	)
+	test.end()
+})
+
 tape('toListEntry() and isSameOrUnderEntry()', function (test) {
 	test.equal(toListEntry('a/b.gz'), 'a/b.gz', 'should keep a relative file path')
 	test.equal(toListEntry('a/b', true), 'a/b/', 'should end a folder entry with a slash')
