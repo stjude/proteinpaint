@@ -1,1 +1,2 @@
-
+Fixes:
+- Single-cell sample table: with a filter or a cohort, it lists only the samples that have a plot or a result of their own, and no longer a sample that only has cells in a meta analysis result

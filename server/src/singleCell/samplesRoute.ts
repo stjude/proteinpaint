@@ -282,12 +282,14 @@ async function validateSamples(q: SingleCellQuery, ds: any): Promise<void> {
 	S.get = async (_q: TermdbSingleCellSamplesRequest) => {
 		const re: any = { samples: _samples }
 		if (_q.filter?.lst?.length || _q.filter0) {
+			/* Of the samples that the filter keeps, those that are listed without a filter. A sample that only has
+			cells in a meta result is among the first, as the cells of the meta result are limited by them, but it
+			has no data of its own to show, and is not listed. samples is keyed by the name of a meta result, and
+			by the integer id of a cohort sample. */
 			const tmp = await S.getFilteredSingleCellSamples!(_q, true)
-			re.samples = Array.from(tmp as Set<string>).map(s => {
-				if (samples.has(s)) return samples.get(s)
-				const sampleIntId = metaCache.sampleName2IntId.get(s)
-				if (samples.has(sampleIntId)) return samples.get(sampleIntId)
-				else return { sample: s }
+			re.samples = Array.from(tmp as Set<string>).flatMap(s => {
+				const sample = samples.get(s) ?? samples.get(metaCache.sampleName2IntId.get(s))
+				return sample ? [sample] : []
 			})
 		}
 		if (q.metaResults) {

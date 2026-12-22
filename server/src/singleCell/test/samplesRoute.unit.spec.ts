@@ -15,6 +15,7 @@ import serverconfig from '#src/serverconfig.js'
  *  - missing geneExpression.folder is rejected when no geneExpression.get is supplied
  *  - the built-in file-based getters reject a sample id that would traverse out of tpmasterdir
  *  - a meta result gives the cell type fraction terms of each of its cell type columns
+ *  - with a filter, the sample list has only the samples that are listed without one
  */
 
 /** plots[] as GDC declares them: color/coords columns, but no folder, since data comes from an API */
@@ -334,6 +335,82 @@ tape('validate_query_singleCell: a meta result with a ligand-receptor summary is
 		test.notOk(
 			(await plotsOf('combined')).includes('ligandReceptor'),
 			'should not offer the summary on a dataset that limits the samples of a request'
+		)
+	} finally {
+		serverconfig.tpmasterdir = oldTpMasterDir
+		await fs.rm(tmpdir, { recursive: true, force: true })
+	}
+
+	test.end()
+})
+
+tape('validate_query_singleCell: a filtered sample list has only the samples listed without a filter', async test => {
+	const oldTpMasterDir = serverconfig.tpmasterdir
+	const tmpdir = await fs.mkdtemp(path.join(os.tmpdir(), 'pp-sc-filtered-samples-'))
+	serverconfig.tpmasterdir = tmpdir
+
+	try {
+		await fs.mkdir(path.join(tmpdir, 'meta'))
+		await fs.mkdir(path.join(tmpdir, 'sc'))
+		// S1, S2 and S3 have cells in the meta result. S1 and S3 also have a plot file of their own, S2 has none
+		await fs.writeFile(
+			path.join(tmpdir, 'meta', 'combined.tsv'),
+			'cell\tsample\tx\ty\nc1\tS1\t1\t2\nc2\tS2\t3\t4\nc3\tS3\t5\t6\n'
+		)
+		await fs.writeFile(path.join(tmpdir, 'sc', 'S1.tsv'), 'cell\tx\ty\n')
+		await fs.writeFile(path.join(tmpdir, 'sc', 'S3.tsv'), 'cell\tx\ty\n')
+		const sample2id = new Map([
+			['S1', 1],
+			['S2', 2],
+			['S3', 3]
+		])
+		const ds = {
+			label: 'test',
+			queries: {
+				singleCell: {
+					samples: {},
+					data: {
+						plots: [
+							{
+								name: 'combined',
+								isMetaResult: true,
+								folder: 'meta',
+								fileSuffix: '.tsv',
+								colorColumns: [{ name: 'Sample', index: 1 }],
+								coordsColumns: { x: 2, y: 3 }
+							},
+							{ ...apiPlots[0], folder: 'sc', fileSuffix: '.tsv' }
+						]
+					}
+				}
+			},
+			validate_filter0: f => f,
+			// the filter keeps S1 and S2, and not S3
+			cohort: {
+				termdb: { q: { sampleName2id: name => sample2id.get(name) }, filterSamples: async () => new Set([1, 2]) }
+			}
+		} as any
+
+		await validate_query_singleCell(ds, {})
+		const { samples } = ds.queries.singleCell
+		const names = async query => (await samples.get(query)).samples.map(s => s.sample).sort()
+		const filter0 = { any: 'filter' }
+
+		test.deepEqual(await names({}), ['S1', 'S3', 'combined'], 'without a filter, should list the samples with a file')
+		test.deepEqual(
+			await names({ filter0 }),
+			['S1', 'combined'],
+			'with a filter, should not list a sample that only has cells in the meta result'
+		)
+		test.equal(
+			(await samples.get({ filter0 })).samples.find(s => s.sample == 'combined').isMetaResult,
+			true,
+			'with a filter, should keep the meta result flagged as a meta result'
+		)
+		test.deepEqual(
+			[...(await samples.getFilteredSingleCellSamples({ filter0 }))].sort(),
+			['S1', 'S2'],
+			'the cells of the meta result should still be limited by all samples that the filter keeps'
 		)
 	} finally {
 		serverconfig.tpmasterdir = oldTpMasterDir
