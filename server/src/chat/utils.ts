@@ -512,7 +512,10 @@ export async function parse_dataset_db(
 					text: `Failed to read the dataset dictionary: the definition for term "${row.id}" is malformed. The error message is: ${e}.`
 				}
 			}
-			const description: string = jsonhtml.description[0].value
+			if (!jsonhtml.description?.[0]?.value) {
+				mayLog(`No description found for row id ${row.id}; using empty description`)
+			}
+			const description: string = jsonhtml.description?.[0]?.value ?? ''
 			let jsondata: any
 			try {
 				jsondata = JSON.parse(row.jsondata)

@@ -99,6 +99,16 @@ export async function route_to_appropriate_embedding_provider(
 				llm.EmbeddingProviderApi,
 				llm.EmbeddingProviderApiToken
 			)
+		} else if (llm.EmbeddingProvider == 'azure') {
+			// Azure OpenAI-compatible embeddings endpoint
+			if (!llm.EmbeddingProviderApiToken)
+				throw 'Azure embedding provider requires EmbeddingProviderApiToken in LlmConfig'
+			response = await callAzureEmbedding(
+				templates,
+				llm.embeddingModelName,
+				llm.EmbeddingProviderApi,
+				llm.EmbeddingProviderApiToken
+			)
 		} else {
 			throw `Unknown embedding LLM provider: "${llm.EmbeddingProvider}"`
 		}
@@ -226,6 +236,22 @@ export async function callHuggingFaceEmbedding(
 		}
 		return item as number[]
 	})
+}
+
+export async function callAzureEmbedding(
+	texts: string[],
+	modelName: string,
+	apilink: string,
+	apiToken: string
+): Promise<number[][]> {
+	const response = await ezFetch(apilink, {
+		method: 'POST',
+		body: { model: modelName, input: texts },
+		headers: { 'Content-Type': 'application/json', 'api-key': apiToken },
+		timeout: { request: 200000 }
+	})
+	if (response?.data?.length === texts.length) return response.data.map((d: any) => d.embedding)
+	throw new Error(`Unexpected response format from Azure embedding API: ${JSON.stringify(response)}`)
 }
 
 async function call_azure_llm(

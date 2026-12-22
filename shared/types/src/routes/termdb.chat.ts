@@ -113,7 +113,7 @@ export interface OmnisearchResult {
 
 export type LlmConfig = {
 	provider: 'SJ' | 'ollama' | 'huggingface' | 'azure'
-	EmbeddingProvider: 'SJ' | 'ollama' | 'huggingface'
+	EmbeddingProvider: 'SJ' | 'ollama' | 'huggingface' | 'azure'
 	EmbeddingProviderApi: string
 	api: string
 	apiToken?: string

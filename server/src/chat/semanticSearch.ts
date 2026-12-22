@@ -1,9 +1,39 @@
 import type Database from 'better-sqlite3'
-import fs from 'fs'
-import path from 'path'
 import type { LlmConfig } from '#types'
 import { mayLog } from '#src/helpers.ts'
 import { route_to_appropriate_embedding_provider } from './routeAPIcall.ts'
+import { parse_dataset_db } from './utils.ts'
+import { isMsgToUser } from './scaffoldTypes.ts'
+
+// Below this size, findBestMatchLLM can send the full dictionary directly — not worth the embedding cost.
+export const EMBEDDING_NARROWING_THRESHOLD = 300
+
+// Runs once at server startup (see app.ts) so the cost of embedding a large dictionary is paid before
+// any chat request arrives, instead of by whichever request happens to hit a cold cache first.
+export async function warmUpChatEmbeddings(genomes: Record<string, any>, llm: LlmConfig): Promise<void> {
+	const jobs: Promise<void>[] = []
+	for (const genome of Object.values(genomes) as any[]) {
+		for (const ds of Object.values(genome.datasets ?? {}) as any[]) {
+			if (!ds.queries?.chat) continue
+			const db = ds.cohort?.db?.connection
+			if (!db) continue // e.g. GDC-style datasets with no sqlite dictionary
+			jobs.push(
+				(async () => {
+					try {
+						const dictResult = await parse_dataset_db(db)
+						if (isMsgToUser(dictResult) || dictResult.rag_docs.length <= EMBEDDING_NARROWING_THRESHOLD) return
+						mayLog(`Warming up embeddings for dataset "${ds.label}" (${dictResult.rag_docs.length} terms)...`)
+						await loadOrBuildEmbeddings(db, llm)
+						mayLog(`Finished warming up embeddings for dataset "${ds.label}"`)
+					} catch (e) {
+						mayLog(`Failed to warm up embeddings for dataset "${ds.label}":`, e)
+					}
+				})()
+			)
+		}
+	}
+	await Promise.all(jobs)
+}
 
 // Return type
 interface TermObj {
@@ -37,9 +67,6 @@ interface TermEmbedding {
 	sentences: string[]
 	embeddings: number[][]
 }
-
-// Config
-const CACHE_FILE = './term-embeddings.json'
 
 // Cosine similarity
 function cosineSimilarity(a: number[], b: number[]): number {
@@ -83,19 +110,7 @@ function extractSentences(row: TermRow): string[] {
 	}
 }
 
-// Write the embeddings to disk
-function saveEmbeddings(store: TermEmbedding[]): void {
-	fs.mkdirSync(path.dirname(path.resolve(CACHE_FILE)), { recursive: true })
-	fs.writeFileSync(CACHE_FILE, JSON.stringify(store))
-	console.log(`Saved ${store.length} DB term embeddings → ${CACHE_FILE}`)
-}
-
-function loadEmbeddings(): TermEmbedding[] | null {
-	if (!fs.existsSync(CACHE_FILE)) return null
-	const store = JSON.parse(fs.readFileSync(CACHE_FILE, 'utf-8')) as TermEmbedding[]
-	console.log(`Loaded ${store.length} DB term embeddings from cache`)
-	return store
-}
+const embeddingsCache = new Map<Database.Database, TermEmbedding[]>()
 
 // Build embeddings of the DB
 async function buildEmbeddingStore(db: Database.Database, llm: LlmConfig): Promise<TermEmbedding[]> {
@@ -114,8 +129,9 @@ async function buildEmbeddingStore(db: Database.Database, llm: LlmConfig): Promi
 
 	console.log(`Embedding ${allSentences.length} sentences across ${rows.length} rows...`)
 
-	// Single batched API call
-	const allEmbeddings = await route_to_appropriate_embedding_provider(allSentences, llm)
+	// Skip the API call entirely when there's nothing to embed (e.g. no row has a "Details"-labeled description).
+	const allEmbeddings =
+		allSentences.length === 0 ? [] : await route_to_appropriate_embedding_provider(allSentences, llm)
 
 	// Assemble back into per-row structure
 	const result: TermEmbedding[] = rows.map(row => ({
@@ -135,12 +151,10 @@ async function buildEmbeddingStore(db: Database.Database, llm: LlmConfig): Promi
 
 // Load or build the embeddings
 export async function loadOrBuildEmbeddings(db: Database.Database, llm: LlmConfig): Promise<TermEmbedding[]> {
-	const cached = loadEmbeddings()
+	const cached = embeddingsCache.get(db)
 	if (cached) return cached
-
-	console.log('No cache found — building from DB...')
 	const store = await buildEmbeddingStore(db, llm)
-	saveEmbeddings(store)
+	embeddingsCache.set(db, store)
 	return store
 }
 
