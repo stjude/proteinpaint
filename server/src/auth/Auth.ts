@@ -589,10 +589,16 @@ export class Auth {
 
 	// Tracks the session of a session jwt that getJwtPayload() has verified, such as one that another server
 	// process issued, and sets its cookie as getSignedJwt() does. The session keeps the time of the jwt.
+	// Throws for a session jwt of another dataset, or of another route than the one of cred: the session of a
+	// request is looked up by both, see getCredSessionEntry().
 	trackSessionJwt(res, q, cred, jwt) {
+		const payload: any = jsonwebtoken.decode(jwt)
+		if (payload?.dslabel !== q.dslabel || payload.route !== cred.route) {
+			throw `the session jwt is for another dataset or route`
+		}
 		const id = this.getSessionIdFromJwt(jwt)
 		const dslabelSessions = getOrCreateDslabelSessions(this.sessions, q.dslabel)
-		if (!dslabelSessions.has(id)) dslabelSessions.set(id, jsonwebtoken.decode(jwt))
+		if (!dslabelSessions.has(id)) dslabelSessions.set(id, payload)
 		if (!cred.cookieMode || cred.cookieMode == 'set-cookie') {
 			res.header('Set-Cookie', `${cred.cookieId}=${id}; HttpOnly; SameSite=None; Secure`)
 		}

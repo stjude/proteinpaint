@@ -98,8 +98,8 @@ export async function checkEmbedderToken(dslabel, route, type, getToken = getDat
 /*
 	Ends the session of a dataset: removes the saved session token, the session id and the token of the embedder
 	that are kept for the dataset and route, and asks the server to end the session, which also removes the
-	session cookie that a script cannot remove. The server is asked only when there was a session token or id,
-	so not again for a session that was already ended.
+	session cookie that a script cannot remove. The server is asked only when there was a session token or id, or
+	the server gave the dataset as in session, so not again for a session that was already ended.
 
 	dslabel: the dataset
 	route: the route key of the dataset credential, such as 'termdb'
@@ -112,11 +112,13 @@ export async function endDsSession(dslabel, route) {
 		setSessionIdByDsRoute(dslabel, r)
 		setEmbedderTokenByDsRoute(dslabel, r)
 	}
+	// a session that the server gave for the dataset, such as one of a cookie, may have no token or id on the client
+	const wasInSession = !!a && (a.insession || dsAuthOk.has(a))
 	if (a) {
 		dsAuthOk.delete(a)
 		a.insession = false
 	}
-	if (!headers.authorization && !headers['x-sjppds-sessionid']) return
+	if (!headers.authorization && !headers['x-sjppds-sessionid'] && !wasInSession) return
 	try {
 		// not by dofetch(), which asks the embedder for a token before each request
 		const { mayAdjustCredentials } = await import('./dofetch')
@@ -284,15 +286,30 @@ export async function isInSession(dslabel, route) {
 /*
 	Checks if there is a session of a dataset for the token that the embedder gives now, for a credential whose
 	session is given for a token of the embedder. A saved session is not used on its own: without a token of the
-	embedder the session is ended, and for another token than the one of the session, the code that logs in
-	exchanges it for a session, see Vocab.maySetVerifiedToken() and loginWithEmbedderToken().
+	embedder the session is ended, and for another token than the one of the session, or a saved session that
+	has expired, the code that logs in exchanges the token for a session, see Vocab.maySetVerifiedToken() and
+	loginWithEmbedderToken().
 
 	a: the dsAuth entry of the credential
 */
 async function isInEmbedderSession(a) {
 	const embedder = await checkEmbedderToken(a.dslabel, a.route, a.type)
-	if (embedder.status != 'token' || !getSavedToken(a.dslabel, a.route)) return false
+	if (embedder.status != 'token') return false
+	const saved = getSavedToken(a.dslabel, a.route)
+	if (!saved || hasExpired(saved)) return false
 	return embedderTokenByDsRoute.get(`${a.dslabel} ${a.route}`) === embedder.token
+}
+
+// Returns true for a jwt whose payload has an expiration time that has passed
+function hasExpired(jwt) {
+	let exp
+	try {
+		exp = decodeJwtPayload(jwt).exp
+	} catch (_) {
+		// not a jwt with a payload that can be read: the server decides
+		return false
+	}
+	return !!exp && Math.ceil(Date.now() / 1000) > exp
 }
 
 // adds the embedder token for the server-wide credential, see the dsCredentials '*' entry in the server code.

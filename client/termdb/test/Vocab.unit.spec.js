@@ -9,6 +9,7 @@ Tests:
 	main(): a saved session and an embedder token that the server does not accept
 	main(): an embedder token that the server accepts
 	main(): an embedder that gives no token after it gave one
+	main(): a credential for all routes
 	main(): a saved session and no embedder function
 */
 
@@ -32,7 +33,7 @@ function getSessionJwt(name) {
 	sessionJwts: the session tokens that the server accepts
 	newJwt: the session token to give for the token of the embedder
 */
-function getServer(sessionJwts, newJwt) {
+function getServer(sessionJwts, newJwt, jwtRoute = route) {
 	const sent = []
 	const sendRequest = window.fetch
 	window.fetch = async (url, init) => {
@@ -42,7 +43,7 @@ function getServer(sessionJwts, newJwt) {
 		let status = 200
 		let body = { status: 'ok' }
 		if (path == 'jwt-status') {
-			if (token === embedderToken) body = { status: 'ok', jwt: newJwt, route }
+			if (token === embedderToken) body = { status: 'ok', jwt: newJwt, route: jwtRoute }
 			else if (sessionJwts.includes(token)) body = { status: 'ok', jwt: token, route }
 			else {
 				status = 401
@@ -57,14 +58,15 @@ function getServer(sessionJwts, newJwt) {
 		restore: () => {
 			window.fetch = sendRequest
 			setTokenByDsRoute(dslabel, route)
+			setTokenByDsRoute(dslabel, jwtRoute)
 			setAuth({ dsAuth: [] })
 		}
 	}
 }
 
-function getVocab(getDatasetAccessToken) {
+function getVocab(getDatasetAccessToken, credRoute = route) {
 	clearServerDataCache()
-	const requiredAuth = [{ dslabel, route, type: 'jwt', headerKey }]
+	const requiredAuth = [{ dslabel, route: credRoute, type: 'jwt', headerKey }]
 	setAuth({ dsAuth: structuredClone(requiredAuth), getDatasetAccessToken })
 	return new Vocab({
 		state: { vocab: { dslabel, genome: 'hg38-test' }, termdbConfig: { requiredAuth } },
@@ -190,6 +192,38 @@ tape('main(): an embedder that gives no token after it gave one', async test => 
 		await vocab.main()
 		test.equal(vocab.hasVerifiedToken(), true, 'should have a verified token when the embedder gives one again')
 		test.equal(getSavedToken(dslabel, route), session, 'should save the session again')
+		test.deepEqual(
+			server.paths(),
+			['jwt-status', 'dslogout', 'jwt-status'],
+			'should send a request for a session of the same token, after the session of it was ended'
+		)
+	} finally {
+		server.restore()
+	}
+	test.end()
+})
+
+tape('main(): a credential for all routes', async test => {
+	const session = getSessionJwt('session')
+	const server = getServer([], session, '/**')
+	try {
+		const asked = []
+		let token = embedderToken
+		const vocab = getVocab(r => (asked.push(r), token), '/**')
+		await vocab.main()
+		test.equal(vocab.hasVerifiedToken(), true, 'should have a verified token')
+		test.deepEqual([...new Set(asked)], ['/**'], 'should ask the embedder for the token of the route of the credential')
+		test.equal(getSavedToken(dslabel, route), session, 'should save the session')
+
+		const numRequests = server.sent.length
+		await vocab.main()
+		test.equal(vocab.hasVerifiedToken(), true, 'should have a verified token after another update')
+		test.equal(server.sent.length, numRequests, 'should send no request for the same token of the embedder')
+
+		token = undefined
+		await vocab.main()
+		test.notOk(vocab.hasVerifiedToken(), 'should not have a verified token without a token of the embedder')
+		test.equal(getSavedToken(dslabel, route), undefined, 'should remove the saved session')
 	} finally {
 		server.restore()
 	}

@@ -1,4 +1,5 @@
 import {
+	dofetch2,
 	dofetch3,
 	isInSession,
 	getRequiredAuth,
@@ -106,7 +107,9 @@ export class Vocab {
 		}
 
 		// for a session that is given for a token of the embedder, the embedder decides if there is a session
-		const embedder = await checkEmbedderToken(dslabel, protectedRoute, auth.type, this.opts.getDatasetAccessToken)
+		// TODO: do not hardcode 'termdb' here, assume that Vocab is only called within a termdb or mass app
+		const route = auth.route || protectedRoute
+		const embedder = await checkEmbedderToken(dslabel, route, auth.type, this.opts.getDatasetAccessToken)
 		if (embedder.status == 'noToken') {
 			delete this.verifiedToken
 			delete this.sessionId
@@ -131,10 +134,9 @@ export class Vocab {
 				const headers = {
 					[auth.headerKey]: token
 				}
-				// TODO: do not hardcode 'termdb' here, assume that Vocab is only called within a termdb or mass app
-				const route = auth.route || 'termdb'
 				if (!headers.authorization && token) headers.authorization = `Bearer ${btoa(token)}`
-				const data = await dofetch3('/jwt-status', {
+				// not cached: the response for a token is not the session of the token after that session has ended
+				const data = await dofetch2('/jwt-status', {
 					method: 'POST',
 					headers,
 					body: {

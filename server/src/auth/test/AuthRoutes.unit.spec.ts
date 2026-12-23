@@ -1084,6 +1084,14 @@ tape('/jwt-status: returns the same session jwt when one from getSignedJwt() is 
 	await app2.routes['/jwt-status'].post(req2, res2)
 	test.equal(res2.statusCode, 401, 'should return 401 for the session jwt of another dataset')
 	test.notOk(res2.sentData?.jwt, 'should not return a jwt for another dataset')
+
+	// a cred of the same dataset and secret, for another route
+	const creds3: any = { [dslabel]: { '/**': { [embedder]: makeJwtCred({ route: '/**' }) } } }
+	const auth3 = new Auth(creds3, {}, {}, { port: 3000 })
+	const res3 = makeMockRes()
+	await makeApp(auth3).routes['/jwt-status'].post({ ...req1, query: { dslabel, embedder, route: '/**' } }, res3)
+	test.equal(res3.statusCode, 401, 'should return 401 for the session jwt of another route')
+	test.notOk(auth3.sessions.get(dslabel)?.size, 'should not track the session of another route')
 	test.end()
 })
 
