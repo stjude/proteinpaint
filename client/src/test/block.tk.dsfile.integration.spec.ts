@@ -9,6 +9,7 @@ Tests:
 	the track of a sample of a dataset
 	the tracks of the track table of a dataset
 	a file that is not a track file of the dataset of the track
+	a file of the genome, on a track that names a dataset
 	a track of a dataset with a login
 
 Uses the TermdbTest and ProtectedTest datasets of the test server.
@@ -97,11 +98,9 @@ tape('the tracks of the track table of a dataset', async test => {
 })
 
 tape('a file that is not a track file of the dataset of the track', async test => {
-	const genomeObj = (await dofetch3('genomes')).genomes[genome]
 	const files = {
 		'a file of the dataset that is not a track file': 'files/hg38/TermdbTest/TermdbTest.bcf.gz',
-		'a track file of another dataset': (await getSampleFile()).replace('/TermdbTest/', '/ProtectedTest/'),
-		'a file of the genome': genomeObj.tracks.find(t => t.file).file
+		'a track file of another dataset': (await getSampleFile()).replace('/TermdbTest/', '/ProtectedTest/')
 	}
 	for (const [name, file] of Object.entries(files)) {
 		const [tk] = asDsTracks([{ type: 'bigwig', name, file }], dslabel)
@@ -109,6 +108,16 @@ tape('a file that is not a track file of the dataset of the track', async test =
 		test.equal(typeof data.error, 'string', `should respond with an error to show in the track, for ${name}`)
 		test.notOk(isImage(data), `should not respond with an image for ${name}`)
 	}
+	test.end()
+})
+
+tape('a file of the genome, on a track that names a dataset', async test => {
+	const genomeObj = (await dofetch3('genomes')).genomes[genome]
+	const file = genomeObj.tracks.find(t => t.file).file
+	const [tk] = asDsTracks([{ type: 'bigwig', name: 'a file of the genome', file }], dslabel)
+	const data = await fetchTrackFile(tk, genome, 'tkbigwig', bigwigInit(file))
+	test.equal(data.error, undefined, 'should not respond with an error')
+	test.ok(isImage(data), 'should respond with an image')
 	test.end()
 })
 
