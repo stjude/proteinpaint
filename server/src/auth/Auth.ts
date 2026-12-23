@@ -479,7 +479,10 @@ export class Auth {
 			// the dataset names in the login jwt, to be tracked in the session for dataset code;
 			// a session jwt (with dslabel) carries these in userDatasets[], while its datasets[] lists the dsCredentials dsnames
 			userDatasets: getStringArray(payload.dslabel ? payload.userDatasets : payload.datasets),
-			rawToken
+			rawToken,
+			// the dataset of a session jwt, which has the dslabel, embedder and route that getSignedJwt() sets;
+			// undefined for a jwt of the embedder
+			dslabel: payload.dslabel && payload.embedder && payload.route ? payload.dslabel : undefined
 		}
 	}
 
@@ -581,6 +584,23 @@ export class Auth {
 		} catch (e) {
 			console.log('getSignedJwt() error')
 			throw e
+		}
+	}
+
+	// Tracks the session of a session jwt that getJwtPayload() has verified, such as one that another server
+	// process issued, and sets its cookie as getSignedJwt() does. The session keeps the time of the jwt.
+	// Throws for a session jwt of another dataset, or of another route than the one of cred: the session of a
+	// request is looked up by both, see getCredSessionEntry().
+	trackSessionJwt(res, q, cred, jwt) {
+		const payload: any = jsonwebtoken.decode(jwt)
+		if (payload?.dslabel !== q.dslabel || payload.route !== cred.route) {
+			throw `the session jwt is for another dataset or route`
+		}
+		const id = this.getSessionIdFromJwt(jwt)
+		const dslabelSessions = getOrCreateDslabelSessions(this.sessions, q.dslabel)
+		if (!dslabelSessions.has(id)) dslabelSessions.set(id, payload)
+		if (!cred.cookieMode || cred.cookieMode == 'set-cookie') {
+			res.header('Set-Cookie', `${cred.cookieId}=${id}; HttpOnly; SameSite=None; Secure`)
 		}
 	}
 

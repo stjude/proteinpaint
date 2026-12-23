@@ -1,10 +1,17 @@
 import {
+	dofetch2,
 	dofetch3,
 	isInSession,
 	getRequiredAuth,
 	getSavedToken,
 	setTokenByDsRoute,
 	setSessionIdByDsRoute,
+	setEmbedderTokenByDsRoute,
+	checkEmbedderToken,
+	endDsSession,
+	startSessionRequest,
+	isCurrentSessionRequest,
+	endUnusedSession,
 	getSessionIdOf
 } from '#common/dofetch'
 import { isDictionaryType, trimGvTermCopy, getGvQCacheKey } from '#shared/terms.js'
@@ -102,7 +109,19 @@ export class Vocab {
 			return
 		}
 
-		const token = (await this.opts.getDatasetAccessToken?.(protectedRoute)) || getSavedToken(dslabel, protectedRoute)
+		// for a session that is given for a token of the embedder, the embedder decides if there is a session
+		// TODO: do not hardcode 'termdb' here, assume that Vocab is only called within a termdb or mass app
+		const route = auth.route || protectedRoute
+		const embedder = await checkEmbedderToken(dslabel, route, auth.type, this.opts.getDatasetAccessToken)
+		if (embedder.status == 'noToken') {
+			delete this.verifiedToken
+			delete this.sessionId
+			return
+		}
+		const token =
+			embedder.status == 'token'
+				? embedder.token
+				: (await this.opts.getDatasetAccessToken?.(protectedRoute)) || getSavedToken(dslabel, protectedRoute)
 		if (this.verifiedToken && token === this.verifiedToken) return this.verifiedToken
 
 		try {
@@ -118,10 +137,10 @@ export class Vocab {
 				const headers = {
 					[auth.headerKey]: token
 				}
-				// TODO: do not hardcode 'termdb' here, assume that Vocab is only called within a termdb or mass app
-				const route = auth.route || 'termdb'
 				if (!headers.authorization && token) headers.authorization = `Bearer ${btoa(token)}`
-				const data = await dofetch3('/jwt-status', {
+				const requestNum = startSessionRequest(dslabel, route)
+				// not cached: the response for a token is not the session of the token after that session has ended
+				const data = await dofetch2('/jwt-status', {
 					method: 'POST',
 					headers,
 					body: {
@@ -130,17 +149,28 @@ export class Vocab {
 						embedder: location.hostname
 					}
 				})
+				// not used after another request for a session, or after the session was ended: the state is left as
+				// that set it
+				if (!isCurrentSessionRequest(dslabel, route, requestNum)) {
+					await endUnusedSession(dslabel, route, data)
+					return
+				}
 
 				// TODO: later may check against expiration time in response if included
 				this.verifiedToken = data.status === 'ok' //&& token
 				if (data.error) {
 					this.tokenVerificationPayload = data
+					if (embedder.status == 'token') {
+						delete this.sessionId
+						await endDsSession(dslabel, route)
+					}
 					throw data.error
 				} else {
 					// TODO: remove the need for legacy support of hardcoded session names
 					this.sessionId = getSessionIdOf(data, auth)
 					// also for the requests of code that has no vocab api, see getDsLoginHeaders()
 					setSessionIdByDsRoute(dslabel, route, this.sessionId)
+					if (embedder.status == 'token') setEmbedderTokenByDsRoute(dslabel, route, embedder.token)
 					delete this.tokenVerificationMessage
 					delete this.tokenVerificationPayload
 					if (data.jwt) {

@@ -1095,7 +1095,7 @@ tape('AuthApi.getUserDatasets: returns the login jwt datasets of an active sessi
 		'should return the same datasets from the signed session jwt on another server process'
 	)
 
-	// a page reload submits the session jwt to /jwt-status, which signs another session jwt
+	// a page reload submits the session jwt to /jwt-status, which returns it and tracks its session
 	const refresh = await postJwtStatus(login.response.jwt)
 	test.equal(refresh.response.status, 'ok', 'should accept the session jwt')
 	test.deepEqual(

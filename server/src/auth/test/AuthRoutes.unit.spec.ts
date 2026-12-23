@@ -993,8 +993,8 @@ tape(
 
 		const auth = makeAuthWithJwt()
 		const app = makeApp(auth)
-		// A "session" jwt may include dslabel, but getJwtPayload never returns dslabel,
-		// so getSignedJwt is always called and a new session jwt is generated
+		// a jwt with a dslabel, but without the embedder and route of a session jwt from getSignedJwt(),
+		// is not a session jwt: a new session jwt is generated
 		const sessionToken = jsonwebtoken.sign(
 			{ iat: time, exp: time + 300, dslabel, email: 'user@test.com', ip: '127.0.0.1' },
 			secret,
@@ -1017,6 +1017,83 @@ tape(
 		test.end()
 	}
 )
+
+tape('/jwt-status: returns the same session jwt when one from getSignedJwt() is provided', async function (test) {
+	test.timeoutAfter(500)
+
+	const auth = makeAuthWithJwt()
+	const app = makeApp(auth)
+	const post = async (token, q: any = {}) => {
+		const req = {
+			query: { dslabel, embedder, route: 'termdb', ...q },
+			path: '/jwt-status',
+			headers: { [headerKey]: token },
+			ip: '127.0.0.1',
+			cookies: {}
+		}
+		const res = makeMockRes()
+		await app.routes['/jwt-status'].post(req, res)
+		return res
+	}
+
+	const embedderToken = jsonwebtoken.sign(
+		{ iat: time, exp: time + 300, email: 'user@test.com', ip: '127.0.0.1' },
+		secret,
+		jwtSignOpts
+	)
+	const sessionJwt = (await post(embedderToken)).sentData?.jwt
+	const payload: any = jsonwebtoken.decode(sessionJwt)
+	test.equal(payload?.dslabel, dslabel, 'should return a session jwt of the dataset for a jwt of the embedder')
+
+	const res = await post(sessionJwt)
+	test.equal(res.statusCode, 200, 'should return 200 for the session jwt')
+	test.equal(res.sentData?.status, 'ok', 'should return ok for the session jwt')
+	test.equal(res.sentData?.jwt, sessionJwt, 'should return the same session jwt, with the same expiration time')
+
+	// another server process, which has not tracked the session
+	const auth1 = makeAuthWithJwt()
+	const req1 = {
+		query: { dslabel, embedder, route: 'termdb' },
+		path: '/jwt-status',
+		headers: { [headerKey]: sessionJwt },
+		ip: '127.0.0.1',
+		cookies: {}
+	}
+	const res1 = makeMockRes()
+	await makeApp(auth1).routes['/jwt-status'].post(req1, res1)
+	test.equal(res1.sentData?.jwt, sessionJwt, 'should return the same session jwt on another server process')
+	const id = auth1.getSessionIdFromJwt(sessionJwt)
+	test.equal(auth1.sessions.get(dslabel)?.get(id)?.time, payload.time, 'should track the session with its time')
+	test.ok(res1.headers['Set-Cookie']?.startsWith(`${headerKey}=${id};`), 'should set the cookie of the session')
+
+	// a cred of another dataset with the same secret
+	const otherDs = 'OtherTestDs'
+	const creds: any = {
+		[dslabel]: { termdb: { [embedder]: makeJwtCred() } },
+		[otherDs]: { termdb: { [embedder]: makeJwtCred({ dslabel: otherDs }) } }
+	}
+	const app2 = makeApp(new Auth(creds, {}, {}, { port: 3000 }))
+	const req2 = {
+		query: { dslabel: otherDs, embedder, route: 'termdb' },
+		path: '/jwt-status',
+		headers: { [headerKey]: sessionJwt },
+		ip: '127.0.0.1',
+		cookies: {}
+	}
+	const res2 = makeMockRes()
+	await app2.routes['/jwt-status'].post(req2, res2)
+	test.equal(res2.statusCode, 401, 'should return 401 for the session jwt of another dataset')
+	test.notOk(res2.sentData?.jwt, 'should not return a jwt for another dataset')
+
+	// a cred of the same dataset and secret, for another route
+	const creds3: any = { [dslabel]: { '/**': { [embedder]: makeJwtCred({ route: '/**' }) } } }
+	const auth3 = new Auth(creds3, {}, {}, { port: 3000 })
+	const res3 = makeMockRes()
+	await makeApp(auth3).routes['/jwt-status'].post({ ...req1, query: { dslabel, embedder, route: '/**' } }, res3)
+	test.equal(res3.statusCode, 401, 'should return 401 for the session jwt of another route')
+	test.notOk(auth3.sessions.get(dslabel)?.size, 'should not track the session of another route')
+	test.end()
+})
 
 tape('/jwt-status: clears cookie and returns error when jwt is expired', async function (test) {
 	test.timeoutAfter(500)

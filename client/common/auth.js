@@ -53,6 +53,139 @@ export function setSessionIdByDsRoute(dslabel, route, id) {
 	else sessionIdByDsRoute.delete(key)
 }
 
+// the token of the embedder that the session of a dataset was given for, by dslabel and route; kept only in memory
+const embedderTokenByDsRoute = new Map()
+
+/*
+	Keeps the token of the embedder that a /jwt-status response gave a session for, for the dataset and route of
+	the login, or removes it when there is no token
+*/
+export function setEmbedderTokenByDsRoute(dslabel, route, token) {
+	const key = `${dslabel} ${route}`
+	if (token) embedderTokenByDsRoute.set(key, token)
+	else embedderTokenByDsRoute.delete(key)
+}
+
+/*
+	Asks the embedder for its token of a dataset, for a credential whose session is given for a token of the
+	embedder. The embedder decides if there is a session: when it gives no token, or throws, the session of the
+	dataset is ended, see endDsSession().
+
+	dslabel: the dataset
+	route: the route key of the dataset credential, such as 'termdb'
+	type: the type of the credential
+	getToken: the function of the embedder
+
+	Returns one of
+	{ status: 'noEmbedder' }    the credential is not of type 'jwt', or there is no function of the embedder:
+	                            the session does not depend on an embedder
+	{ status: 'token', token }  the token of the embedder
+	{ status: 'noToken' }       the embedder gave no token, and the session was ended
+*/
+export async function checkEmbedderToken(dslabel, route, type, getToken = getDatasetAccessToken) {
+	if (type != 'jwt' || !getToken) return { status: 'noEmbedder' }
+	let token
+	try {
+		token = await getToken(route)
+	} catch (e) {
+		console.warn(e)
+	}
+	if (token) return { status: 'token', token }
+	await endDsSession(dslabel, route)
+	return { status: 'noToken' }
+}
+
+// the number of the last change to the session of a dataset, by dslabel and route; kept only in memory
+const sessionChangeByDsRoute = new Map()
+
+// Numbers a change to the session of a dataset and route, and returns the number
+function numberSessionChange(dslabel, route) {
+	const key = `${dslabel} ${route}`
+	const n = (sessionChangeByDsRoute.get(key) || 0) + 1
+	sessionChangeByDsRoute.set(key, n)
+	return n
+}
+
+/*
+	Starts a request for a session of a dataset and route. Returns the number of the request, to give to
+	isCurrentSessionRequest() at the response.
+*/
+export function startSessionRequest(dslabel, route) {
+	return numberSessionChange(dslabel, route)
+}
+
+/*
+	Returns true when no other request for a session of the dataset and route was started, and the session was
+	not ended, since the request of this number was started. The response of a request that is not current is not
+	used, and the session that it gave is ended on the server, see endUnusedSession().
+*/
+export function isCurrentSessionRequest(dslabel, route, n) {
+	return sessionChangeByDsRoute.get(`${dslabel} ${route}`) === n
+}
+
+/*
+	Asks the server to end the session of a /jwt-status response that is not used. The request has no cookies,
+	so that the response does not remove the cookie of the session that is used.
+
+	data: the response
+*/
+export async function endUnusedSession(dslabel, route, data) {
+	if (!data?.jwt) return
+	await requestSessionEnd(dslabel, route, { authorization: `Bearer ${btoa(data.jwt)}` }, 'omit')
+}
+
+/*
+	Ends the session of a dataset: removes the saved session token, the session id and the token of the embedder
+	that are kept for the dataset and route, and asks the server to end the session, which also removes the
+	session cookie that a script cannot remove. The server is asked only when there was a session token or id, or
+	the server gave the dataset as in session, so not again for a session that was already ended.
+
+	dslabel: the dataset
+	route: the route key of the dataset credential, such as 'termdb'
+*/
+export async function endDsSession(dslabel, route) {
+	const headers = getDsLoginHeaders(dslabel, route)
+	const a = getRequiredAuth(dslabel, route)
+	for (const r of new Set([route, a?.route || route])) {
+		setTokenByDsRoute(dslabel, r)
+		setSessionIdByDsRoute(dslabel, r)
+		setEmbedderTokenByDsRoute(dslabel, r)
+		numberSessionChange(dslabel, r)
+	}
+	// a session that the server gave for the dataset, such as one of a cookie, may have no token or id on the client
+	const wasInSession = !!a && (a.insession || dsAuthOk.has(a))
+	if (a) {
+		dsAuthOk.delete(a)
+		a.insession = false
+	}
+	if (!headers.authorization && !headers['x-sjppds-sessionid'] && !wasInSession) return
+	await requestSessionEnd(dslabel, route, headers, 'include')
+}
+
+/*
+	Asks the server to end a session of a dataset
+
+	headers: the headers that name the session
+	credentials: 'include' to send the session cookie, and to have it removed by the response, or 'omit'
+*/
+async function requestSessionEnd(dslabel, route, headers, credentials) {
+	try {
+		// not by dofetch(), which asks the embedder for a token before each request
+		const { mayAdjustCredentials } = await import('./dofetch')
+		const init = {
+			method: 'POST',
+			credentials,
+			headers: { ...headers, 'content-type': 'application/json' },
+			body: JSON.stringify({ dslabel, route, embedder: location.hostname })
+		}
+		mayAdjustCredentials(init)
+		await fetch(getServerUrl('/dslogout'), init)
+	} catch (e) {
+		// the session is ended on the client also when the server cannot be asked
+		console.warn(e)
+	}
+}
+
 /*
 	Returns the headers of a request for data of a dataset, for the login of the dataset under a route key,
 	such as 'termdb', for code that has no vocab api:
@@ -165,10 +298,9 @@ export async function isInSession(dslabel, route) {
 	if (!Array.isArray(dsAuth)) return false
 	for (const a of dsAuth) {
 		if (a.dslabel != dslabel || (a.route != route && a.route != '/**')) continue
+		if (a.type == 'jwt' && getDatasetAccessToken) return await isInEmbedderSession(a)
 		if (dsAuthOk.has(a)) return true
-		// TODO: for auth.type == 'jwt', consider migrating to always using getDatasetAccessToken()
-		// instead of saving a session jwt in localStorage
-		if (a.checked /*|| a.type == 'jwt'*/) return false
+		if (a.checked) return false
 		// for other auth types like basic (password login), recover related saved jwt that
 		// allows one-time sign-in throughout a user's browser session;
 		// check if there is a PP-server generated session token that has been saved from a previous login
@@ -199,6 +331,35 @@ export async function isInSession(dslabel, route) {
 	}
 	// no matching sessions found for this dslabel and route
 	return false
+}
+
+/*
+	Checks if there is a session of a dataset for the token that the embedder gives now, for a credential whose
+	session is given for a token of the embedder. A saved session is not used on its own: without a token of the
+	embedder the session is ended, and for another token than the one of the session, or a saved session that
+	has expired, the code that logs in exchanges the token for a session, see Vocab.maySetVerifiedToken() and
+	loginWithEmbedderToken().
+
+	a: the dsAuth entry of the credential
+*/
+async function isInEmbedderSession(a) {
+	const embedder = await checkEmbedderToken(a.dslabel, a.route, a.type)
+	if (embedder.status != 'token') return false
+	const saved = getSavedToken(a.dslabel, a.route)
+	if (!saved || hasExpired(saved)) return false
+	return embedderTokenByDsRoute.get(`${a.dslabel} ${a.route}`) === embedder.token
+}
+
+// Returns true for a jwt whose payload has an expiration time that has passed
+function hasExpired(jwt) {
+	let exp
+	try {
+		exp = decodeJwtPayload(jwt).exp
+	} catch (_) {
+		// not a jwt with a payload that can be read: the server decides
+		return false
+	}
+	return !!exp && Math.ceil(Date.now() / 1000) > exp
 }
 
 // adds the embedder token for the server-wide credential, see the dsCredentials '*' entry in the server code.
@@ -259,17 +420,27 @@ export async function mayShowAuthUi(init, path, opts = {}) {
 
 // mirrors the /jwt-status exchange in Vocab.js
 async function loginWithEmbedderToken(a) {
-	const token = await getDatasetAccessToken(a.route)
-	if (!token) return
+	const embedder = await checkEmbedderToken(a.dslabel, a.route, a.type)
+	if (embedder.status != 'token') return
+	const { token } = embedder
+	const requestNum = startSessionRequest(a.dslabel, a.route)
 	const { dofetch2 } = await import('./dofetch')
 	const data = await dofetch2('/jwt-status', {
 		method: 'POST',
 		headers: { [a.headerKey]: token, authorization: `Bearer ${btoa(token)}` },
 		body: { dslabel: a.dslabel, route: a.route, embedder: location.hostname }
 	})
-	if (data.error) throw data.error
+	if (!isCurrentSessionRequest(a.dslabel, a.route, requestNum)) {
+		await endUnusedSession(a.dslabel, a.route, data)
+		return
+	}
+	if (data.error) {
+		await endDsSession(a.dslabel, a.route)
+		throw data.error
+	}
 	if (data.jwt) setTokenByDsRoute(a.dslabel, data.route, data.jwt)
 	setSessionIdByDsRoute(a.dslabel, a.route, getSessionIdOf(data, a))
+	setEmbedderTokenByDsRoute(a.dslabel, a.route, token)
 	dsAuthOk.add(a)
 }
 
@@ -355,8 +526,13 @@ async function defaultAuthUi(dslabel, auth, opts = {}) {
 	origin of the page when no host is set
 */
 export function getLoginUrl() {
+	return getServerUrl('/dslogin')
+}
+
+// Returns the URL of a path on the server host that requests go to, or on the origin of the page when no host is set
+function getServerUrl(path) {
 	const host = sessionStorage.getItem('hostURL') || window.testHost || ''
-	return (host.endsWith('/') ? host.slice(0, -1) : host) + '/dslogin'
+	return (host.endsWith('/') ? host.slice(0, -1) : host) + path
 }
 
 function decodeJwtPayload(token) {
