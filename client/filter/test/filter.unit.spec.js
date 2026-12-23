@@ -1,6 +1,8 @@
 import tape from 'tape'
 import {
 	negateFilter,
+	filterJoin,
+	getNormalRoot,
 	joinToFilterUiRoot,
 	isGlobalFilterDisabled,
 	getCategoricalTermFilter,
@@ -14,6 +16,8 @@ import * as d3s from 'd3-selection'
 **************
 
 negateFilter
+getNormalRoot of a negated filter
+filterJoin of a negated filter
 joinToFilterUiRoot
 isGlobalFilterDisabled
 
@@ -70,6 +74,101 @@ tape('negateFilter', test => {
 
 	test.throws(() => negateFilter({}), /cannot negate filter/, 'throws')
 
+	test.end()
+})
+
+tape('getNormalRoot of a negated filter', test => {
+	const tvs = id => ({ type: 'tvs', tvs: { term: { id } } })
+	const tvslst = (join, lst, isIn = true) => ({ type: 'tvslst', in: isIn, join, lst })
+
+	test.deepEqual(
+		getNormalRoot(tvslst('', [tvs('a')], false)),
+		tvslst('', [{ type: 'tvs', tvs: { term: { id: 'a' }, isnot: true } }]),
+		'a negated root with one tvs is given as that tvs, negated'
+	)
+	test.deepEqual(
+		getNormalRoot(tvslst('', [{ type: 'tvs', tvs: { term: { id: 'a' }, isnot: true } }], false)),
+		tvslst('', [{ type: 'tvs', tvs: { term: { id: 'a' }, isnot: false } }]),
+		'a negated root with one negated tvs is given as that tvs, not negated'
+	)
+	test.deepEqual(
+		getNormalRoot(tvslst('', [tvs('a')])),
+		tvslst('', [tvs('a')]),
+		'a root with one tvs that is not negated is given as it is'
+	)
+	test.deepEqual(
+		getNormalRoot(tvslst('', [tvslst('or', [tvs('a'), tvs('b')])], false)),
+		tvslst('or', [tvs('a'), tvs('b')], false),
+		'a negated root with one nested tvslst is given as that tvslst, negated'
+	)
+	test.deepEqual(
+		getNormalRoot(tvslst('', [tvslst('or', [tvs('a'), tvs('b')], false)], false)),
+		tvslst('or', [tvs('a'), tvs('b')]),
+		'a negated root with one negated nested tvslst is given as that tvslst, not negated'
+	)
+	test.deepEqual(
+		getNormalRoot(tvslst('and', [tvs('a'), tvs('b')], false)),
+		tvslst('and', [tvs('a'), tvs('b')], false),
+		'a negated root with several items is given as it is'
+	)
+	test.deepEqual(
+		getNormalRoot(tvslst('and', [tvslst('', [tvs('a')], false), tvs('b')])),
+		tvslst('and', [{ type: 'tvs', tvs: { term: { id: 'a' }, isnot: true } }, tvs('b')]),
+		'a negated nested tvslst with one tvs is given as that tvs, negated'
+	)
+	test.throws(
+		() => getNormalRoot(tvslst('', [{ type: 'other' }], false)),
+		/unable to handle filter entry type='other'/,
+		'a negated root with one item that is neither a tvs nor a tvslst throws'
+	)
+	test.end()
+})
+
+tape('filterJoin of a negated filter', test => {
+	const tvs = (id, isnot) => ({ type: 'tvs', tvs: { term: { id }, ...(isnot ? { isnot } : {}) } })
+	const tvslst = (join, lst, isIn = true) => ({ type: 'tvslst', in: isIn, join, lst })
+	const empty = tvslst('', [])
+
+	// as the group of the samples that are not in a group of one condition, with and without a filter of the app
+	const notA = negateFilter({ ...tvslst('', [tvs('a')]), tag: 'filterUiRoot' })
+	test.equal(notA.in, false, 'a tagged filter with one tvs is negated by its in')
+	test.deepEqual(
+		filterJoin([notA, empty]),
+		tvslst('', [tvs('a', true)]),
+		'a negated filter with one tvs, joined to an empty filter, is that tvs, negated'
+	)
+	test.deepEqual(
+		filterJoin([notA, tvslst('', [tvs('b')])]),
+		tvslst('and', [tvs('a', true), tvs('b')]),
+		'a filter that is joined to a negated filter with one tvs is not negated with it'
+	)
+	test.deepEqual(
+		filterJoin([notA]),
+		tvslst('', [tvs('a', true)]),
+		'a negated filter with one tvs, alone, is that tvs, negated'
+	)
+
+	const notAB = tvslst('and', [tvs('a'), tvs('b')], false)
+	test.deepEqual(
+		filterJoin([notAB, tvslst('', [tvs('c')])]),
+		tvslst('and', [notAB, tvs('c')]),
+		'a filter that is joined to a negated filter with several tvs is not negated with it'
+	)
+	test.deepEqual(
+		filterJoin([notAB, empty]),
+		notAB,
+		'a negated filter with several tvs, joined to an empty filter, is itself'
+	)
+	test.deepEqual(
+		filterJoin([tvslst('', [tvs('c')]), notA]),
+		tvslst('and', [tvs('c'), tvs('a', true)]),
+		'a negated filter with one tvs that is joined to a filter is that tvs, negated'
+	)
+	test.deepEqual(
+		filterJoin([tvslst('', [tvs('a')]), tvslst('', [tvs('b')])]),
+		tvslst('and', [tvs('a'), tvs('b')]),
+		'two filters that are not negated are joined as before'
+	)
 	test.end()
 })
 

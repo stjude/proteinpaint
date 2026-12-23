@@ -1,1 +1,2 @@
-
+Fixes:
+- Groups: the "Not in" group of a variable made from one group of a single condition, such as a group added from a chart, has the samples that are not in the group. The negation of such a filter was dropped when the filter was joined or normalized
