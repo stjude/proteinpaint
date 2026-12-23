@@ -345,6 +345,49 @@ tape('isInSession() with a token of the embedder', async test => {
 	test.end()
 })
 
+tape('mayShowAuthUi() with a token of the embedder for all routes', async test => {
+	const dslabel = 'p11'
+	const route = '/**'
+	const headerKey = 'x-ds-access-token'
+	await auth.setTokenByDsRoute(dslabel, route) // clear jwtByDsRoute[dslabel][route]
+
+	// answers the requests in place of the server, and keeps their paths
+	const paths = []
+	const sendRequest = window.fetch
+	window.fetch = async url => {
+		const path = url.split('?')[0].split('/').pop()
+		paths.push(path)
+		if (path != 'jwt-status' && path != 'dslogout') throw `unexpected request to ${path}`
+		const body = path == 'dslogout' ? { status: 'ok' } : { jwt: 'session-jwt', route }
+		return new Response(JSON.stringify(body), { headers: { 'content-type': 'application/json' } })
+	}
+	const getDatasetAccessToken = () => 'embedder-token'
+	const getDsAuth = () => [{ dslabel, route, type: 'jwt', headerKey, insession: true }]
+	const request = () => auth.mayShowAuthUi({ body: JSON.stringify({ dslabel }) }, 'http://localhost/termdb')
+	try {
+		// the server reports a session, such as one of an earlier page load
+		await auth.setDsAuthOk({ dsAuth: getDsAuth(), getDatasetAccessToken })
+		await request()
+		test.deepEqual(paths, ['jwt-status'], 'should get a session for the token of the embedder')
+		test.equal(auth.getSavedToken(dslabel, route), 'session-jwt', 'should save the session')
+		await request()
+		test.deepEqual(paths, ['jwt-status'], 'should use the session for the next request')
+
+		await auth.setDsAuthOk({ dsAuth: getDsAuth() })
+		paths.length = 0
+		await request()
+		test.equal(auth.getSavedToken(dslabel, route), undefined, 'should remove the saved session without the function')
+		test.deepEqual(paths, ['dslogout'], 'should ask the server to end the session')
+		test.deepEqual(auth.getDsLoginHeaders(dslabel, route), {}, 'should have no session headers for a request')
+		await request()
+		test.deepEqual(paths, ['dslogout'], 'should send no other request without the function')
+	} finally {
+		window.fetch = sendRequest
+		await auth.setTokenByDsRoute(dslabel, route) // clear jwtByDsRoute[dslabel][route]
+	}
+	test.end()
+})
+
 tape('isInSession() with a saved session of a password login', async test => {
 	const dslabel = 'p9'
 	const route = 'termdb'

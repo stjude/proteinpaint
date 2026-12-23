@@ -395,24 +395,29 @@ export async function mayShowAuthUi(init, path, opts = {}) {
 
 	for (const a of dsAuth) {
 		if (q.dslabel == a.dslabel && (a.route == '/**' || route == a.route)) {
-			if (dsAuthOk.has(a)) return ok
+			// the embedder provides the login UI, and decides for each request if there is a session
+			if (a.type == 'jwt' && a.route == '/**') await mayLoginWithEmbedderToken(a)
+			else if (dsAuthOk.has(a)) return ok
 			// dofetch should show the authUi only when all routes ('/**') are protected
 			// otherwise, the authUi should be opened only when requesting data from a protected route,
 			// that will be determined within feature code such as for 'termdb', 'burden', etc
 			else if (a.route != '/**') return ok
 			else if (a.type == 'basic') return await authUi(a.dslabel, a, opts)
-			else if (a.type == 'jwt') {
-				// the embedder provides the login UI: exchange the token of its getDatasetAccessToken() for a
-				// session token. Share one in-flight login across concurrent requests
-				a.login ||= loginWithEmbedderToken(a).finally(() => delete a.login)
-				await a.login
-			} else if (a.type == 'forbidden') {
+			else if (a.type == 'forbidden') {
 				alert('Forbidden access')
 				// don't do anything
 			} else throw `unsupported dsAuth type='${a.type}'`
 		}
 	}
 	return ok
+}
+
+// Exchanges the token of the embedder's getDatasetAccessToken() for a session token, unless the session that was
+// given for that token is still in use. Shares one in-flight login across concurrent requests
+async function mayLoginWithEmbedderToken(a) {
+	if (await isInEmbedderSession(a)) return
+	a.login ||= loginWithEmbedderToken(a).finally(() => delete a.login)
+	await a.login
 }
 
 // mirrors the /jwt-status exchange in Vocab.js
