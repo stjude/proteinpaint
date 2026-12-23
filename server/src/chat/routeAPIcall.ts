@@ -1,6 +1,7 @@
 import crypto from 'crypto'
 import type { LlmConfig, ModelConfig } from '#types'
 import { ezFetch } from '#shared'
+import { xfetch } from '#src/xfetch.js'
 import { mayLog } from '#src/helpers.ts'
 import type { MsgToUser } from './scaffoldTypes.ts'
 import { isMsgToUser } from './scaffoldTypes.ts'
@@ -189,11 +190,12 @@ async function call_sj_llm(prompt: string, model_name: string, apilink: string):
 	}
 
 	try {
-		const response = await ezFetch(apilink, {
+		const response = await xfetch(apilink, {
 			method: 'POST',
 			body: payload,
 			headers: { 'Content-Type': 'application/json' },
-			timeout: { request: timeout }
+			timeout,
+			retry: { methods: ['post'] }
 		})
 
 		if (response.outputs && response.outputs[0] && response.outputs[0].generated_text) {
@@ -220,13 +222,14 @@ async function call_sj_llm(prompt: string, model_name: string, apilink: string):
 
 // Commented out for now. May uncomment later if we use any of the logic from embeddingClassifier.ts for downstream individual plot agents for the bottom-k approach
 export async function callSjEmbedding(texts: string[], modelName: string, api: string): Promise<number[][]> {
-	const response = await ezFetch(api, {
+	const response = await xfetch(api, {
 		method: 'POST',
 		body: {
 			inputs: [{ model_name: modelName, inputs: { text: texts } }]
 		},
 		headers: { 'Content-Type': 'application/json' },
-		timeout: { request: 200000 }
+		timeout: 200000,
+		retry: { methods: ['post'] }
 	})
 	if (response.outputs?.[0]?.embeddings) return response.outputs[0].embeddings
 	const apiError = response.outputs?.[0]?.error
@@ -235,11 +238,12 @@ export async function callSjEmbedding(texts: string[], modelName: string, api: s
 }
 
 export async function callOllamaEmbedding(texts: string[], modelName: string, api: string): Promise<number[][]> {
-	const result = await ezFetch(api + '/api/embed', {
+	const result = await xfetch(api + '/api/embed', {
 		method: 'POST',
 		body: { model: modelName, input: texts },
 		headers: { 'Content-Type': 'application/json' },
-		timeout: { request: 200000 }
+		timeout: 200000,
+		retry: { methods: ['post'] }
 	})
 	if (result?.embeddings?.length > 0) {
 		if (result.embeddings.length !== texts.length) throw new Error('Embedding count mismatch')
@@ -257,14 +261,15 @@ export async function callHuggingFaceEmbedding(
 	apiToken: string
 ): Promise<number[][]> {
 	const url = api.replace('modelName', modelName) // Replace "modelName" in the URL with the actual model name
-	const result = await ezFetch(url, {
+	const result = await xfetch(url, {
 		method: 'POST',
 		headers: {
 			Authorization: `Bearer ${apiToken}`,
 			'Content-Type': 'application/json'
 		},
 		body: { inputs: texts },
-		timeout: { request: 200000 }
+		timeout: 200000,
+		retry: { methods: ['post'] }
 	})
 
 	if (result?.error && modelName !== HF_FALLBACK_MODEL) {
@@ -346,14 +351,15 @@ async function call_azure_llm(
 		max_completion_tokens
 	}
 	try {
-		const response = await ezFetch(apilink, {
+		const response = await xfetch(apilink, {
 			method: 'POST',
 			body: payload,
 			headers: {
 				'Content-Type': 'application/json',
 				'api-key': apiToken
 			},
-			timeout: { request: timeout }
+			timeout,
+			retry: { methods: ['post'] }
 		})
 		const content = response?.choices?.[0]?.message?.content
 		if (content && content.length > 0) return content
@@ -388,11 +394,12 @@ async function call_ollama_llm(prompt: string, model_name: string, apilink: stri
 	}
 
 	try {
-		const result = await ezFetch(apilink + '/api/chat', {
+		const result = await xfetch(apilink + '/api/chat', {
 			method: 'POST',
 			body: payload,
 			headers: { 'Content-Type': 'application/json' },
-			timeout: { request: timeout }
+			timeout,
+			retry: { methods: ['post'] }
 		})
 		if (result && result.message && result.message.content && result.message.content.length > 0)
 			return result.message.content
