@@ -184,65 +184,73 @@ export async function resolveToTvs(
 	//     lst: [ { type: 'tvs', tvs: { term, values|ranges } }, ... ] }
 	// Categorical leaves get tvs.values[{ key }]; numeric leaves get
 	// tvs.ranges[{ start?, stop?, startunbounded?, stopunbounded? }].
-	const resolved: ResolvedFilter[] = []
-	for (const termObj of tvsValues) {
-		if (termObj.term.type === 'categorical') {
-			const categoricalFilterTerm = await getCategoricalFilterTermValues(termObj, db, llm)
-			if (isMsgToUser(categoricalFilterTerm)) return categoricalFilterTerm
-			if (!categoricalFilterTerm) {
-				mayLog(`resolveToTvs: skipping categorical filter term (no result): "${termObj.phrase}"`)
-				continue
-			}
-			// Validate the category value against the term's actual values
-			// (similar logic to generate_filter_term() in filter.ts)
-			let cat: string | undefined
-			if ('id' in termObj.term) {
-				const dataset_db_output = await parse_dataset_db(db)
-				if (isMsgToUser(dataset_db_output)) return dataset_db_output
-				const { db_rows } = dataset_db_output
-				const dbRow = db_rows.find(r => r.id === (termObj.term as DictTerm).id)
-				if (dbRow) {
-					for (const dbVal of dbRow.values) {
-						if (dbVal.key.toLowerCase() === categoricalFilterTerm.value.toLowerCase()) cat = dbVal.value?.label
-						else if (dbVal.value?.label?.toLowerCase() === categoricalFilterTerm.value.toLowerCase())
-							cat = dbVal.value?.label
+	// Each phrase's resolution is independent of the others, so they run concurrently instead of
+	// one LLM round-trip at a time.
+	const results: (ResolvedFilter | MsgToUser | null)[] = await Promise.all(
+		tvsValues.map(async (termObj): Promise<ResolvedFilter | MsgToUser | null> => {
+			if (termObj.term.type === 'categorical') {
+				const categoricalFilterTerm = await getCategoricalFilterTermValues(termObj, db, llm)
+				if (isMsgToUser(categoricalFilterTerm)) return categoricalFilterTerm
+				if (!categoricalFilterTerm) {
+					mayLog(`resolveToTvs: skipping categorical filter term (no result): "${termObj.phrase}"`)
+					return null
+				}
+				// Validate the category value against the term's actual values
+				// (similar logic to generate_filter_term() in filter.ts)
+				let cat: string | undefined
+				if ('id' in termObj.term) {
+					const dataset_db_output = await parse_dataset_db(db)
+					if (isMsgToUser(dataset_db_output)) return dataset_db_output
+					const { db_rows } = dataset_db_output
+					const dbRow = db_rows.find(r => r.id === (termObj.term as DictTerm).id)
+					if (dbRow) {
+						for (const dbVal of dbRow.values) {
+							if (dbVal.key.toLowerCase() === categoricalFilterTerm.value.toLowerCase()) cat = dbVal.value?.label
+							else if (dbVal.value?.label?.toLowerCase() === categoricalFilterTerm.value.toLowerCase())
+								cat = dbVal.value?.label
+						}
 					}
 				}
-			}
-			if (!cat) {
-				const msg: MsgToUser = {
-					type: 'text',
-					text: `Invalid category "${categoricalFilterTerm.value}" for filter term "${termObj.phrase}"`
+				if (!cat) {
+					return {
+						type: 'text',
+						text: `Invalid category "${categoricalFilterTerm.value}" for filter term "${termObj.phrase}"`
+					} as MsgToUser
 				}
-				return msg
+				return {
+					kind: 'categorical',
+					termObj,
+					values: [{ key: categoricalFilterTerm.value, label: cat }],
+					logicalOperator: termObj.logicalOperator
+				}
+			} else if (
+				termObj.term.type === 'integer' ||
+				termObj.term.type === 'float' ||
+				termObj.term.type === TermTypes.GENE_EXPRESSION ||
+				termObj.term.type === TermTypes.SSGSEA // Will need to add more nonDict term types here as needed, e.g. methylation, CNV, etc.
+			) {
+				const numericFilterTerm = await getNumericFilterTermValues(termObj, db, llm)
+				if (isMsgToUser(numericFilterTerm)) return numericFilterTerm
+				if (!numericFilterTerm) {
+					mayLog(`resolveToTvs: skipping numeric filter term (no result): "${termObj.phrase}"`)
+					return null
+				}
+				return {
+					kind: 'numeric',
+					termObj,
+					start: numericFilterTerm.start,
+					stop: numericFilterTerm.stop,
+					logicalOperator: termObj.logicalOperator
+				}
 			}
-			resolved.push({
-				kind: 'categorical',
-				termObj,
-				values: [{ key: categoricalFilterTerm.value, label: cat }],
-				logicalOperator: termObj.logicalOperator
-			})
-		} else if (
-			termObj.term.type === 'integer' ||
-			termObj.term.type === 'float' ||
-			termObj.term.type === TermTypes.GENE_EXPRESSION ||
-			termObj.term.type === TermTypes.SSGSEA // Will need to add more nonDict term types here as needed, e.g. methylation, CNV, etc.
-		) {
-			const numericFilterTerm = await getNumericFilterTermValues(termObj, db, llm)
-			if (isMsgToUser(numericFilterTerm)) return numericFilterTerm
-			if (!numericFilterTerm) {
-				mayLog(`resolveToTvs: skipping numeric filter term (no result): "${termObj.phrase}"`)
-				continue
-			}
-			resolved.push({
-				kind: 'numeric',
-				termObj,
-				start: numericFilterTerm.start,
-				stop: numericFilterTerm.stop,
-				logicalOperator: termObj.logicalOperator
-			})
-		}
+			return null
+		})
+	)
+
+	for (const r of results) {
+		if (isMsgToUser(r)) return r
 	}
+	const resolved: ResolvedFilter[] = results.filter((r): r is ResolvedFilter => r !== null)
 
 	// Merge duplicate categorical term ids into a single entry (sortSameCategoricalFilterKeys).
 	const sorted = sortSameCategoricalFilterKeys(resolved)
@@ -509,21 +517,25 @@ export async function resolveToTwTvs(
 	const twTvsObjects: Record<string, any> = {}
 
 	if (plotType === 'summary') {
-		for (const [key, value] of Object.entries(entity)) {
-			// special handling for filters
-			if (key === 'filter') {
-				const filterValues = value as Value[] | undefined
-				if (!filterValues) throw new Error(`Invalid term entity for key ${key}`)
-				const termWrapper = await resolveToTvs(filterValues, db, llm)
-				if (termWrapper && 'type' in termWrapper && termWrapper.type === 'text') return termWrapper as MsgToUser
-				twTvsObjects[key] = termWrapper
-				continue
-			}
-			// For other keys (tw1, tw2, tw3), we expect a single Term in the array
-			const twValue = value as Value | undefined
-			if (!twValue) throw new Error(`Invalid term entity for key ${key}`)
-			const termWrapper = await resolveToTw(twValue, llm, genome)
-			if (isMsgToUser(termWrapper)) return termWrapper
+		// Every key's resolution is independent of the others, so they run concurrently.
+		const entries = Object.entries(entity)
+		const results = await Promise.all(
+			entries.map(([key, value]) => {
+				if (key === 'filter') {
+					const filterValues = value as Value[] | undefined
+					if (!filterValues) throw new Error(`Invalid term entity for key ${key}`)
+					return resolveToTvs(filterValues, db, llm)
+				}
+				// For other keys (tw1, tw2, tw3), we expect a single Term in the array
+				const twValue = value as Value | undefined
+				if (!twValue) throw new Error(`Invalid term entity for key ${key}`)
+				return resolveToTw(twValue, llm, genome)
+			})
+		)
+		for (let i = 0; i < entries.length; i++) {
+			const [key] = entries[i]
+			const termWrapper = results[i]
+			if (termWrapper && 'type' in termWrapper && (termWrapper as any).type === 'text') return termWrapper as MsgToUser
 			mayLog(`Resolved term for key ${key}:`, JSON.stringify(termWrapper))
 			twTvsObjects[key] = termWrapper
 		}
@@ -602,24 +614,29 @@ export async function resolveToTwTvs(
 		const outcome = Array.isArray(entity.outcome) ? undefined : (entity.outcome as Value | undefined)
 		const independent = entity.independent as Value[] | undefined
 		if (!independent?.length) throw new Error('Cox regression requires at least one independent variable')
+		// outcome, every independent predictor, and the filter are all independent of each other.
+		const [outcomeWrapper, independentWrappers, filterWrapper] = await Promise.all([
+			outcome ? resolveToTw(outcome, llm, genome, 'cox') : Promise.resolve(undefined),
+			Promise.all(independent.map(value => resolveToTw(value, llm, genome, 'cox'))),
+			entity.filter ? resolveToTvs(entity.filter as Value[], db, llm) : Promise.resolve(undefined)
+		])
 		if (outcome) {
-			const outcomeWrapper = await resolveToTw(outcome, llm, genome, 'cox')
 			if (isMsgToUser(outcomeWrapper)) return outcomeWrapper
 			twTvsObjects.outcome = outcomeWrapper
 		} else {
 			twTvsObjects.outcome = entity.outcome
 		}
 		twTvsObjects.independent = []
-		for (const value of independent) {
-			const wrapper = await resolveToTw(value, llm, genome, 'cox')
+		for (let i = 0; i < independent.length; i++) {
+			const wrapper = independentWrappers[i]
 			if (isMsgToUser(wrapper)) return wrapper
-			if (!wrapper) throw new Error(`Failed to resolve Cox predictor "${value.phrase}"`)
+			if (!wrapper) throw new Error(`Failed to resolve Cox predictor "${independent[i].phrase}"`)
 			twTvsObjects.independent.push(wrapper)
 		}
 		if (entity.filter) {
-			const termWrapper = await resolveToTvs(entity.filter as Value[], db, llm)
-			if (termWrapper && 'type' in termWrapper && termWrapper.type === 'text') return termWrapper as MsgToUser
-			twTvsObjects.filter = termWrapper
+			if (filterWrapper && 'type' in filterWrapper && (filterWrapper as any).type === 'text')
+				return filterWrapper as MsgToUser
+			twTvsObjects.filter = filterWrapper
 		}
 	} else if (plotType === 'matrix') {
 		type Job =
