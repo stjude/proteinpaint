@@ -110,8 +110,11 @@ export function isRefusedUnclaimedPath(file: string, login: TpFileLogin, genomes
 
 /**
  True when a registered dataset whose files are not sent without a login, see isOpenDataset(), declares the
- path or a path above it, in any way, see getDatasetsOfPath(). Also for a dataset that is not loaded: its
- paths are still declared, see registry.ts.
+ path or a path above it, in any way, see getDatasetsOfPath().
+
+ Also for a dataset that did not load: it stays registered with the paths of its keys, see registry.ts.
+ These are read only here, as a reason to refuse, and never as a reason to send: the datasets whose
+ declarations may send a path are the loaded ones.
 */
 export function isDeclaredByClosedDataset(file: string, login: TpFileLogin): boolean {
 	return getDatasetsOfPath(file).some(d => !isOpenDataset(d, login))

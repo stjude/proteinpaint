@@ -284,6 +284,11 @@ export function getDeclaringDatasets(file: string): TpFileDataset[] {
  under any key, as a path that the dataset added during its init, or as a data folder. Compared in one
  spelling for the names that a file system may take as the same, see foldSpelling(), which only finds more.
 
+ A dataset whose file was read stays registered, with the paths of its keys that were read, also when it
+ did not load. What this returns for a dataset that did not load is only ever a reason to refuse a path,
+ see isDeclaredByClosedDataset() in unclaimedPath.ts: it is not an entry of the path list and is never a
+ reason to send.
+
  file: a path relative to tpmasterdir
 */
 export function getDatasetsOfPath(file: string): TpFileDataset[] {

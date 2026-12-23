@@ -549,6 +549,8 @@ export async function initGenomesDs(serverconfig, opts = {}) {
 					ds.init.status = 'fatalError'
 					ds.init.fatalError = credError
 					delete g.datasets[ds.label] // do not keep reference to this dataset since it will not be loaded
+					// its entries leave the path list; the paths of its keys stay registered, see
+					// getDatasetsOfPath() in tpFiles/registry.ts: these are only a reason to refuse, never to send
 					removeGeneratedPaths(getListSource(ds))
 					continue
 				}

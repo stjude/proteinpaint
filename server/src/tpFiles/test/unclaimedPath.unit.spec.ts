@@ -120,6 +120,7 @@ function expected(c: Case): { answer: 'allow' | 'refuse'; by: string } {
 	// not a path that a dataset that is not open declares
 	if (c.rDecl != 'none' && !rOpen) return refuse('declared by R, which is not open')
 	if (xDeclares && !xOpen) return refuse('declared by X, which is not open')
+	// decided 2026-12-22: the rule text and the prototype are to change
 	if (c.x.declares != 'none' && !c.x.loaded && !xOpen) return refuse('server: declared by X, not open and not loaded')
 	if (c.gDecl == 'closedTrack') return refuse('declared by a third dataset, which is not open')
 
