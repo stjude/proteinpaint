@@ -10,6 +10,7 @@ Tests:
 	main(): an embedder token that the server accepts
 	main(): an embedder that gives no token after it gave one
 	main(): an embedder that gives no token while a request for a session is in flight
+	main(): an embedder that gives another token while a request for a session is in flight
 	main(): a credential for all routes
 	main(): a saved session and no embedder function
 */
@@ -32,22 +33,23 @@ function getSessionJwt(name) {
 	- /dslogout: ok
 
 	sessionJwts: the session tokens that the server accepts
-	newJwt: the session token to give for the token of the embedder
+	newJwt: the session token to give for the token of the embedder, or an object of these by token of the embedder
 */
 function getServer(sessionJwts, newJwt, jwtRoute = route) {
 	const sent = []
 	const sendRequest = window.fetch
-	// set to a promise, to hold the response of /jwt-status until it resolves
+	// a promise by token, to hold the response of /jwt-status for the token until it resolves
 	const hold = {}
+	const jwtByToken = typeof newJwt == 'object' ? newJwt : { [embedderToken]: newJwt }
 	window.fetch = async (url, init) => {
 		const path = url.split('?')[0].split('/').pop()
-		sent.push({ path, headers: init.headers })
-		if (path == 'jwt-status') await hold.jwtStatus
+		sent.push({ path, headers: init.headers, credentials: init.credentials })
 		const token = init.headers?.[headerKey]
+		if (path == 'jwt-status') await hold[token]
 		let status = 200
 		let body = { status: 'ok' }
 		if (path == 'jwt-status') {
-			if (token === embedderToken) body = { status: 'ok', jwt: newJwt, route: jwtRoute }
+			if (jwtByToken[token]) body = { status: 'ok', jwt: jwtByToken[token], route: jwtRoute }
 			else if (sessionJwts.includes(token)) body = { status: 'ok', jwt: token, route }
 			else {
 				status = 401
@@ -215,7 +217,7 @@ tape('main(): an embedder that gives no token while a request for a session is i
 		let token = embedderToken
 		const vocab = getVocab(() => token)
 		let respond
-		server.hold.jwtStatus = new Promise(resolve => (respond = resolve))
+		server.hold[embedderToken] = new Promise(resolve => (respond = resolve))
 		const first = vocab.main()
 		// wait for the request of the first update to be sent
 		while (!server.sent.length) await new Promise(resolve => setTimeout(resolve, 0))
@@ -225,6 +227,47 @@ tape('main(): an embedder that gives no token while a request for a session is i
 		await first
 		test.notOk(vocab.hasVerifiedToken(), 'should not have a verified token')
 		test.equal(getSavedToken(dslabel, route), undefined, 'should not save the session of the response')
+		test.deepEqual(server.paths(), ['jwt-status', 'dslogout'], 'should ask the server to end that session')
+		const end = server.sent[1]
+		test.equal(end.headers.authorization, `Bearer ${btoa(session)}`, 'should name the session of the response')
+		test.equal(end.credentials, 'omit', 'should send that request without cookies')
+	} finally {
+		server.restore()
+	}
+	test.end()
+})
+
+tape('main(): an embedder that gives another token while a request for a session is in flight', async test => {
+	const tokenA = 'embedder-token-a'
+	const tokenB = 'embedder-token-b'
+	const sessionA = getSessionJwt('a')
+	const sessionB = getSessionJwt('b')
+	const server = getServer([], { [tokenA]: sessionA, [tokenB]: sessionB })
+	try {
+		let token = tokenA
+		const vocab = getVocab(() => token)
+		let respond
+		server.hold[tokenA] = new Promise(resolve => (respond = resolve))
+		const first = vocab.main()
+		// wait for the request of the first update to be sent
+		while (!server.sent.length) await new Promise(resolve => setTimeout(resolve, 0))
+		// the session is ended, then given for another token, before the first response
+		token = undefined
+		await vocab.main()
+		token = tokenB
+		await vocab.main()
+		test.equal(getSavedToken(dslabel, route), sessionB, 'should save the session of the token after')
+		respond()
+		await first
+		test.equal(vocab.hasVerifiedToken(), true, 'should keep the verified token after the response of the first')
+		test.equal(getSavedToken(dslabel, route), sessionB, 'should keep the saved session of the token after')
+		const end = server.sent.at(-1)
+		test.equal(end.path, 'dslogout', 'should ask the server to end the session of the first response')
+		test.equal(end.headers.authorization, `Bearer ${btoa(sessionA)}`, 'should name the session of that response')
+		test.equal(end.credentials, 'omit', 'should send that request without cookies')
+
+		await vocab.main()
+		test.equal(vocab.hasVerifiedToken(), true, 'should have a verified token after another update')
 	} finally {
 		server.restore()
 	}

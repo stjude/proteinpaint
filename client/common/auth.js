@@ -95,16 +95,43 @@ export async function checkEmbedderToken(dslabel, route, type, getToken = getDat
 	return { status: 'noToken' }
 }
 
-// the number of times that the session of a dataset was ended, by dslabel and route; kept only in memory
-const numSessionEndsByDsRoute = new Map()
+// the number of the last change to the session of a dataset, by dslabel and route; kept only in memory
+const sessionChangeByDsRoute = new Map()
+
+// Numbers a change to the session of a dataset and route, and returns the number
+function numberSessionChange(dslabel, route) {
+	const key = `${dslabel} ${route}`
+	const n = (sessionChangeByDsRoute.get(key) || 0) + 1
+	sessionChangeByDsRoute.set(key, n)
+	return n
+}
 
 /*
-	Returns the number of times that the session of a dataset and route was ended, see endDsSession(). A request
-	for a session keeps this number from before it is sent: when the number has changed at the response, the
-	session was ended while the request was in flight, and the response is not used.
+	Starts a request for a session of a dataset and route. Returns the number of the request, to give to
+	isCurrentSessionRequest() at the response.
 */
-export function getNumSessionEnds(dslabel, route) {
-	return numSessionEndsByDsRoute.get(`${dslabel} ${route}`) || 0
+export function startSessionRequest(dslabel, route) {
+	return numberSessionChange(dslabel, route)
+}
+
+/*
+	Returns true when no other request for a session of the dataset and route was started, and the session was
+	not ended, since the request of this number was started. The response of a request that is not current is not
+	used, and the session that it gave is ended on the server, see endUnusedSession().
+*/
+export function isCurrentSessionRequest(dslabel, route, n) {
+	return sessionChangeByDsRoute.get(`${dslabel} ${route}`) === n
+}
+
+/*
+	Asks the server to end the session of a /jwt-status response that is not used. The request has no cookies,
+	so that the response does not remove the cookie of the session that is used.
+
+	data: the response
+*/
+export async function endUnusedSession(dslabel, route, data) {
+	if (!data?.jwt) return
+	await requestSessionEnd(dslabel, route, { authorization: `Bearer ${btoa(data.jwt)}` }, 'omit')
 }
 
 /*
@@ -123,7 +150,7 @@ export async function endDsSession(dslabel, route) {
 		setTokenByDsRoute(dslabel, r)
 		setSessionIdByDsRoute(dslabel, r)
 		setEmbedderTokenByDsRoute(dslabel, r)
-		numSessionEndsByDsRoute.set(`${dslabel} ${r}`, getNumSessionEnds(dslabel, r) + 1)
+		numberSessionChange(dslabel, r)
 	}
 	// a session that the server gave for the dataset, such as one of a cookie, may have no token or id on the client
 	const wasInSession = !!a && (a.insession || dsAuthOk.has(a))
@@ -132,12 +159,22 @@ export async function endDsSession(dslabel, route) {
 		a.insession = false
 	}
 	if (!headers.authorization && !headers['x-sjppds-sessionid'] && !wasInSession) return
+	await requestSessionEnd(dslabel, route, headers, 'include')
+}
+
+/*
+	Asks the server to end a session of a dataset
+
+	headers: the headers that name the session
+	credentials: 'include' to send the session cookie, and to have it removed by the response, or 'omit'
+*/
+async function requestSessionEnd(dslabel, route, headers, credentials) {
 	try {
 		// not by dofetch(), which asks the embedder for a token before each request
 		const { mayAdjustCredentials } = await import('./dofetch')
 		const init = {
 			method: 'POST',
-			credentials: 'include',
+			credentials,
 			headers: { ...headers, 'content-type': 'application/json' },
 			body: JSON.stringify({ dslabel, route, embedder: location.hostname })
 		}
@@ -386,15 +423,17 @@ async function loginWithEmbedderToken(a) {
 	const embedder = await checkEmbedderToken(a.dslabel, a.route, a.type)
 	if (embedder.status != 'token') return
 	const { token } = embedder
-	const numSessionEnds = getNumSessionEnds(a.dslabel, a.route)
+	const requestNum = startSessionRequest(a.dslabel, a.route)
 	const { dofetch2 } = await import('./dofetch')
 	const data = await dofetch2('/jwt-status', {
 		method: 'POST',
 		headers: { [a.headerKey]: token, authorization: `Bearer ${btoa(token)}` },
 		body: { dslabel: a.dslabel, route: a.route, embedder: location.hostname }
 	})
-	// the session was ended while the request was in flight
-	if (getNumSessionEnds(a.dslabel, a.route) != numSessionEnds) return
+	if (!isCurrentSessionRequest(a.dslabel, a.route, requestNum)) {
+		await endUnusedSession(a.dslabel, a.route, data)
+		return
+	}
 	if (data.error) {
 		await endDsSession(a.dslabel, a.route)
 		throw data.error
