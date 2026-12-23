@@ -3,11 +3,12 @@ import { validGenomeDs, validString } from '#routes/common.ts'
 import { genomes } from '#src/initGenomesDs.js'
 import { protectedRoutes } from '#src/auth/protectedRoutes.ts'
 import { canGetSampleMutations } from '#routes/termdb.singleSampleMutation.ts'
-import { isLRSummaryWithheld } from './validateLR.ts'
+import { isLRSummaryWithheld, getLRSetOfSample } from './validateLR.ts'
 
 /*
  termdb/singleCell/LR — the ligand-receptor cell-cell communication result of one sample
- (ds.queries.singleCell.LR, see validateLR.ts): its cell groups and its significant entries, for the chord plot.
+ (ds.queries.singleCell.LR, or the separate set of the spatial samples, ds.queries.singleCell.spatialLR; see
+ validateLR.ts): its cell groups and its significant entries, for the chord plot.
 
  A request is served only when the dataset can display sample data to the request, for the sample, as for the
  mutations of a sample (canGetSampleMutations()).
@@ -30,7 +31,7 @@ export const payload: RoutePayload = {
 
 export function hasLRDs(genomes) {
 	return Object.values(genomes).some((g: any) =>
-		Object.values(g.datasets || {}).some((ds: any) => ds.queries?.singleCell?.LR)
+		Object.values(g.datasets || {}).some((ds: any) => ds.queries?.singleCell?.LR || ds.queries?.singleCell?.spatialLR)
 	)
 }
 
@@ -65,12 +66,13 @@ export function init({ genomes }, canAccess: (req: any, ds: any) => Promise<bool
 			if (!g) throw new Error('invalid genome name')
 			const ds = g.datasets[q.dslabel]
 			if (!ds) throw new Error('invalid dataset name')
-			const LR = ds.queries?.singleCell?.LR
-			if (!LR?.getSample) throw new Error('no ligand-receptor data on this dataset')
+			const sc = ds.queries?.singleCell
+			if (!sc?.LR?.getSample && !sc?.spatialLR?.getSample) throw new Error('no ligand-receptor data on this dataset')
 			if (isLRSummaryWithheld(ds, q.sample))
 				throw { status: 403, message: 'The summary over all samples is not available on this dataset' }
 			if (!(await canAccess(req, ds))) throw { status: 401, message: 'Requires sign in to access the sample data' }
-			result = (await LR.getSample(q.sample)) || { nodata: true }
+			// the set that has the sample; a sample is in one set only
+			result = (await getLRSetOfSample(ds, q.sample)?.getSample?.(q.sample)) || { nodata: true }
 		} catch (e: any) {
 			if (e.stack) console.log(e.stack)
 			result = {

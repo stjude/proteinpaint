@@ -1505,6 +1505,11 @@ export type SingleCellQuery = {
 	pseudobulk?: SingleCellPseudobulk
 	/** ligand-receptor cell-cell communication of each sample */
 	LR?: SingleCellLR
+	/** a second, separate set of ligand-receptor results: of the spatial samples of the dataset (queries.w2), which
+	are of another assay than the samples of LR and have their own cell groups. A sample is in one set only.
+	The set gives each of its samples its result (the chord plot), and a meta result of data.plots[] its summary;
+	it has no matrix, so the ligandReceptor terms of the dataset are of LR alone */
+	spatialLR?: SingleCellLR
 }
 
 /** Ligand-receptor (L-R) cell-cell communication inferred from the scRNA data of each sample, e.g. by
@@ -1626,6 +1631,9 @@ export type LRFeature = {
 }
 
 export type SingleCellLRSampleData = {
+	/** the set that the result is of, when it is not queries.singleCell.LR: the settings of that set (its cell
+	groups, method and cutoffs) are the ones to show the result with */
+	resultSet?: 'spatialLR'
 	groups: LRSampleGroup[]
 	/** the significant entries of the sample */
 	rows: LRSampleRow[]

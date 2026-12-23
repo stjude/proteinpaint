@@ -297,6 +297,17 @@
 			"pathCheck": "none",
 			"dir": true
 		},
+		"queries.singleCell.spatialLR.folder": {
+			"access": "route",
+			"pathCheck": "none",
+			"dir": true
+		},
+		"queries.singleCell.spatialLR.groupFile": {
+			"access": "init"
+		},
+		"queries.singleCell.spatialLR.interactionFile": {
+			"access": "init"
+		},
 		"queries.singleSampleGbtk.*.folder": {
 			"access": "route",
 			"pathCheck": "client",
@@ -410,6 +421,7 @@
 		"queries.singleCell.images.fileName": "a file name under the folder of a sample",
 		"queries.singleCell.metaResults[].file": "not read by the server",
 		"queries.singleCell.metaResults[].geneExpFile": "not read by the server",
+		"queries.singleCell.spatialLR.fileSuffix": "a suffix of the file name of a sample",
 		"queries.w2.spatialDataFileSuffix": "a suffix of a file name",
 		"queries.w2.tiffFileSuffix": "a suffix of a file name"
 	},

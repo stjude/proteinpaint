@@ -751,6 +751,21 @@ export function addNonDictionaryQueries(c, ds: Mds3, genome): void {
 				...(LR.get && getSampleTypesPayload(LR))
 			}
 		}
+		if (q.singleCell.spatialLR) {
+			// the separate set of the spatial samples: what the chord plot of one of its samples needs. It has no
+			// matrix, so no feature types and no terms
+			const LR = q.singleCell.spatialLR
+			const metaIds = getMetaResultIds(ds)
+			q2.singleCell.spatialLR = {
+				method: LR.method,
+				valueLabel: LR.valueLabel || 'Communication probability',
+				pvalueCutoff: LR.pvalueCutoff,
+				minCellsPerGroup: LR.minCellsPerGroup,
+				sampleCount: [...(LR.sample2groups?.keys() || [])].filter(s => !metaIds.has(s)).length,
+				groups: LR.groupLst || [],
+				featureTypes: []
+			}
+		}
 		if (q.singleCell?.terms?.length) {
 			/** This vocab needs to be accessible to other plots, filter, etc.
 			 * Add directly to the termdbConfig obj for broader use. */

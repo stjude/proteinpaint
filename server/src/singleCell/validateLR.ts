@@ -20,6 +20,8 @@ import { mayMapNonDictionaryData, id2sampleRef } from '#src/termdb.matrix.ts'
 
 /*
 ds.queries.singleCell.LR{}: ligand-receptor cell-cell communication of each sample, see the type SingleCellLR.
+ds.queries.singleCell.spatialLR{}: a second, separate set of the same form, of the spatial samples; validated by
+the same function (key 'spatialLR'), after LR. It has no matrix, and a sample is in one set only.
 
 validateLR() runs on mds3.init(), from validate_query_singleCell(). It
 1. validates the settings, the interaction file and the group file, and that every sample of the group file
@@ -83,21 +85,31 @@ export function isLRSummaryWithheld(ds: any, sample: string): boolean {
 	return limitsSamplesPerRequest(ds) && getMetaResultIds(ds).has(sample)
 }
 
+/** the set of ligand-receptor results that has the sample: queries.singleCell.LR, or the separate set of the spatial
+samples; undefined when neither has it */
+export function getLRSetOfSample(ds: any, sample: string): SingleCellLR | undefined {
+	const q = ds.queries?.singleCell
+	return [q?.LR, q?.spatialLR].find((LR: SingleCellLR | undefined) => LR?.sample2groups?.has(sample))
+}
+
 /** whether the dataset decides per request which samples may be read */
 export function limitsSamplesPerRequest(ds: any): boolean {
 	const tdb = ds.cohort?.termdb
 	return !!(tdb?.canGetSingleSampleData || tdb?.getAdditionalFilter)
 }
 
-export async function validateLR(ds: any): Promise<void> {
-	const LR: SingleCellLR = ds.queries.singleCell.LR
-	if (typeof LR != 'object' || !LR) throw new Error('singleCell.LR is not object')
+/** key: the set to validate, queries.singleCell.LR or the separate set of the spatial samples, spatialLR */
+export async function validateLR(ds: any, key: 'LR' | 'spatialLR' = 'LR'): Promise<void> {
+	const LR: SingleCellLR = ds.queries.singleCell[key]
+	if (typeof LR != 'object' || !LR) throw new Error(`singleCell.${key} is not object`)
 	for (const k of ['method', 'interactionFile', 'groupFile', 'folder'] as const) {
-		if (typeof LR[k] != 'string' || !LR[k]) throw new Error(`singleCell.LR.${k} must be a non-empty string`)
+		if (typeof LR[k] != 'string' || !LR[k]) throw new Error(`singleCell.${key}.${k} must be a non-empty string`)
 	}
-	if (typeof LR.fileSuffix != 'string') throw new Error('singleCell.LR.fileSuffix must be a string')
+	if (typeof LR.fileSuffix != 'string') throw new Error(`singleCell.${key}.fileSuffix must be a string`)
 	if (LR.groups !== undefined && (typeof LR.groups != 'object' || !LR.groups))
-		throw new Error('singleCell.LR.groups is not object')
+		throw new Error(`singleCell.${key}.groups is not object`)
+	// the terms, the matrix getter and the tests between groups of samples read queries.singleCell.LR alone
+	if (key != 'LR' && LR.matrix) throw new Error(`singleCell.${key}.matrix is not supported`)
 
 	LR.interactions = parseInteractions(await readTsv(LR.interactionFile, 'interactionFile'))
 
@@ -107,11 +119,14 @@ export async function validateLR(ds: any): Promise<void> {
 	const metaIds = getMetaResultIds(ds)
 	for (const sample of sample2groups.keys()) {
 		if (!metaIds.has(sample) && ds.cohort.termdb.q.sampleName2id(sample) === undefined)
-			throw new Error(`singleCell.LR.groupFile: unknown sample ${sample}`)
+			throw new Error(`singleCell.${key}.groupFile: unknown sample ${sample}`)
+		// a result is requested by sample name alone, so a name must be in one set only
+		if (key != 'LR' && ds.queries.singleCell.LR?.sample2groups?.has(sample))
+			throw new Error(`singleCell.${key}.groupFile: sample ${sample} is also in singleCell.LR`)
 		try {
 			await file_is_readable(sampleFile(LR, sample))
 		} catch (_) {
-			throw new Error(`singleCell.LR: no result file for sample ${sample} at ${LR.folder}`)
+			throw new Error(`singleCell.${key}: no result file for sample ${sample} at ${LR.folder}`)
 		}
 	}
 	LR.sample2groups = sample2groups
@@ -147,7 +162,7 @@ export async function validateLR(ds: any): Promise<void> {
 	}
 
 	console.log(
-		`${ds.label} singleCell.LR: ${sample2groups.size} samples, ${LR.groupLst.length} cell groups, ${LR.interactions.size} interactions` +
+		`${ds.label} singleCell.${key}: ${sample2groups.size} samples, ${LR.groupLst.length} cell groups, ${LR.interactions.size} interactions` +
 			Object.entries(LR.matrixInfo)
 				.map(([featureType, info]) => `, ${info.items.size} ${featureType} matrix rows`)
 				.join('')
@@ -163,13 +178,14 @@ export async function validateLR(ds: any): Promise<void> {
 		// shown for values that are not of the method, and a sample is never shown without its p-values
 		if (!!result.isSummary != metaIds.has(sample))
 			throw new Error(
-				`singleCell.LR result of ${sample}: ${
+				`singleCell.${key} result of ${sample}: ${
 					result.isSummary
 						? 'a summary, but not for a meta result'
 						: 'a meta result needs the summary columns, not pval'
 				}`
 			)
-		return result
+		// tells the client which settings the result is to be shown with
+		return key == 'LR' ? result : { ...result, resultSet: key }
 	}
 }
 

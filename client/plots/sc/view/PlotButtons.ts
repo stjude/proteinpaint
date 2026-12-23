@@ -233,7 +233,9 @@ export class PlotButtons {
 				// server lists the plot for a sample that has a result
 				label: 'Cell-cell communication',
 				chartType: 'lrChord',
-				isVisible: () => !!this.scTermdbConfig?.LR && this.availablePlots.has(SINGLECELL_LR_PLOT_NAME),
+				isVisible: () =>
+					!!(this.scTermdbConfig?.LR || this.scTermdbConfig?.spatialLR) &&
+					this.availablePlots.has(SINGLECELL_LR_PLOT_NAME),
 				getPlotConfig: () => {
 					const sample = this.item!
 					return {

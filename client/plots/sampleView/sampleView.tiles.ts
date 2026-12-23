@@ -294,7 +294,7 @@ export function getSampleTools(termdbConfig: any): SampleTool[] {
 	}
 	if (q.trackLst?.facets?.length) tools.push(getTrackTool())
 	if (q.singleCell) tools.push(getSingleCellTool())
-	if (q.singleCell?.LR) tools.push(getLRTool())
+	if (q.singleCell?.LR || q.singleCell?.spatialLR) tools.push(getLRTool())
 	if (q.w2) tools.push(getWsiTool())
 	// genes and gene sets outlying in the sample; termdb.config sets each flag only with its data file
 	const outliers = termdbConfig?.sampleView?.outliers
@@ -460,7 +460,8 @@ function getSingleCellTool(): SampleTool<{ item: { sID: string; eID?: string } }
 		load: async ([sample], ctx) => {
 			const item = (await getSingleCellItems(ctx)).get(sample.sampleName)
 			if (!item) return null
-			if (ctx.termdbConfig.queries.singleCell.LR && (await hasOnlyLRPlot(item, ctx))) return null
+			const sc = ctx.termdbConfig.queries.singleCell
+			if ((sc.LR || sc.spatialLR) && (await hasOnlyLRPlot(item, ctx))) return null
 			return { item }
 		},
 		renderFace: face => renderSingleCellFace(face),
@@ -515,7 +516,9 @@ function getLRTool(): SampleTool<SingleCellLRSampleData> {
 			if (data.error) throw data.error
 			return data.nodata ? null : data
 		},
-		renderFace: (face, data, _samples, ctx) => renderLRFace(face, data, ctx.termdbConfig.queries.singleCell.LR.groups),
+		// with the cell groups of the set that the result is of
+		renderFace: (face, data, _samples, ctx) =>
+			renderLRFace(face, data, ctx.termdbConfig.queries.singleCell[data.resultSet || 'LR'].groups),
 		// as a child plot keyed by the sample, each sample keeps its own plot and settings
 		renderExpanded: (holder, _data, [sample], ctx) =>
 			ctx.mountChildPlot(holder, 'lrChord:' + sample.sampleName, {

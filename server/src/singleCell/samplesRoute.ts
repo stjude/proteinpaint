@@ -30,7 +30,7 @@ import { resolveSampleMapping } from '#src/termdb.matrix.js'
 import { SingleCellMetaCache } from './SingleCellMetaCache.ts'
 import { run_python } from '@sjcrh/proteinpaint-python'
 import { validatePseudobulk } from './validatePseudobulk.ts'
-import { validateLR, isLRSummaryWithheld } from './validateLR.ts'
+import { validateLR, isLRSummaryWithheld, getLRSetOfSample } from './validateLR.ts'
 import { addLRPathwayColumns, assertLRPathwayValuesAllowed } from './lrPathwayColumns.ts'
 import type { ReqQueryAddons } from '#routes/types.js'
 import initBinConfig from '#shared/termdb.initbinconfig.js'
@@ -116,11 +116,12 @@ export async function validate_query_singleCell(ds: any, _genome: any): Promise<
 	validateDataPlots(q.data, !hasDsSamplesGetter || !hasDsDataGetter)
 
 	// before validateSamples(), which lists the samples with a ligand-receptor result among the samples
-	if (q.LR) {
-		await validateLR(ds)
-		// before colorColumn2terms(), so that the pathway columns of the meta result plots become terms
-		addLRPathwayColumns(ds)
-	}
+	if (q.LR) await validateLR(ds)
+	// the separate set of the spatial samples; after LR, which it must not share a sample with
+	if (q.spatialLR) await validateLR(ds, 'spatialLR')
+	// after both sets are validated, as a meta result plot of the spatial samples is left out;
+	// before colorColumn2terms(), so that the pathway columns of the meta result plots become terms
+	if (q.LR) addLRPathwayColumns(ds)
 
 	if (!hasDsSamplesGetter) await validateSamples(q, ds) // added q.samples.get()
 
@@ -250,7 +251,7 @@ async function validateSamples(q: SingleCellQuery, ds: any): Promise<void> {
 		}
 	}
 	// samples with a ligand-receptor result, which may have no plot file; validateLR() has checked their names
-	for (const sampleName of q.LR?.sample2groups?.keys() || []) {
+	for (const sampleName of [...(q.LR?.sample2groups?.keys() || []), ...(q.spatialLR?.sample2groups?.keys() || [])]) {
 		const sid = ds.cohort.termdb.q.sampleName2id(sampleName)
 		// a meta result with a summary (validateLR() allows its name) is not a cohort sample: it has no id,
 		// and it is already in samples, by its name and flagged isMetaResult
@@ -562,7 +563,7 @@ async function getAvailablePlots(
 		}
 	}
 	// not offered for a meta result when termdb/singleCell/LR would refuse its summary
-	if (ds.queries.singleCell?.LR?.sample2groups?.has(sampleId) && !isLRSummaryWithheld(ds, sampleId))
+	if (getLRSetOfSample(ds, sampleId) && !isLRSummaryWithheld(ds, sampleId))
 		plots.push({ name: SINGLECELL_LR_PLOT_NAME })
 	return { plots }
 }
