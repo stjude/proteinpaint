@@ -143,8 +143,10 @@ export const numericTermHandler: VolcanoHandler = {
 	},
 
 	preAnalysis: {
-		// the paired method is listed also when it cannot run, grayed out with the reason
+		/* the paired method is listed also when it cannot run, grayed out with the reason. Each option is a new
+		object: the panel grays out the options of a comparison that has an alert, which is not to be kept for
+		the next comparison */
 		getMethodOptions: ({ pairAlert }) =>
-			METHODS.map(m => (m.value == 'paired' && pairAlert ? { ...m, disabled: true, reason: pairAlert } : m))
+			METHODS.map(m => (m.value == 'paired' && pairAlert ? { ...m, disabled: true, reason: pairAlert } : { ...m }))
 	}
 }

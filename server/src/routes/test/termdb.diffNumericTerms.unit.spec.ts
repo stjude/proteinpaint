@@ -13,6 +13,7 @@ import {
 	validateNumericDictTermDA,
 	type Deps
 } from '../termdb.diffNumericTerms.ts'
+import { MAX_TERMS_PER_QUERY } from '../termdb.sampleTermGrid.ts'
 
 /**
  * Tests
@@ -22,6 +23,7 @@ import {
  *  - getTermSet() and getSetTerms(): the numeric terms below the term of a set
  *  - getTermSetSamples(): the samples with a value of a term of a set
  *  - readTermValues(): the values to test, without those that are not computable
+ *  - the terms of a set are read some at a time, at the same sample types
  *  - resolveSampleGroups(): tested samples, pairs and alerts
  *  - runDiffNumericTerms(): the program input and the rows, by method
  *  - the route handler: pre-analysis, and errors
@@ -81,7 +83,12 @@ function getDs(
 			termdb: {
 				...(numericDictTermDA ? { numericDictTermDA } : {}),
 				q: {
-					termjsonByOneid: (id: string) => (folders[id] ? { id, name: folders[id] } : undefined),
+					termjsonByOneid: (id: string) =>
+						folders[id]
+							? { id, name: folders[id] }
+							: Object.values(children)
+									.flatMap(c => c)
+									.find(t => t.id == id),
 					getTermChildren: (_req: any, id: string) => children[id],
 					id2sampleName: (i: number) => (sampleNames.includes('s' + i) ? 's' + i : undefined),
 					sampleName2id: (name: string) => Number(name.slice(1)),
@@ -113,21 +120,33 @@ const twoGroups = [
 	{ name: 'g2', in: true, values: values('s7', 's8', 's9', 's10', 's11') }
 ]
 
+/* What getData() gives for the terms that it is asked for, of the values by term and sample name: a term without
+values fails, so that a change of what is read is noticed. queries[] keeps what it was asked */
+function fakeGetData(valuesByTerm: Record<string, Record<string, number>>, queries: any[] = []) {
+	return async (q: any) => {
+		queries.push(q)
+		const samples: Record<string, any> = {}
+		const bySampleId: Record<string, { label: string }> = {}
+		for (const tw of q.terms) {
+			if (!valuesByTerm[tw.$id]) throw new Error(`no values of the term ${tw.$id}`)
+			for (const [name, value] of Object.entries(valuesByTerm[tw.$id])) {
+				// the id of a sample is the number in its name
+				const sid = name.slice(1)
+				if (!samples[sid]) samples[sid] = {}
+				samples[sid][tw.$id] = { key: value, value }
+				bySampleId[sid] = { label: name }
+			}
+		}
+		return { samples, refs: { bySampleId } }
+	}
+}
+
 /* The values of the terms that are asked for, and a p-value for each term that is expected to be tested: a term
 without one fails, so that a change of what is tested is noticed. inputs[] keeps what the program was given */
 function getDeps(pValues: Record<string, number | null>) {
 	const inputs: any[] = []
 	const deps: Deps = {
-		getTermValues: async (_q, _ds, terms) => {
-			const byTerm = new Map<string, Map<string, number>>()
-			const samples = new Set<string>()
-			for (const t of terms) {
-				if (!termValues[t.id]) throw new Error(`no values of the term ${t.id}`)
-				byTerm.set(t.id, new Map(Object.entries(termValues[t.id])))
-				for (const n of Object.keys(termValues[t.id])) samples.add(n)
-			}
-			return { samples, byTerm }
-		},
+		getData: fakeGetData(termValues),
 		runWilcoxon: async input => {
 			inputs.push(...input)
 			return input.map(i => {
@@ -342,6 +361,69 @@ tape('readTermValues(): the values to test, without those that are not computabl
 		[...readTermValues({ samples: { 7: { n2: { value: 3 } } }, refs: { bySampleId: {} } }, tws).samples],
 		['7'],
 		'should name a sample without a name of its own by its id'
+	)
+	test.end()
+})
+
+tape('the terms of a set are read some at a time, at the same sample types', async test => {
+	// a set of more terms than one request reads: the term n<i> has the value i in the sample s<i>
+	const n = MAX_TERMS_PER_QUERY * 2 + 1
+	const ids = Array.from({ length: n }, (_, i) => 'n' + i)
+	const valuesByTerm = Object.fromEntries(ids.map((id, i) => [id, { ['s' + i]: i }]))
+	const terms = ids.map(id => ({ id, name: id, type: 'float' }))
+	const makeDs = (more: any = {}): any => ({
+		cohort: {
+			termdb: {
+				numericDictTermDA: { termSets: [{ id: 'N' }] },
+				q: {
+					termjsonByOneid: (id: string) => terms.find(t => t.id == id),
+					getTermChildren: (_req: any, id: string) => (id == 'N' ? terms : [])
+				},
+				...more
+			}
+		}
+	})
+	const q = { genome: 'hg38', dslabel: 'spec' }
+
+	let queries: any[] = []
+	let samples = await getTermSetSamples(q, makeDs(), 'N', { getData: fakeGetData(valuesByTerm, queries) })
+	test.deepEqual(
+		queries.map(query => query.terms.length),
+		[MAX_TERMS_PER_QUERY, MAX_TERMS_PER_QUERY, 1],
+		'should read at most the terms of one request at a time'
+	)
+	test.deepEqual(
+		queries.flatMap(query => query.terms.map((tw: any) => tw.$id)),
+		ids,
+		'should read each term once'
+	)
+	test.equal(samples.size, n, 'should give the samples of the terms of every request')
+	test.notOk(
+		queries.some(query => 'sampleTypes' in query || 'sampleMapping' in query),
+		'should not name sample types in a dataset without a sample hierarchy'
+	)
+
+	/* a hierarchy of patients (1) and their samples (2): the first term is of the patients and the others of the
+	samples, so that the values of all are read at the samples */
+	const withHierarchy = makeDs({
+		hasSampleAncestry: true,
+		sampleTypes: { 1: { parent_id: null }, 2: { parent_id: 1 } },
+		term2SampleType: new Map(ids.map((id, i) => [id, i == 0 ? 1 : 2]))
+	})
+	queries = []
+	samples = await getTermSetSamples(q, withHierarchy, 'N', { getData: fakeGetData(valuesByTerm, queries) })
+	test.equal(queries.length, 3, 'should read the terms of a dataset with a hierarchy some at a time too')
+	test.deepEqual(
+		queries.map(query => [query.sampleMapping, query.sampleTypes]),
+		queries.map(() => ['toSampleTypes', [2]]),
+		'should read every request at the sample types of all the terms, also one without a term of the patients'
+	)
+
+	await rejectsWith(
+		test,
+		() => getTermSetSamples(q, makeDs(), 'N', { getData: async () => ({ error: 'cannot read' }) }),
+		'cannot read',
+		'should reject when the values cannot be read'
 	)
 	test.end()
 })
@@ -577,13 +659,20 @@ tape('the route handler: pre-analysis, and errors', async test => {
 	sent = await send(request(twoGroups, { termSet: 'X', preAnalysis: true }))
 	test.equal(sent.body.error, 'unknown term set: X', 'should reject an unknown term set')
 
+	// a run whose request does not name the field of the effect size
+	const volcanoRender = {
+		significanceThresholds: { pValueCutoff: 1.3, pValueType: 'adjusted', foldChangeCutoff: 0 },
+		pixelWidth: 100,
+		pixelHeight: 100
+	}
+	sent = await send(request(twoGroups, { volcanoRender }), getDeps({ t1: 0.01, t4: 0.04 }).deps)
+	test.equal(sent.status, 200, `should run a request without volcanoRender.xField: ${sent.body.error}`)
+	test.equal(sent.body.data?.totalRows, 2, "should draw the tested terms by their Cohen's d")
+
 	// only the terms that cannot be tested have values
 	const untestable: Deps = {
 		...getDeps({}).deps,
-		getTermValues: async () => ({
-			samples: new Set(sampleNames),
-			byTerm: new Map([['t3', new Map(Object.entries(termValues.t3))]])
-		})
+		getData: fakeGetData({ t1: {}, t2: {}, t3: termValues.t3, t4: {} })
 	}
 	sent = await send(request(twoGroups, { volcanoRender: {} }), untestable)
 	test.ok(

@@ -740,6 +740,18 @@ tape('the numeric dictionary term handler', test => {
 		],
 		'should gray out the paired method with the reason when it cannot run'
 	)
+	// the panel grays out the options of a comparison that has an alert, by changing them
+	for (const pairAlert of [undefined, 'too few pairs'])
+		for (const o of h.preAnalysis!.getMethodOptions!({ ...counts, pairAlert }))
+			Object.assign(o, { disabled: true, reason: 'a group is too small' })
+	test.deepEqual(
+		h.preAnalysis!.getMethodOptions!(counts).map(o => [o.value, o.disabled, o.reason]),
+		[
+			['wilcoxon', undefined, undefined],
+			['paired', undefined, undefined]
+		],
+		'should offer both methods again after the options of another comparison were grayed out'
+	)
 
 	// the plots of a row: the value of its term by the groups, which ask for the samples of their patients
 	const launched: any[] = []

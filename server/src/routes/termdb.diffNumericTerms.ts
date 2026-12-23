@@ -15,10 +15,11 @@ import { validBoolean, validGenomeDs, validString } from '#routes/common.ts'
 import { genomes } from '#src/initGenomesDs.js'
 import { mayLog } from '#src/helpers.ts'
 import { renderVolcano } from '#src/renderVolcano.ts'
-import { getData } from '#src/termdb.matrix.js'
+import { getData, resolveSampleMapping } from '#src/termdb.matrix.js'
 import { firstSampleByPatient } from '#src/utils/sampleAncestry.ts'
 import { buildGroupValues, droppedSamplesAlert, resolveGroups } from '#src/utils/sampleGroups.ts'
 import { getMean, getStdDev, getVariance } from './termdb.descrstats.ts'
+import { MAX_TERMS_PER_QUERY } from './termdb.sampleTermGrid.ts'
 import { chunkWilcoxonPairs } from './termdb.violinBox.ts'
 
 /*
@@ -92,14 +93,14 @@ type WilcoxonInput = {
 /** What a run reads and runs that is not of this file, so that unit tests need no dictionary data and no rust
  * program */
 export type Deps = {
-	/** the values of the terms that the request may read */
-	getTermValues: (q: TermSetQuery, ds: any, terms: Term[]) => Promise<TermValues>
+	/** the values of some terms in the samples that the request may read, as getData() of termdb.matrix gives them */
+	getData: (q: any, ds: any) => Promise<any>
 	/** runs rust/src/wilcoxon.rs on its input and gives its output */
 	runWilcoxon: (input: WilcoxonInput[]) => Promise<{ pvalue: number | null }[]>
 }
 
 const defaultDeps: Deps = {
-	getTermValues,
+	getData,
 	runWilcoxon: async input => JSON.parse(await run_rust('wilcoxon', JSON.stringify(input)))
 }
 
@@ -167,7 +168,8 @@ export function init({ genomes }, deps: Deps = defaultDeps) {
 				)
 			}
 			res.send({
-				data: await renderVolcano<DiffNumericTermsEntry>(result.rows, q.volcanoRender),
+				// the effect size of a row is its Cohen's d, also for a request that does not name the field
+				data: await renderVolcano<DiffNumericTermsEntry>(result.rows, { ...q.volcanoRender, xField: 'cohens_d' }),
 				sample_size1: result.sample_size1,
 				sample_size2: result.sample_size2,
 				...(result.sampleAlert ? { sampleAlert: result.sampleAlert } : {}),
@@ -187,7 +189,7 @@ async function getPreAnalysis(
 	ds: any,
 	deps: Deps
 ): Promise<DiffNumericTermsPreAnalysisResponse> {
-	const values = await deps.getTermValues(q, ds, await getSetTerms(q, ds))
+	const values = await getTermValues(q, ds, await getSetTerms(q, ds), deps)
 	const groups = await resolveSampleGroups(q, values.samples, ds)
 	return {
 		data: { [groups.name1]: groups.group1names.length, [groups.name2]: groups.group2names.length },
@@ -214,7 +216,7 @@ export async function runDiffNumericTerms(
 	deps: Deps = defaultDeps
 ): Promise<DiffNumericTermsResult> {
 	const terms = await getSetTerms(q, ds)
-	const values = await deps.getTermValues(q, ds, terms)
+	const values = await getTermValues(q, ds, terms, deps)
 	const groups = await resolveSampleGroups(q, values.samples, ds)
 	// also checked here, as a request may come without the pre-analysis
 	const alerts = [...groups.alerts, ...(q.method == 'paired' && groups.pairAlert ? [groups.pairAlert] : [])]
@@ -304,22 +306,53 @@ export async function getTermSetSamples(
 	q: Omit<TermSetQuery, 'termSet'>,
 	ds: any,
 	termSet: string,
-	deps: Pick<Deps, 'getTermValues'> = defaultDeps
+	deps: Pick<Deps, 'getData'> = defaultDeps
 ): Promise<Set<string>> {
 	const ofSet = { ...q, termSet }
-	return (await deps.getTermValues(ofSet, ds, await getSetTerms(ofSet, ds))).samples
+	return (await getTermValues(ofSet, ds, await getSetTerms(ofSet, ds), deps)).samples
 }
 
-/** the values of the terms that the request may read, by term and sample name */
-async function getTermValues(q: TermSetQuery, ds: any, terms: Term[]): Promise<TermValues> {
+/** The values of the terms that the request may read, by term and sample name. The terms are read some at a time
+ * (MAX_TERMS_PER_QUERY), as a dataset with a db reads those of a request in one statement that is limited in size,
+ * and all at the same sample types, see getSetSampleTypes(). */
+async function getTermValues(
+	q: TermSetQuery,
+	ds: any,
+	terms: Term[],
+	deps: Pick<Deps, 'getData'>
+): Promise<TermValues> {
 	const tws: ContinuousTw[] = terms.map(t => ({
 		$id: t.id,
 		term: ds.cohort.termdb.q.termjsonByOneid(t.id),
 		q: { mode: 'continuous' }
 	}))
-	const data = await getData({ terms: tws, filter0: q.filter0, __protected__: q.__protected__ }, ds)
-	if (data.error) throw new Error(data.error)
-	return readTermValues(data, tws)
+	const sampleTypes = getSetSampleTypes(tws, ds)
+	const values: TermValues = { samples: new Set(), byTerm: new Map() }
+	for (let i = 0; i < tws.length; i += MAX_TERMS_PER_QUERY) {
+		const some = tws.slice(i, i + MAX_TERMS_PER_QUERY)
+		const data = await deps.getData(
+			{ terms: some, filter0: q.filter0, __protected__: q.__protected__, ...sampleTypes },
+			ds
+		)
+		if (data.error) throw new Error(data.error)
+		const read = readTermValues(data, some)
+		for (const name of read.samples) values.samples.add(name)
+		for (const [id, byName] of read.byTerm) values.byTerm.set(id, byName)
+	}
+	return values
+}
+
+/** The sample types that the values of the terms of a set are read at, in a dataset with a sample hierarchy: those
+ * that a request of all the terms maps their samples to (resolveSampleMapping() of termdb.matrix), e.g. the samples
+ * of the lowest types for a set with terms of these and terms of their patients. Each request of some of the terms
+ * names them, so that its samples are not those of its own terms only. Nothing in a dataset without a hierarchy. */
+function getSetSampleTypes(
+	tws: ContinuousTw[],
+	ds: any
+): { sampleMapping: 'toSampleTypes'; sampleTypes: number[] } | undefined {
+	const ofAllTerms: { terms: ContinuousTw[]; sampleTypes?: number[] } = { terms: tws }
+	resolveSampleMapping(ofAllTerms, ds)
+	if (ofAllTerms.sampleTypes?.length) return { sampleMapping: 'toSampleTypes', sampleTypes: ofAllTerms.sampleTypes }
 }
 
 /** a numeric dictionary term as getData() is asked for its values: term.values{} has its categories, if any */
