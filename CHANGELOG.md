@@ -11,6 +11,8 @@ Features:
 Fixes:
 - Groups variable menu: the numbers of samples with data of a two-group analysis count the "Not in" group of a variable by the samples that it stands for, as the analysis does, and not by the samples of the other group
 - GDC: after the server refreshes the GDC dictionary for a new data release, it keeps the supported chart types and the other settings that it derives from the dictionary, instead of responding to each termdb config request with an error until a restart
+- Groups: the "Not in" group of a variable made from one group of a single condition, such as a group added from a chart, has the samples that are not in the group. The negation of such a filter was dropped when the filter was joined or normalized
+- Filter: a negated list of conditions inside another negated list with the same join stays nested when the filter is normalized. It was merged into the outer list, which changed the samples that the filter keeps
 
 
 ## 2.241.0
