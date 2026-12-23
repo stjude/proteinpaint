@@ -1,3 +1,4 @@
+import crypto from 'crypto'
 import type { LlmConfig, ModelConfig } from '#types'
 import { ezFetch } from '#shared'
 import { mayLog } from '#src/helpers.ts'
@@ -96,7 +97,13 @@ export async function route_to_appropriate_llm_provider(
 			text: `Prompt exceeds maximum token length for the selected model. Token count for the prompt: ${tokenLengthResult.tokenCount}. Max token limit for ${model} is ${tokenLengthResult.maxTokens}.`
 		} as MsgToUser
 	}
-	const cacheKey = `${llm.provider}:${model}:${buildCacheKeyPrompt(prompt, rawPhrase)}`
+	// Hashed instead of using the literal prompt text as the key: a prompt can embed a whole
+	// dictionary dump for term-resolution calls, and the key is retained for as long as its cache
+	// entry survives — a hash keeps that bounded to a fixed size regardless of prompt length.
+	const cacheKey = `${llm.provider}:${model}:${crypto
+		.createHash('sha256')
+		.update(buildCacheKeyPrompt(prompt, rawPhrase))
+		.digest('hex')}`
 	const cached = llmResponseCache.get(cacheKey)
 	if (cached !== undefined) {
 		mayLog('LLM response cache hit')
