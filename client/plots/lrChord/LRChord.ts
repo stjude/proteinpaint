@@ -138,13 +138,15 @@ class LRChord extends PlotBase implements RxComponent {
 		return {
 			config,
 			vocab: appState.vocab,
-			LR: appState.termdbConfig?.queries?.singleCell?.LR as LRConfig | undefined
+			LR: appState.termdbConfig?.queries?.singleCell?.LR as LRConfig | undefined,
+			// the separate set of the spatial samples, with its own cell groups
+			spatialLR: appState.termdbConfig?.queries?.singleCell?.spatialLR as LRConfig | undefined
 		}
 	}
 
 	async main() {
-		const { config, vocab, LR } = this.state
-		if (!LR) throw 'this dataset has no ligand-receptor data'
+		const { config, vocab } = this.state
+		if (!this.state.LR && !this.state.spatialLR) throw 'this dataset has no ligand-receptor data'
 		const sample = getSampleName(config.sample)
 		if (!sample) throw 'lrChord: config.sample is missing'
 		if (this.dom.header) {
@@ -176,6 +178,9 @@ class LRChord extends PlotBase implements RxComponent {
 			this.dom.notes.text(`No cell-cell communication result for sample ${sample}.`)
 			return
 		}
+		// the settings of the set that the result is of
+		const LR = (this.data.resultSet ? this.state[this.data.resultSet] : this.state.LR) as LRConfig | undefined
+		if (!LR) throw 'no settings for the ligand-receptor result of this sample'
 		this.render(this.data, LR, config.settings.lrChord, sample)
 	}
 

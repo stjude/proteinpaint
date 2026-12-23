@@ -271,6 +271,10 @@ export const dsFileKeys: { [keyPath: string]: DsFileKey } = {
 	'queries.singleCell.LR.folder': { access: 'route', pathCheck: 'none', dir: true },
 	// a matrix file by feature type: singleCell/validateLR.ts, singleCell/diffLRRoute.ts
 	'queries.singleCell.LR.matrix.*': { access: 'route', pathCheck: 'none' },
+	// the separate set of the spatial samples, read as LR; it has no matrix
+	'queries.singleCell.spatialLR.interactionFile': { access: 'init' },
+	'queries.singleCell.spatialLR.groupFile': { access: 'init' },
+	'queries.singleCell.spatialLR.folder': { access: 'route', pathCheck: 'none', dir: true },
 	// the route of a sample checks that its image exists, and the client requests it by path:
 	// routes/termdb.file.ts
 	'queries.singleCell.images.folder': { access: 'download', kind: 'image', dir: true },
@@ -305,6 +309,7 @@ export const dsExcludedKeys: { [keyPath: string]: string } = {
 	'cohort.cumburden.files.*': 'a file name under cohort.cumburden.dir',
 	'queries.singleCell.data.plots[].fileSuffix': 'a suffix of the file name of a sample',
 	'queries.singleCell.LR.fileSuffix': 'a suffix of the file name of a sample',
+	'queries.singleCell.spatialLR.fileSuffix': 'a suffix of the file name of a sample',
 	'queries.singleCell.images.fileName': 'a file name under the folder of a sample',
 	'queries.w2.tiffFileSuffix': 'a suffix of a file name',
 	'queries.w2.spatialDataFileSuffix': 'a suffix of a file name',

@@ -1,1 +1,2 @@
-
+Features:
+- Single-cell app and sample view: a dataset can have a second, separate set of ligand-receptor cell-cell communication results for its spatial samples, with its own cell groups. A spatial sample gets its Cell-cell communication plot from this set, and a meta result can have the summary of the set. The ligand-receptor variables and the differential cell-cell communication stay those of the first set

@@ -183,6 +183,9 @@ export function addLRPathwayColumns(ds: any): void {
 
 	for (const plot of ds.queries.singleCell.data.plots as SingleCellPlot[]) {
 		if (!plot.isMetaResult) continue
+		// a meta result of the samples of the separate set (queries.singleCell.spatialLR) has other cells and
+		// other cell groups: the pathways of LR are not of it
+		if (ds.queries.singleCell.spatialLR?.sample2groups?.has(plot.sampleId || plot.name.replace(/\s/g, '_'))) continue
 		const sampleIndex = plot.colorColumns.find(c => c.name === 'Sample')?.index
 		if (sampleIndex === undefined) continue // such a plot is skipped by validateSamples() too
 		for (const pathway of [...pathways].sort()) {

@@ -15,7 +15,8 @@ import {
 	checkMatrixItems,
 	termMatrixItem,
 	makeLRGetter,
-	makeLRFeatureLister
+	makeLRFeatureLister,
+	getLRSetOfSample
 } from '../validateLR.ts'
 import { SINGLECELL_LR_PLOT_NAME as LR_PLOT_NAME } from '#types'
 import { validate_query_singleCell } from '../samplesRoute.ts'
@@ -36,6 +37,7 @@ import { init as initFeatures, validTermdbSingleCellLRFeaturesRequest } from '..
  *  - makeLRFeatureLister(): the features between two cell groups
  *  - validateLR(): adds the getter and the lookups
  *  - validateLR(): rejects bad settings and files
+ *  - validateLR(): the separate set of the spatial samples
  *  - validate_query_singleCell(): a sample with only a ligand-receptor result is a single-cell sample
  *  - termdb/singleCell/LR request checker and handler
  *  - termdb/singleCell/LRfeatures request checker and handler
@@ -651,6 +653,63 @@ tape('validateLR(): rejects bad settings and files', async test => {
 			'unknown sample S2',
 			'should reject a sample that is not a sample of the dataset'
 		)
+	})
+	test.end()
+})
+
+tape('validateLR(): the separate set of the spatial samples', async test => {
+	await withFiles(async (ds, tmpdir) => {
+		// a second set of files, of another sample and with other cell groups
+		await fs.mkdir(path.join(tmpdir, 'spatial', 'samples'), { recursive: true })
+		await fs.writeFile(path.join(tmpdir, 'spatial', 'interactions.tsv'), interactionsTsv + '\n')
+		const writeGroups = (sample: string) =>
+			fs.writeFile(
+				path.join(tmpdir, 'spatial', 'groups.tsv'),
+				['sample\tgroup\tparent\tcells', `${sample}\tStroma\t\t20`, `${sample}\tB/Plasma Cell\t\t30`].join('\n') + '\n'
+			)
+		await writeGroups('S3')
+		const sampleTsv = ['source\ttarget\tinteraction\tprob\tpval', 'Stroma\tB/Plasma Cell\tCD99_CD99\t0.01\t0'].join(
+			'\n'
+		)
+		await fs.writeFile(path.join(tmpdir, 'spatial', 'samples', 'S3.tsv'), sampleTsv + '\n')
+		await fs.writeFile(path.join(tmpdir, 'spatial', 'samples', 'S1.tsv'), sampleTsv + '\n')
+		const sc = ds.queries.singleCell
+		sc.spatialLR = {
+			method: 'CellChat (spatial)',
+			interactionFile: 'spatial/interactions.tsv',
+			groupFile: 'spatial/groups.tsv',
+			folder: 'spatial/samples',
+			fileSuffix: '.tsv'
+		}
+		await validateLR(ds)
+		await validateLR(ds, 'spatialLR')
+		test.deepEqual([...sc.spatialLR.sample2groups.keys()], ['S3'], 'should add the samples of the separate set')
+		test.deepEqual(
+			sc.spatialLR.groupLst.map(g => g.name),
+			['B/Plasma Cell', 'Stroma'],
+			'should give the separate set its own cell groups'
+		)
+		test.deepEqual(
+			sc.LR.groupLst.map(g => g.name),
+			['T', 'B', 'M', 'CD4', 'CD8'],
+			'should leave the cell groups of LR as they are'
+		)
+		test.deepEqual([...sc.LR.sample2groups.keys()], ['S1', 'S2'], 'should leave the samples of LR as they are')
+		test.equal(getLRSetOfSample(ds, 'S3'), sc.spatialLR, 'should find a sample of the separate set in it')
+		test.equal(getLRSetOfSample(ds, 'S1'), sc.LR, 'should find a sample of LR in LR')
+		test.equal(getLRSetOfSample(ds, 'S9'), undefined, 'should find a sample without a result in no set')
+		test.equal(
+			(await sc.spatialLR.getSample('S3')).resultSet,
+			'spatialLR',
+			'should name the set in the result of its sample'
+		)
+		test.equal((await sc.LR.getSample('S1')).resultSet, undefined, 'should not name a set in a result of LR')
+
+		sc.spatialLR.matrix = { pathway: 'spatial/pathway.h5' }
+		await rejects(test, validateLR(ds, 'spatialLR'), 'matrix is not supported', 'should refuse a matrix')
+		delete sc.spatialLR.matrix
+		await writeGroups('S1')
+		await rejects(test, validateLR(ds, 'spatialLR'), 'is also in singleCell.LR', 'should refuse a sample of LR')
 	})
 	test.end()
 })
