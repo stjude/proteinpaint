@@ -1,6 +1,7 @@
 import tape from 'tape'
 import {
 	getAssayedNote,
+	getSampleAssays,
 	getSampleTools,
 	getSingleCellItemMap,
 	getSplicingGbConfig,
@@ -19,6 +20,7 @@ import { TabsRenderer } from '../../gb/view/TabsRenderer.ts'
 	- the RNA splicing tile expands to a genome browser of the junction track of the sample alone
 	- the browser of the RNA splicing tile offers the mutation track of the sample
 	- a sample without mutation data that has assays is told from a sample with events and from an error
+	- the assays of a dataset are those of its tools of a sample and of its terms
  */
 
 tape('\n', function (test) {
@@ -236,3 +238,55 @@ async function getBrowser(config: any, termdbConfig: any) {
 	tabs.getTabs()
 	return { tklst, tabs: tabs.tabs.map(t => t.label), sampleTypes: state.sampleTypes }
 }
+
+tape('the assays of a dataset are those of its tools of a sample and of its terms', function (test) {
+	const termdbConfig = {
+		queries: {
+			singleSampleMutation: { driverRank: true },
+			singleSampleGenomeQuantification: { MethylationArray: {} },
+			swimmer: {},
+			singleCell: { LR: {} },
+			junction: {}
+		},
+		termCollections: [
+			{ name: 'Cell abundance', type: 'numeric', termlst: [] },
+			{ name: 'Mutation Signature', type: 'numeric', termlst: [] }
+		],
+		scatterplots: [{ name: 'UMAP' }],
+		sampleView: {
+			outliers: { ssGSEA: true, geneExpression: true },
+			termGrids: [{ name: 'Marker levels', assay: 'CyTOF' }, { name: 'Protein levels' }],
+			assays: [
+				{ name: 'TCR', termIds: ['t1', 't2'] },
+				{ name: 'CyTOF', termIds: ['t3'] }
+			]
+		}
+	}
+	const getAssays = (config: any) =>
+		getSampleAssays(getSampleTools(config), config).map(assay => [
+			assay.name,
+			assay.tools.map(tool => tool.key),
+			assay.termIds
+		])
+	test.deepEqual(
+		getAssays(termdbConfig),
+		[
+			['DNA alteration', ['disco', 'drivers', 'termCollection:Mutation Signature'], []],
+			['Gene expression', ['outliers:ssGSEA', 'outliers:geneExpression', 'rnaSplicing'], []],
+			['scRNA', ['singleCell', 'ligandReceptor'], []],
+			['Cell abundance', ['termCollection:Cell abundance'], []],
+			['CyTOF', ['termGrid:Marker levels'], ['t3']],
+			['Protein levels', ['termGrid:Protein levels'], []],
+			['Methylation Array', ['ssgq:MethylationArray'], []],
+			['TCR', [], ['t1', 't2']]
+		],
+		'Should have the assays of the tools of all datasets first, each with its tools in the order of the tiles, then an assay per other tool of a sample, by the name that the dataset gives it or else by its title, with the terms that the dataset gives an assay of that name, then the assays of terms alone; and none of a tool of all shown samples.'
+	)
+	test.deepEqual(
+		getAssays({ queries: { junction: {} }, sampleView: { outliers: { geneExpression: true } } }),
+		[['Gene expression', ['outliers:geneExpression', 'rnaSplicing'], []]],
+		'Should only have the assays that the dataset has a tool of.'
+	)
+	test.deepEqual(getAssays({}), [], 'Should have no assay for a dataset without a tool of a sample.')
+	test.end()
+})

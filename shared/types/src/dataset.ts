@@ -2846,12 +2846,29 @@ type SampleViewConfig = {
 	/** a tile per grid of numeric dictionary terms, e.g. the level of each protein in each cell type of a sample:
 	the values of a sample as a heatmap, each compared with those of the other samples (termdb/sampleTermGrid) */
 	termGrids?: SampleViewTermGrid[]
+	/** assays of the samples that are known by dictionary terms, e.g. one without a tile: see SampleViewAssay */
+	assays?: SampleViewAssay[]
+}
+
+/** An assay of the samples of the dataset that is known by dictionary terms, see SampleViewConfig.assays. The
+samples related to the sample of the sample view, e.g. those of its patient, are listed with a column per assay,
+which marks the samples that have data of it: an assay is shown when one of them has. A tile of the sample view is
+of an assay too, of which a sample has data when it has the tile: the DNA alterations, the gene expression and
+the single-cell RNA of the tiles of all datasets, and that of a tile of the dataset (termGrids[].assay, or else an
+assay of the name of the tile). */
+export type SampleViewAssay = {
+	/** the header of the column; with the name of the assay of a tile, the terms are of that assay too */
+	name: string
+	/** ids of dictionary terms: a sample with a value of any of them has data of the assay */
+	termIds: string[]
 }
 
 /** see SampleViewConfig.termGrids */
 export type SampleViewTermGrid = {
 	/** the title of the tile, which also identifies the grid among those of the dataset */
 	name: string
+	/** the name of the assay that the values are of, e.g. 'CyTOF', see SampleViewAssay; default: the name of the grid */
+	assay?: string
 	/** what a row and a column are, e.g. 'Cell type' and 'Protein' */
 	rowLabel: string
 	columnLabel: string

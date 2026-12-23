@@ -42,6 +42,48 @@ async function pickSample(elem: Element, sampleName: string) {
 	option.click()
 }
 
+/** The data columns of the tree of the switcher, once what each sample has is told: for each sample of the tree, by
+ * its name, the tooltips of its cells in the columns of the assays whose data it has, which name the assay and what
+ * the sample has of it; and the headers of the columns that are shown */
+async function getDataColumns(sv: any): Promise<{ headers: string[]; marked: { [sampleName: string]: string[] } }> {
+	const getRows = () => sv.dom.switcherDiv.selectAll('[data-testid="sjpp-sampleview-switcher-row"]').nodes()
+	const getCells = (row: Element) => [...row.querySelectorAll('[data-testid="sjpp-sampleview-switcher-data"]')] as any[]
+	const isPending = () => getRows().some(row => getCells(row).some(cell => cell.dataset.state == 'pending'))
+	for (let i = 0; i < 80 && isPending(); i++) await new Promise(resolve => setTimeout(resolve, 100))
+	if (isPending()) throw 'the data columns of the switcher are still pending'
+	const isShown = (elem: Element) => getComputedStyle(elem).display != 'none'
+	const marked = Object.fromEntries(
+		getRows().map(row => [
+			row.querySelector('[role="tab"]').textContent,
+			getCells(row)
+				.filter(cell => cell.dataset.state == 'data')
+				.map(cell => cell.title)
+		])
+	)
+	const header = sv.dom.switcherDiv.select('[data-testid="sjpp-sampleview-switcher-header"]').node()
+	const headers = [...header.children].filter(isShown).map(cell => cell.textContent)
+	// a column is shown when a sample has its data
+	const shownCells = getRows()
+		.flatMap(getCells)
+		.filter(isShown)
+		.map(cell => cell.dataset.key)
+	if (shownCells.some(key => !headers.includes(key))) throw 'a cell is shown of a column without a header'
+	return { headers, marked }
+}
+
+/** by the tiles that are shown, with the data of the chosen sample: the tooltips of the cells of the chosen sample
+ * in the columns of the assays whose data it has, as getDataColumns() gives them */
+function getAssayTiles(sv: any): string[] {
+	const isShown = (tool: any) => {
+		const tile = sv.dom.plotsDiv.select(`[data-testid="sjpp-sampleview-tile-${tool.key}"]`)
+		return !tile.empty() && tile.select('[data-testid="sjpp-tile-placeholder"]').empty()
+	}
+	return sv.assays
+		.map(assay => [assay.name, assay.tools.filter(isShown).map(tool => tool.title)])
+		.filter(([, titles]) => titles.length)
+		.map(([name, titles]) => `${name}: ${titles.join(', ')}`)
+}
+
 /**************
  test sections
 ***************/
@@ -494,6 +536,34 @@ tape('Related samples', function (test) {
 			'Should fill in the sex of sample 2660 from its patient.'
 		)
 
+		// the tree of the switcher has a column per assay, which marks the samples with data of the assay
+		const dataColumns = await getDataColumns(sv)
+		test.deepEqual(
+			Object.keys(dataColumns.marked).sort(),
+			['2660', '2660_patient', '4000'],
+			'Should tell what each sample of the tree has of the data of the assays.'
+		)
+		test.ok(dataColumns.marked['2660'].length > 0, 'Should mark the assays whose data the chosen sample has.')
+		test.deepEqual(
+			dataColumns.marked['2660'],
+			getAssayTiles(sv),
+			'Should mark, for the chosen sample, the assays of the tiles that are shown, and name these tiles.'
+		)
+		const markedAssays = new Set(
+			Object.values(dataColumns.marked)
+				.flat()
+				.map(title => title.split(': ')[0])
+		)
+		test.ok(
+			markedAssays.size < sv.assays.length,
+			'Should have an assay of the dataset that none of the samples has data of.'
+		)
+		test.deepEqual(
+			dataColumns.headers,
+			['Sample', 'Type', ...sv.assays.map(assay => assay.name).filter(name => markedAssays.has(name))],
+			'Should head the tree of the switcher with the sample type and the assays that a sample has data of, and not with an assay that none has.'
+		)
+
 		// the patient is a sample to choose, as its samples are
 		const patientRendered = new Promise(resolve => sampleView.on('postRender.test', resolve))
 		sv.dom.switcherDiv.select('button').node().click()
@@ -508,6 +578,17 @@ tape('Related samples', function (test) {
 			sv.dom.switcherDiv.select('[aria-selected="true"]').text(),
 			'2660_patient',
 			'Should select the patient in the switcher.'
+		)
+		const patientColumns = await getDataColumns(sv)
+		test.deepEqual(
+			patientColumns,
+			dataColumns,
+			'Should show the same columns and mark the same samples when another sample is chosen.'
+		)
+		test.deepEqual(
+			patientColumns.marked['2660_patient'],
+			getAssayTiles(sv),
+			'Should have marked, for the patient, the assays of the tiles that are shown when it is chosen.'
 		)
 
 		// a newer update while the related samples of another sample are requested: the newer render requests them

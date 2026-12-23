@@ -75,17 +75,19 @@ tape('getSampleView() - the sample view settings for the client', test => {
 	const dictionary = { coverTermIds: ['a', 'b'] }
 	const termGrids = [
 		{ name: 'Grid A', rowLabel: 'Row', columnLabel: 'Column', rows: [{ name: 'r', termId: 't0' }], termIds: [['t1']] },
-		{ name: 'Grid B', rowLabel: 'Row', columnLabel: 'Column', rows: [{ name: 'r' }], termIds: [['t2']] }
+		{ name: 'Grid B', rowLabel: 'Row', columnLabel: 'Column', rows: [{ name: 'r' }], termIds: [['t2']], assay: 'B' }
 	]
+	const assays = [{ name: 'Assay C', termIds: ['t3', 't4'] }]
 	const files: any = { queries: { ssGSEA: { file: 'a.h5' }, geneExpression: { file: 'b.h5' } } }
 	test.deepEqual(
-		getSampleView({ sampleView: { outliers: {}, dictionary, termGrids } }, files),
+		getSampleView({ sampleView: { outliers: {}, dictionary, termGrids, assays } }, files),
 		{
 			outliers: { ssGSEA: true, geneExpression: true },
 			dictionary,
-			termGrids: [{ name: 'Grid A' }, { name: 'Grid B' }]
+			termGrids: [{ name: 'Grid A' }, { name: 'Grid B', assay: 'B' }],
+			assays
 		},
-		'should return the outlier tiles with a data file, the dictionary settings, and the grids by name only'
+		'should return the outlier tiles with a data file, the dictionary settings, the grids by name and assay only, and the assays of terms'
 	)
 	test.equal(termGrids[0].termIds[0][0], 't1', 'should not change a grid of the dataset')
 	test.deepEqual(
@@ -95,8 +97,13 @@ tape('getSampleView() - the sample view settings for the client', test => {
 	)
 	test.deepEqual(
 		getSampleView({ sampleView: { termGrids: [termGrids[1]] } }, {}),
-		{ termGrids: [{ name: 'Grid B' }] },
+		{ termGrids: [{ name: 'Grid B', assay: 'B' }] },
 		'should return the grids of a dataset without other settings'
+	)
+	test.deepEqual(
+		getSampleView({ sampleView: { assays } }, {}),
+		{ assays },
+		'should return the assays of a dataset without other settings'
 	)
 	test.deepEqual(
 		getSampleView({ sampleView: { dictionary } }, {}),
@@ -104,6 +111,7 @@ tape('getSampleView() - the sample view settings for the client', test => {
 		'should return the dictionary alone'
 	)
 	test.equal(getSampleView({ sampleView: { termGrids: [] } }, {}), undefined, 'should return undefined without a grid')
+	test.equal(getSampleView({ sampleView: { assays: [] } }, {}), undefined, 'should return undefined without an assay')
 	test.equal(getSampleView({ sampleView: {} }, {}), undefined, 'should return undefined for empty settings')
 	test.equal(getSampleView({}, {}), undefined, 'should return undefined for a dataset without the settings')
 	test.end()

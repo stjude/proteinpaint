@@ -91,11 +91,13 @@ const viewStates = new WeakMap<object, ViewState>()
 const tips = new WeakMap<object, Menu>()
 
 /** the tile of a grid of the dataset */
-export function getTermGridTool(grid: { name: string }): SampleTool<SampleTermGridData> {
+export function getTermGridTool(grid: { name: string; assay?: string }): SampleTool<SampleTermGridData> {
 	return {
 		key: 'termGrid:' + grid.name,
 		title: grid.name,
 		scope: 'sample',
+		// of the dataset, when the grid is of an assay with a name of its own
+		assay: grid.assay,
 		load: ([sample], ctx) => fetchGrid(grid.name, sample, ctx),
 		renderFace: (face, data) => renderFace(face, data),
 		renderExpanded: (holder, data, _samples, ctx) => renderExpanded(holder, data, ctx)
