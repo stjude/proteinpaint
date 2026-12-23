@@ -12,7 +12,8 @@ import type { Sample } from './sampleView.tiles.ts'
  *   a table: after the name are columns of the sample type and of each kind
  *   of data that a sample may have, which mark the samples that have it. A
  *   column of data is shown once a sample has it: none of the samples has
- *   the data of a column that is not shown
+ *   the data of a column that is not shown. What the marks of a sample
+ *   tell is also the description of its button, see describeRow()
  * - buttons: a few samples that are not a tree, as those passed in by
  *   another plot
  * - dropdown: many samples that are not a tree
@@ -106,6 +107,10 @@ const branchIndent = 16
 const lineColor = '#9ca3af'
 const mutedColor = '#6b7280'
 const markColor = '#4b5563'
+const rowTestId = 'sjpp-sampleview-switcher-row'
+const dataTestId = 'sjpp-sampleview-switcher-data'
+/** the states of a cell with a mark, which the description of the button of its sample tells */
+const describedStates = new Set<CellState>(['data', 'note', 'unknown'])
 /** the tooltip of the cell of a sample in a data column, after the label of the column, by what the cell shows */
 const cellStateText: { [state in Exclude<CellState, 'note'>]: string } = {
 	pending: 'checking…',
@@ -263,6 +268,8 @@ function showColumn(table: TreeTable, column: TreeColumn) {
 	column.shown = true
 	for (const cell of column.cells) cell.style('display', 'flex')
 	layoutColumns(table)
+	// a cell of the column that tells something of its sample is now shown
+	table.div.selectAll(`[data-testid="${rowTestId}"]`).each((_d, i, rows) => describeRow(select(rows[i])))
 }
 
 /** sets the columns of the table to those that are shown; the header row is not, when the sample name is the only
@@ -276,7 +283,7 @@ function layoutColumns(table: TreeTable) {
 /** The row of a sample, to click anywhere: under the cursor it has a background, across its columns */
 function renderTreeRow(table: any, sample: Sample, opts: SwitcherOpts) {
 	return appendRow(table)
-		.attr('data-testid', 'sjpp-sampleview-switcher-row')
+		.attr('data-testid', rowTestId)
 		.style('height', rowHeight + 'px')
 		.style('align-items', 'center')
 		.style('border-radius', '4px')
@@ -379,18 +386,32 @@ function renderSampleType(row: any, sample: Sample, opts: SwitcherOpts) {
 function renderDataCell(row: any, table: TreeTable, treeColumn: TreeColumn, sample: Sample) {
 	const column = treeColumn.column
 	const cell = appendColumnCell(row, treeColumn)
-		.attr('data-testid', 'sjpp-sampleview-switcher-data')
+		.attr('data-testid', dataTestId)
 		.attr('data-key', column.key)
 		.style('align-items', 'center')
 		.style('align-self', 'stretch')
 	setDataCell(cell, column, 'pending')
-	column.get(sample).then(
-		data => {
-			setDataCell(cell, column, data.kind, getDataDetail(data))
-			if (data.kind == 'data') showColumn(table, treeColumn)
-		},
-		e => setDataCell(cell, column, 'unknown', String(e?.message || e))
-	)
+	column
+		.get(sample)
+		.then(
+			data => {
+				setDataCell(cell, column, data.kind, getDataDetail(data))
+				if (data.kind == 'data') showColumn(table, treeColumn)
+			},
+			e => setDataCell(cell, column, 'unknown', String(e?.message || e))
+		)
+		.then(() => describeRow(row))
+}
+
+/** Sets the description of the button of the sample of a row to what the marks of the row tell, for a reader of the
+ * screen and for the keyboard, where the tooltip of a cell is not shown: of each column that is shown, what the
+ * sample has of the data, its note, or why that cannot be told. None for a sample without a mark */
+function describeRow(row: any) {
+	const cells = row.selectAll(`[data-testid="${dataTestId}"]`).nodes() as HTMLElement[]
+	const told = cells
+		.filter(cell => cell.style.display != 'none' && describedStates.has(cell.dataset.state as CellState))
+		.map(cell => cell.title)
+	row.select('[role="tab"]').attr('aria-description', told.join('; ') || null)
 }
 
 /** what the tooltip of the cell of a sample tells of what it has of the data, besides that it has it or not: what

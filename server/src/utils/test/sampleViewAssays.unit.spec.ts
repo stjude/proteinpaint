@@ -7,9 +7,15 @@ Tests:
 	validateSampleViewAssays(): what it rejects
 */
 
-const terms = new Set(['t1', 't2'])
+// by id: two terms with values, a branch of terms, and a multivalue term
+const terms: { [id: string]: any } = {
+	t1: { id: 't1', type: 'float' },
+	t2: { id: 't2', type: 'categorical' },
+	branch: { id: 'branch' },
+	multi: { id: 'multi', type: 'multivalue' }
+}
 const mkTdb = (sampleView?: any) => ({
-	q: { termjsonByOneid: (id: string) => (terms.has(id) ? { id } : undefined) },
+	q: { termjsonByOneid: (id: string) => terms[id] },
 	...(sampleView ? { sampleView } : {})
 })
 const assay = { name: 'Assay A', termIds: ['t1', 't2'] }
@@ -44,6 +50,17 @@ tape('validateSampleViewAssays(): what it rejects', test => {
 	rejects([{ name: 'Assay A' }], /termIds\[\] missing/, 'should reject an assay without terms')
 	rejects([{ ...assay, termIds: [] }], /termIds\[\] missing/, 'should reject an assay of no term')
 	rejects([{ ...assay, termIds: ['t1', 'x'] }], /term x .* is not a dictionary term/, 'should reject an unknown term')
+	rejects(
+		[{ ...assay, termIds: ['t1', 5] }],
+		/term 5 .* is not a dictionary term/,
+		'should reject a term id that is not a string'
+	)
+	rejects([{ ...assay, termIds: ['branch'] }], /term branch .* has no type/, 'should reject a branch of terms')
+	rejects(
+		[{ ...assay, termIds: ['t1', 'multi'] }],
+		/term multi .* is a multivalue term/,
+		'should reject a multivalue term, whose values of a sample are not read'
+	)
 	test.throws(
 		() => validateSampleViewAssays(mkTdb({ termGrids: [{ name: 'Grid', assay: '' }] })),
 		/assay of .* Grid is not a name/,

@@ -473,6 +473,23 @@ tape('renderSampleSwitcher(): columns of the data that a sample may have', async
 		[...getCells('imaging').values()].some(isShown),
 		'Should not show a column of which samples only have a note, or cannot be told.'
 	)
+	/** the description of the button of a sample, which a screen reader tells */
+	const getDescription = (name: string) =>
+		getRows(holder)
+			.map(row => row.querySelector('[role="tab"]')!)
+			.find(tab => tab.textContent == name)!
+			.getAttribute('aria-description')
+	test.deepEqual(
+		['P1', 'P1_1_BM_pos', 'P1_1_BM_neg', 'P1_2', 'other'].map(getDescription),
+		[
+			null,
+			'DNA alteration: Disco plot, Driver alterations',
+			'DNA alteration: No alterations found.',
+			'DNA alteration: could not be checked: cannot load',
+			null
+		],
+		'Should describe the button of a sample by the tooltips of its marks in the columns that are shown, and not that of a sample without a mark.'
+	)
 	test.deepEqual(
 		getStates('cells').map(([, state]) => state),
 		shown.map(() => 'pending'),
@@ -486,6 +503,11 @@ tape('renderSampleSwitcher(): columns of the data that a sample may have', async
 		getCells('cells').get('other')!.title,
 		'Single cell of a long name: available',
 		'Should tell in the tooltip that a sample has the data, when what it has of it is not named.'
+	)
+	test.deepEqual(
+		['other', 'P1_1_BM_pos'].map(getDescription),
+		['Single cell of a long name: available', 'DNA alteration: Disco plot, Driver alterations'],
+		'Should describe the button of a sample once a column that marks it is shown, and keep the description of the others.'
 	)
 	test.deepEqual(
 		getHeaders(holder),

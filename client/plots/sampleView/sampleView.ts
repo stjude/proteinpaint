@@ -411,7 +411,7 @@ class SampleView extends PlotBase implements RxComponent {
 			filter: this.state.termfilter.filter
 		})
 		if ('error' in byTermId) throw byTermId.error
-		return assay.termIds.some(id => byTermId[id]?.value != null) ? { kind: 'data', names: [] } : { kind: 'none' }
+		return assay.termIds.some(id => hasTermValue(byTermId[id])) ? { kind: 'data', names: [] } : { kind: 'none' }
 	}
 
 	/** the face of a drawing for the chosen sample, drawn on first use, then moved into the new card */
@@ -1048,6 +1048,12 @@ function withPatientValues(data: any, pdata: any, patient?: Sample) {
 	const merged = { ...data }
 	for (const id in pdata) if (!(id in merged)) merged[id] = { ...pdata[id], fromSample: patient.sampleName }
 	return merged
+}
+
+/** Whether a sample has a value of a term, from the value with its term as vocabApi.getSingleSampleData() gives it
+ * by term id: any value, 0 too, but a special value of the term that stands for one that could not be computed */
+export function hasTermValue(d?: { value?: any; term?: any }): boolean {
+	return d?.value != null && !d.term?.values?.[d.value]?.uncomputable
 }
 
 export function getTermValue(term, data) {
