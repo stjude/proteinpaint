@@ -14,6 +14,7 @@ import {
 	validate_query_cnv,
 	validate_query_svfusion,
 	validate_query_itd,
+	validate_termdb,
 	setFile,
 	svfusionByNameGetter_file,
 	plotSampleGenomeQuantification,
@@ -21,6 +22,7 @@ import {
 } from '../mds3.init.js'
 import { toBreakpointPos } from '../svfusion.breakpoint.ts'
 import serverconfig from '../serverconfig.js'
+import { getAuthApi, authApi } from '../auth.js'
 
 /*
 Tests:
@@ -72,6 +74,7 @@ Tests:
 	toBreakpointPos: parses breakpoint positions
 	svfusionByNameGetter_file: breakpoint positions of the file
 	parseNIdataCenterOfMass: the center of mass of each sample
+	validate_termdb: a ds that rebuilds its dictionary keeps what the server derives from a build
 */
 
 test('\n', t => {
@@ -3693,3 +3696,68 @@ function getOriginSplitDs() {
 		}
 	}
 }
+
+test('validate_termdb: a ds that rebuilds its dictionary keeps what the server derives from a build', async t => {
+	if (!authApi) {
+		// getSupportedChartTypes() reads the auth info of a request
+		const app = { doNotFreezeAuthApi: true, get() {}, post() {}, all() {}, use() {} }
+		await getAuthApi(app, {}, {}, true)
+	}
+	const req = { query: { dslabel: 'ds', embedder: 'localhost' } }
+
+	// like the gdc dictionary build: each build sets a new q{} and new term type counts
+	const builds = [
+		{ counts: { categorical: 2, survival: 1 }, survivalTerms: [{ id: 'os', name: 'OS', type: 'survival' }] },
+		{ counts: { categorical: 2, float: 3 }, survivalTerms: [] }
+	]
+	const buildArgs = []
+	const ds = {
+		commonCharts: {
+			hasNumeric: ({ cohortTermTypes }) => cohortTermTypes.numeric > 0,
+			hasSurvival: ({ cohortTermTypes }) => cohortTermTypes.survival > 0
+		},
+		cohort: {
+			termdb: {
+				dictionary: {
+					async build(...args) {
+						buildArgs.push({ self: this, args })
+						const { counts, survivalTerms } = builds[buildArgs.length - 1]
+						ds.cohort.termdb.termtypeByCohort = { '': counts }
+						ds.cohort.termdb.q = { getTermsByTermType: type => (type == 'survival' ? survivalTerms : []) }
+						return buildArgs.length
+					}
+				}
+			}
+		}
+	}
+	const tdb = ds.cohort.termdb
+
+	await validate_termdb(ds)
+	t.deepEqual(tdb.q.getSupportedChartTypes(req), { '': ['hasSurvival'] }, 'should set the chart types at launch')
+	t.deepEqual(
+		tdb.loneTermByType,
+		{ '': { survival: builds[0].survivalTerms[0] } },
+		'should set the lone term at launch'
+	)
+
+	const q1 = tdb.q
+	const result = await tdb.dictionary.build(ds)
+	t.equal(buildArgs.length, 2, 'should run the build of the ds once for each call')
+	t.equal(result, 2, 'should return what the build of the ds returns')
+	t.equal(buildArgs[1].self, tdb.dictionary, 'should call the build of the ds as a method of dictionary{}')
+	t.deepEqual(buildArgs[1].args, [ds], 'should pass the arguments to the build of the ds')
+	t.notEqual(tdb.q, q1, 'the second build replaced q{}')
+	t.deepEqual(
+		tdb.q.getSupportedChartTypes(req),
+		{ '': ['hasNumeric'] },
+		'should set the chart types on the new q{}, from the new term type counts'
+	)
+	t.deepEqual(
+		tdb.termtypeByCohort,
+		{ '': { numeric: 3, categorical: 2, float: 3 } },
+		'should add .numeric to the new term type counts'
+	)
+	t.ok(Object.isFrozen(tdb.termtypeByCohort), 'should freeze the new term type counts')
+	t.equal(tdb.loneTermByType, undefined, 'should remove the lone term that the new dictionary does not have')
+	t.end()
+})

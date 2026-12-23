@@ -13,6 +13,7 @@ Tests:
 	findLoneTermByType() - skips a type whose count and term list disagree
 	findLoneTermByType() - hook-based ds supplying its own q.getTermsByTermType()
 	findLoneTermByType() - does not clobber a ds-supplied value
+	findLoneTermByType() - replaces the value that an earlier run computed
 	findLoneTermByType() - no-op without termtypeByCohort or without the q helper
 */
 
@@ -166,6 +167,36 @@ tape('findLoneTermByType() does not clobber a ds-supplied value', t => {
 	ds.cohort.termdb.loneTermByType = { '': { survival: { id: 'preset' } } }
 	findLoneTermByType(ds)
 	t.deepEqual(ds.cohort.termdb.loneTermByType, { '': { survival: { id: 'preset' } } }, 'preset value is kept')
+	t.end()
+})
+
+tape('findLoneTermByType() replaces the value that an earlier run computed', t => {
+	// a hook-based ds that rebuilds its dictionary: each build sets new term type counts and a new q{}
+	const ds: any = { cohort: { termdb: {} } }
+	const build = (terms: any[], counts: any) => {
+		ds.cohort.termdb.termtypeByCohort = { '': counts }
+		ds.cohort.termdb.q = { getTermsByTermType: (termType: string) => terms.filter(t => t.type == termType) }
+	}
+
+	build([os_], { survival: 1 })
+	findLoneTermByType(ds)
+	t.deepEqual(
+		ds.cohort.termdb.loneTermByType,
+		{ '': { survival: os_ } },
+		'should find the lone term of the first build'
+	)
+
+	build([efs, grade], { survival: 1, condition: 1 })
+	findLoneTermByType(ds)
+	t.deepEqual(
+		ds.cohort.termdb.loneTermByType,
+		{ '': { survival: efs, condition: grade } },
+		'should replace it with the lone terms of the second build'
+	)
+
+	build([os_, efs], { survival: 2 })
+	findLoneTermByType(ds)
+	t.equal(ds.cohort.termdb.loneTermByType, undefined, 'should remove it when a build has no lone term')
 	t.end()
 })
 
