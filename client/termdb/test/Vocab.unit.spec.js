@@ -9,6 +9,7 @@ Tests:
 	main(): a saved session and an embedder token that the server does not accept
 	main(): an embedder token that the server accepts
 	main(): an embedder that gives no token after it gave one
+	main(): an embedder that gives no token while a request for a session is in flight
 	main(): a credential for all routes
 	main(): a saved session and no embedder function
 */
@@ -36,9 +37,12 @@ function getSessionJwt(name) {
 function getServer(sessionJwts, newJwt, jwtRoute = route) {
 	const sent = []
 	const sendRequest = window.fetch
+	// set to a promise, to hold the response of /jwt-status until it resolves
+	const hold = {}
 	window.fetch = async (url, init) => {
 		const path = url.split('?')[0].split('/').pop()
 		sent.push({ path, headers: init.headers })
+		if (path == 'jwt-status') await hold.jwtStatus
 		const token = init.headers?.[headerKey]
 		let status = 200
 		let body = { status: 'ok' }
@@ -54,6 +58,7 @@ function getServer(sessionJwts, newJwt, jwtRoute = route) {
 	}
 	return {
 		sent,
+		hold,
 		paths: () => sent.map(s => s.path),
 		restore: () => {
 			window.fetch = sendRequest
@@ -197,6 +202,29 @@ tape('main(): an embedder that gives no token after it gave one', async test => 
 			['jwt-status', 'dslogout', 'jwt-status'],
 			'should send a request for a session of the same token, after the session of it was ended'
 		)
+	} finally {
+		server.restore()
+	}
+	test.end()
+})
+
+tape('main(): an embedder that gives no token while a request for a session is in flight', async test => {
+	const session = getSessionJwt('session')
+	const server = getServer([], session)
+	try {
+		let token = embedderToken
+		const vocab = getVocab(() => token)
+		let respond
+		server.hold.jwtStatus = new Promise(resolve => (respond = resolve))
+		const first = vocab.main()
+		// wait for the request of the first update to be sent
+		while (!server.sent.length) await new Promise(resolve => setTimeout(resolve, 0))
+		token = undefined
+		await vocab.main()
+		respond()
+		await first
+		test.notOk(vocab.hasVerifiedToken(), 'should not have a verified token')
+		test.equal(getSavedToken(dslabel, route), undefined, 'should not save the session of the response')
 	} finally {
 		server.restore()
 	}

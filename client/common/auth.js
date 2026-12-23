@@ -95,6 +95,18 @@ export async function checkEmbedderToken(dslabel, route, type, getToken = getDat
 	return { status: 'noToken' }
 }
 
+// the number of times that the session of a dataset was ended, by dslabel and route; kept only in memory
+const numSessionEndsByDsRoute = new Map()
+
+/*
+	Returns the number of times that the session of a dataset and route was ended, see endDsSession(). A request
+	for a session keeps this number from before it is sent: when the number has changed at the response, the
+	session was ended while the request was in flight, and the response is not used.
+*/
+export function getNumSessionEnds(dslabel, route) {
+	return numSessionEndsByDsRoute.get(`${dslabel} ${route}`) || 0
+}
+
 /*
 	Ends the session of a dataset: removes the saved session token, the session id and the token of the embedder
 	that are kept for the dataset and route, and asks the server to end the session, which also removes the
@@ -111,6 +123,7 @@ export async function endDsSession(dslabel, route) {
 		setTokenByDsRoute(dslabel, r)
 		setSessionIdByDsRoute(dslabel, r)
 		setEmbedderTokenByDsRoute(dslabel, r)
+		numSessionEndsByDsRoute.set(`${dslabel} ${r}`, getNumSessionEnds(dslabel, r) + 1)
 	}
 	// a session that the server gave for the dataset, such as one of a cookie, may have no token or id on the client
 	const wasInSession = !!a && (a.insession || dsAuthOk.has(a))
@@ -373,12 +386,15 @@ async function loginWithEmbedderToken(a) {
 	const embedder = await checkEmbedderToken(a.dslabel, a.route, a.type)
 	if (embedder.status != 'token') return
 	const { token } = embedder
+	const numSessionEnds = getNumSessionEnds(a.dslabel, a.route)
 	const { dofetch2 } = await import('./dofetch')
 	const data = await dofetch2('/jwt-status', {
 		method: 'POST',
 		headers: { [a.headerKey]: token, authorization: `Bearer ${btoa(token)}` },
 		body: { dslabel: a.dslabel, route: a.route, embedder: location.hostname }
 	})
+	// the session was ended while the request was in flight
+	if (getNumSessionEnds(a.dslabel, a.route) != numSessionEnds) return
 	if (data.error) {
 		await endDsSession(a.dslabel, a.route)
 		throw data.error

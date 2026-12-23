@@ -9,6 +9,7 @@ import {
 	setEmbedderTokenByDsRoute,
 	checkEmbedderToken,
 	endDsSession,
+	getNumSessionEnds,
 	getSessionIdOf
 } from '#common/dofetch'
 import { isDictionaryType, trimGvTermCopy, getGvQCacheKey } from '#shared/terms.js'
@@ -135,6 +136,7 @@ export class Vocab {
 					[auth.headerKey]: token
 				}
 				if (!headers.authorization && token) headers.authorization = `Bearer ${btoa(token)}`
+				const numSessionEnds = getNumSessionEnds(dslabel, route)
 				// not cached: the response for a token is not the session of the token after that session has ended
 				const data = await dofetch2('/jwt-status', {
 					method: 'POST',
@@ -145,6 +147,11 @@ export class Vocab {
 						embedder: location.hostname
 					}
 				})
+				// the session was ended while the request was in flight
+				if (getNumSessionEnds(dslabel, route) != numSessionEnds) {
+					delete this.verifiedToken
+					return
+				}
 
 				// TODO: later may check against expiration time in response if included
 				this.verifiedToken = data.status === 'ok' //&& token
