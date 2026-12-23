@@ -624,15 +624,12 @@ async function showMethylationPreAnalysis(self, samplelstTW, anchor) {
 		// a class picked again before the response of an earlier one arrives owns the panel instead
 		const owns = openPanel(tip, anchor)
 		const loading = tip.d.append('div').text('Loading ...')
-		const body = {
-			genome: self.app.vocabApi.vocab.genome,
-			dslabel: self.app.vocabApi.vocab.dslabel,
-			samplelst: { groups },
-			filter: self.state.termfilter.filter,
-			filter0: self.state.termfilter.filter0,
-			...(elementType ? { element_type: elementType } : {}),
-			preAnalysis: true
-		}
+		const body = getPreAnalysisBody(
+			self.app,
+			groups,
+			self.state.termfilter,
+			elementType ? { element_type: elementType } : {}
+		)
 		let preAnalysisData
 		try {
 			preAnalysisData = await dofetch3('termdb/diffMeth', { body })
@@ -740,15 +737,7 @@ async function showRoutePreAnalysis(self, samplelstTW, anchor, opts) {
 	const owns = openPanel(tip, anchor)
 	const loading = tip.d.append('div').text('Loading ...')
 	// get actual numbers of samples with data
-	const body = {
-		genome: self.app.vocabApi.vocab.genome,
-		dslabel: self.app.vocabApi.vocab.dslabel,
-		samplelst: { groups },
-		filter: self.state.termfilter.filter,
-		filter0: self.state.termfilter.filter0,
-		...opts.params,
-		preAnalysis: true
-	}
+	const body = getPreAnalysisBody(self.app, groups, self.state.termfilter, opts.params)
 	let preAnalysisData
 	try {
 		preAnalysisData = await dofetch3(opts.route, { body })
@@ -873,17 +862,13 @@ the run would fail. A failed check leaves it enabled, since the run reports its 
 the run would compare: the samples, and the most transcripts that each panel can have. */
 async function mayDisableStarburst(btn, note, self, groups) {
 	try {
-		const { genome, dslabel } = self.app.vocabApi.vocab
-		const body = {
-			genome,
-			dslabel,
-			samplelst: { groups },
-			// as the plot sends them, so that a cached run of these groups gives its exact numbers
-			...getStarburstDeSettings(self.app.vocabApi.termdbConfig),
-			filter: self.state.termfilter?.filter,
-			filter0: self.state.termfilter?.filter0,
-			preAnalysis: true
-		}
+		// the settings as the plot sends them, so that a cached run of these groups gives its exact numbers
+		const body = getPreAnalysisBody(
+			self.app,
+			groups,
+			self.state.termfilter,
+			getStarburstDeSettings(self.app.vocabApi.termdbConfig)
+		)
 		// dofetch2 without serverData skips the page's response cache: a run of these groups since the last check
 		// changes the answer, from the most transcripts to the exact ones
 		const res = await dofetch2('termdb/methylationStarburst', { body })
@@ -918,19 +903,29 @@ export async function getGeneExpressionPreAnalysis(app, samplelstTW, termfilter 
 	if (groups.length != 2 || groups.some(g => !groupHasSamples(g))) {
 		throw new Error('Differential analysis requires two groups containing samples')
 	}
-	const body = {
-		genome: app.vocabApi.vocab.genome,
-		dslabel: app.vocabApi.vocab.dslabel,
-		samplelst: { groups },
-		filter: termfilter.filter,
-		filter0: termfilter.filter0,
-		...(termType == TermTypes.ISOFORM_EXPRESSION ? { termType } : {}),
-		preAnalysis: true
-	}
+	const body = getPreAnalysisBody(app, groups, termfilter, termType == TermTypes.ISOFORM_EXPRESSION ? { termType } : {})
 	const res = await dofetch3('termdb/DE', { body })
 	if (res?.error) throw new Error(res.error)
 	if (!res?.data) throw new Error('Error retrieving pre-analysis data')
 	return res
+}
+
+/* The pre-analysis request of a two-group analysis, which counts the samples with data of each group: what the
+request of every such route has. An in:false placeholder is replaced by the group that it stands for, as in the
+request of the analysis (withOthersGroup): the placeholder lists the samples of the other group, which a route
+would count as its own.
+termfilter: {filter, filter0} of the app state
+params: what the route needs besides the groups */
+export function getPreAnalysisBody(app, groups, termfilter = {}, params = {}) {
+	return {
+		genome: app.vocabApi.vocab.genome,
+		dslabel: app.vocabApi.vocab.dslabel,
+		samplelst: { groups: withOthersGroup(groups, termfilter) },
+		filter: termfilter.filter,
+		filter0: termfilter.filter0,
+		...params,
+		preAnalysis: true
+	}
 }
 
 /* Renders the group sample counts and the "Differential X Analysis" button, for both
