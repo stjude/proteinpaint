@@ -561,7 +561,7 @@ async function findBestMatchLLM(
 
 	JSON response:`
 
-	const response = await route_to_appropriate_llm_provider(prompt, llm, llm.classifierModelConfig)
+	const response = await route_to_appropriate_llm_provider(prompt, llm, llm.classifierModelConfig, phrase)
 	// The LLM provider call failed and returned a user-facing message; propagate it for UI display.
 	if (isMsgToUser(response)) return response
 	if (!response) {

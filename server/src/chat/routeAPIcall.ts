@@ -4,7 +4,34 @@ import { mayLog } from '#src/helpers.ts'
 import type { MsgToUser } from './scaffoldTypes.ts'
 import { isMsgToUser } from './scaffoldTypes.ts'
 
-const llmResponseCache = new Map<string, string>()
+// Caps memory growth: a prompt's cache key includes the full prompt (which, for term-resolution
+// calls, embeds the whole dictionary), so an unbounded cache would retain an ever-growing set of
+// large strings for the process lifetime. Evicts the least-recently-used entry past this size.
+const LLM_RESPONSE_CACHE_MAX_SIZE = 500
+
+class LruCache<K, V> {
+	private map = new Map<K, V>()
+	constructor(private maxSize: number) {}
+
+	get(key: K): V | undefined {
+		const value = this.map.get(key)
+		if (value === undefined) return undefined
+		this.map.delete(key)
+		this.map.set(key, value) // move to the end: most recently used
+		return value
+	}
+
+	set(key: K, value: V): void {
+		this.map.delete(key)
+		this.map.set(key, value)
+		if (this.map.size > this.maxSize) {
+			const oldestKey = this.map.keys().next().value
+			if (oldestKey !== undefined) this.map.delete(oldestKey)
+		}
+	}
+}
+
+const llmResponseCache = new LruCache<string, string>(LLM_RESPONSE_CACHE_MAX_SIZE)
 /**
  * Approximate the number of tokens in a prompt and report whether it
  * exceeds the maximum allowed prompt length.
@@ -27,10 +54,25 @@ async function check_prompt_token_length(
 	return { limitExceeded: tokenCount > maxTokens, tokenCount, maxTokens }
 }
 
+// Normalizing the whole prompt risks collapsing distinct embedded literal content (e.g. two
+// datasets whose dictionaries differ only by case) into the same cache key. When the caller passes
+// rawPhrase (the free-typed user phrase embedded in the prompt), only that substring is normalized
+// for the key, using its last occurrence (closest to how prompts embed it near the end, after any
+// literal dictionary content); everything else stays literal. Without rawPhrase, the literal prompt
+// is used as-is.
+function buildCacheKeyPrompt(prompt: string, rawPhrase?: string): string {
+	if (!rawPhrase) return prompt
+	const idx = prompt.lastIndexOf(rawPhrase)
+	if (idx === -1) return prompt
+	const normalized = rawPhrase.toLowerCase().replace(/\s+/g, ' ').trim()
+	return prompt.slice(0, idx) + normalized + prompt.slice(idx + rawPhrase.length)
+}
+
 export async function route_to_appropriate_llm_provider(
 	prompt: string,
 	llm: LlmConfig,
-	modelOverride?: ModelConfig
+	modelOverride?: ModelConfig,
+	rawPhrase?: string
 ): Promise<string | MsgToUser> {
 	const modelCfg = modelOverride ?? llm.model
 	const model = modelCfg?.modelName
@@ -54,7 +96,7 @@ export async function route_to_appropriate_llm_provider(
 			text: `Prompt exceeds maximum token length for the selected model. Token count for the prompt: ${tokenLengthResult.tokenCount}. Max token limit for ${model} is ${tokenLengthResult.maxTokens}.`
 		} as MsgToUser
 	}
-	const cacheKey = `${llm.provider}:${model}:${prompt.toLowerCase().replace(/\s+/g, ' ').trim()}`
+	const cacheKey = `${llm.provider}:${model}:${buildCacheKeyPrompt(prompt, rawPhrase)}`
 	const cached = llmResponseCache.get(cacheKey)
 	if (cached !== undefined) {
 		mayLog('LLM response cache hit')
