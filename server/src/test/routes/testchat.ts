@@ -116,7 +116,7 @@ export async function test_chatbot_by_dataset(
 		throw err
 	}
 
-	const llm = serverconfig.AzureGPTOSS120Bllm
+	const llm = serverconfig.llm
 	if (!llm) throw 'serverconfig.llm is not configured'
 	if (llm.provider !== 'SJ' && llm.provider !== 'ollama' && llm.provider !== 'azure') {
 		throw "llm.provider must be 'SJ' or 'ollama' or 'azure'"

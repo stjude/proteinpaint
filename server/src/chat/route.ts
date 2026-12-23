@@ -93,7 +93,7 @@ export function init({ genomes }) {
 				throw err
 			}
 
-			const llm = serverconfig.AzureGPTOSS120Bllm
+			const llm = serverconfig.llm
 			if (!llm) throw 'serverconfig.llm is not configured'
 			if (
 				llm.provider !== 'SJ' &&

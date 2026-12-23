@@ -178,12 +178,19 @@ class MassSearch implements RxComponent {
 			.on('keyup.submit', async (event: KeyboardEvent) => {
 				if (!keyupEnter(event)) return
 				const value = (event.target as HTMLInputElement).value
-				if (this.isChat) return void (await this.submitChat(value.trim()))
 				// Enter runs the full search immediately, including samples
 				this.debouncedSearch.clear()
 				const plan = planSearch(this.handlers, value, { enter: true })
-				if (plan) await this.runSearch(plan)
-				else this.popup.hide()
+				if (plan) {
+					await this.runSearch(plan)
+					return
+				}
+				// No handler (e.g. samples, dictionary terms) matched this text on Enter — fall back to chat.
+				if (this.isChat) {
+					await this.submitChat(value.trim())
+					return
+				}
+				this.popup.hide()
 			})
 			.node()
 			.focus()
@@ -241,6 +248,9 @@ class MassSearch implements RxComponent {
 
 	async submitChat(prompt: string) {
 		if (!prompt) return
+		this.debouncedSearch.clear()
+		this.searchAbort?.abort() // drop any in-flight omnisearch request; its late response must not reopen the popup
+		this.popup.hide()
 		this.addBubble({ msg: escapeHtml(prompt), me: 1 })
 		this.dom.inputNode.value = ''
 		const serverBubble = this.addBubble({ msg: '...' }) // Keep server bubble always below prompt bubble so that responses are below the prompt always
@@ -293,13 +303,16 @@ class MassSearch implements RxComponent {
 		const boxDiv = bubble.append('div').style('margin-top', '5px')
 		for (const opt of options) {
 			boxDiv
-				.append('div')
+				.append('button')
+				.attr('type', 'button')
 				.attr('class', 'sja_menuoption')
 				.attr('data-testid', `sjpp-mass-chat-option-${opt.id}`)
 				.style('display', 'inline-block')
 				.style('margin', '3px')
 				.style('padding', '5px 10px')
+				.style('border', 'none')
 				.style('border-radius', '5px')
+				.style('font', 'inherit')
 				.style('cursor', 'pointer')
 				.text(opt.name)
 				.on('click', () => {
