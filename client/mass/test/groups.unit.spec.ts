@@ -12,6 +12,7 @@ import {
 	getGroupForRegion,
 	getOthersGroup,
 	getAvailabilityGroups,
+	getPreAnalysisBody,
 	renderPreAnalysisData,
 	getDiffAnalyses,
 	isGroupsDisabled,
@@ -27,6 +28,7 @@ import { TermTypes, NUMERIC_TERM_DA } from '#types'
  *  - groups getSampleFilter()
  *  - groups getSamplelstTW()
  *  - groups getAvailabilityGroups()
+ *  - groups getPreAnalysisBody()
  *  - groups renderPreAnalysisData()
  *  - groups renderPreAnalysisData() by data type, also of the term set of numeric dictionary terms
  *  - groups getDiffAnalyses()
@@ -505,6 +507,57 @@ tape('groups getAvailabilityGroups()', test => {
 	test.notOk('values' in notA, 'the rest is not given as the list of the group it is the rest of')
 	test.deepEqual(notA.filter, getOthersGroup(listed.q.groups[1], termfilter).filter, 'the rest is given as its filter')
 	test.deepEqual(notA.filter0, { x: 1 }, 'with the cohort filter of the app')
+	test.end()
+})
+
+tape('groups getPreAnalysisBody()', test => {
+	test.timeoutAfter(100)
+
+	const app = { vocabApi: { vocab: { genome: 'hg38-test', dslabel: 'TermdbTest' } } }
+	const cohort = { type: 'tvs', tvs: { term: { id: 'sex', type: 'categorical' }, values: [{ key: '1' }] } }
+	const termfilter = { filter: { type: 'tvslst', in: true, join: '', lst: [cohort] }, filter0: { x: 1 } }
+
+	const listed = getSamplelstTW([{ name: 'a', items: [{ sampleId: 1, sample: 's1' }, { sampleId: 2 }] }])
+	const before = structuredClone(listed.q.groups)
+	const body: any = getPreAnalysisBody(app, listed.q.groups, termfilter, { termSet: 'set1' })
+	const [a, notA] = body.samplelst.groups
+	test.equal(a, listed.q.groups[0], 'a group that lists its samples is sent as it is')
+	test.deepEqual(
+		notA,
+		getOthersGroup(listed.q.groups[1], termfilter),
+		'an in:false placeholder is sent as the group that it stands for'
+	)
+	test.notOk('values' in notA, 'which does not list the samples of the other group')
+	test.deepEqual(listed.q.groups, before, 'the groups of the variable are not changed')
+	test.deepEqual(
+		{ ...body, samplelst: undefined },
+		{
+			genome: 'hg38-test',
+			dslabel: 'TermdbTest',
+			samplelst: undefined,
+			filter: termfilter.filter,
+			filter0: termfilter.filter0,
+			termSet: 'set1',
+			preAnalysis: true
+		},
+		'with the genome, the dataset, the filter of the app and what the route needs besides'
+	)
+
+	const two = getSamplelstTW([
+		{ name: 'a', items: [{ sampleId: 1 }] },
+		{ name: 'b', items: [{ sampleId: 2 }] }
+	])
+	const byFilter = getSamplelstTWFromFilters([
+		{ name: 'a', filter: termfilter.filter, filter0: null },
+		{ name: 'b', filter: termfilter.filter }
+	])
+	for (const tw of [two, byFilter]) {
+		// without a filter of the app, as from a host that has none
+		const { samplelst, filter, filter0 }: any = getPreAnalysisBody(app, tw.q.groups)
+		test.deepEqual(samplelst.groups, tw.q.groups, 'two groups without a placeholder are sent as they are')
+		test.equal(filter, undefined, 'without a filter of the app, none is sent')
+		test.equal(filter0, undefined, 'and no cohort filter')
+	}
 	test.end()
 })
 
