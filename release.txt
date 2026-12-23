@@ -1,2 +1,1 @@
-Fixes:
-- Embedding: the session of a dataset follows the token that the embedder gives with getDatasetAccessToken(), and a session keeps its expiration time when the page is loaded again
+
