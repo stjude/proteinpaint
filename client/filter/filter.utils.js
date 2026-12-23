@@ -104,12 +104,10 @@ function normalizeFilter(filter) {
 			if (f.type !== 'tvslst' || f.lst.length > 1) return f
 			// f.in defaults to true if missing, negation requires a strict boolean false
 			if (f.in !== false) return f.lst[0]
-			if (f.lst[0].type !== 'tvs') throw `unable to handle filter entry type='${f.lst[0].type}'`
-			if (!f.lst[0].tvs) throw `missing filter entry tvs`
 			// handle a single-entry tvslst where filter.in != true, which is not created from the filter UI,
 			// but may be created internally by non-UI code, so need to support under the hood
-			f.lst[0].tvs.isnot = !f.lst[0].tvs.isnot
-			// return the single entry after applying the tvslst negation to the tvs itself
+			negateItem(f.lst[0])
+			// return the single entry after applying the tvslst negation to the entry itself
 			return f.lst[0]
 		})
 
@@ -119,7 +117,8 @@ function normalizeFilter(filter) {
 		// return a default empty filter = {type: 'tvslst', lst:[], ...}
 		return getWrappedTvslst([], '', filter.$id)
 	} else if (lst.length == 1) {
-		// return the only lst entry after normalizing
+		// return the only lst entry after normalizing, negated when this filter is: a strict boolean false, as above
+		if (filter.in === false) negateItem(lst[0])
 		if (lst[0].type === 'tvslst') {
 			return normalizeFilter(lst[0])
 		} else {
@@ -131,7 +130,13 @@ function normalizeFilter(filter) {
 		for (const item of lst) {
 			if (item.type === 'tvslst') {
 				const normalItem = normalizeFilter(item)
-				if (normalItem.type !== 'tvslst' || normalItem.join != filter.join || normalItem.in != filter.in) {
+				if (
+					normalItem.type !== 'tvslst' ||
+					normalItem.join != filter.join ||
+					normalItem.in != filter.in ||
+					// a negated subnested filter stays nested: its items are negated together, and not with those beside it
+					normalItem.in === false
+				) {
 					filter.lst.push(normalItem)
 				} else if (normalItem.lst.length) {
 					// can flatten and level up the subnested filter.lst items with matching join, in
@@ -143,6 +148,18 @@ function normalizeFilter(filter) {
 		}
 		return filter
 	}
+}
+
+/* negates the only item of a negated tvslst, which is then given in place of the tvslst: a tvs by its isnot, and a
+nested tvslst by its in, which defaults to true if missing */
+function negateItem(item) {
+	if (item.type === 'tvslst') {
+		item.in = item.in === false
+		return
+	}
+	if (item.type !== 'tvs') throw `unable to handle filter entry type='${item.type}'`
+	if (!item.tvs) throw `missing filter entry tvs`
+	item.tvs.isnot = !item.tvs.isnot
 }
 
 /*
@@ -176,17 +193,17 @@ export function filterJoin(lst) {
 	let f = JSON.parse(JSON.stringify(lst[0]))
 	if (lst.length == 1) return getNormalRoot(f) // TODO: are there cases where non-normalize shape is needed from filterJoin()?
 	// more than 1 item, will join
-	if (f.lst.length < 2) {
-		if (f.join !== '') throw 'filter.join must be an empty string "" when filter.lst.length < 2'
-		f.join = 'and'
-	} else if (f.join == 'or' || f.in === false) {
-		// f is "or", wrap it with another root layer of "and"
+	if (f.in === false || (f.lst.length > 1 && f.join == 'or')) {
+		// f is "or" or negated, wrap it with another root layer of "and": the rest is joined to it, and not into it
 		f = {
 			type: 'tvslst',
 			join: 'and',
 			in: true,
 			lst: [f]
 		}
+	} else if (f.lst.length < 2) {
+		if (f.join !== '') throw 'filter.join must be an empty string "" when filter.lst.length < 2'
+		f.join = 'and'
 	} else if (f.join != 'and') {
 		throw 'filter.join must be either "and" or "or" when .lst length > 1'
 	}
