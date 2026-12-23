@@ -116,6 +116,35 @@ tape('getNormalRoot of a negated filter', test => {
 		tvslst('and', [{ type: 'tvs', tvs: { term: { id: 'a' }, isnot: true } }, tvs('b')]),
 		'a negated nested tvslst with one tvs is given as that tvs, negated'
 	)
+
+	// a negated nested tvslst is not flattened into a negated tvslst with the same join: not (not (a and b) and c)
+	const notAB = tvslst('and', [tvs('a'), tvs('b')], false)
+	test.deepEqual(
+		getNormalRoot(tvslst('and', [notAB, tvs('c')], false)),
+		tvslst('and', [notAB, tvs('c')], false),
+		'a negated nested tvslst in a negated root of the same join stays nested'
+	)
+	test.deepEqual(
+		getNormalRoot(tvslst('', [tvslst('and', [notAB, tvs('c')])], false)),
+		tvslst('and', [notAB, tvs('c')], false),
+		'and in the only item of a negated root, which is given as that item, negated'
+	)
+	const notAorB = tvslst('or', [tvs('a'), tvs('b')], false)
+	test.deepEqual(
+		getNormalRoot(tvslst('or', [notAorB, tvs('c')], false)),
+		tvslst('or', [notAorB, tvs('c')], false),
+		'and when the join is "or"'
+	)
+	test.deepEqual(
+		getNormalRoot(tvslst('and', [tvslst('and', [tvs('a'), tvs('b')]), tvs('c')])),
+		tvslst('and', [tvs('a'), tvs('b'), tvs('c')]),
+		'a nested tvslst that is not negated is flattened into a root of the same join that is not negated, as before'
+	)
+	test.deepEqual(
+		getNormalRoot(tvslst('and', [tvslst('and', [tvs('a'), tvs('b')]), tvs('c')], false)),
+		tvslst('and', [tvslst('and', [tvs('a'), tvs('b')]), tvs('c')], false),
+		'and stays nested in a negated root, as before'
+	)
 	test.throws(
 		() => getNormalRoot(tvslst('', [{ type: 'other' }], false)),
 		/unable to handle filter entry type='other'/,

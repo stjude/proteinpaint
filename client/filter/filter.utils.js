@@ -130,7 +130,13 @@ function normalizeFilter(filter) {
 		for (const item of lst) {
 			if (item.type === 'tvslst') {
 				const normalItem = normalizeFilter(item)
-				if (normalItem.type !== 'tvslst' || normalItem.join != filter.join || normalItem.in != filter.in) {
+				if (
+					normalItem.type !== 'tvslst' ||
+					normalItem.join != filter.join ||
+					normalItem.in != filter.in ||
+					// a negated subnested filter stays nested: its items are negated together, and not with those beside it
+					normalItem.in === false
+				) {
 					filter.lst.push(normalItem)
 				} else if (normalItem.lst.length) {
 					// can flatten and level up the subnested filter.lst items with matching join, in
