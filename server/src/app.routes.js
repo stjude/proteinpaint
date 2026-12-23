@@ -81,6 +81,7 @@ export const routeFiles = [
 	import('./routes/termdb.descrstats.ts'),
 	import('./routes/termdb.DE.ts'),
 	import('./routes/termdb.diffMeth.ts'),
+	import('./routes/termdb.diffNumericTerms.ts'),
 	import('./routes/termdb.diffSplice.ts'),
 	import('./routes/termdb.dmr.ts'),
 	import('./routes/termdb.dmrBatch.ts'),

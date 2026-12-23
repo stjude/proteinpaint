@@ -6,7 +6,8 @@ import type { RowActionContext, SharedTooltipRows, TooltipRow, VolcanoColumn, Vo
 const EFFECT_LABELS = {
 	fold_change: { short: 'log₂(FC)', tooltip: 'log<sub>2</sub>(fold-change)', provenance: 'log2(fold-change)' },
 	delta_beta: { short: 'Δβ', tooltip: 'Δβ', provenance: 'delta-beta' },
-	delta_psi: { short: 'ΔPSI', tooltip: 'ΔPSI', provenance: 'delta-PSI' }
+	delta_psi: { short: 'ΔPSI', tooltip: 'ΔPSI', provenance: 'delta-PSI' },
+	cohens_d: { short: "Cohen's d", tooltip: "Cohen's d", provenance: "Cohen's d" }
 }
 
 /** The effect size that the x axis plots: the row field, the header of the hover table, and the

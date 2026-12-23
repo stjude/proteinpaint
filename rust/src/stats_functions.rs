@@ -398,6 +398,57 @@ fn calculate_exact_probability(weight: f64, x: usize, y: usize, alternative: cha
     p_value
 }
 
+/// R's wilcox.test(x, y, paired = TRUE) for the two-sided alternative: the Wilcoxon signed-rank test of the
+/// differences of the pairs (x - y). A difference of 0 is left out, as in R. The p-value is exact when fewer
+/// than `threshold` differences remain, none was 0 and no two are of the same size; else it is from the normal
+/// approximation, with the continuity correction when `correct`. None when no difference remains.
+#[allow(dead_code)]
+pub fn wilcoxon_signed_rank_test(differences: &[f64], threshold: usize, correct: bool) -> Option<f64> {
+    let nonzero: Vec<f64> = differences.iter().cloned().filter(|d| *d != 0.0).collect();
+    let n = nonzero.len();
+    if n == 0 {
+        return None;
+    }
+    let zeroes = n < differences.len();
+
+    // the differences in order of their size, to rank them: tied sizes get the mean of their ranks
+    let mut order: Vec<usize> = (0..n).collect();
+    order.sort_by(|&a, &b| nonzero[a].abs().partial_cmp(&nonzero[b].abs()).unwrap());
+    let mut statistic = 0.0; // the sum of the ranks of the positive differences: V of wilcox.test
+    let mut nties_sum = 0.0; // the sum of t^3 - t over the groups of t tied sizes
+    let mut start = 0;
+    while start < n {
+        let mut end = start + 1;
+        while end < n && nonzero[order[end]].abs() == nonzero[order[start]].abs() {
+            end += 1;
+        }
+        let tied = (end - start) as f64;
+        let rank = (start + 1 + end) as f64 / 2.0;
+        nties_sum += tied * tied * tied - tied;
+        statistic += rank * order[start..end].iter().filter(|&&i| nonzero[i] > 0.0).count() as f64;
+        start = end;
+    }
+
+    let n = n as f64;
+    let expected = n * (n + 1.0) / 4.0;
+    let p_value = if (n as usize) < threshold && !zeroes && nties_sum == 0.0 {
+        if statistic > expected {
+            2.0 * r_mathlib::signrank_cdf(statistic - 1.0, n, false, false)
+        } else {
+            2.0 * r_mathlib::signrank_cdf(statistic, n, true, false)
+        }
+    } else {
+        let sigma = (n * (n + 1.0) * (2.0 * n + 1.0) / 24.0 - nties_sum / 48.0).sqrt();
+        let mut z = statistic - expected;
+        if correct && z != 0.0 {
+            z -= 0.5 * z.signum();
+        }
+        z /= sigma;
+        2.0 * r_mathlib::normal_cdf(z, 0.0, 1.0, true, false).min(r_mathlib::normal_cdf(z, 0.0, 1.0, false, false))
+    };
+    Some(p_value.min(1.0))
+}
+
 #[allow(dead_code)]
 pub fn calculate_frac_rank(current_rank: f64, num_repeats: f64) -> f64 {
     let mut sum = 0.0;

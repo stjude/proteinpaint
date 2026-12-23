@@ -1,4 +1,4 @@
-import type { DiffLRLevel, DmrScanYAxis, LRFeatureType } from '#types'
+import type { DiffLRLevel, DiffNumericTermsMethod, DmrScanYAxis, LRFeatureType } from '#types'
 
 export type DefaultVolcanoSettings = {
 	/** Default color for significant data points. */
@@ -92,6 +92,7 @@ export type ValidatedVolcanoSettings =
 	| SCGEVolcanoSettings
 	| DSVolcanoSettings
 	| LRVolcanoSettings
+	| NumericTermVolcanoSettings
 
 export type DSVolcanoSettings = DefaultVolcanoSettings & {
 	/** the only method; a setting so that the launch menu and the control show it */
@@ -118,4 +119,15 @@ export type LRVolcanoSettings = DefaultVolcanoSettings & {
 	minDetected: number
 	/** a patient with several samples in a group has one of them tested */
 	onePerPatient: boolean
+}
+
+/** differential analysis of numeric dictionary terms */
+export type NumericTermVolcanoSettings = DefaultVolcanoSettings & {
+	/** id of the term set that is tested, of termdbConfig.numericDictTermDA.termSets[] */
+	termSet: string
+	/** the rank-sum test of the two groups, or the signed-rank test of the patients with a sample in each */
+	method: DiffNumericTermsMethod
+	/** |Cohen's d| threshold. The cutoff the plot is thresholded on: foldChangeCutoff is not used for this
+	 * data type, whose rows have no fold change */
+	cohensDCutoff: number
 }

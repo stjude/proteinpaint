@@ -111,6 +111,7 @@ async function make(q, req, res, ds: Mds3WithCohort, genome) {
 		matrix: tdb.matrix,
 		hierCluster: tdb.hierCluster,
 		numericDictTermCluster: getNumericDictTermCluster(tdb),
+		numericDictTermDA: tdb.numericDictTermDA,
 		mclass: tdb.mclass,
 		alwaysRefillCategoricalTermValues: tdb.alwaysRefillCategoricalTermValues,
 		isGeneSetTermdb: tdb.isGeneSetTermdb,

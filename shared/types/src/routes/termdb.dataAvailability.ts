@@ -29,12 +29,14 @@ export type DataAvailabilityRequest = {
  *  geneExpression: the samples of expression plots (queries.geneExpression); rnaseqGeneCount: the samples
  *  of differential expression (queries.rnaseqGeneCount); isoformExpressionCount: the samples of differential
  *  isoform expression (queries.isoformExpressionCount); ligandReceptor: the samples of differential cell-cell
- *  communication (the matrices of queries.singleCell.LR) */
+ *  communication (the matrices of queries.singleCell.LR); methylationLinks: the samples that the links between
+ *  methylation and expression can be scanned for (the scan file of queries.dnaMethylation.expressionLinks) */
 export type DataAvailabilityType =
 	| 'geneExpression'
 	| 'rnaseqGeneCount'
 	| 'isoformExpressionCount'
 	| 'dnaMethylation'
+	| 'methylationLinks'
 	| 'junction'
 	| 'ligandReceptor'
 	| 'NIdata'
@@ -55,10 +57,21 @@ export type DataAvailabilityGroupCounts = {
 	name: string
 	/** samples of the group with each kind of data, for each kind in DataAvailabilityResponse.dataTypes */
 	data: { [dataType in DataAvailabilityType]?: number }
+	/** for a dataset with term sets of numeric dictionary terms to test between two groups
+	 *  (termdb.numericDictTermDA), in their order */
+	termSets?: DataAvailabilityTermSet[]
 	/** for a dataset that tells which samples were assayed for each kind of mutation data */
 	assays?: DataAvailabilityAssay[]
 	/** for a dataset with survival terms */
 	survival?: DataAvailabilitySurvival[]
+}
+
+/** the samples of a group with a value for a term of a term set of numeric dictionary terms */
+export type DataAvailabilityTermSet = {
+	/** the id of the set, a dictionary term id */
+	id: string
+	label: string
+	count: number
 }
 
 /** the patients or samples of a group with a value for a survival term */

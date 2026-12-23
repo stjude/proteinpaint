@@ -1,4 +1,4 @@
-import { getSampleTypeAncestors } from '#src/termdb.matrix.js'
+import { getSampleTypeAncestors, id2sampleRef } from '#src/termdb.matrix.js'
 
 /* The sample hierarchy of a dataset (ds.cohort.termdb.sampleAncestry[], the rows of the sample_ancestry table), read
 by sample: for the samples that are neither above nor under one another, and so are not mapped by the direction of a
@@ -36,6 +36,21 @@ export function getSampleAncestry(ds: any): SampleAncestry | undefined {
 	return ancestry
 }
 
+/** The first sample of each patient among the named samples, by a key of the patient: the first by name, numbers
+ * in a name compared as numbers, so that the choice does not depend on the order of the names. The patient of a
+ * sample is its farthest ancestor; a sample without ancestors is its own patient. */
+export function firstSampleByPatient(names: string[], ds: any): Map<string, string> {
+	const byPatient = new Map<string, string>()
+	for (const name of [...names].sort((a, b) => a.localeCompare(b, 'en', { numeric: true }))) {
+		const ancestors = id2sampleRef(ds.cohort.termdb.q.sampleName2id(name), ds)?.ancestors
+		const patient = ancestors?.length
+			? `ancestor ${ancestors.reduce((a, b) => (b.distance > a.distance ? b : a)).ancestor_id}`
+			: `sample ${name}`
+		if (!byPatient.has(patient)) byPatient.set(patient, name)
+	}
+	return byPatient
+}
+
 /** The samples of `eligible` that the members of each sample group stand for across the hierarchy: a member that is
  * not eligible and has no eligible sample under it stands for the eligible samples under the closest ancestor that
  * their sample types share, e.g. the tumor sample of a specimen for its microenvironment sample, and not for those
@@ -48,9 +63,19 @@ export function getSampleAncestry(ds: any): SampleAncestry | undefined {
  * more than one group, e.g. two tumor samples of its specimen, the sample is `dropped`: it is of no group.
  *
  * groups: the sample ids of each group. eligible: the ids of the samples that an analysis has data of.
- * Returns mapped[]: for each group, the eligible samples that its members stand for. */
-export function mapGroupsAcross(groups: Id[][], eligible: Set<Id>, ds: any): { mapped: Id[][]; dropped: Id[] } {
-	const result: { mapped: Id[][]; dropped: Id[] } = { mapped: groups.map(() => []), dropped: [] }
+ * Returns for each group mapped[], the eligible samples that its members stand for, and direct[], the eligible
+ * samples that it has as they are or under a member, of any sample type: the data of an analysis may be of
+ * samples that are not at the lowest level, e.g. a value of the patient. */
+export function mapGroupsAcross(
+	groups: Id[][],
+	eligible: Set<Id>,
+	ds: any
+): { mapped: Id[][]; direct: Id[][]; dropped: Id[] } {
+	const result: { mapped: Id[][]; direct: Id[][]; dropped: Id[] } = {
+		mapped: groups.map(() => []),
+		direct: groups.map(() => []),
+		dropped: []
+	}
 	const ancestry = getSampleAncestry(ds)
 	if (!ancestry || !eligible.size) return result
 	const sampleTypes = ds.cohort.termdb.sampleTypes
@@ -62,8 +87,9 @@ export function mapGroupsAcross(groups: Id[][], eligible: Set<Id>, ds: any): { m
 		const type = typeOf(id)
 		if (type !== undefined) eligibleTypes.add(type)
 	}
-	// the eligible samples that a group has as they are, or under a member
+	// the eligible samples that a group has as they are, or under a member: of all groups, and of each
 	const direct = new Set<Id>()
+	const directOf = groups.map(() => new Set<Id>())
 	// eligible sample => for each group that a member of stands for it, the length of the shortest path to one
 	const claims = new Map<Id, Map<number, number>>()
 	for (const [i, members] of groups.entries()) {
@@ -72,9 +98,12 @@ export function mapGroupsAcross(groups: Id[][], eligible: Set<Id>, ds: any): { m
 			const m = typeOf(listed) === undefined && isNumericId(listed) ? Number(listed) : listed
 			if (typeOf(m) === undefined) continue
 			const under = descendantsOf(m).filter(d => eligible.has(d))
-			if (eligible.has(m)) direct.add(m)
-			for (const d of under) direct.add(d)
-			if (eligible.has(m) || under.length) continue
+			const own = eligible.has(m) ? [m, ...under] : under
+			for (const d of own) {
+				direct.add(d)
+				directOf[i].add(d)
+			}
+			if (own.length) continue
 			for (const r of getRelatives(m)) {
 				if (!eligible.has(r.id)) continue
 				if (!claims.has(r.id)) claims.set(r.id, new Map())
@@ -90,6 +119,7 @@ export function mapGroupsAcross(groups: Id[][], eligible: Set<Id>, ds: any): { m
 		if (nearestGroups.length == 1) result.mapped[nearestGroups[0]].push(id)
 		else result.dropped.push(id)
 	}
+	result.direct = directOf.map(ids => [...ids])
 	return result
 
 	/* the samples of the eligible types that a sample is related to through the closest ancestor that its sample

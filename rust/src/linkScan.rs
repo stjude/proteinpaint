@@ -38,6 +38,8 @@
 //             covariate marks (one with the values 0 and 1 only, such as a subtype): groupDiffs
 //   fdr       default 0.05
 //   direction "negative" (the default), "positive" or "both"
+//   list      "samples": nothing is scanned, and the output is {samples: [the names of the file's samples]}; only
+//             the file is needed with it
 // Output, JSON on stdout: {samples, df, pairs, null_pairs, rho_threshold, null_at_threshold, fdr, links: [...],
 // seconds, peak_memory_mb}, or {error}. rho_threshold and null_at_threshold are of the negative links, with
 // rho_threshold_positive and null_at_threshold_positive for the positive ones; fdr is the larger of the two reached.
@@ -90,7 +92,12 @@ fn main() {
         Ok(v) => v,
         Err(e) => bail!("Invalid JSON: {}", e),
     };
-    match scan(&p) {
+    let result = match p["list"].as_str() {
+        Some("samples") => list_samples(&p),
+        Some(_) => Err("list must be samples".into()),
+        None => scan(&p),
+    };
+    match result {
         Ok(mut out) => {
             out["seconds"] = json!((t0.elapsed().as_secs_f64() * 10.0).round() / 10.0);
             out["peak_memory_mb"] = json!((peak_rss_mb() * 10.0).round() / 10.0);
@@ -122,6 +129,12 @@ struct ChunkOut {
     candidates: Vec<Candidate>,
     /// of the null regions in the chunk: index among the regions, unit residual ranks, correlation with the domain
     null_rows: Vec<(usize, Vec<f64>, f64)>,
+}
+
+/// the names of the samples of the scan file, in its order
+fn list_samples(p: &Value) -> Result<Value, String> {
+    let file = File::open(p["file"].as_str().ok_or("file is required")?).map_err(|e| format!("scan file: {}", e))?;
+    Ok(json!({ "samples": strings(&file, "samples")? }))
 }
 
 fn scan(p: &Value) -> Result<Value, String> {

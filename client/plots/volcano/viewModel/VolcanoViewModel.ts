@@ -150,7 +150,8 @@ export class VolcanoViewModel {
 			provenance: this.setProvenance(),
 			userActions: this.setUserActions(),
 			deltaBetaAxisLabel: this.setDeltaBetaAxisLabel(),
-			deltaPsiAxisLabel: this.setDeltaPsiAxisLabel(),
+			deltaPsiAxisLabel: this.setGroupDifferenceAxisLabel('ΔPSI'),
+			cohensDAxisLabel: this.setGroupDifferenceAxisLabel("Cohen's d"),
 			volcanoPng: response.data.volcanoPng,
 			plotExtent: response.data.plotExtent
 		}
@@ -175,13 +176,13 @@ export class VolcanoViewModel {
 		return `Δβ${centered} (${shortenGroupName(cases)} − ${shortenGroupName(control)})`
 	}
 
-	// same as setDeltaBetaAxisLabel, for ΔPSI
-	setDeltaPsiAxisLabel(): string | undefined {
+	// same as setDeltaBetaAxisLabel, for an effect size that is not centred: ΔPSI, Cohen's d
+	setGroupDifferenceAxisLabel(effect: string): string | undefined {
 		const groups = this.config?.samplelst?.groups
 		const control = groups?.[0]?.name
 		const cases = groups?.[1]?.name
 		if (!control || !cases) return undefined
-		return `ΔPSI (${shortenGroupName(cases)} − ${shortenGroupName(control)})`
+		return `${effect} (${shortenGroupName(cases)} − ${shortenGroupName(control)})`
 	}
 
 	/** What the y axis and the p column are called. Named here once so the axis, the table header,

@@ -206,6 +206,9 @@ export type PreAnalysisHandler = {
 		/** the methods that the server would refuse for memory */
 		lowMemoryMethods: string[]
 		sampleLabel: string
+		/** why a method that pairs the samples of the two groups cannot run, from the pre-analysis of a data
+		 * type that has one; undefined when it can */
+		pairAlert?: string
 	}): MethodOption[]
 	/** the method that the dataset prefers, listed first */
 	getPreferredMethod?(termdbConfig: any): string | undefined

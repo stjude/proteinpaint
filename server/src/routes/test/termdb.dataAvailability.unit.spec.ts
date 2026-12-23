@@ -1,11 +1,12 @@
 import tape from 'tape'
-import { api, getImagingSamples, getLongitudinalLanes } from '../termdb.dataAvailability.ts'
+import { api, getImagingSamples, getLongitudinalLanes, getTermSets } from '../termdb.dataAvailability.ts'
 import { mayReadDsQuery } from '#src/tpFiles/dsQueryRoute.ts'
 import { tpFileOf, makeReq, makeRes, send, bearer, termdbCred, burdenCred } from '#src/tpFiles/test/dsQueryRequests.ts'
 
 /*
 Tests:
 	the imaging and the longitudinal data are left out for a request that may not read the query
+	the term sets of numeric dictionary terms, each with its samples
 	the route leaves out the data of a query without an access rule, without a session of the dataset
 */
 
@@ -81,6 +82,41 @@ tape('the imaging and the longitudinal data are left out for a request that may 
 	}
 	test.equal(await getImagingSamples(q, none, never), undefined, 'should not ask for a dataset without imaging data')
 	test.equal(await getLongitudinalLanes(q, none, never), undefined, 'should not ask without longitudinal data')
+	test.end()
+})
+
+tape('the term sets of numeric dictionary terms, each with its samples', async test => {
+	const q: any = { genome, dslabel: 'A' }
+	const A = makeGenomes()[genome].datasets.A
+	const asked: any[] = []
+	const getSamples = async (q2: any, ds: any, id: string) => {
+		asked.push([q2, ds, id])
+		if (id == 'bad') throw new Error('the term set has no numeric term')
+		return new Set([`${id}-sample`])
+	}
+	test.deepEqual(await getTermSets(q, A, getSamples), [], 'should give none for a dataset without term sets')
+	test.deepEqual(asked, [], 'and not ask for samples')
+
+	A.cohort.termdb.numericDictTermDA = {
+		termSets: [{ id: 'a', label: 'Set A' }, { id: 'bad', label: 'Bad' }, { id: 'c' }]
+	}
+	test.deepEqual(
+		await getTermSets(q, A, getSamples),
+		[
+			{ id: 'a', label: 'Set A', samples: new Set(['a-sample']) },
+			{ id: 'c', label: 'c', samples: new Set(['c-sample']) }
+		],
+		'should give each set with its label and samples, in order, without a set whose samples cannot be listed'
+	)
+	test.deepEqual(
+		asked,
+		[
+			[q, A, 'a'],
+			[q, A, 'bad'],
+			[q, A, 'c']
+		],
+		'should ask for the samples of each set with the request, so that they are those it may read'
+	)
 	test.end()
 })
 

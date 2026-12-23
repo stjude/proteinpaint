@@ -18,6 +18,8 @@ added to the volcano as of this writing.
 
   These are different features and **hit counts are not comparable across classes**: the same contrast yields ~36,000 significant elements on `promoter` and ~2,300 on `promoter_pls`, because the wider window averages more CpGs and there are 15x as many of them. Any recorded result must name its element class or it cannot be reproduced — which is why the run provenance line records `element class:` first.
 
+- **Numeric Variable** (`numericTermDA`): Data points are the numeric dictionary terms of a term set of the dataset (`termdb.numericDictTermDA`). The x axis is Cohen's d instead of a fold change, since the terms of a set can have different units. The method is a Wilcoxon rank sum test with one sample per patient per group, or a Wilcoxon signed-rank test on the patients with a sample in each group. P-value table shows a Variable column, and the mean and the number of samples of each group. Highlight key is `term_id`. A dot opens the violin or box plot of its term by the two groups.
+
 ## Add a term type
 
 Ensure the following are completed. This is not a comprehensive list. Modify as needed.

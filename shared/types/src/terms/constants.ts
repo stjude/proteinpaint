@@ -18,6 +18,8 @@ export const JUNCTION = 'junction'
 export const LIGAND_RECEPTOR = 'ligandReceptor'
 export const METABOLITE_INTENSITY = 'metaboliteIntensity'
 export const MULTIVALUE = 'multivalue'
+// the data type of a differential analysis of numeric dictionary terms, as PROTEOME_DAP: not the type of a term
+export const NUMERIC_TERM_DA = 'numericTermDA'
 export const PROTEOME_ABUNDANCE = 'proteomeAbundance'
 export const PROTEOME_DAP = 'proteomeDAP'
 export const PSEUDOBULK = 'pseudobulk'

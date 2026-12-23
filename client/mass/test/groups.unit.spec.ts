@@ -15,9 +15,10 @@ import {
 	renderPreAnalysisData,
 	getDiffAnalyses,
 	isGroupsDisabled,
-	starburstNoteText
+	starburstNoteText,
+	getNumericTermPreAnalysisNote
 } from '../groups'
-import { TermTypes } from '#types'
+import { TermTypes, NUMERIC_TERM_DA } from '#types'
 
 /**
  * Tests:
@@ -27,9 +28,11 @@ import { TermTypes } from '#types'
  *  - groups getSamplelstTW()
  *  - groups getAvailabilityGroups()
  *  - groups renderPreAnalysisData()
- *  - groups renderPreAnalysisData() by data type
+ *  - groups renderPreAnalysisData() by data type, also of the term set of numeric dictionary terms
  *  - groups getDiffAnalyses()
  *  - groups isGroupsDisabled()
+ *  - starburstNoteText()
+ *  - getNumericTermPreAnalysisNote()
  */
 
 const mockGrp1Values = [
@@ -814,6 +817,36 @@ tape('groups renderPreAnalysisData() by data type', test => {
 		['differentialAnalysis', TermTypes.LIGAND_RECEPTOR, undefined],
 		'and launches on the defaults of its volcano'
 	)
+
+	const termSet = { dataLabel: 'Set B', volcanoSettings: { termSet: 'setB' } }
+	const nt = render(NUMERIC_TERM_DA, { g1: 20, g2: 20 }, termSet)
+	test.ok(holder.text().includes('Samples with Set B data:'), 'numeric terms name the counts by the term set')
+	test.deepEqual(
+		nt.radios.map(r => [r.value, r.checked, r.disabled]),
+		[
+			['wilcoxon', true, false],
+			['paired', false, false]
+		],
+		'numeric terms offer the rank-sum and the paired method, the rank-sum checked'
+	)
+	test.equal(nt.runText, 'Differential Set B Analysis', 'numeric terms name the run button by the term set')
+	test.deepEqual(
+		[nt.config?.chartType, nt.config?.termType, nt.config?.settings],
+		['differentialAnalysis', NUMERIC_TERM_DA, { volcano: { termSet: 'setB', method: 'wilcoxon' } }],
+		'and launch on the term set of the panel, with the checked method'
+	)
+	const pairAlert = '2 patients have a sample in each group, and at least 3 are needed.'
+	const unpaired = render(NUMERIC_TERM_DA, { g1: 20, g2: 20 }, { ...termSet, pairAlert })
+	test.deepEqual(
+		unpaired.radios.map(r => [r.value, r.checked, r.disabled]),
+		[
+			['wilcoxon', true, false],
+			['paired', false, true]
+		],
+		'numeric terms gray out the paired method when the samples cannot be paired'
+	)
+	test.ok(unpaired.radios[1].title?.includes(pairAlert), 'and say why')
+	test.equal(unpaired.config?.settings.volcano.method, 'wilcoxon', 'the rank-sum test is still run')
 	if (test['_ok']) holder.remove()
 	test.end()
 })
@@ -889,5 +922,20 @@ tape('starburstNoteText()', test => {
 		plotted.includes('on 33,036 transcripts by core promoter and 29,232 by body (from an earlier run'),
 		'should give the exact transcripts of each panel, from a cached run'
 	)
+	test.end()
+})
+
+tape('getNumericTermPreAnalysisNote()', test => {
+	test.equal(
+		getNumericTermPreAnalysisNote({ pairs: 4, repeatedSamples: { g1: 2, g2: 1 } }),
+		'One sample per patient is tested: 3 repeated samples are left out. 4 patients have a sample in each group, for the paired method.',
+		'should tell the samples that are left out, then the patients of the paired method'
+	)
+	test.equal(
+		getNumericTermPreAnalysisNote({ pairs: 1 }),
+		'1 patient has a sample in each group, for the paired method.',
+		'should tell only the patients of the paired method when no sample is left out'
+	)
+	test.equal(getNumericTermPreAnalysisNote({ pairs: 0 }), '', 'should be empty without either')
 	test.end()
 })

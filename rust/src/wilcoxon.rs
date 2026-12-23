@@ -25,7 +25,9 @@ This wilcoxon test implementation aims to copy the methodology used in R's wilco
 #   group1_id: group1 id,
 #   group1_values: [] group1 data values,
 #   group2_id: group2 id,
-#   group2_values: [] group2 data values
+#   group2_values: [] group2 data values,
+#   paired: optional. true for the Wilcoxon signed-rank test of the pairs group1_values[i], group2_values[i],
+#           as R's wilcox.test(group1_values, group2_values, paired = TRUE): the arrays are of the same length
 # }]
 #
 # Output JSON specifications:
@@ -34,7 +36,8 @@ This wilcoxon test implementation aims to copy the methodology used in R's wilco
 #   group1_values: [] group1 data values,
 #   group2_id: group2 id,
 #   group2_values: [] group2 data values,
-#   pvalue: p-value of test
+#   pvalue: p-value of test, or null when it cannot be computed: a group without values, or pairs without
+#           a difference
 # }]
 
 ########
@@ -98,7 +101,21 @@ fn main() {
                         //println!("vec1:{:?}", vec1);
                         //println!("vec2:{:?}", vec2);
 
-                        if vec1.len() == 0 || vec2.len() == 0 {
+                        if json_string[i]["paired"].as_bool().unwrap_or(false) {
+                            if vec1.len() != vec2.len() {
+                                panic!("paired group1_values and group2_values are not of the same length");
+                            }
+                            let differences: Vec<f64> = vec1.iter().zip(&vec2).map(|(a, b)| a - b).collect();
+                            output_string += &serde_json::to_string(&OutputJson {
+                                group1_id: json_string[i]["group1_id"].as_str().unwrap().to_string(),
+                                group2_id: json_string[i]["group2_id"].as_str().unwrap().to_string(),
+                                group1_values: vec1,
+                                group2_values: vec2,
+                                pvalue: stats_functions::wilcoxon_signed_rank_test(&differences, THRESHOLD, true),
+                            })
+                            .unwrap();
+                            output_string += &",".to_string();
+                        } else if vec1.len() == 0 || vec2.len() == 0 {
                             // If one of the vectors has a length of zero, wilcoxon test is not performed and a pvalue of NULL is given.
                             output_string += &serde_json::to_string(&OutputJson {
                                 group1_id: json_string[i]["group1_id"].as_str().unwrap().to_string(),

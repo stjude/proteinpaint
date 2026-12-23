@@ -2021,6 +2021,8 @@ type Mds3Queries = {
 				/** the file's layers, each a kind of feature that a region's methylation is linked to, by its key in the
 				 * file, with the name to show for it. The first one is the default. */
 				layers: Record<string, string>
+				/** the names of the file's samples, which a scan can be run in, set at startup */
+				samples?: Set<string>
 			}
 		}
 		/** Offer only the genome-wide DMR scan in the differential-methylation class picker: the
@@ -2341,6 +2343,22 @@ type NumericDictTermCluster = {
 	plots?: NumericDictTermClusterPlotsEntry[]
 }
 
+/** A set of numeric dictionary terms that are tested together */
+export type NumericDictTermSet = {
+	/** id of a term of the dictionary: the set is the numeric terms below it, at any depth */
+	id: string
+	/** what the set is called; the name of the term when left out */
+	label?: string
+}
+
+/** Differential analysis of numeric dictionary terms between two groups of samples (termdb/diffNumericTerms): each
+numeric term of a set is tested for a difference of its value between the groups, optionally paired by patient.
+Opt-in: a dataset without it does not offer the analysis. Not for a dataset with selectCohort */
+type NumericDictTermDA = {
+	/** the sets of terms to choose from; the analysis opens on the first */
+	termSets: NumericDictTermSet[]
+}
+
 type NumericDictTermClusterPlotsEntry = {
 	name: string
 	file: string
@@ -2557,6 +2575,7 @@ keep this setting here for reason of:
 	useLower?: boolean
 	matrix?: Matrix
 	numericDictTermCluster?: NumericDictTermCluster
+	numericDictTermDA?: NumericDictTermDA
 	survival?: Survival
 	regression?: Regression
 	logscaleBase2?: boolean

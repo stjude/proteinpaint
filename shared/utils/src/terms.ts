@@ -890,6 +890,7 @@ const typeMap: { [key: string]: string } = {
 	metaboliteIntensity: 'Metabolite Intensity',
 	proteomeAbundance: 'Proteome Abundance',
 	proteomeDAP: 'Proteome DAP',
+	numericTermDA: 'Numeric Variable',
 	multivalue: 'Multi Value',
 	singleCellGeneExpression: 'Single Cell, Gene Expression',
 	singleCellCellType: 'Single Cell, Cell Type',
