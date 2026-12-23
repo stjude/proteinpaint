@@ -114,10 +114,11 @@ tape('a file that is not a track file of the dataset of the track', async test =
 tape('a file of the genome, on a track that names a dataset', async test => {
 	const genomeObj = (await dofetch3('genomes')).genomes[genome]
 	const file = genomeObj.tracks.find(t => t.file).file
-	const [tk] = asDsTracks([{ type: 'bigwig', name: 'a file of the genome', file }], dslabel)
-	const data = await fetchTrackFile(tk, genome, 'tkbigwig', bigwigInit(file))
+	const [tk] = asDsTracks([{ type: 'bedj', name: 'a file of the genome', file }], dslabel)
+	test.equal(tk.fileDslabel, dslabel, 'should name the dataset on the track')
+	const data = await fetchTrackFile(tk, genome, 'tkbedj', bedjInit(file))
 	test.equal(data.error, undefined, 'should not respond with an error')
-	test.ok(isImage(data), 'should respond with an image')
+	test.ok(data.items?.length > 0, 'should respond with the items of the file')
 	test.end()
 })
 
