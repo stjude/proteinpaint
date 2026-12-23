@@ -2,7 +2,7 @@
 
 All notable changes to this project will be documented in this file.
 
-## Unreleased
+## 2.242.0
 
 Features:
 - Differential analysis of numeric dictionary terms: a dataset can name sets of numeric dictionary terms (termdb.numericDictTermDA) to compare between the two groups of a groups variable. One sample per patient is tested, with a rank-sum test, or with a signed-rank test of the patients that have a sample in each group. The result is a volcano plot of the effect size (Cohen's d) and the p-value of each term
