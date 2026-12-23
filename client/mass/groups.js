@@ -920,7 +920,12 @@ export function getPreAnalysisBody(app, groups, termfilter = {}, params = {}) {
 	return {
 		genome: app.vocabApi.vocab.genome,
 		dslabel: app.vocabApi.vocab.dslabel,
-		samplelst: { groups: withOthersGroup(groups, termfilter) },
+		samplelst: {
+			groups: withOthersGroup(groups, {
+				...termfilter,
+				filter: termfilter.filter || { type: 'tvslst', in: true, join: '', lst: [] }
+			})
+		},
 		filter: termfilter.filter,
 		filter0: termfilter.filter0,
 		...params,
