@@ -1,2 +1,2 @@
 Fixes:
-- Embedding: the session of a dataset that is given for the embedder's token is kept only while the page supplies getDatasetAccessToken()
+- Embedding: a dataset session follows the options of the embedding page
