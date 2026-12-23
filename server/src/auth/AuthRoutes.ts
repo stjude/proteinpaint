@@ -132,8 +132,11 @@ export function setAuthRoutes(app, auth, basepath = '', serverconfig) {
 
 			const { email, ip, clientAuthResult, dslabel, rawToken, userDatasets } = auth.getJwtPayload(q, req.headers, cred)
 			auth.checkIPaddress(req, ip, cred)
+			// a session jwt is returned as is, for its dataset: it keeps its expiration time
 			let jwt = rawToken
-			if (!dslabel) {
+			if (dslabel && dslabel !== q.dslabel) throw `the session jwt is for another dataset`
+			if (dslabel) auth.trackSessionJwt(res, q, cred, rawToken)
+			else {
 				// NOTE: A login jwt payload is expected to not have dslabel, while session jwt is expected to have it
 				// No need to get another session jwt if the current jwt is already a session jwt (not from initial login)
 				code = 401 // in case of jwt processing error
