@@ -326,6 +326,18 @@ tape('isInSession() with a token of the embedder', async test => {
 		test.deepEqual(paths, ['dslogout'], 'should ask the server to end the session that it gave')
 		test.equal(await auth.isInSession(dslabel, route), false, 'should not be in session after that')
 		test.deepEqual(paths, ['dslogout'], 'should send no request for a session that was already ended')
+
+		// a saved session, without a function of the embedder
+		token = 'embedder-token'
+		await auth.setDsAuthOk({ dsAuth: [{ dslabel, route, type: 'jwt', headerKey }], getDatasetAccessToken })
+		test.equal(await auth.mayLoginToDataset(dslabel, route), sessionJwt, 'should save a session for a token')
+		await auth.setDsAuthOk({ dsAuth: [{ dslabel, route, type: 'jwt', headerKey }] })
+		paths.length = 0
+		test.equal(await auth.isInSession(dslabel, route), false, 'should not be in session without the function')
+		test.equal(auth.getSavedToken(dslabel, route), undefined, 'should remove the saved session')
+		test.deepEqual(paths, ['dslogout'], 'should ask the server to end the saved session')
+		test.equal(await auth.mayLoginToDataset(dslabel, route), undefined, 'should give no token without it')
+		test.deepEqual(paths, ['dslogout'], 'should send no other request without the function')
 	} finally {
 		window.fetch = sendRequest
 		await auth.setTokenByDsRoute(dslabel, route) // clear jwtByDsRoute[dslabel][route]

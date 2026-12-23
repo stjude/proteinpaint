@@ -308,10 +308,18 @@ tape('main(): a saved session and no embedder function', async test => {
 	try {
 		const vocab = getVocab(undefined)
 		await vocab.main()
-		test.equal(vocab.hasVerifiedToken(), true, 'should have a verified token')
-		test.equal(getSavedToken(dslabel, route), saved, 'should keep the saved session')
-		test.deepEqual(server.paths(), ['jwt-status'], 'should check the saved session with the server')
-		test.equal(server.sent[0].headers[headerKey], saved, 'should send the saved session')
+		test.notOk(vocab.hasVerifiedToken(), 'should not have a verified token')
+		test.equal(getSavedToken(dslabel, route), undefined, 'should remove the saved session')
+		test.deepEqual(server.paths(), ['dslogout'], 'should only ask the server to end the session')
+		test.equal(
+			server.sent[0].headers.authorization,
+			`Bearer ${btoa(saved)}`,
+			'should name the session to end by its token'
+		)
+		test.deepEqual(await vocab.mayGetAuthHeaders(route), undefined, 'should have no headers for a data request')
+
+		await vocab.main()
+		test.deepEqual(server.paths(), ['dslogout'], 'should send no request for a session that was already ended')
 	} finally {
 		server.restore()
 	}
