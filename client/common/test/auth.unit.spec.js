@@ -221,6 +221,104 @@ tape('mayLoginToDataset() with a password login', async test => {
 	test.end()
 })
 
+tape('mayLoginToDataset() with a token of the embedder', async test => {
+	const dslabel = 'p8'
+	const route = 'termdb'
+	const headerKey = 'x-ds-access-token'
+	await auth.setTokenByDsRoute(dslabel, route) // clear jwtByDsRoute[dslabel][route]
+
+	// answers the requests in place of the server, and keeps their paths
+	const paths = []
+	const sendRequest = window.fetch
+	window.fetch = async (url, init) => {
+		const path = url.split('?')[0].split('/').pop()
+		paths.push(path)
+		if (path != 'jwt-status' && path != 'dslogout') throw `unexpected request to ${path}`
+		const ok = path == 'dslogout' || init.headers[headerKey] == 'embedder-token'
+		const body = !ok ? { error: 'not accepted' } : path == 'dslogout' ? { status: 'ok' } : { jwt: 'session-jwt', route }
+		return new Response(JSON.stringify(body), {
+			status: ok ? 200 : 401,
+			headers: { 'content-type': 'application/json' }
+		})
+	}
+	let token = 'embedder-token'
+	const asked = []
+	const getDatasetAccessToken = r => (asked.push(r), token)
+	const dsAuth = [{ dslabel, route, type: 'jwt', headerKey, insession: false }]
+	await auth.setDsAuthOk({ dsAuth, getDatasetAccessToken })
+	try {
+		test.equal(await auth.isInSession(dslabel, route), false, 'should not be in session before the login')
+		const logins = [auth.mayLoginToDataset(dslabel, route), auth.mayLoginToDataset(dslabel, route)]
+		test.deepEqual(await Promise.all(logins), ['session-jwt', 'session-jwt'], 'should give both the saved token')
+		test.deepEqual(paths, ['jwt-status'], 'should send one request for two logins at the same time')
+		test.deepEqual(asked, [route, route], 'should ask the embedder once for the check and once for the logins')
+		test.equal(await auth.isInSession(dslabel, route), true, 'should be in session after the login')
+		test.deepEqual(paths, ['jwt-status'], 'should send no request to check the session of the same token')
+
+		token = 'another-token'
+		test.equal(await auth.isInSession(dslabel, route), false, 'should not be in session for another token')
+		test.equal(auth.getSavedToken(dslabel, route), 'session-jwt', 'should keep the session until the login')
+		try {
+			await auth.mayLoginToDataset(dslabel, route)
+			test.fail('should throw for a token that the server does not accept')
+		} catch (e) {
+			test.equal(e, 'not accepted', 'should throw the error of the server')
+		}
+		test.equal(auth.getSavedToken(dslabel, route), undefined, 'should remove the session of the token before')
+		test.deepEqual(paths, ['jwt-status', 'jwt-status', 'dslogout'], 'should ask the server to end that session')
+
+		token = 'embedder-token'
+		await auth.mayLoginToDataset(dslabel, route)
+		token = undefined
+		paths.length = 0
+		test.equal(await auth.mayLoginToDataset(dslabel, route), undefined, 'should give no token without one')
+		test.equal(auth.getSavedToken(dslabel, route), undefined, 'should remove the saved session')
+		test.deepEqual(auth.getDsLoginHeaders(dslabel, route), {}, 'should have no headers for a data request')
+		test.deepEqual(paths, ['dslogout'], 'should only ask the server to end the session')
+		test.equal(await auth.isInSession(dslabel, route), false, 'should not be in session')
+		test.deepEqual(paths, ['dslogout'], 'should send no request for a session that was already ended')
+	} finally {
+		window.fetch = sendRequest
+		await auth.setTokenByDsRoute(dslabel, route) // clear jwtByDsRoute[dslabel][route]
+	}
+	test.end()
+})
+
+tape('isInSession() with a saved session of a password login', async test => {
+	const dslabel = 'p9'
+	const route = 'termdb'
+	const headerKey = 'x-ds-access-token'
+	// a session token whose payload has an expiration time
+	const exp = Math.ceil(Date.now() / 1000) + 3600
+	const saved = `e30.${btoa(JSON.stringify({ dslabel, exp }))}.signature`
+	await auth.setTokenByDsRoute(dslabel, route, saved)
+
+	const sent = []
+	const sendRequest = window.fetch
+	window.fetch = async (url, init) => {
+		sent.push({ path: url.split('?')[0].split('/').pop(), token: init.headers[headerKey] })
+		return new Response(JSON.stringify({ status: 'ok' }), { headers: { 'content-type': 'application/json' } })
+	}
+	const asked = []
+	const getDatasetAccessToken = r => (asked.push(r), undefined)
+	const dsAuth = [{ dslabel, route, type: 'basic', headerKey, insession: false }]
+	await auth.setDsAuthOk({ dsAuth, getDatasetAccessToken })
+	try {
+		test.equal(await auth.isInSession(dslabel, route), true, 'should be in session by the saved session')
+		test.deepEqual(sent, [{ path: 'jwt-status', token: saved }], 'should check the saved session with the server')
+		test.deepEqual(
+			asked.filter(r => r != '/**'),
+			[],
+			'should not ask the embedder for a token of the dataset'
+		)
+		test.equal(auth.getSavedToken(dslabel, route), saved, 'should keep the saved session')
+	} finally {
+		window.fetch = sendRequest
+		await auth.setTokenByDsRoute(dslabel, route) // clear jwtByDsRoute[dslabel][route]
+	}
+	test.end()
+})
+
 tape('getLoginUrl()', test => {
 	const hostURL = sessionStorage.getItem('hostURL')
 	const testHost = window.testHost

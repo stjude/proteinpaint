@@ -5,6 +5,9 @@ import {
 	getSavedToken,
 	setTokenByDsRoute,
 	setSessionIdByDsRoute,
+	setEmbedderTokenByDsRoute,
+	checkEmbedderToken,
+	endDsSession,
 	getSessionIdOf
 } from '#common/dofetch'
 import { isDictionaryType, trimGvTermCopy, getGvQCacheKey } from '#shared/terms.js'
@@ -102,7 +105,17 @@ export class Vocab {
 			return
 		}
 
-		const token = (await this.opts.getDatasetAccessToken?.(protectedRoute)) || getSavedToken(dslabel, protectedRoute)
+		// for a session that is given for a token of the embedder, the embedder decides if there is a session
+		const embedder = await checkEmbedderToken(dslabel, protectedRoute, auth.type, this.opts.getDatasetAccessToken)
+		if (embedder.status == 'noToken') {
+			delete this.verifiedToken
+			delete this.sessionId
+			return
+		}
+		const token =
+			embedder.status == 'token'
+				? embedder.token
+				: (await this.opts.getDatasetAccessToken?.(protectedRoute)) || getSavedToken(dslabel, protectedRoute)
 		if (this.verifiedToken && token === this.verifiedToken) return this.verifiedToken
 
 		try {
@@ -135,12 +148,17 @@ export class Vocab {
 				this.verifiedToken = data.status === 'ok' //&& token
 				if (data.error) {
 					this.tokenVerificationPayload = data
+					if (embedder.status == 'token') {
+						delete this.sessionId
+						await endDsSession(dslabel, route)
+					}
 					throw data.error
 				} else {
 					// TODO: remove the need for legacy support of hardcoded session names
 					this.sessionId = getSessionIdOf(data, auth)
 					// also for the requests of code that has no vocab api, see getDsLoginHeaders()
 					setSessionIdByDsRoute(dslabel, route, this.sessionId)
+					if (embedder.status == 'token') setEmbedderTokenByDsRoute(dslabel, route, embedder.token)
 					delete this.tokenVerificationMessage
 					delete this.tokenVerificationPayload
 					if (data.jwt) {

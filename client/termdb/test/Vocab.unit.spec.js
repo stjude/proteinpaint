@@ -1,0 +1,214 @@
+import tape from 'tape'
+import { Vocab } from '../Vocab'
+import { setAuth, setTokenByDsRoute, getSavedToken, clearServerDataCache } from '#common/dofetch'
+
+/*
+Tests:
+	main(): a saved session and an embedder that gives no token
+	main(): a saved session and an embedder that throws
+	main(): a saved session and an embedder token that the server does not accept
+	main(): an embedder token that the server accepts
+	main(): an embedder that gives no token after it gave one
+	main(): a saved session and no embedder function
+*/
+
+// the label of a dataset that only these tests use, so that its saved session is not one of another test
+const dslabel = 'VocabSessionSpec'
+const route = 'termdb'
+const headerKey = 'x-ds-access-token'
+const embedderToken = 'embedder-token'
+
+// a session token as the server issues one: its payload names the dataset and has an expiration time
+function getSessionJwt(name) {
+	const payload = { dslabel, route, embedder: location.hostname, exp: Math.ceil(Date.now() / 1000) + 3600 }
+	return `e30.${btoa(JSON.stringify(payload))}.signature-of-${name}`
+}
+
+/*
+	Answers the requests in place of the server, and keeps them:
+	- /jwt-status: a session token for the token of the embedder, ok for a session token, else status 401
+	- /dslogout: ok
+
+	sessionJwts: the session tokens that the server accepts
+	newJwt: the session token to give for the token of the embedder
+*/
+function getServer(sessionJwts, newJwt) {
+	const sent = []
+	const sendRequest = window.fetch
+	window.fetch = async (url, init) => {
+		const path = url.split('?')[0].split('/').pop()
+		sent.push({ path, headers: init.headers })
+		const token = init.headers?.[headerKey]
+		let status = 200
+		let body = { status: 'ok' }
+		if (path == 'jwt-status') {
+			if (token === embedderToken) body = { status: 'ok', jwt: newJwt, route }
+			else if (sessionJwts.includes(token)) body = { status: 'ok', jwt: token, route }
+			else {
+				status = 401
+				body = { error: 'not a token of the embedder' }
+			}
+		} else if (path != 'dslogout') throw `unexpected request to ${path}`
+		return new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } })
+	}
+	return {
+		sent,
+		paths: () => sent.map(s => s.path),
+		restore: () => {
+			window.fetch = sendRequest
+			setTokenByDsRoute(dslabel, route)
+			setAuth({ dsAuth: [] })
+		}
+	}
+}
+
+function getVocab(getDatasetAccessToken) {
+	clearServerDataCache()
+	const requiredAuth = [{ dslabel, route, type: 'jwt', headerKey }]
+	setAuth({ dsAuth: structuredClone(requiredAuth), getDatasetAccessToken })
+	return new Vocab({
+		state: { vocab: { dslabel, genome: 'hg38-test' }, termdbConfig: { requiredAuth } },
+		getDatasetAccessToken
+	})
+}
+
+tape('\n', test => {
+	test.comment('-***- termdb/Vocab -***-')
+	test.end()
+})
+
+tape('main(): a saved session and an embedder that gives no token', async test => {
+	const saved = getSessionJwt('saved')
+	setTokenByDsRoute(dslabel, route, saved)
+	const server = getServer([saved])
+	try {
+		const asked = []
+		const vocab = getVocab(r => (asked.push(r), undefined))
+		await vocab.main()
+		test.notOk(vocab.hasVerifiedToken(), 'should not have a verified token')
+		test.ok(asked.length, 'should ask the embedder for its token')
+		test.equal(getSavedToken(dslabel, route), undefined, 'should remove the saved session')
+		test.deepEqual(server.paths(), ['dslogout'], 'should only ask the server to end the session')
+		test.equal(
+			server.sent[0].headers.authorization,
+			`Bearer ${btoa(saved)}`,
+			'should name the session to end by its token'
+		)
+		test.deepEqual(await vocab.mayGetAuthHeaders(route), undefined, 'should have no headers for a data request')
+
+		await vocab.main()
+		test.deepEqual(server.paths(), ['dslogout'], 'should send no request for a session that was already ended')
+	} finally {
+		server.restore()
+	}
+	test.end()
+})
+
+tape('main(): a saved session and an embedder that throws', async test => {
+	const saved = getSessionJwt('saved')
+	setTokenByDsRoute(dslabel, route, saved)
+	const server = getServer([saved])
+	try {
+		const vocab = getVocab(() => {
+			throw 'no token'
+		})
+		await vocab.main()
+		test.notOk(vocab.hasVerifiedToken(), 'should not have a verified token')
+		test.equal(getSavedToken(dslabel, route), undefined, 'should remove the saved session')
+		test.deepEqual(server.paths(), ['dslogout'], 'should only ask the server to end the session')
+	} finally {
+		server.restore()
+	}
+	test.end()
+})
+
+tape('main(): a saved session and an embedder token that the server does not accept', async test => {
+	const saved = getSessionJwt('saved')
+	setTokenByDsRoute(dslabel, route, saved)
+	const server = getServer([saved])
+	try {
+		const vocab = getVocab(() => 'another-token')
+		await vocab.main()
+		test.notOk(vocab.hasVerifiedToken(), 'should not have a verified token')
+		test.equal(vocab.tokenVerificationMessage, 'not a token of the embedder', 'should keep the message of the server')
+		test.equal(getSavedToken(dslabel, route), undefined, 'should remove the saved session')
+		test.deepEqual(server.paths(), ['jwt-status', 'dslogout'], 'should ask the server to end the session')
+		test.equal(server.sent[0].headers[headerKey], 'another-token', 'should send the token of the embedder')
+	} finally {
+		server.restore()
+	}
+	test.end()
+})
+
+tape('main(): an embedder token that the server accepts', async test => {
+	const saved = getSessionJwt('saved')
+	const renewed = getSessionJwt('renewed')
+	setTokenByDsRoute(dslabel, route, saved)
+	const server = getServer([saved], renewed)
+	try {
+		const asked = []
+		const vocab = getVocab(r => (asked.push(r), embedderToken))
+		await vocab.main()
+		test.equal(vocab.hasVerifiedToken(), true, 'should have a verified token')
+		test.deepEqual(server.paths(), ['jwt-status'], 'should send one request for a session')
+		test.equal(server.sent[0].headers[headerKey], embedderToken, 'should send the token of the embedder')
+		test.equal(getSavedToken(dslabel, route), renewed, 'should save the session of the response')
+		test.equal(
+			(await vocab.mayGetAuthHeaders(route)).authorization,
+			`Bearer ${btoa(renewed)}`,
+			'should send the saved session with a data request'
+		)
+
+		const numAsked = asked.length
+		await vocab.main()
+		test.equal(vocab.hasVerifiedToken(), true, 'should have a verified token after another update')
+		test.ok(asked.length > numAsked, 'should ask the embedder again')
+		test.deepEqual(server.paths(), ['jwt-status'], 'should send no request for the same token of the embedder')
+	} finally {
+		server.restore()
+	}
+	test.end()
+})
+
+tape('main(): an embedder that gives no token after it gave one', async test => {
+	const session = getSessionJwt('session')
+	const server = getServer([], session)
+	try {
+		let token = embedderToken
+		const vocab = getVocab(() => token)
+		await vocab.main()
+		test.equal(vocab.hasVerifiedToken(), true, 'should have a verified token')
+		test.equal(getSavedToken(dslabel, route), session, 'should save the session')
+
+		token = undefined
+		await vocab.main()
+		test.notOk(vocab.hasVerifiedToken(), 'should not have a verified token without a token of the embedder')
+		test.equal(getSavedToken(dslabel, route), undefined, 'should remove the saved session')
+		test.deepEqual(server.paths(), ['jwt-status', 'dslogout'], 'should ask the server to end the session')
+
+		token = embedderToken
+		await vocab.main()
+		test.equal(vocab.hasVerifiedToken(), true, 'should have a verified token when the embedder gives one again')
+		test.equal(getSavedToken(dslabel, route), session, 'should save the session again')
+	} finally {
+		server.restore()
+	}
+	test.end()
+})
+
+tape('main(): a saved session and no embedder function', async test => {
+	const saved = getSessionJwt('saved')
+	setTokenByDsRoute(dslabel, route, saved)
+	const server = getServer([saved])
+	try {
+		const vocab = getVocab(undefined)
+		await vocab.main()
+		test.equal(vocab.hasVerifiedToken(), true, 'should have a verified token')
+		test.equal(getSavedToken(dslabel, route), saved, 'should keep the saved session')
+		test.deepEqual(server.paths(), ['jwt-status'], 'should check the saved session with the server')
+		test.equal(server.sent[0].headers[headerKey], saved, 'should send the saved session')
+	} finally {
+		server.restore()
+	}
+	test.end()
+})
