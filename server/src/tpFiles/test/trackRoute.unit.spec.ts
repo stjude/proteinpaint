@@ -8,6 +8,7 @@ import { trackDsFileKeys } from '#src/tpFiles/dsFileKeys.ts'
 import { startPathList, setDsListEntries } from '#src/tpFiles/initPathList.js'
 import { clearGeneratedPaths } from '#src/tpFiles/pathList.ts'
 import { clearTpFileRegistry } from '#src/tpFiles/registry.ts'
+import { readDsClaims, clearDsClaims } from '#src/tpFiles/claims.ts'
 import { checkWhiteListPaths } from '#src/tpFiles/listEntries.js'
 import { checkedTrackRoute, checkedPathRoute, namedTrackRoute } from '#src/tpFiles/trackRoute.ts'
 import { genomes as loadedGenomes } from '#src/initGenomesDs.js'
@@ -91,7 +92,7 @@ const linked = 'free/link.gz'
  * a track file of the genome; and a file of no dataset under a hand-written entry of the path list. The list
  * also has a hand-written entry for each file in a data folder that a request without a dataset is tested
  * with. creds{}: as the Auth class takes them; without it, the open-access middleware */
-function setup(creds?: any): Ctx {
+async function setup(creds?: any): Promise<Ctx> {
 	const tp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'trackRouteSpec-')))
 	for (const file of [
 		declaredTrack,
@@ -116,15 +117,29 @@ function setup(creds?: any): Ctx {
 	serverconfig.genomes = [
 		{
 			name: genome,
-			datasets: [
-				...['A', 'B'].map(name => ({ name, jsfile: `${name}.js` })),
-				{ name: 'NotLoaded', jsfile: 'n.js', dataDirs: ['skipped'] }
-			]
+			datasets: [...['A', 'B'].map(name => ({ name, jsfile: `${name}.js` })), { name: 'NotLoaded', jsfile: 'n.js' }]
 		}
 	]
 	const genomes: any = { [genome]: { datasets: {}, tracks: [{ type: 'bedj', name: 'genes', file: genomeTrack }] } }
 	checkWhiteListPaths(serverconfig)
 	startPathList(genomes, serverconfig)
+	// the data folders of the datasets are those of their claims, also of the one that is not loaded; read
+	// after the path list is started, which clears them
+	const dirs = {
+		'A.js': { [`${genome}/A`]: ['a'] },
+		'B.js': { [`${genome}/B`]: ['b'] },
+		'n.js': { [`${genome}/NotLoaded`]: ['skipped'] }
+	}
+	const { warn } = console
+	console.warn = () => {}
+	try {
+		await readDsClaims(serverconfig, async file => {
+			const [[key, dataDirs]] = Object.entries<string[]>(dirs[path.basename(file)])
+			return { claims: { [key]: { dataDirs } } }
+		})
+	} finally {
+		console.warn = warn
+	}
 	for (const [dslabel, dir] of [
 		['A', 'a'],
 		['B', 'b']
@@ -133,7 +148,6 @@ function setup(creds?: any): Ctx {
 			isMds3: true,
 			label: dslabel,
 			genomename: genome,
-			dataDirs: [dir],
 			cohort: { matrixplots: { plots: [{ name: 'm', file: `${dir}/m.json` }] } },
 			queries: {
 				singleSampleGbtk: { m: { folder: `${dir}/gbtk` } },
@@ -141,13 +155,14 @@ function setup(creds?: any): Ctx {
 			}
 		}
 		genomes[genome].datasets[dslabel] = ds
-		setDsListEntries(ds, {}, trackDsFileKeys(ds))
+		setDsListEntries(ds, {}, trackDsFileKeys(ds), [dir])
 	}
 	const auth = creds ? new Auth(creds, {}, genomes, { port: 3000 }) : undefined
 	const tpFile = auth ? getProtectedRouteMiddlewares({}, auth).tpFile : AuthApiOpen.routeMiddlewares.tpFile
 	const done = () => {
 		clearTpFileRegistry()
 		clearGeneratedPaths()
+		clearDsClaims()
 		for (const [key, value] of Object.entries(saved)) {
 			if (value === undefined) delete serverconfig[key]
 			else serverconfig[key] = value
@@ -249,7 +264,7 @@ tape('\n', function (test) {
 
 tape('a request without a dataset is for a custom track', async test => {
 	const cred = { type: 'jwt', secret, headerKey: 'x-ds-access-token', cookieId: 'cookie-termdb', route: 'termdb' }
-	const ctx = setup({ B: { termdb: { '*': cred } } })
+	const ctx = await setup({ B: { termdb: { '*': cred } } })
 	try {
 		for (const [file, why] of [
 			[free, 'a file under a hand-written entry of the path list'],
@@ -332,7 +347,7 @@ tape('a request without a dataset is for a custom track', async test => {
 })
 
 tape('a request without a dataset is checked without the path list, when the list has every path', async test => {
-	const ctx = setup()
+	const ctx = await setup()
 	try {
 		serverconfig.whiteListPaths = ['ALLOW_ALL_TP_PATHS']
 		checkWhiteListPaths(serverconfig)
@@ -356,7 +371,7 @@ tape('a request without a dataset is checked without the path list, when the lis
 
 tape('a route of custom tracks checks its paths without the dataset of the request', async test => {
 	const cred = { type: 'jwt', secret, headerKey: 'x-ds-access-token', cookieId: 'cookie-termdb', route: 'termdb' }
-	const ctx = setup({ B: { termdb: { '*': cred } } })
+	const ctx = await setup({ B: { termdb: { '*': cred } } })
 	try {
 		const checkedRoute = checkedPathRoute
 		for (const q of [
@@ -406,18 +421,23 @@ tape('a route of custom tracks checks its paths without the dataset of the reque
 })
 
 tape('a request with a dataset is for a track file of that dataset', async test => {
-	const ctx = setup()
+	const ctx = await setup()
 	try {
 		test.equal(await call(ctx, { genome, dslabel: 'A', file: 'a/gbtk/1.gz' }), 'handler', 'should call the handler')
 		for (const [file, why] of [
 			['b/gbtk/1.gz', 'a track file of another dataset'],
 			['a/m.json', 'a file of the dataset that is not a track file'],
-			['free/t.bw', 'a file of no dataset'],
 			['a/gbtk/none.gz', 'a file that does not exist']
 		]) {
 			const res = await call(ctx, { genome, dslabel: 'A', file })
 			test.ok(res.startsWith('404 {"kind":"error"'), `should not call it for ${why}: ${res}`)
 		}
+		// the dataset of a request adds nothing for a file in no data folder of claims
+		test.equal(
+			await call(ctx, { genome, dslabel: 'A', file: 'free/t.bw' }),
+			'handler',
+			'should call it for a file of no dataset that the path list has, as without the dataset'
+		)
 		test.equal(
 			await call(ctx, { genome, dslabel: 'A', file: 'a/gbtk/../m.json' }),
 			illegal,
@@ -459,7 +479,7 @@ tape('a request with a dataset is for a track file of that dataset', async test 
 
 tape('a request for a dataset with a credential requires a session', async test => {
 	const cred = { type: 'jwt', secret, headerKey: 'x-ds-access-token', cookieId: 'cookie-termdb', route: 'termdb' }
-	const ctx = setup({ B: { termdb: { '*': cred } } })
+	const ctx = await setup({ B: { termdb: { '*': cred } } })
 	try {
 		ctx.auth.sessions.set('B', new Map([['session-B', { time: Date.now(), ip, route: 'termdb' }]]))
 		const cookies = { 'cookie-termdb': 'session-B' }
@@ -493,7 +513,7 @@ tape('a request for a dataset with a credential requires a session', async test 
 
 tape('a session of a dataset is taken from the cookie or from the authorization header', async test => {
 	const cred = { type: 'jwt', secret, headerKey: 'x-ds-access-token', cookieId: 'cookie-termdb', route: 'termdb' }
-	const ctx = setup({ B: { termdb: { '*': cred } } })
+	const ctx = await setup({ B: { termdb: { '*': cred } } })
 	try {
 		const q = { genome, dslabel: 'B', file: 'b/gbtk/1.gz' }
 		const loginRequired =
@@ -550,7 +570,7 @@ tape('a session of a credential for the path of a track route is taken from the 
 		cookieId: 'cookie-tk',
 		route: '/tkbigwig'
 	}
-	const ctx = setup({ B: { '/tkbigwig': { '*': cred } } })
+	const ctx = await setup({ B: { '/tkbigwig': { '*': cred } } })
 	try {
 		const q = { genome, dslabel: 'B', file: 'b/gbtk/1.gz' }
 		test.equal(
@@ -575,7 +595,7 @@ tape('a session of a credential for the path of a track route is taken from the 
 })
 
 tape('each path of a request is checked, and a value that is not set is skipped', async test => {
-	const ctx = setup()
+	const ctx = await setup()
 	try {
 		const tpPathsOf = q => [q.file, q.file2]
 		const q = { genome, dslabel: 'A', file: 'a/gbtk/1.gz' }
@@ -614,7 +634,7 @@ tape('each path of a request is checked, and a value that is not set is skipped'
 })
 
 tape('the track routes have the tpFile middleware, and answer a request with a dataset by its checks', async test => {
-	const ctx = setup()
+	const ctx = await setup()
 	try {
 		const apis: any[] = [
 			tkbigwig,
@@ -705,7 +725,7 @@ async function callNamed(
 
 tape('a route of tracks by name: a request with a dataset is for a track of that dataset', async test => {
 	const cred = { type: 'jwt', secret, headerKey: 'x-ds-access-token', cookieId: 'cookie-termdb', route: 'termdb' }
-	const ctx = setup({ B: { termdb: { '*': cred } } })
+	const ctx = await setup({ B: { termdb: { '*': cred } } })
 	try {
 		const headers = bearer('B')
 		for (const dslabel of ['A', 'B']) {
@@ -743,7 +763,7 @@ tape('a route of tracks by name: a request with a dataset is for a track of that
 tape('a route of tracks by name: a request with a dataset has the login of that dataset', async test => {
 	const cred = { type: 'jwt', secret, headerKey: 'x-ds-access-token', cookieId: 'cookie-termdb', route: 'termdb' }
 	// B has a login for one embedder, and does not allow another one
-	const ctx = setup({ B: { termdb: { 'embedder.test': cred, '*': { type: 'forbidden' } } } })
+	const ctx = await setup({ B: { termdb: { 'embedder.test': cred, '*': { type: 'forbidden' } } } })
 	try {
 		const q = { genome, dslabel: 'B', name: 'x', embedder: 'embedder.test' }
 		const called = `dsTrack ${genome}/B`
@@ -822,7 +842,7 @@ tape('a route of tracks by name: a request with a dataset has the login of that 
 
 tape('a route of tracks by name: a request without a dataset is for a file of no dataset with a login', async test => {
 	const cred = { type: 'jwt', secret, headerKey: 'x-ds-access-token', cookieId: 'cookie-termdb', route: 'termdb' }
-	const ctx = setup({ B: { termdb: { '*': cred } } })
+	const ctx = await setup({ B: { termdb: { '*': cred } } })
 	try {
 		ctx.auth.sessions.set('B', new Map([['session-B', { time: Date.now(), ip, route: 'termdb' }]]))
 		const cookies = { 'cookie-termdb': 'session-B' }
@@ -885,7 +905,7 @@ tape('a route of tracks by name: a request without a dataset is for a file of no
 
 tape('a route of tracks by name: the login of a request for a dataset is as on a route under termdb', async test => {
 	const cred = { type: 'jwt', secret, headerKey: 'x-ds-access-token', cookieId: 'cookie-termdb', route: 'termdb' }
-	const ctx = setup()
+	const ctx = await setup()
 	try {
 		const tpFile = tpFileOf(ctx, { B: { termdb: { '*': cred } } })
 		/** q.__protected__ of a request, as the handler for a track of a dataset gets it */
@@ -955,7 +975,7 @@ tape('a route of tracks by name: the login of a request for a dataset is as on a
 
 tape('the LD track route reads a track of a dataset by its name', async test => {
 	const cred = { type: 'jwt', secret, headerKey: 'x-ds-access-token', cookieId: 'cookie-termdb', route: 'termdb' }
-	const ctx = setup()
+	const ctx = await setup()
 	try {
 		const tpFile = tpFileOf(ctx, { B: { termdb: { '*': cred } } })
 		const headers = bearer('B')
@@ -1169,7 +1189,7 @@ async function callRoute(ctx: Ctx, api: any, method: string, query: any) {
 
 tape('each route answers a request without a dataset by the checks of each of its paths', async test => {
 	const cred = { type: 'jwt', secret, headerKey: 'x-ds-access-token', cookieId: 'cookie-termdb', route: 'termdb' }
-	const ctx = setup({ B: { termdb: { '*': cred } } })
+	const ctx = await setup({ B: { termdb: { '*': cred } } })
 	// the routes of a legacy dataset are set up when a genome has one; the direct paths of a slide, by a feature
 	loadedGenomes.trackRouteSpec = { datasets: { legacy: { isMds: true } } }
 	serverconfig.features = { ...serverconfig.features, wsi: { allowDirectSlidePath: true } }

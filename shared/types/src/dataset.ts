@@ -3459,10 +3459,9 @@ export type FilesByPath = {
 
 type BaseMds = {
 	genome?: string //Not declared in TermdbTest
-	/** the folders, relative to tpmasterdir, that hold the files of the dataset, such as ['files/hg38/abc'];
-	the entry of the dataset in serverconfig.genomes[].datasets[] may add folders as dataDirs[].
-	Not for a dataset whose file or serverconfig states claims, see DsClaims: the folders are then those of
-	the claims, and the dataset is not loaded with a dataDirs here or in its entry */
+	/** not read: the folders that hold the files of a dataset are the dataDirs of its claims, see DsClaims.
+	A dataset whose file or serverconfig states claims is not loaded with a dataDirs here or in its entry;
+	for a dataset without claims, a dataDirs here or in its entry is reported when the server starts */
 	dataDirs?: string[]
 	assayAvailability?: Mds3AssayAvailability | Mds3AssayAvailabilityGet | LegacyAssayAvailability
 }

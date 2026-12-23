@@ -22,12 +22,12 @@ from a route that reads a part of the file, such as a track route: the path of a
 pathCheck "client", and a path that the dataset adds during its init. It is declared as "track", and is not
 sent by the termdb/file route.
 
-A dataset also declares its data folders, as ds.dataDirs[], such as ["files/hg38/abc"]: the folders under
-tpmasterdir that hold its files. The dataDirs[] of its entry in serverconfig are added to them. For a dataset
-that has claims, see claims.ts, the data folders are the dataDirs[] of the claims instead. Every file
-under a data folder is a file of the dataset, also one that no key declares, and is sent only when a key
-declares it. A data folder is not an entry of the path list. What a link inside a data folder points to, at
-another place under tpmasterdir, is not part of the data folder.
+A dataset that has claims, see claims.ts, also declares its data folders: the dataDirs[] of its claims, such
+as ["files/hg38/abc"], which are the folders under tpmasterdir that hold its files. Every file under a data
+folder is a file of the dataset, also one that no key declares, and is sent only when a key declares it. A
+data folder is not an entry of the path list. What a link inside a data folder points to, at another place
+under tpmasterdir, is not part of the data folder. A dataset without claims has no data folder: a dataDirs[]
+of its dataset file, or of its entry in serverconfig, is not read.
 
 - setDsTpFiles() registers a dataset before its init, from the result of trackDsFileKeys(), see
   setDsListEntries() in initPathList.js
@@ -85,7 +85,7 @@ type DownloadPath = DeclaredPath & {
 /** of a key with access "route" and pathCheck "client", or added by the dataset during its init */
 type TrackPath = DeclaredPath & { as: 'track'; isDir: boolean }
 
-/** a data folder of the dataset, see ds.dataDirs[] */
+/** a data folder of the dataset, of its claims */
 type DataDir = DeclaredPath & { as: 'dataDir' }
 
 /** of another key */
@@ -120,6 +120,9 @@ const registrations = new Map<object, Registration>()
 // dataset object => the entries that it added during its init, see addDsDeclaredPaths()
 const addedPaths = new Map<object, Set<string>>()
 
+// the list of allDeclared() of a registration => its paths in one spelling, see foldedPaths()
+const foldedByDeclared = new WeakMap<Declared[], string[]>()
+
 // tpmasterdir and a path under it => the path on disk, or undefined when it is the same or is not known
 const pathsOnDisk = new Map<string, string | undefined>()
 
@@ -131,21 +134,17 @@ const pathsOnDisk = new Map<string, string | undefined>()
  opts{}
 	.tpmasterdir  optional, to accept a value that is an absolute path under it
 	.chrs[]       optional, the chromosome names by which a {chr} template is expanded
-	.dataDirs     optional, the dataDirs of the dataset entry of serverconfig: its folders are added to
-	              those of ds.dataDirs[], and it is checked in the same way
-	.claimsDataDirs  optional, the dataDirs of the claims of the dataset, see claims.ts: the data folders
-	              are then these only, and neither ds.dataDirs[] nor .dataDirs is read
+	.claimsDataDirs  optional, the dataDirs of the claims of the dataset, see claims.ts: its data folders
 
  Throws for a cohort.massSessionDirs that is not an array of { dir } objects, or that has a folder which the
  key table did not give as a session folder, such as for a type of dataset that the key is not read for. It
  throws after the registration, so that the dataset is not loaded with a session folder that is not known as
- one. In the same way, it throws for a dataDirs, of the dataset or of its entry in serverconfig, that is not
- an array of folders under tpmasterdir, after the folders that can be read from it are declared.
+ one.
 */
 export function setDsTpFiles(
 	ds: any,
 	result: DsFileKeysResult | undefined,
-	opts: { tpmasterdir?: string; chrs?: string[]; dataDirs?: unknown; claimsDataDirs?: string[] } = {}
+	opts: { tpmasterdir?: string; chrs?: string[]; claimsDataDirs?: string[] } = {}
 ) {
 	const declared: Declared[] = []
 	let tpOnDisk: string | undefined
@@ -168,30 +167,11 @@ export function setDsTpFiles(
 		const values = e.isTemplate ? chrs.map(chr => e.value.replaceAll('{chr}', chr)) : [e.value]
 		for (const v of values) add(v, !!e.isDir, declaredAs(e))
 	}
-	// read from the dataset and not from the result, so that the data folders are known when the keys are not;
-	// what can be read from a value that is not usable is declared as well
+	// of the claims and not of the result, so that the data folders are known when the keys are not
 	const dataDirs: string[] = []
-	// the name of a value that is not an array of folders under tpmasterdir
-	let invalidDataDirs = ''
-	const addDataDir = (dir: unknown) => {
+	for (const dir of opts.claimsDataDirs || []) {
 		const path = add(dir, true, { as: 'dataDir' })
-		if (!path) return false
-		if (!dataDirs.includes(path)) dataDirs.push(path)
-		return true
-	}
-	const stated: [string, unknown][] = opts.claimsDataDirs
-		? [['dataDirs of its claims', opts.claimsDataDirs]]
-		: [
-				['dataDirs', ds.dataDirs],
-				['dataDirs of its entry in serverconfig', opts.dataDirs]
-		  ]
-	for (const [name, value] of stated) {
-		if (value === undefined) continue
-		let valid = Array.isArray(value)
-		for (const dir of Array.isArray(value) ? value : [value]) {
-			if (!addDataDir(dir)) valid = false
-		}
-		if (!valid && !invalidDataDirs) invalidDataDirs = name
+		if (path && !dataDirs.includes(path)) dataDirs.push(path)
 	}
 	const r: Registration = { genome: String(ds.genomename), dslabel: String(ds.label), ds, declared, dataDirs }
 	r.tpmasterdir = opts.tpmasterdir
@@ -200,9 +180,6 @@ export function setDsTpFiles(
 
 	// the session folders, before anything is thrown: every one is then declared
 	const sessionDirsError = declareSessionDirs(ds, declared, dir => add(dir, true, { as: 'other' }), opts.tpmasterdir)
-	if (invalidDataDirs) {
-		throw `${ds.label}: ${invalidDataDirs} must be an array of folders under tpmasterdir, such as ["files/hg38/abc"]`
-	}
 	if (sessionDirsError) throw sessionDirsError
 }
 
@@ -287,14 +264,6 @@ export function getDsDataDirs(ds: object): { dirs?: string[]; incomplete: boolea
 	return { dirs: r?.dataDirs.length ? r.dataDirs : undefined, incomplete: !r || !!r.incomplete }
 }
 
-/** Every registered dataset, loaded or not, with its data folders as written: none for one without */
-export function getDataDirsOfDatasets(): { dataset: TpFileDataset; dirs: string[] }[] {
-	return [...registrations.values()].map(r => ({
-		dataset: { genome: r.genome, dslabel: r.dslabel, ds: r.ds },
-		dirs: r.dataDirs
-	}))
-}
-
 /**
  Which registered datasets declare a path: the path itself, or a path above it, under any key or as a data
  folder.
@@ -311,40 +280,28 @@ export function getDeclaringDatasets(file: string): TpFileDataset[] {
 }
 
 /**
- The paths that a dataset declares with a kind, so that the route sends them for that dataset, and that
- another dataset declares as well, under any key or as a data folder: the same path, a path under it, or a
- path above it.
- With the paths on disk: a file of a dataset that is a link to a file of another one is a path of both.
+ Which registered datasets, loaded or not, declare a path in any way: the path itself, or a path above it,
+ under any key, as a path that the dataset added during its init, or as a data folder. Compared in one
+ spelling for the names that a file system may take as the same, see foldSpelling(), which only finds more.
 
- The path of an item is the lower one of the two declared paths, where both declarations apply.
+ A dataset whose file was read stays registered, with the paths of its keys that were read, also when it
+ did not load. What this returns for a dataset that did not load is only ever a reason to refuse a path,
+ see isDeclaredByClosedDataset() in unclaimedPath.ts: it is not an entry of the path list and is never a
+ reason to send.
 
- Returns one item per path and pair of datasets, for the report when the server starts, see auth/tpFile.ts.
+ file: a path relative to tpmasterdir
 */
-export function getSharedTpFiles(): { path: string; dataset: TpFileDataset; other: TpFileDataset }[] {
-	const shared: { path: string; dataset: TpFileDataset; other: TpFileDataset }[] = []
-	const all = [...registrations.values()].map(r => ({ r, declared: allDeclared(r) }))
-	for (const a of all) {
-		const sent = [...new Set(a.declared.filter(d => d.as == 'download').map(d => d.path))]
-		for (const b of all) {
-			if (a === b) continue
-			const paths = new Set<string>()
-			for (const path of sent) {
-				for (const d of b.declared) {
-					if (covers(d, path)) paths.add(path)
-					// a path of the other dataset under this one, when this dataset sends it
-					else if (d.path.startsWith(path + '/') && getDsDeclaration(a.r.ds, d.path).as == 'download') paths.add(d.path)
-				}
-			}
-			for (const path of paths) {
-				shared.push({
-					path,
-					dataset: { genome: a.r.genome, dslabel: a.r.dslabel, ds: a.r.ds },
-					other: { genome: b.r.genome, dslabel: b.r.dslabel, ds: b.r.ds }
-				})
-			}
+export function getDatasetsOfPath(file: string): TpFileDataset[] {
+	if (typeof file != 'string' || !file) return []
+	const folded = foldSpelling(file)
+	const datasets: TpFileDataset[] = []
+	for (const r of registrations.values()) {
+		const paths = foldedPaths(allDeclared(r))
+		if (paths.some(p => folded == p || folded.startsWith(p + '/'))) {
+			datasets.push({ genome: r.genome, dslabel: r.dslabel, ds: r.ds })
 		}
 	}
-	return shared
+	return datasets
 }
 
 /**
@@ -439,6 +396,13 @@ function withAddedPaths(r: Registration): Declared[] {
 		added.push({ as: 'track', path, isDir: entry.endsWith('/') })
 	}
 	return withPathsOnDisk(r.tpmasterdir, added.length ? [...r.declared, ...added] : r.declared)
+}
+
+// the declared paths of allDeclared(), each in the spelling of foldSpelling(): kept for that list
+function foldedPaths(declared: Declared[]): string[] {
+	let paths = foldedByDeclared.get(declared)
+	if (!paths) foldedByDeclared.set(declared, (paths = [...new Set(declared.map(d => foldSpelling(d.path)))]))
+	return paths
 }
 
 // true if the file is the declared path, or under it

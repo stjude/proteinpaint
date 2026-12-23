@@ -92,8 +92,8 @@ export function checkedPathRoute(genomes: any, tpPathsOf: TpPathsOf, handler: Ha
    finds the file in the dataset, by the values of the request, and asks the rule of a dataset that has
    one. A path of the request is not used. The q.__protected__ of the request then has the login of the
    request as on a route under termdb, see getDsProtected().
- - without a dataset: for a custom track. Each path of the request is a file that no dataset declares, or
-   a track file that only datasets without a login declare, see checkTpPath(). Then customTrack() is called,
+ - without a dataset: for a custom track. Each path of the request is checked as a path without a dataset,
+   by the claims of the datasets, see checkTpPath(). Then customTrack() is called,
    which has its own checks of the request.
 
  genomes: the genomes of the server, with their datasets
@@ -139,8 +139,8 @@ export function namedTrackRoute(
 
 /**
  The checks of a request for a custom track, which is a request without a dataset, or a request of a route
- of checkedPathRoute(): each path of the request is a file that no dataset declares, or a track file that
- only datasets without a login declare, see checkTpPath(). Nothing is checked for a request without a path.
+ of checkedPathRoute(): each path of the request is checked as a path without a dataset, by the claims of
+ the datasets, see checkTpPath(). Nothing is checked for a request without a path.
 
  req: with query, and with the login check of the tpFile middleware
  Throws a TpFileFailure.

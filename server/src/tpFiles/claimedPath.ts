@@ -11,8 +11,8 @@ a request that names a dataset, for a request that names none, and for the path 
 checkTpPath() in fileRequest.ts.
 
 The claims of every dataset entry of serverconfig are read, also of one that is not loaded. Only the folders
-of claims count here: a data folder that a dataset has without claims is not looked at, and a path that is
-in no folder of claims is answered without this file.
+of claims count here: a dataset without claims has no data folder, and a path that is in no folder of
+claims is a file of no dataset, see unclaimedPath.ts.
 
 For a path in such a folder, the dataset of the request is one of
 - the dataset whose claims have the folder: the path is its own

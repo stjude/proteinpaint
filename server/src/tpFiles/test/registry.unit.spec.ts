@@ -15,10 +15,10 @@ import {
 	clearTpFileRegistry,
 	getDsDeclaration,
 	getDeclaringDatasets,
+	getDatasetsOfPath,
 	getDsDataDirs,
 	getDsDeclaredPaths,
-	getDataDirOverlaps,
-	getSharedTpFiles
+	getDataDirOverlaps
 } from '#src/tpFiles/registry.ts'
 
 /*
@@ -33,10 +33,9 @@ Tests:
 	a registration is by dataset object, and is kept until the registry is cleared
 	cohort.massSessionDirs must be an array of objects with a dir
 	a data folder of a dataset is declared without a kind
-	dataDirs must be an array of folders under tpmasterdir
 	a data folder is also declared by its path on disk
+	getDatasetsOfPath() gives the datasets that declare a path in any way, in any spelling
 	getDataDirOverlaps() finds the paths that are a data folder, or are under or above one
-	getSharedTpFiles() lists the paths that a dataset sends and another dataset declares
 */
 
 const genome = 'g'
@@ -48,6 +47,11 @@ function register(dslabel: string, ds: any, opts: any = {}) {
 	ds.genomename = genome
 	setDsTpFiles(ds, walkDsFileKeys(ds), opts)
 	return ds
+}
+
+/** as register(), for a dataset whose claims have these data folders */
+function registerWithDirs(dslabel: string, claimsDataDirs: string[], ds: any = {}, opts: any = {}) {
+	return register(dslabel, ds, { ...opts, claimsDataDirs })
 }
 
 function reset() {
@@ -381,8 +385,7 @@ tape('a path that a dataset adds to the path list during its init is declared, w
 
 tape('a path that the client requests from a track route is declared as a track file', test => {
 	reset()
-	const ds = register('A', {
-		dataDirs: ['a'],
+	const ds = registerWithDirs('A', ['a'], {
 		cohort: {
 			db: { file: 'a/db' },
 			matrixplots: { plots: [{ name: 'm', file: 'a/m.json' }] },
@@ -426,11 +429,6 @@ tape('a path that the client requests from a track route is declared as a track 
 		'should keep the kind of a file that the route sends'
 	)
 	test.deepEqual(getDsDeclaration(ds, 'b/gbtk/1.gz'), { as: 'none' }, 'should not declare a path of no key')
-	test.deepEqual(
-		getSharedTpFiles().map(f => f.path),
-		[],
-		'should not list a track file as a file that the route sends'
-	)
 	reset()
 	test.end()
 })
@@ -529,8 +527,7 @@ tape('cohort.massSessionDirs must be an array of objects with a dir', test => {
 
 tape('a data folder of a dataset is declared without a kind', test => {
 	reset()
-	const a = register('A', {
-		dataDirs: ['files/a', 'files/a2/', 'files/a'],
+	const a = registerWithDirs('A', ['files/a', 'files/a2/', 'files/a'], {
 		cohort: {
 			db: { file: 'files/a/db' },
 			massSessionDirs: [{ dir: 'files/a/sessions' }, { dir: 'other/sessions', skipLogin: true }]
@@ -568,47 +565,42 @@ tape('a data folder of a dataset is declared without a kind', test => {
 
 	// with tpmasterdir, a folder that is written as an absolute path under it
 	reset()
-	const abs = register('Abs', { dataDirs: ['/tp/files/abs'] }, { tpmasterdir: '/tp' })
+	const abs = registerWithDirs('Abs', ['/tp/files/abs'], {}, { tpmasterdir: '/tp' })
 	test.deepEqual(labels('files/abs/x'), ['Abs'], 'should take a data folder that is an absolute path under tpmasterdir')
 	test.deepEqual(getDsDataDirs(abs).dirs, ['files/abs'], 'should give it relative to tpmasterdir')
 
-	// the dataDirs of the serverconfig entry, besides those of the dataset
+	// a dataDirs of the dataset object, or one that is given as an option, is not read
 	reset()
-	const more = register('More', { dataDirs: ['files/m'] }, { dataDirs: ['more/m', 'files/m'] })
-	test.deepEqual(getDsDataDirs(more).dirs, ['files/m', 'more/m'], 'should add the folders of the entry')
-	test.deepEqual(labels('more/m/x'), ['More'], 'should declare them')
-	const only = register('Only', {}, { dataDirs: ['only/o'] })
-	test.deepEqual(getDsDataDirs(only).dirs, ['only/o'], 'should take them for a dataset without dataDirs')
-	test.doesNotThrow(() => register('NoDirs', {}, { dataDirs: [] }), 'should take an empty dataDirs of the entry')
-	const bad: any = { dataDirs: 'files/bad' }
-	test.throws(
-		() => register('Bad', bad, { dataDirs: ['more/bad'] }),
-		/Bad: dataDirs must be an array/,
-		'should throw for a dataDirs that is not an array, also with folders of the entry'
+	const unread = register(
+		'Unread',
+		{ dataDirs: ['files/u'], cohort: { db: { file: 'files/u/db' } } },
+		{ dataDirs: ['more/u'] }
 	)
-	test.deepEqual(bad.dataDirs, 'files/bad', 'should not change the dataDirs of the dataset')
-	test.throws(
-		() => register('Both', { dataDirs: 'files/both' }, { dataDirs: 'more/both' }),
-		/Both: dataDirs must be an array/,
-		'should name the dataDirs of the dataset when neither is an array'
-	)
-	for (const entryDirs of ['more/e', ['more/e', '../x'], ['more/e', 7], [null, 'more/e']] as any[]) {
-		reset()
-		const ds: any = { dataDirs: ['files/e'] }
-		test.throws(
-			() => register('E', ds, { dataDirs: entryDirs }),
-			/E: dataDirs of its entry in serverconfig must be an array of folders under tpmasterdir/,
-			`should throw for ${JSON.stringify(entryDirs)} as the dataDirs of the entry`
+	test.deepEqual(getDsDataDirs(unread).dirs, undefined, 'should give no data folder for a dataDirs of the dataset')
+	test.deepEqual(labels('files/u/other'), [], 'should not declare a folder of the dataDirs of the dataset')
+	test.deepEqual(labels('more/u/x'), [], 'should not declare a folder of a dataDirs option')
+	test.deepEqual(labels('files/u/db'), ['Unread'], 'should declare the paths of its keys')
+	for (const dataDirs of ['files/bad', [7], null, { dir: 'x' }] as any[]) {
+		test.doesNotThrow(
+			() => register('Bad', { dataDirs }),
+			`should not throw for ${JSON.stringify(dataDirs)} as the dataDirs of the dataset`
 		)
-		test.deepEqual(labels('more/e/x'), ['E'], 'should declare the folder that can be read from it')
-		test.deepEqual(labels('files/e/x'), ['E'], 'should declare the folders of the dataset')
-		test.deepEqual(ds.dataDirs, ['files/e'], 'should not change the dataDirs of the dataset')
 	}
+	const both = registerWithDirs('Both', ['claimed/b'], { dataDirs: ['files/b'] })
+	test.deepEqual(getDsDataDirs(both).dirs, ['claimed/b'], 'should give only the folders of the claims')
+
+	// folders of the claims that are not usable as a path under tpmasterdir
+	reset()
+	const partly = registerWithDirs(
+		'Partly',
+		['files/p', '../x', 7, null, '', '.', 'files/p/../q', '/elsewhere'] as any[],
+		{}
+	)
+	test.deepEqual(getDsDataDirs(partly).dirs, ['files/p'], 'should skip a folder that is not a path under tpmasterdir')
 
 	// a data folder that is also the path of a key
 	reset()
-	const same = register('Same', {
-		dataDirs: ['s', 'o'],
+	const same = registerWithDirs('Same', ['s', 'o'], {
 		cohort: { massSessionDirs: [{ dir: 's' }, { dir: 'o', skipLogin: true }] }
 	})
 	test.deepEqual(
@@ -624,10 +616,7 @@ tape('a data folder of a dataset is declared without a kind', test => {
 
 	// a data folder under a folder of a key
 	reset()
-	const under = register('Under', {
-		dataDirs: ['s/kept'],
-		cohort: { massSessionDirs: [{ dir: 's', skipLogin: true }] }
-	})
+	const under = registerWithDirs('Under', ['s/kept'], { cohort: { massSessionDirs: [{ dir: 's', skipLogin: true }] } })
 	test.deepEqual(getDsDeclaration(under, 's/kept/x.json'), { as: 'other' }, 'should give no kind under the data folder')
 	test.deepEqual(
 		getDsDeclaration(under, 's/x.json'),
@@ -638,10 +627,10 @@ tape('a data folder of a dataset is declared without a kind', test => {
 	// a dataset without a data folder
 	reset()
 	const none = register('None', { cohort: { db: { file: 'files/n/db' } } })
-	test.deepEqual(labels('files/n/other'), [], 'should give no dataset for an undeclared path, without dataDirs')
+	test.deepEqual(labels('files/n/other'), [], 'should give no dataset for an undeclared path, without a data folder')
 	test.deepEqual(getDsDataDirs(none), { dirs: undefined, incomplete: false }, 'should give no folder')
-	const empty = register('Empty', { dataDirs: [], cohort: { db: { file: 'files/e/db' } } })
-	test.deepEqual(getDsDataDirs(empty).dirs, undefined, 'should give no folder for an empty dataDirs')
+	const empty = registerWithDirs('Empty', [], { cohort: { db: { file: 'files/e/db' } } })
+	test.deepEqual(getDsDataDirs(empty).dirs, undefined, 'should give no folder for claims without a data folder')
 	test.deepEqual(
 		getDsDataDirs({}),
 		{ dirs: undefined, incomplete: true },
@@ -650,8 +639,8 @@ tape('a data folder of a dataset is declared without a kind', test => {
 
 	// the keys of the dataset were not read, or not all of them
 	reset()
-	const failed: any = { isMds3: true, label: 'Failed', genomename: genome, dataDirs: ['files/f'] }
-	setDsTpFiles(failed, undefined)
+	const failed: any = { isMds3: true, label: 'Failed', genomename: genome }
+	setDsTpFiles(failed, undefined, { claimsDataDirs: ['files/f'] })
 	test.deepEqual(
 		labels('files/f/x'),
 		['Failed'],
@@ -682,83 +671,10 @@ tape('a data folder of a dataset is declared without a kind', test => {
 		'should declare a download entry with a kind of file as sent'
 	)
 
-	// another dataset sends a path under the data folder
 	reset()
-	register('Owner', { dataDirs: ['shared'] })
-	register('Sender', { cohort: { massSessionDirs: [{ dir: 'shared/sessions' }] } })
-	test.deepEqual(
-		getSharedTpFiles().map(s => `${s.dataset.dslabel} ${s.other.dslabel} ${s.path}`),
-		['Sender Owner shared/sessions'],
-		'should list a path that a dataset sends from the data folder of another dataset'
-	)
-	reset()
-	register('One', { dataDirs: ['both'], cohort: { db: { file: 'both/db' } } })
-	register('Two', { dataDirs: ['both/two'] })
-	test.deepEqual(getSharedTpFiles(), [], 'should list nothing for data folders from which no file is sent')
+	registerWithDirs('One', ['both'], { cohort: { db: { file: 'both/db' } } })
+	registerWithDirs('Two', ['both/two'], {})
 	test.deepEqual(labels('both/two/x'), ['One', 'Two'], 'should give both datasets for a path under both data folders')
-	reset()
-	test.end()
-})
-
-tape('dataDirs must be an array of folders under tpmasterdir', test => {
-	const message = /dataDirs must be an array of folders under tpmasterdir/
-	// the value, and whether a folder can be read from it
-	for (const [dataDirs, readable] of [
-		['files/a', true],
-		[['files/a', null], true],
-		[['files/a', '../x'], true],
-		[['/elsewhere', 'files/a/'], true],
-		[{ dir: 'files/a' }, false],
-		[[7], false],
-		[[''], false],
-		[['.'], false],
-		[['../x'], false],
-		[['files/a/../b'], false],
-		[['/elsewhere'], false],
-		[['/tp'], false],
-		[null, false],
-		[7, false]
-	] as [any, boolean][]) {
-		reset()
-		const ds: any = { dataDirs, cohort: { db: { file: 'files/a/db' } } }
-		test.throws(
-			() => register('A', ds, { tpmasterdir: '/tp' }),
-			message,
-			`should throw for ${JSON.stringify(dataDirs)}`
-		)
-		test.deepEqual(labels('files/a/db'), ['A'], 'should keep the paths of its keys declared')
-		test.deepEqual(
-			labels('files/a/other'),
-			readable ? ['A'] : [],
-			readable ? 'should declare the folder that can be read from it' : 'should declare no data folder'
-		)
-	}
-	for (const dataDirs of [[], ['files/a'], ['/tp/files/a']]) {
-		reset()
-		test.doesNotThrow(
-			() => register('A', { dataDirs }, { tpmasterdir: '/tp' }),
-			`should not throw for ${JSON.stringify(dataDirs)}`
-		)
-	}
-
-	// with a cohort.massSessionDirs that is not usable either: what can be read from both is declared
-	for (const massSessionDirs of ['z/sessions', ['z/sessions'], [{ dir: 'z/sessions' }, 7]] as any[]) {
-		reset()
-		test.throws(
-			() => register('Z', { dataDirs: 'y', cohort: { massSessionDirs } }),
-			message,
-			`should throw for dataDirs first, with massSessionDirs ${JSON.stringify(massSessionDirs)}`
-		)
-		test.deepEqual(labels('z/sessions/s.json'), ['Z'], 'should declare the session folder that can be read')
-		test.deepEqual(labels('y/x'), ['Z'], 'should declare the data folder that can be read')
-	}
-	reset()
-	test.throws(
-		() => register('Z', { dataDirs: ['y'], cohort: { massSessionDirs: 'z/sessions' } }),
-		/cohort\.massSessionDirs must be an array/,
-		'should throw for massSessionDirs when dataDirs is usable'
-	)
-	test.deepEqual(labels('y/x'), ['Z'], 'should declare the data folder then')
 	reset()
 	test.end()
 })
@@ -770,7 +686,7 @@ tape('a data folder is also declared by its path on disk', test => {
 		fs.writeFileSync(path.join(tp, 'real/data/x.txt'), '')
 		fs.symlinkSync('real/data', path.join(tp, 'a'))
 		reset()
-		const a = register('A', { dataDirs: ['a'] }, { tpmasterdir: tp })
+		const a = registerWithDirs('A', ['a'], {}, { tpmasterdir: tp })
 		for (const file of ['a/x.txt', 'real/data/x.txt', 'real/data/none.txt']) {
 			test.deepEqual(labels(file), ['A'], `should give the dataset for ${file}`)
 			test.deepEqual(getDsDeclaration(a, file), { as: 'other' }, 'should give no kind for it')
@@ -783,7 +699,7 @@ tape('a data folder is also declared by its path on disk', test => {
 		fs.symlinkSync(tp, tpLink)
 		try {
 			reset()
-			const abs = register('Abs', { dataDirs: [path.join(tp, 'real/data')] }, { tpmasterdir: tpLink })
+			const abs = registerWithDirs('Abs', [path.join(tp, 'real/data')], {}, { tpmasterdir: tpLink })
 			test.deepEqual(getDsDataDirs(abs).dirs, ['real/data'], 'should take an absolute path under tpmasterdir on disk')
 		} finally {
 			fs.rmSync(tpLink, { force: true })
@@ -797,8 +713,8 @@ tape('a data folder is also declared by its path on disk', test => {
 
 tape('getDataDirOverlaps() finds the paths that are a data folder, or are under or above one', test => {
 	reset()
-	register('A', { dataDirs: ['files/hg38/a', 'more/a'], cohort: { db: { file: 'elsewhere/a/db' } } })
-	register('B', { dataDirs: ['files/hg38/b'] })
+	registerWithDirs('A', ['files/hg38/a', 'more/a'], { cohort: { db: { file: 'elsewhere/a/db' } } })
+	registerWithDirs('B', ['files/hg38/b'], {})
 	register('None', { cohort: { massSessionDirs: [{ dir: 'files/hg38/none/sessions' }] } })
 	const found = (entries: any[], tp?: string) =>
 		getDataDirOverlaps(entries, tp).map(o => `${o.entry} ${o.dataset.genome}/${o.dataset.dslabel} ${o.dir}`)
@@ -844,7 +760,7 @@ tape('getDataDirOverlaps() finds the paths that are a data folder, or are under 
 
 	// other spellings that a file system may take as the same name, for a folder that is not on disk
 	reset()
-	register('Spelled', { dataDirs: ['files/stra\u00dfe/caf\u00e9'] })
+	registerWithDirs('Spelled', ['files/stra\u00dfe/caf\u00e9'], {})
 	for (const entry of ['files/STRASSE/', 'files/stra\u00dfe/cafe\u0301/x/', 'files/stra\u200b\u00dfe/']) {
 		test.equal(found([entry]).length, 1, `should find ${JSON.stringify(entry)}`)
 	}
@@ -860,7 +776,7 @@ tape('getDataDirOverlaps() finds the paths that are a data folder, or are under 
 		fs.symlinkSync('real/data', path.join(tp, 'ds'))
 		fs.symlinkSync('real/data/sub', path.join(tp, 'shortcut'))
 		fs.symlinkSync('free', path.join(tp, 'other'))
-		register('Real', { dataDirs: ['real/data'] }, { tpmasterdir: tp })
+		registerWithDirs('Real', ['real/data'], {}, { tpmasterdir: tp })
 		test.deepEqual(
 			found(['shortcut/'], tp),
 			[`shortcut/ ${genome}/Real real/data`],
@@ -868,7 +784,7 @@ tape('getDataDirOverlaps() finds the paths that are a data folder, or are under 
 		)
 		test.deepEqual(found(['other/', 'free/'], tp), [], 'should not find a link to another folder')
 		reset()
-		register('Linked', { dataDirs: ['ds'] }, { tpmasterdir: tp })
+		registerWithDirs('Linked', ['ds'], {}, { tpmasterdir: tp })
 		test.deepEqual(
 			found(['real/data/sub/'], tp),
 			[`real/data/sub/ ${genome}/Linked ds`],
@@ -942,13 +858,6 @@ tape('a declared path is also declared by its path on disk', test => {
 			{ as: 'download', kind: 'matrixPlot', skipLogin: false, isDir: false },
 			'should keep the path of a link'
 		)
-		test.deepEqual(
-			getSharedTpFiles()
-				.map(s => `${s.dataset.dslabel} ${s.path} ${s.other.dslabel}`)
-				.sort(),
-			['A real/data/m.json B', 'B real/data/m.json A'],
-			'should take a file that two datasets reach by different paths as a path of both'
-		)
 		test.deepEqual(labels('sessions/x.json'), [], 'should not declare a path on disk outside of the data directory')
 
 		// the data directory is a link, and a dataset writes an absolute path with its path on disk
@@ -982,56 +891,42 @@ tape('a declared path is also declared by its path on disk', test => {
 	test.end()
 })
 
-tape('getSharedTpFiles() lists the paths that a dataset sends and another dataset declares', test => {
+tape('getDatasetsOfPath() gives the datasets that declare a path in any way, in any spelling', test => {
 	reset()
-	register('A', {
-		cohort: {
-			matrixplots: { plots: [{ name: 'm', file: 'shared/m.json' }] },
-			massSessionDirs: [{ dir: 'a/sessions' }, { dir: 'shared/sessions' }]
-		},
-		queries: { snvindel: { byrange: { bcffile: 'shared/x.bcf.gz' } } }
+	const of = (file: any) =>
+		getDatasetsOfPath(file)
+			.map(d => d.dslabel)
+			.sort()
+	registerWithDirs('Dirs', ['files/Dirs'], { cohort: { db: { file: 'elsewhere/Keys/db' } } })
+	register('Keys', {
+		cohort: { db: { file: 'elsewhere/keys/db' }, massSessionDirs: [{ dir: 'sessions/k', skipLogin: true }] }
 	})
-	register('B', {
-		cohort: { matrixplots: { plots: [{ name: 'm', file: 'shared/m.json' }] }, cumburden: { dir: 'shared/sessions/b' } },
-		queries: { snvindel: { byrange: { bcffile: 'shared/x.bcf.gz' } } }
-	})
-	register('C', { cohort: { db: { file: 'a/sessions/sub/db' } }, queries: { images: { folder: 'c' } } })
-	const shared = getSharedTpFiles()
-		.map(s => `${s.dataset.dslabel} ${s.path} ${s.other.dslabel}`)
-		.sort()
-	test.deepEqual(
-		shared,
-		['A a/sessions/sub/db C', 'A shared/m.json B', 'A shared/sessions/b B', 'B shared/m.json A'],
-		'should list a file that both declare, and a path of the other dataset under a folder'
-	)
+	const added = register('Added', {})
+	addDsTrackFiles(added, [{ file: 'tracks/Late.bw' }])
+	const failed: any = { isMds3: true, label: 'NoKeys', genomename: genome }
+	setDsTpFiles(failed, undefined, { claimsDataDirs: ['files/nokeys'] })
+
+	test.deepEqual(of('files/Dirs/x'), ['Dirs'], 'should give the dataset of a data folder for a path under it')
+	test.deepEqual(of('files/dirs/x'), ['Dirs'], 'should give it for another spelling of the folder')
+	test.deepEqual(of('FILES/DIRS'), ['Dirs'], 'should give it for the folder itself, in another spelling')
+	test.deepEqual(of('files/dirsx'), [], 'should give none for a folder whose name only starts the same')
+	test.deepEqual(of('files'), [], 'should give none for a path above a declared one')
+	test.deepEqual(of('elsewhere/keys/db'), ['Dirs', 'Keys'], 'should give every dataset that declares it by a key')
+	test.deepEqual(of('elsewhere/KEYS/DB/x'), ['Dirs', 'Keys'], 'should give them for a path under the path of a key')
+	test.deepEqual(of('sessions/K/s.json'), ['Keys'], 'should give the dataset of a session folder, whatever it says')
+	test.deepEqual(of('tracks/late.bw'), ['Added'], 'should give the dataset that added the path during its init')
+	test.deepEqual(of('files/NoKeys/x'), ['NoKeys'], 'should give a dataset whose keys were not read')
+	test.deepEqual(labels('files/dirs/x'), [], 'should differ from getDeclaringDatasets(), which compares as written')
+	for (const file of ['', undefined, null, 7, {}]) test.deepEqual(of(file), [], `should give none for ${String(file)}`)
+
+	// a registration that throws for its session folders is kept, with its data folder
 	reset()
-	register('A', { cohort: { massSessionDirs: [{ dir: 'all/a/sessions' }] } })
-	register('B', { queries: { images: { folder: 'all' } } })
-	test.deepEqual(
-		getSharedTpFiles().map(s => `${s.dataset.dslabel} ${s.path} ${s.other.dslabel}`),
-		['A all/a/sessions B'],
-		'should list a folder that is under a folder of the other dataset'
+	test.throws(
+		() => registerWithDirs('Z', ['y'], { cohort: { massSessionDirs: 'z/sessions' } }),
+		/cohort\.massSessionDirs must be an array/,
+		'should throw for a massSessionDirs that is not an array'
 	)
+	test.deepEqual(of('Y/x'), ['Z'], 'should give the dataset for its data folder then')
 	reset()
-	// the path of an item is where both declarations apply
-	const a = register('A', { cohort: { massSessionDirs: [{ dir: 's' }] } })
-	const b = register('B', { cohort: { massSessionDirs: [{ dir: 's/open', skipLogin: true }] } })
-	const items = getSharedTpFiles()
-	test.deepEqual(
-		items.map(s => `${s.dataset.dslabel} ${s.path} ${s.other.dslabel}`).sort(),
-		['A s/open B', 'B s/open A'],
-		'should list the lower folder for a folder of one dataset under a folder of the other'
-	)
-	test.deepEqual(
-		[getDsDeclaration(a, 's/open'), getDsDeclaration(b, 's/open'), getDsDeclaration(b, 's')],
-		[
-			{ as: 'download', kind: 'massSession', skipLogin: false, isDir: true },
-			{ as: 'download', kind: 'massSession', skipLogin: true, isDir: true },
-			{ as: 'none' }
-		],
-		'should have a declaration of both datasets at that path, and not at the upper one'
-	)
-	reset()
-	test.deepEqual(getSharedTpFiles(), [], 'should list nothing without a dataset')
 	test.end()
 })

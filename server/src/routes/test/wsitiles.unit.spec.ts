@@ -4,7 +4,6 @@ import os from 'os'
 import path from 'path'
 import serverconfig from '#src/serverconfig.js'
 import { api, fileWritingActions, cellAnnotationsFile } from '../wsitiles.ts'
-import { setGeneratedPaths, removeGeneratedPaths } from '#src/tpFiles/pathList.ts'
 import { withTpFileLogin } from '#src/test/testRoutes.js'
 
 /**
@@ -55,8 +54,9 @@ tape('direct path mode with the path list', async function (test) {
 		fs.writeFileSync(path.join(tp, 'wsitilesSpec', file), 'x')
 	}
 	serverconfig.tpmasterdir = tp
-	const source = 'wsitiles.spec'
-	setGeneratedPaths(source, ['wsitilesSpec/listed/'])
+	// as an entry that is written by hand: a path of the list without a dataset
+	const whiteListPaths = serverconfig.whiteListPaths
+	serverconfig.whiteListPaths = ['wsitilesSpec/listed/', ...(whiteListPaths || [])]
 	const illegal = [400, { kind: 'error', error: 'illegal file path' }]
 	try {
 		const handler = withTpFileLogin((api.methods.get as any).init({ genomes: {} }))
@@ -163,7 +163,7 @@ tape('direct path mode with the path list', async function (test) {
 	} finally {
 		serverconfig.features = features
 		serverconfig.tpmasterdir = tpmasterdir
-		removeGeneratedPaths(source)
+		serverconfig.whiteListPaths = whiteListPaths
 		fs.rmSync(tp, { recursive: true, force: true })
 	}
 	test.end()
