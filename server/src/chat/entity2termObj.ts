@@ -507,11 +507,16 @@ async function findBestMatchLLM(
 
 	// Narrow to the most relevant candidates via embeddings before building the prompt, so a large
 	// dictionary doesn't get dumped into the LLM call wholesale. Falls back to the full dictionary
-	// below the threshold, or if no embeddings are available for this dataset yet.
+	// below the threshold, if no embeddings are available for this dataset yet, or if narrowing itself
+	// fails (e.g. the embedding provider is down) — narrowing is an optimization, not a requirement.
 	let candidateDocs = rag_docs
 	if (rag_docs.length > EMBEDDING_NARROWING_THRESHOLD) {
-		const narrowed = await narrowCandidatesByEmbedding(phrase, db, llm, db_rows, rag_docs)
-		if (narrowed) candidateDocs = narrowed
+		try {
+			const narrowed = await narrowCandidatesByEmbedding(phrase, db, llm, db_rows, rag_docs)
+			if (narrowed) candidateDocs = narrowed
+		} catch (e) {
+			mayLog('Embedding narrowing failed, falling back to the full dictionary:', e)
+		}
 	}
 	const prompt = `You are an assistant that maps a user phrase to a dataset dictionary term.
 	IMPORTANT: Your goal is NOT to always select a match. Your goal is to AVOID incorrect matches.

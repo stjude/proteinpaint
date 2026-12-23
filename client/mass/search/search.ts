@@ -182,7 +182,10 @@ class MassSearch implements RxComponent {
 				this.debouncedSearch.clear()
 				const plan = planSearch(this.handlers, value, { enter: true })
 				if (plan) {
-					await this.runSearch(plan)
+					// Structured search found nothing for this Enter-triggered search — fall back to chat,
+					// instead of a bare "No match" (typing-as-you-go searches never get this fallback).
+					const onEmpty = this.isChat ? () => this.submitChat(value.trim()) : undefined
+					await this.runSearch(plan, onEmpty)
 					return
 				}
 				// No handler (e.g. samples, dictionary terms) matched this text on Enter — fall back to chat.
@@ -197,8 +200,9 @@ class MassSearch implements RxComponent {
 	}
 
 	/** One omnisearch request. A newer search or a clear aborts it; an aborted request renders nothing and
-	 * shows no error. */
-	async runSearch(plan: SearchPlan) {
+	 * shows no error. `onEmpty`, when given, runs instead of showing "No match" (used for Enter-triggered
+	 * chat fallback; omitted for typing-as-you-go searches). */
+	async runSearch(plan: SearchPlan, onEmpty?: () => Promise<void>) {
 		this.searchAbort?.abort()
 		const { signal } = (this.searchAbort = new AbortController())
 		try {
@@ -214,8 +218,10 @@ class MassSearch implements RxComponent {
 			})
 			if (signal.aborted) return // belt and braces: a reused cached response can still resolve after abort
 			const list = buildResultList(this.handlers, data)
-			if (!list.length) this.popup.showNoMatch()
-			else this.popup.showRows(list, (tr, entry) => renderEntry(tr, entry, this.getHandlerDeps()))
+			if (!list.length) {
+				if (onEmpty) await onEmpty()
+				else this.popup.showNoMatch()
+			} else this.popup.showRows(list, (tr, entry) => renderEntry(tr, entry, this.getHandlerDeps()))
 		} catch (e: any) {
 			if (signal.aborted) return // superseded: not an error to show
 			if (e.stack) console.log(e.stack)
