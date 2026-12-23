@@ -9,10 +9,13 @@ import { route_to_appropriate_embedding_provider } from './routeAPIcall.ts'
 import { parse_dataset_db } from './utils.ts'
 import { isMsgToUser } from './scaffoldTypes.ts'
 
+// serverconfig.features.disableFileCache means the server writes no file; see server/README.md.
+const disableFileCache = !!serverconfig.features?.disableFileCache
+
 // declared in cacheRegistry and evicted by CacheManager; also created here, for when this module is
 // used without a CacheManager, such as in spec files (mirrors extApiResponseDir in cachedFetch.js)
 const chatEmbeddingsDir = path.join(serverconfig.cachedir, 'chatEmbeddings')
-if (!fs.existsSync(chatEmbeddingsDir)) fs.mkdirSync(chatEmbeddingsDir, { recursive: true })
+if (!disableFileCache && !fs.existsSync(chatEmbeddingsDir)) fs.mkdirSync(chatEmbeddingsDir, { recursive: true })
 
 // Below this size, findBestMatchLLM can send the full dictionary directly — not worth the embedding cost.
 export const EMBEDDING_NARROWING_THRESHOLD = 300
@@ -180,12 +183,16 @@ async function buildEmbeddingStore(rows: TermRow[], llm: LlmConfig): Promise<Ter
 	return result
 }
 
-// Hash the dictionary content so a cache file is reused as long as the dictionary hasn't changed,
-// and rebuilt automatically when it has.
-function embeddingsCacheKey(rows: TermRow[]): string {
+// Hash the dictionary content plus the embedding model identity, so a cache file is reused only as
+// long as both the dictionary and the embedding model/provider are unchanged — switching providers
+// or models must not reuse vectors from an incompatible vector space.
+function embeddingsCacheKey(rows: TermRow[], llm: LlmConfig): string {
 	return crypto
 		.createHash('sha1')
-		.update(rows.map(r => `${r.id}\u0000${r.jsonhtml}`).join('\n'))
+		.update(
+			`${llm.EmbeddingProvider}\u0000${llm.EmbeddingProviderApi}\u0000${llm.embeddingModelName}\n` +
+				rows.map(r => `${r.id}\u0000${r.jsonhtml}`).join('\n')
+		)
 		.digest('hex')
 }
 
@@ -196,14 +203,14 @@ export async function loadOrBuildEmbeddings(db: Database.Database, llm: LlmConfi
 	if (cached) return cached
 
 	const rows = readTable(db)
-	const cacheFile = path.join(chatEmbeddingsDir, embeddingsCacheKey(rows))
+	const cacheFile = disableFileCache ? null : path.join(chatEmbeddingsDir, embeddingsCacheKey(rows, llm))
 	let store: TermEmbedding[]
-	if (fs.existsSync(cacheFile)) {
+	if (cacheFile && fs.existsSync(cacheFile)) {
 		mayLog(`Loading cached chat embeddings from ${cacheFile}`)
 		store = JSON.parse(fs.readFileSync(cacheFile, 'utf8'))
 	} else {
 		store = await buildEmbeddingStore(rows, llm)
-		fs.writeFileSync(cacheFile, JSON.stringify(store), 'utf8')
+		if (cacheFile) fs.writeFileSync(cacheFile, JSON.stringify(store), 'utf8')
 	}
 	embeddingsCache.set(db, store)
 	return store
@@ -230,6 +237,13 @@ async function querySimilar(query: string, store: TermEmbedding[], llm: LlmConfi
 	return scored.sort((a, b) => b.score - a.score).slice(0, topK)
 }
 
+// Non-building cache lookup: request-time narrowing uses this instead of loadOrBuildEmbeddings, so a
+// chat request never starts a competing embedding build while warmUpChatEmbeddings (or another
+// request) is already building the same dataset's store.
+function getReadyEmbeddings(db: Database.Database): TermEmbedding[] | undefined {
+	return embeddingsCache.get(db)
+}
+
 // Narrows rag_docs to the NARROWING_TOP_K terms most similar to the phrase by embedding cosine
 // similarity, so findBestMatchLLM can send only those candidates instead of the full dictionary.
 // Returns null when there's nothing to narrow with (e.g. embeddings aren't built yet, or none of
@@ -241,11 +255,18 @@ export async function narrowCandidatesByEmbedding(
 	dbRows: DbRows[],
 	ragDocs: string[]
 ): Promise<string[] | null> {
-	const store = await loadOrBuildEmbeddings(db, llm)
-	if (!store.some(term => term.embeddings.length > 0)) return null
+	// Only narrow once warm-up has actually finished for this dataset — never trigger a build here,
+	// which would duplicate an in-progress (or not-yet-started) warm-up build.
+	const store = getReadyEmbeddings(db)
+	if (!store || !store.some(term => term.embeddings.length > 0)) return null
 	const matches = await querySimilar(phrase, store, llm, NARROWING_TOP_K)
 	if (matches.length === 0) return null
 	const matchedIds = new Set(matches.map(m => m.id))
+	// Terms with no description have no embedding and can never be scored by querySimilar — keep them
+	// alongside the scored matches instead of silently dropping them from every narrowed result.
+	for (const term of store) {
+		if (term.embeddings.length === 0) matchedIds.add(term.id)
+	}
 	const narrowed = ragDocs.filter((_, i) => {
 		const id = dbRows[i].id
 		return id !== undefined && matchedIds.has(id)
