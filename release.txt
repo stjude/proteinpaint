@@ -1,2 +1,1 @@
-Fixes:
-- Groups variable menu: the numbers of samples with data of a two-group analysis count the "Not in" group of a variable by the samples that it stands for, as the analysis does, and not by the samples of the other group
+
