@@ -1,2 +1,1 @@
-Fixes:
-- GDC: after the server refreshes the GDC dictionary for a new data release, it keeps the supported chart types and the other settings that it derives from the dictionary, instead of responding to each termdb config request with an error until a restart
+

@@ -10,6 +10,7 @@ Features:
 
 Fixes:
 - Groups variable menu: the numbers of samples with data of a two-group analysis count the "Not in" group of a variable by the samples that it stands for, as the analysis does, and not by the samples of the other group
+- GDC: after the server refreshes the GDC dictionary for a new data release, it keeps the supported chart types and the other settings that it derives from the dictionary, instead of responding to each termdb config request with an error until a restart
 
 
 ## 2.241.0
