@@ -3,10 +3,17 @@ import { PlotBase } from '#plots/PlotBase.js'
 import { select } from 'd3-selection'
 import { isNumericTerm, getDateStrFromNumber, ROOT_SAMPLE_TYPE } from '#shared/terms.js'
 import { importPlot } from '#plots/importPlot.js'
-import { makeTileGrid, makeTileCard, makeAsyncCard, tileExpandState } from '../tileCard.ts'
-import { getSampleTools, type Sample, type SampleTool, type ToolContext } from './sampleView.tiles.ts'
+import { makeTileGrid, makeTileCard, makeAsyncCard, tileExpandState, TilePlaceholder } from '../tileCard.ts'
+import {
+	getSampleTools,
+	getSampleAssays,
+	type Sample,
+	type SampleAssay,
+	type SampleTool,
+	type ToolContext
+} from './sampleView.tiles.ts'
 import { showSamplePicker } from './samplePicker.ts'
-import { renderSampleSwitcher } from './sampleView.switcher.ts'
+import { renderSampleSwitcher, combineSampleData, type DataColumn, type SampleData } from './sampleView.switcher.ts'
 import { formatSampleAliases, formatSampleNameWithAliases, sampleAliasLabel } from './sampleName.ts'
 
 /*********************************************************************
@@ -19,7 +26,9 @@ import { formatSampleAliases, formatSampleNameWithAliases, sampleAliasLabel } fr
  * to the chosen sample: its root sample, e.g. the patient, and the samples under it
  * (or the samples passed in config.samples); a switcher picks the sample whose tiles
  * are shown, the patient too, while patient-level tiles (swimmer) cover all shown
- * samples.
+ * samples. As a tree of the related samples, the switcher marks the samples that have
+ * data of each assay of the dataset: that of a sample-level tool of the assay, e.g. the
+ * disco plot of the DNA alterations.
  *
  * The sample is chosen before the plot is opened, e.g. in the menu of the
  * Sample View chart button, and is named in the sandbox header. A plot
@@ -62,6 +71,8 @@ class SampleView extends PlotBase implements RxComponent {
 	sampleDataByTermId!: Record<string, any>
 	orderedVisibleTerms!: any[]
 	tools!: SampleTool[]
+	/** the assays of the dataset, of the tools and of terms, each a data column of the tree of the switcher */
+	assays!: SampleAssay[]
 	/** the shown samples: config.samples, else the samples related to the chosen sample */
 	samples!: Sample[]
 	/** the samples related to the first shown sample, whose root sample (e.g. the patient) fills in the dictionary */
@@ -74,6 +85,14 @@ class SampleView extends PlotBase implements RxComponent {
 	sampleValues = new Map<string, Promise<any>>()
 	/** the shown samples, to know when the drawings are stale */
 	samplesKey?: string
+	/** whether a sample has a value of a term of an assay, by assay name + sample name; cleared with the drawings */
+	assayTermData = new Map<string, Promise<SampleData>>()
+	/** The turn of a shown sample to load the data of the assays for the data columns of the switcher, by sample
+	 * name: it settles when the loads of the sample before it have ended, so that those of one sample run at a time.
+	 * Replaced when the drawings are cleared */
+	loadTurns = new Map<string, Promise<void>>()
+	/** settles when the loads of the last sample with a turn have ended */
+	lastTurnLoads: Promise<unknown> = Promise.resolve()
 	/** used by tileExpandState() to reopen the expanded tile on rerender */
 	expandedTileKey?: string | null
 	/** child plots (e.g. the full prebuilt scatter of an expanded scatter tile) by key: each is created
@@ -110,6 +129,7 @@ class SampleView extends PlotBase implements RxComponent {
 	async init(appState) {
 		this.termsByCohort = {}
 		this.tools = getSampleTools(appState.termdbConfig)
+		this.assays = getSampleAssays(this.tools, appState.termdbConfig)
 	}
 
 	getState(appState) {
@@ -309,11 +329,89 @@ class SampleView extends PlotBase implements RxComponent {
 			root: this.related?.root,
 			active: this.activeSample,
 			sampleTypes: this.state.termdbConfig.sampleTypes,
+			dataColumns: this.getDataColumns(),
 			onChoose: sampleName => {
 				this.app.dispatch({ type: 'plot_edit', id: this.id, config: { activeSample: sampleName } })
 				this.mayUpdateChildHighlight(this.samples, sampleName)
 			}
 		})
+	}
+
+	/** The data columns of the tree of the switcher: one per assay of the dataset, which marks the samples that have
+	 * data of it. A tool that is drawn once for all shown samples, e.g. swimmer, is of no assay, as its tile is the
+	 * same for every sample */
+	getDataColumns(): DataColumn[] {
+		return this.assays.map(assay => ({
+			key: assay.name,
+			label: assay.name,
+			get: sample => this.getSampleData(assay, sample)
+		}))
+	}
+
+	/** What a sample has of the data of an assay, loaded at the turn of the sample. The chosen sample does not wait
+	 * for its turn, as its tiles load its data */
+	async getSampleData(assay: SampleAssay, sample: Sample): Promise<SampleData> {
+		const turns = this.loadTurns
+		if (sample != this.activeSample) await this.getLoadTurn(sample)
+		if (turns != this.loadTurns) throw 'the shown samples have changed'
+		return this.loadAssayData(assay, sample)
+	}
+
+	/** the turn of a sample to load the data of the assays, see loadTurns: after the loads of the sample that asked
+	 * for a turn before it */
+	getLoadTurn(sample: Sample): Promise<void> {
+		const turns = this.loadTurns
+		let turn = turns.get(sample.sampleName)
+		if (turn) return turn
+		turn = this.lastTurnLoads.then(() => {})
+		turns.set(sample.sampleName, turn)
+		this.lastTurnLoads = turn.then(() => {
+			// not for samples that are no longer shown
+			if (turns != this.loadTurns) return
+			return Promise.allSettled(this.assays.map(assay => this.loadAssayData(assay, sample)))
+		})
+		return turn
+	}
+
+	/** what a sample has of the data of an assay: of its tools, and of its terms */
+	async loadAssayData(assay: SampleAssay, sample: Sample): Promise<SampleData> {
+		const loads = assay.tools.map(tool => this.getToolData(tool, sample))
+		if (assay.termIds.length) loads.push(this.getTermData(assay, sample))
+		return combineSampleData(await Promise.allSettled(loads))
+	}
+
+	/** What a sample has of the data of a tool, as its tile is: by the load of the tool, whose drawing is kept for
+	 * when the sample is chosen */
+	async getToolData(tool: SampleTool, sample: Sample): Promise<SampleData> {
+		const data = await this.getDrawing(tool, [sample]).data
+		if (data == null) return { kind: 'none' }
+		if (data instanceof TilePlaceholder) return { kind: 'note', note: data.note }
+		return { kind: 'data', names: [tool.title] }
+	}
+
+	/** whether a sample has a value of a term of an assay, asked once */
+	getTermData(assay: SampleAssay, sample: Sample): Promise<SampleData> {
+		const key = assay.name + '\t' + sample.sampleName
+		let data = this.assayTermData.get(key)
+		if (!data) {
+			data = this.loadTermData(assay, sample)
+			this.assayTermData.set(key, data)
+			// a failed request is made again when the tree is drawn again
+			data.catch(() => {
+				if (this.assayTermData.get(key) === data) this.assayTermData.delete(key)
+			})
+		}
+		return data
+	}
+
+	async loadTermData(assay: SampleAssay, sample: Sample): Promise<SampleData> {
+		const byTermId = await this.vocabApi.getSingleSampleData({
+			sampleId: sample.sampleId,
+			term_ids: assay.termIds,
+			filter: this.state.termfilter.filter
+		})
+		if ('error' in byTermId) throw byTermId.error
+		return assay.termIds.some(id => byTermId[id]?.value != null) ? { kind: 'data', names: [] } : { kind: 'none' }
 	}
 
 	/** the face of a drawing for the chosen sample, drawn on first use, then moved into the new card */
@@ -500,6 +598,9 @@ class SampleView extends PlotBase implements RxComponent {
 		for (const d of this.drawings.values()) for (const fn of d.destroy) fn()
 		this.drawings.clear()
 		this.sampleValues.clear()
+		this.assayTermData.clear()
+		this.loadTurns = new Map()
+		this.lastTurnLoads = Promise.resolve()
 	}
 
 	/** face: the first values of the shown sample; expanded: the term tree with its values */

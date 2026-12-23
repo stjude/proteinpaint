@@ -1,1 +1,2 @@
-
+Features:
+- Sample view: the tree of the samples of a patient is a table, with a column of the sample type and a column for each assay that a sample of the patient has data of, such as DNA alteration, Gene expression and scRNA. A column marks the samples with data of its assay, which is that of one of the tiles of the assay, named in the tooltip of the mark, so that these are found without choosing each sample. A dataset may name the assay of a tile of a grid of terms (sampleView.termGrids[].assay), and add assays that are known by dictionary terms (sampleView.assays). A click anywhere in the row of a sample chooses it

@@ -7,8 +7,12 @@ import type { Sample } from './sampleView.tiles.ts'
  *
  * - tree: a root sample (e.g. a patient) and the samples under it, of one
  *   level or of more, such as patient > visit > specimen > sample. Each
- *   sample has a row to click, the root too, indented by its level under the
- *   root, with a line from its parent, and its sample type after its name
+ *   sample has a row to click, the root too, with its name indented by its
+ *   level under the root, with a line from its parent. The rows are those of
+ *   a table: after the name are columns of the sample type and of each kind
+ *   of data that a sample may have, which mark the samples that have it. A
+ *   column of data is shown once a sample has it: none of the samples has
+ *   the data of a column that is not shown
  * - buttons: a few samples that are not a tree, as those passed in by
  *   another plot
  * - dropdown: many samples that are not a tree
@@ -19,6 +23,54 @@ import type { Sample } from './sampleView.tiles.ts'
 export type SampleNode = {
 	sample: Sample
 	children: SampleNode[]
+}
+
+/** what a sample has of a kind of data */
+export type SampleData =
+	/** names: what the sample has of it, when the kind of data is of several, e.g. its tiles: listed in the tooltip */
+	| { kind: 'data'; names: string[] }
+	| { kind: 'none' }
+	/** no data, and a note that tells why, e.g. that the sample was assayed and nothing was found */
+	| { kind: 'note'; note: string }
+
+/** a column of the tree for a kind of data that a sample may have; hidden until a sample has it */
+export type DataColumn = {
+	key: string
+	/** the column header */
+	label: string
+	/** what a sample has of the data; rejects when it cannot be told */
+	get: (sample: Sample) => Promise<SampleData>
+}
+
+/** what the cell of a sample in a data column shows: of SampleData, or that it is not known yet or cannot be told */
+type CellState = SampleData['kind'] | 'pending' | 'unknown'
+
+/** the table of the tree, and what changes of it when a data column is shown */
+type TreeTable = {
+	div: any
+	/** the header row */
+	header: any
+	/** the number of columns before the data columns, which are always shown: of the sample name and type */
+	textColumns: number
+	columns: TreeColumn[]
+}
+
+/** a data column of the tree */
+type TreeColumn = {
+	column: DataColumn
+	/** its cells: of the header row, then of the samples */
+	cells: any[]
+	/** a sample has the data of the column */
+	shown: boolean
+}
+
+/** a row of the tree */
+type TreeRow = {
+	sample: Sample
+	/** of a sample under the root: whether it is the last child of its parent, and, for each of its ancestors under
+	 * the root, from the top, whether the ancestor is followed by another child of its own parent, to which a line
+	 * goes down through the row */
+	branch?: { isLast: boolean; ancestorsContinue: boolean[] }
 }
 
 export type SwitcherLayout =
@@ -38,18 +90,29 @@ export type SwitcherOpts = {
 	active: Sample
 	/** termdbConfig.sampleTypes: the name of the sample type of a sample is shown in the tree */
 	sampleTypes?: { [id: string]: { name?: string } }
+	/** the columns of the tree for the kinds of data that a sample may have */
+	dataColumns?: DataColumn[]
 	/** called with the name of a sample that is not the active one */
 	onChoose: (sampleName: string) => void
 }
 
 /** most samples shown as switcher buttons; more are shown in a dropdown */
 const buttonsLimit = 8
-/** of the tree, in px: the height of a row, the indent of the child samples under the name of their parent, and
- * the indent of a sample from the line of its parent, which a line to the sample crosses */
+/** of the tree, in px: the height of a row, the indent of the line to the child samples under the name of their
+ * parent, and the indent of a sample from that line, which a line to the sample crosses */
 const rowHeight = 22
 const childrenIndent = 12
 const branchIndent = 16
 const lineColor = '#9ca3af'
+const mutedColor = '#6b7280'
+const markColor = '#4b5563'
+/** the tooltip of the cell of a sample in a data column, after the label of the column, by what the cell shows */
+const cellStateText: { [state in Exclude<CellState, 'note'>]: string } = {
+	pending: 'checking…',
+	data: 'available',
+	none: 'none',
+	unknown: 'could not be checked'
+}
 
 export function renderSampleSwitcher(opts: SwitcherOpts) {
 	opts.holder.attr('role', null).selectAll('*').remove()
@@ -73,6 +136,27 @@ export function getSwitcherLayout(samples: Sample[], root?: Sample): SwitcherLay
 	return { kind: samples.length > buttonsLimit ? 'dropdown' : 'buttons', samples }
 }
 
+/** What a sample has of a kind of data that is of several, from what it has of each, or why that cannot be told:
+ * the data, when it has that of any of them. Else it cannot be told when it cannot be told of one of them, which is
+ * thrown; and else the sample has no data, with the notes of those that have one */
+export function combineSampleData(results: PromiseSettledResult<SampleData>[]): SampleData {
+	const names: string[] = []
+	const notes: string[] = []
+	let hasData = false
+	for (const result of results) {
+		if (result.status == 'rejected') continue
+		const data = result.value
+		if (data.kind == 'note') notes.push(data.note)
+		if (data.kind != 'data') continue
+		hasData = true
+		names.push(...data.names)
+	}
+	if (hasData) return { kind: 'data', names }
+	const rejected = results.find(result => result.status == 'rejected')
+	if (rejected) throw rejected.reason
+	return notes.length ? { kind: 'note', note: notes.join(' ') } : { kind: 'none' }
+}
+
 /** The tree of the root and the samples under it, by .parentId, in the order of the samples. None when the samples
  * are not the root and samples under it, as the samples that another plot passed in */
 function getSampleTree(samples: Sample[], root?: Sample): SampleNode | null {
@@ -90,65 +174,174 @@ function getSampleTree(samples: Sample[], root?: Sample): SampleNode | null {
 	return rootNode
 }
 
+/** The tree as a table: a grid whose rows share its columns, of the sample name, with the lines of the tree, then
+ * the sample type, when a sample has one, and the data columns that are shown. With a header row when there is such
+ * a column */
 function renderTree(root: SampleNode, opts: SwitcherOpts) {
+	const rows = getTreeRows(root)
+	const hasTypes = rows.some(row => getSampleTypeName(row.sample, opts))
 	const div = opts.holder
 		.attr('role', 'tablist')
 		.append('div')
 		.attr('data-testid', 'sjpp-sampleview-switcher-tree')
-		.style('display', 'inline-block')
-	renderTreeNode(div, root, opts)
-}
-
-/** a sample on its own row, then its child samples, each in a branch that is indented and has the lines to it */
-function renderTreeNode(holder: any, node: SampleNode, opts: SwitcherOpts) {
-	const row = holder
-		.append('div')
-		.style('display', 'flex')
-		.style('align-items', 'center')
-		.style('height', rowHeight + 'px')
-	renderTreeSample(row, node.sample, opts)
-	renderSampleType(row, node.sample, opts)
-	if (!node.children.length) return
-	const children = holder.append('div').style('margin-left', childrenIndent + 'px')
-	for (const [i, child] of node.children.entries()) {
-		const branch = children
-			.append('div')
-			.style('position', 'relative')
-			.style('padding-left', branchIndent + 'px')
-		renderBranchLines(branch, i == node.children.length - 1)
-		renderTreeNode(branch, child, opts)
+		.style('display', 'inline-grid')
+		.style('column-gap', '12px')
+	const columns: TreeColumn[] = (opts.dataColumns || []).map(column => ({ column, cells: [], shown: false }))
+	const header = renderTreeHeader(div, ['Sample', ...(hasTypes ? ['Type'] : [])], columns)
+	const table: TreeTable = { div, header, textColumns: hasTypes ? 2 : 1, columns }
+	layoutColumns(table)
+	for (const row of rows) {
+		const rowDiv = renderTreeRow(div, row.sample, opts)
+		renderNameCell(rowDiv, row, opts)
+		if (hasTypes) renderSampleType(rowDiv, row.sample, opts)
+		for (const column of columns) renderDataCell(rowDiv, table, column, row.sample)
 	}
 }
 
-/** The lines to a child sample, at the left of its branch: a horizontal line to its row, and a vertical line from
- * its parent, which goes on to the next child along the whole branch, or stops at the row of the last child */
-function renderBranchLines(branch: any, isLast: boolean) {
-	const middle = Math.floor(rowHeight / 2)
-	branch
+/** the rows of the tree, from the root down: a sample, then those under it */
+function getTreeRows(node: SampleNode, branch?: TreeRow['branch']): TreeRow[] {
+	// a row under this sample has a line through it to the next child of the parent of this sample, when it has one
+	const ancestorsContinue = branch ? [...branch.ancestorsContinue, !branch.isLast] : []
+	return [
+		{ sample: node.sample, branch },
+		...node.children.flatMap((child, i) =>
+			getTreeRows(child, { isLast: i == node.children.length - 1, ancestorsContinue })
+		)
+	]
+}
+
+/** a row of the table, across its columns */
+function appendRow(table: any) {
+	return table
 		.append('div')
-		.attr('class', 'sjpp-sampleview-switcher-vline')
+		.style('display', 'grid')
+		.style('grid-template-columns', 'subgrid')
+		.style('grid-column', '1 / -1')
+}
+
+/** the header row: the headers of the columns of text, then those of the data columns, whose cells are centered */
+function renderTreeHeader(table: any, textHeaders: string[], columns: TreeColumn[]) {
+	const row = appendRow(table)
+		.attr('data-testid', 'sjpp-sampleview-switcher-header')
+		.style('align-items', 'end')
+		.style('margin-bottom', '2px')
+		.style('border-bottom', '1px solid #e5e7eb')
+		.style('font-size', '.8em')
+		.style('color', mutedColor)
+	for (const [i, header] of textHeaders.entries())
+		row
+			.append('div')
+			.style('padding', `0 0 2px ${i == 0 ? '6px' : '0'}`)
+			.text(header)
+	for (const column of columns) {
+		// a long header of a data column wraps, so that its column stays narrow
+		appendColumnCell(row, column)
+			.style('padding', '0 0 2px')
+			.style('max-width', '90px')
+			.style('white-space', 'normal')
+			.style('line-height', '1.15')
+			.style('text-align', 'center')
+			.text(column.column.label)
+	}
+	return row
+}
+
+/** a cell of a data column, in the header row or in the row of a sample: displayed when the column is shown, with
+ * its content at the center */
+function appendColumnCell(row: any, column: TreeColumn) {
+	const cell = row
+		.append('div')
+		.style('display', column.shown ? 'flex' : 'none')
+		.style('justify-content', 'center')
+	column.cells.push(cell)
+	return cell
+}
+
+/** shows a data column, of which a sample has the data */
+function showColumn(table: TreeTable, column: TreeColumn) {
+	if (column.shown) return
+	column.shown = true
+	for (const cell of column.cells) cell.style('display', 'flex')
+	layoutColumns(table)
+}
+
+/** sets the columns of the table to those that are shown; the header row is not, when the sample name is the only
+ * column */
+function layoutColumns(table: TreeTable) {
+	const count = table.textColumns + table.columns.filter(column => column.shown).length
+	table.div.style('grid-template-columns', `repeat(${count}, auto)`)
+	table.header.style('display', count > 1 ? 'grid' : 'none')
+}
+
+/** The row of a sample, to click anywhere: under the cursor it has a background, across its columns */
+function renderTreeRow(table: any, sample: Sample, opts: SwitcherOpts) {
+	return appendRow(table)
+		.attr('data-testid', 'sjpp-sampleview-switcher-row')
+		.style('height', rowHeight + 'px')
+		.style('align-items', 'center')
+		.style('border-radius', '4px')
+		.style('cursor', 'pointer')
+		.on('mouseover', event => select(event.currentTarget).style('background', '#f3f4f6'))
+		.on('mouseout', event => select(event.currentTarget).style('background', null))
+		.on('click', () => choose(sample.sampleName, opts))
+}
+
+/** the name of a sample, after the lines to it from its parent and those that pass it, see TreeRow.branch */
+function renderNameCell(row: any, treeRow: TreeRow, opts: SwitcherOpts) {
+	const cell = row.append('div').style('display', 'flex').style('align-self', 'stretch').style('align-items', 'center')
+	if (treeRow.branch) {
+		for (const continues of treeRow.branch.ancestorsContinue) {
+			const level = appendLevel(cell)
+			if (continues)
+				appendLine(level, 'sjpp-sampleview-switcher-guide')
+					.style('height', '100%')
+					.style('border-left', `1px solid ${lineColor}`)
+		}
+		renderBranchLines(appendLevel(cell), treeRow.branch.isLast)
+	}
+	renderTreeSample(cell, treeRow.sample, opts)
+}
+
+/** the space of a level of the tree at the left of a sample name, of the height of the row: for the lines */
+function appendLevel(cell: any) {
+	return cell
+		.append('div')
 		.attr('aria-hidden', 'true')
+		.style('position', 'relative')
+		.style('flex', 'none')
+		.style('align-self', 'stretch')
+		.style('width', childrenIndent + branchIndent + 'px')
+}
+
+/** a line in the space of a level, from its top, under where the name of the parent starts */
+function appendLine(level: any, className: string) {
+	return level
+		.append('div')
+		.attr('class', className)
 		.style('position', 'absolute')
-		.style('left', '0px')
+		.style('left', childrenIndent + 'px')
 		.style('top', '0px')
+}
+
+/** The lines to a child sample, at the left of its name: a horizontal line to its name, and a vertical line from
+ * its parent, which goes on to the next child through the whole row, or stops at the middle of the row of the last
+ * child */
+function renderBranchLines(level: any, isLast: boolean) {
+	const middle = Math.floor(rowHeight / 2)
+	appendLine(level, 'sjpp-sampleview-switcher-vline')
 		.style('height', isLast ? middle + 'px' : '100%')
 		.style('border-left', `1px solid ${lineColor}`)
-	branch
-		.append('div')
-		.attr('class', 'sjpp-sampleview-switcher-hline')
-		.attr('aria-hidden', 'true')
-		.style('position', 'absolute')
-		.style('left', '0px')
+	appendLine(level, 'sjpp-sampleview-switcher-hline')
 		.style('top', middle + 'px')
 		.style('width', branchIndent - 3 + 'px')
 		.style('border-top', `1px solid ${lineColor}`)
 }
 
-/** a sample of the tree, as a row to click: only the active one has a background, besides the one under the cursor */
-function renderTreeSample(row: any, sample: Sample, opts: SwitcherOpts) {
+/** a sample of the tree, as the button of its row: only the active one has a background, darker than that of the
+ * row under the cursor. A click on it is one on its row */
+function renderTreeSample(cell: any, sample: Sample, opts: SwitcherOpts) {
 	const isActive = sample == opts.active
-	const background = isActive ? '#e5e7eb' : 'transparent'
-	row
+	cell
 		.append('button')
 		.attr('role', 'tab')
 		.attr('aria-selected', String(isActive))
@@ -157,26 +350,96 @@ function renderTreeSample(row: any, sample: Sample, opts: SwitcherOpts) {
 		.style('border-radius', '4px')
 		.style('cursor', 'pointer')
 		.style('white-space', 'nowrap')
-		.style('background', background)
+		.style('background', isActive ? '#e5e7eb' : 'transparent')
 		.style('font-weight', isActive ? '600' : null)
 		.text(sample.sampleName)
-		.on('mouseover', event => select(event.currentTarget).style('background', isActive ? background : '#f3f4f6'))
-		.on('mouseout', event => select(event.currentTarget).style('background', background))
-		.on('click', () => choose(sample.sampleName, opts))
 }
 
-/** the name of the sample type of a sample after its name, when the dataset gives the sample a type with a name */
+/** the name of the sample type of a sample, when the dataset gives the sample a type with a name */
+function getSampleTypeName(sample: Sample, opts: SwitcherOpts): string | undefined {
+	return sample.sampleType == null ? undefined : opts.sampleTypes?.[sample.sampleType]?.name
+}
+
+/** the cell of the sample type of a sample, with the name of its type when it has one */
 function renderSampleType(row: any, sample: Sample, opts: SwitcherOpts) {
-	const name = sample.sampleType == null ? undefined : opts.sampleTypes?.[sample.sampleType]?.name
+	const cell = row.append('div')
+	const name = getSampleTypeName(sample, opts)
 	if (!name) return
-	row
+	cell
 		.append('span')
 		.attr('data-testid', 'sjpp-sampleview-switcher-sampletype')
-		.style('margin-left', '4px')
 		.style('font-size', '.85em')
 		.style('white-space', 'nowrap')
-		.style('color', '#6b7280')
+		.style('color', mutedColor)
 		.text(name)
+}
+
+/** the cell of a sample in a data column: marked when the sample has the data, once that is known, which shows the
+ * column */
+function renderDataCell(row: any, table: TreeTable, treeColumn: TreeColumn, sample: Sample) {
+	const column = treeColumn.column
+	const cell = appendColumnCell(row, treeColumn)
+		.attr('data-testid', 'sjpp-sampleview-switcher-data')
+		.attr('data-key', column.key)
+		.style('align-items', 'center')
+		.style('align-self', 'stretch')
+	setDataCell(cell, column, 'pending')
+	column.get(sample).then(
+		data => {
+			setDataCell(cell, column, data.kind, getDataDetail(data))
+			if (data.kind == 'data') showColumn(table, treeColumn)
+		},
+		e => setDataCell(cell, column, 'unknown', String(e?.message || e))
+	)
+}
+
+/** what the tooltip of the cell of a sample tells of what it has of the data, besides that it has it or not: what
+ * it has of it, or the note */
+function getDataDetail(data: SampleData): string | undefined {
+	if (data.kind == 'data') return data.names.join(', ') || undefined
+	if (data.kind == 'note') return data.note
+}
+
+/** Fills the cell of a data column by its state, which the tooltip of the cell tells after the label of the column:
+ * a dot for a sample with the data, a circle for one without, of which there is a note, and nothing for one
+ * without. While that is not known the cell has a small pale dot, and a question mark when it cannot be told.
+ * detail: what a sample with the data has of it, the note of a sample with a note, or why it cannot be told, as
+ * the tile of the sample tells it */
+function setDataCell(cell: any, column: DataColumn, state: CellState, detail?: string) {
+	cell
+		.attr('data-state', state)
+		.attr('title', `${column.label}: ${getCellStateText(state, detail)}`)
+		.selectAll('*')
+		.remove()
+	switch (state) {
+		case 'none':
+			return
+		case 'unknown':
+			return cell.append('span').style('font-size', '.8em').style('color', '#9ca3af').text('?')
+		case 'pending':
+			return appendMark(cell, 4).style('background', '#d1d5db')
+		case 'data':
+			return appendMark(cell, 10).style('background', markColor)
+		case 'note':
+			return appendMark(cell, 10).style('box-sizing', 'border-box').style('border', '1.5px solid #9ca3af')
+	}
+}
+
+/** what the tooltip of a cell tells of its state: what the sample has of the data or its note, alone, or the state,
+ * with why it cannot be told */
+function getCellStateText(state: CellState, detail?: string): string {
+	if (state == 'note') return detail || ''
+	if (state == 'data') return detail || cellStateText.data
+	return detail ? `${cellStateText[state]}: ${detail}` : cellStateText[state]
+}
+
+/** a round mark of a size in px */
+function appendMark(cell: any, size: number) {
+	return cell
+		.append('div')
+		.style('width', size + 'px')
+		.style('height', size + 'px')
+		.style('border-radius', '50%')
 }
 
 function renderButtons(samples: Sample[], opts: SwitcherOpts) {

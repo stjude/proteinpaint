@@ -282,8 +282,9 @@ export function getNumericDictTermCluster(tdb) {
 	- outliers: the tiles of the genes and gene sets outlying in a sample, whether each has its data file. The
 	  reference groups are sent by termdb/sampleOutliers, with the values of a sample
 	- dictionary: the settings of the Dictionary tile
-	- termGrids: the tiles of the grids of terms, with only the name of each grid: termdb/sampleTermGrid sends the
-	  rows and columns of a grid with the values of a sample
+	- termGrids: the tiles of the grids of terms, with only the name of each grid and that of its assay:
+	  termdb/sampleTermGrid sends the rows and columns of a grid with the values of a sample
+	- assays: the assays that are known by terms, with the ids of their terms
 */
 export function getSampleView(tdb, ds) {
 	const sv = tdb.sampleView
@@ -296,7 +297,9 @@ export function getSampleView(tdb, ds) {
 		}
 	}
 	if (sv.dictionary) c.dictionary = sv.dictionary
-	if (sv.termGrids?.length) c.termGrids = sv.termGrids.map(g => ({ name: g.name }))
+	if (sv.termGrids?.length)
+		c.termGrids = sv.termGrids.map(g => ({ name: g.name, ...(g.assay ? { assay: g.assay } : {}) }))
+	if (sv.assays?.length) c.assays = sv.assays.map(a => ({ name: a.name, termIds: a.termIds }))
 	if (Object.keys(c).length) return c
 }
 

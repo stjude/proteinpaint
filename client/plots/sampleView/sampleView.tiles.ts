@@ -2,7 +2,7 @@ import { Menu } from '#dom'
 import { getOutlierTool } from './sampleView.outliers.ts'
 import { getBrainImagingSampleSet } from '../getBrainImagingSampleSet.ts'
 import { dofetch3 } from '#common/dofetch'
-import { dt2label } from '#shared/common.js'
+import { dt2label, TermTypeGroups } from '#shared/common.js'
 import { TilePlaceholder } from '../tileCard.ts'
 import { getCombinedTermFilter, getNormalRoot } from '#filter'
 import { fetchFacetData } from '../gb/trackLst.ts'
@@ -76,6 +76,10 @@ type ToolBase = {
 	title: string
 	/** 'sample': drawn for the chosen sample; 'patient': one drawing for all shown samples */
 	scope: 'sample' | 'patient'
+	/** of a tool that is drawn for the chosen sample: the assay that its data is of, by name, see SampleAssay. The
+	 * tools of data of one assay have the same name, e.g. the gene expression and the splicing of the RNA of a
+	 * sample. Default: the title of the tool, which is then an assay by itself */
+	assay?: string
 }
 
 export type SampleTool<T = any> = ToolBase & {
@@ -86,6 +90,25 @@ export type SampleTool<T = any> = ToolBase & {
 	renderFace: (face: any, data: T, samples: Sample[], ctx: ToolContext, active: Sample) => void | Promise<void>
 	renderExpanded: (holder: any, data: T, samples: Sample[], ctx: ToolContext, active: Sample) => void | Promise<void>
 }
+
+/** An assay of the samples of a dataset, e.g. the sequencing of their RNA: a column of the tree of the switcher,
+ * headed by its name, which marks the samples that have data of it. A sample has data of an assay when it has the
+ * data of one of its tools, which is when the tile of that tool is shown for the sample, or a value of one of its
+ * terms */
+export type SampleAssay = {
+	name: string
+	/** the tools whose data is of the assay, in the order of the tiles */
+	tools: SampleTool[]
+	/** ids of dictionary terms whose values are of the assay; for an assay of the dataset without a tool, see
+	 * termdbConfig.sampleView.assays */
+	termIds: string[]
+}
+
+/** the assays of the tools of all datasets, in the order of their columns, before those of a dataset alone */
+const DNA_ASSAY = 'DNA alteration'
+const EXPRESSION_ASSAY = 'Gene expression'
+const SCRNA_ASSAY = 'scRNA'
+const ASSAY_ORDER = [DNA_ASSAY, EXPRESSION_ASSAY, SCRNA_ASSAY]
 
 /** the full swimmer renderer of the lanes shown in an expanded tile, to destroy its body-mounted menus */
 const swimmerRenderers = new WeakMap<object, { destroy: () => void }>()
@@ -105,6 +128,7 @@ export function getSampleTools(termdbConfig: any): SampleTool[] {
 			key: 'disco',
 			title: 'Disco plot',
 			scope: 'sample',
+			assay: DNA_ASSAY,
 			load: async ([sample], ctx) => {
 				try {
 					const mutations = await getSampleMutations(sample, ctx)
@@ -147,6 +171,7 @@ export function getSampleTools(termdbConfig: any): SampleTool[] {
 			key: 'drivers',
 			title: 'Driver alterations',
 			scope: 'sample',
+			assay: DNA_ASSAY,
 			// the events of the disco plot, of which the server ranks the driver events first
 			load: async ([sample], ctx) => {
 				try {
@@ -163,7 +188,11 @@ export function getSampleTools(termdbConfig: any): SampleTool[] {
 			renderExpanded: (holder, data) => renderDriverTable(holder, data)
 		})
 	}
-	for (const collection of termdbConfig?.termCollections || []) tools.push(getTermCollectionTool(collection))
+	for (const collection of termdbConfig?.termCollections || []) {
+		const tool = getTermCollectionTool(collection)
+		// the mutation signatures of a sample are of its mutations
+		tools.push(collection.name == TermTypeGroups.MUTATION_SIGNATURE ? { ...tool, assay: DNA_ASSAY } : tool)
+	}
 	for (const grid of termdbConfig?.sampleView?.termGrids || []) tools.push(getTermGridTool(grid))
 	for (const k in q.singleSampleGenomeQuantification || {}) {
 		tools.push({
@@ -298,8 +327,9 @@ export function getSampleTools(termdbConfig: any): SampleTool[] {
 	if (q.w2) tools.push(getWsiTool())
 	// genes and gene sets outlying in the sample; termdb.config sets each flag only with its data file
 	const outliers = termdbConfig?.sampleView?.outliers
-	if (outliers?.ssGSEA) tools.push(getOutlierTool('ssGSEA', 'ssGSEA'))
-	if (outliers?.geneExpression) tools.push(getOutlierTool('geneExpression', 'Gene expression'))
+	if (outliers?.ssGSEA) tools.push({ ...getOutlierTool('ssGSEA', 'ssGSEA'), assay: EXPRESSION_ASSAY })
+	if (outliers?.geneExpression)
+		tools.push({ ...getOutlierTool('geneExpression', 'Gene expression'), assay: EXPRESSION_ASSAY })
 	if (q.junction) tools.push(getSplicingTool())
 	for (const plot of termdbConfig?.scatterplots || []) {
 		// per-sample plots (bySample) are named by their sample: added below as one tile for the chosen sample
@@ -308,6 +338,25 @@ export function getSampleTools(termdbConfig: any): SampleTool[] {
 	}
 	if (termdbConfig?.scatterplotsBySample) tools.push(getBySampleScatterTool())
 	return tools
+}
+
+/** The assays of a dataset, in the order of their columns: those of its tools that are drawn for the chosen sample,
+ * and those of terms alone (termdbConfig.sampleView.assays), which may add terms to the assay of a tool by its
+ * name. The assays of the tools of all datasets are first, then those of the dataset in the order of the tiles */
+export function getSampleAssays(tools: SampleTool[], termdbConfig: any): SampleAssay[] {
+	const assays = new Map<string, SampleAssay>()
+	const getAssay = (name: string) => {
+		if (!assays.has(name)) assays.set(name, { name, tools: [], termIds: [] })
+		return assays.get(name)!
+	}
+	for (const tool of tools) if (tool.scope == 'sample') getAssay(tool.assay || tool.title).tools.push(tool)
+	for (const assay of termdbConfig?.sampleView?.assays || []) getAssay(assay.name).termIds.push(...assay.termIds)
+	const getRank = (assay: SampleAssay) => {
+		const i = ASSAY_ORDER.indexOf(assay.name)
+		return i == -1 ? ASSAY_ORDER.length : i
+	}
+	// a stable sort: assays that are not of all datasets stay in their order
+	return [...assays.values()].sort((a, b) => getRank(a) - getRank(b))
 }
 
 /** the sample's tracks in the genome browser's track table (queries.trackLst), e.g. its DNA methylation
@@ -359,6 +408,7 @@ function getSplicingTool(): SampleTool<SplicingData> {
 		key: 'rnaSplicing',
 		title: 'RNA splicing',
 		scope: 'sample',
+		assay: EXPRESSION_ASSAY,
 		load: async ([sample], ctx) => {
 			if (!(await hasJunctions(sample, ctx))) return null
 			if (!ctx.termdbConfig.queries.junction.sampleEvents) return {}
@@ -457,6 +507,7 @@ function getSingleCellTool(): SampleTool<{ item: { sID: string; eID?: string } }
 		key: 'singleCell',
 		title: 'Single cell',
 		scope: 'sample',
+		assay: SCRNA_ASSAY,
 		load: async ([sample], ctx) => {
 			const item = (await getSingleCellItems(ctx)).get(sample.sampleName)
 			if (!item) return null
@@ -509,6 +560,7 @@ function getLRTool(): SampleTool<SingleCellLRSampleData> {
 		key: 'ligandReceptor',
 		title: 'Cell-cell communication',
 		scope: 'sample',
+		assay: SCRNA_ASSAY,
 		load: async ([sample], ctx) => {
 			const body = { genome: ctx.vocab.genome, dslabel: ctx.vocab.dslabel, sample: sample.sampleName }
 			const data = await dofetch3('termdb/singleCell/LR', { body })
