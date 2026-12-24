@@ -16,26 +16,39 @@ showItemMenu()
 */
 
 const rowHoverColor = '#ddd'
+// circles and crosses are at least this size, and extend out of a smaller row
+const minMarkRadius = 2.5
 
 export function drawSvgRows(rows: SampleRow[], layout: RowLayout, g, tk, block) {
+	/* bars of all rows are below the circles and crosses of all rows, as these may extend into the rows next to it. outlines of
+	crosses are in between, to not cover the crosses of other rows */
+	const barsg = g.append('g')
+	const outlinesg = g.append('g').attr('pointer-events', 'none')
+	const marksg = g.append('g')
 	const h = layout.pitch - layout.gap
 	for (const [i, row] of rows.entries()) {
-		const rowg = g
+		const transform = `translate(0,${i * layout.pitch})`
+		const rowg = barsg
 			.append('g')
 			.datum(row)
-			.attr('transform', `translate(0,${i * layout.pitch})`)
+			.attr('transform', transform)
 			.attr('data-testid', testIdPrefix + 'samplerow')
 		const bg = rowg.append('rect').attr('width', block.width).attr('height', h).attr('fill', 'transparent')
-		// these events also bubble up from the items
-		rowg.on('mouseover', () => bg.attr('fill', rowHoverColor)).on('mouseout', () => bg.attr('fill', 'transparent'))
 		if (!layout.hasNames) {
 			bg.on('mouseover', event => {
 				tk.hovertip.clear().show(event.clientX, event.clientY)
 				tk.hovertip.d.append('div').text(row.sampleName)
 			}).on('mouseout', () => tk.hovertip.hide())
 		}
+		const rowMarksg = marksg.append('g').datum(row).attr('transform', transform)
+		for (const holder of [rowg, rowMarksg]) {
+			// these events also bubble up from the items
+			holder.on('mouseover', () => bg.attr('fill', rowHoverColor)).on('mouseout', () => bg.attr('fill', 'transparent'))
+		}
+		const rowOutlinesg = outlinesg.append('g').attr('transform', transform)
 		for (const item of row.items) {
-			const { elem, highlight } = drawItem(item, row, h, rowg, tk, block)
+			if (item.shape == 'cross') drawCrossOutline(item.x, h, rowOutlinesg)
+			const { elem, highlight } = drawItem(item, row, h, item.shape == 'bar' ? rowg : rowMarksg, tk, block)
 			elem
 				.datum(item)
 				.attr('data-testid', testIdPrefix + 'samplerow-' + item.shape)
@@ -80,7 +93,7 @@ function drawItem(
 	item: RowItem,
 	row: SampleRow,
 	h: number,
-	rowg,
+	holder,
 	tk,
 	block
 ): { elem: any; highlight: (on: boolean) => void } {
@@ -90,7 +103,7 @@ function drawItem(
 		const x1 = Math.max(0, item.x1),
 			x2 = Math.min(item.x2, block.width)
 		const { y, height } = getBarY(item.lane, row.laneCount, h)
-		const rect = rowg
+		const rect = holder
 			.append('rect')
 			.attr('x', x1)
 			.attr('y', y)
@@ -99,30 +112,45 @@ function drawItem(
 			.attr('fill', color)
 		return { elem: rect, highlight: on => rect.attr('stroke', on ? 'black' : null) }
 	}
-	const itemg = rowg.append('g').attr('transform', `translate(${item.x},${h / 2})`)
+	const itemg = holder.append('g').attr('transform', `translate(${item.x},${h / 2})`)
 	if (item.shape == 'circle') {
 		const circle = itemg
 			.append('circle')
-			.attr('r', h / 2)
+			.attr('r', Math.max(minMarkRadius, h / 2))
 			.attr('fill', color)
 			.attr('fill-opacity', 0)
 			.attr('stroke', color)
 		return { elem: itemg, highlight: on => circle.attr('fill-opacity', on ? 1 : 0) }
 	}
-	const r = Math.max(2, h / 2 - 0.5)
-	const d = `M${-r},${-r}L${r},${r}M${-r},${r}L${r},${-r}`
-	// white lines set the cross apart from a bar behind it
-	itemg.append('path').attr('d', d).attr('stroke', 'white').attr('stroke-width', 3.5)
-	const cross = itemg.append('path').attr('d', d).attr('stroke', color).attr('stroke-width', 1.5)
+	const r = getCrossRadius(h)
+	const cross = itemg.append('path').attr('d', getCrossPath(r)).attr('stroke', color).attr('stroke-width', 1.5)
 	// cover to hover over
 	itemg
 		.append('rect')
 		.attr('x', -r)
-		.attr('y', -h / 2)
+		.attr('y', -r)
 		.attr('width', r * 2)
-		.attr('height', h)
+		.attr('height', r * 2)
 		.attr('fill-opacity', 0)
 	return { elem: itemg, highlight: on => cross.attr('stroke-width', on ? 3 : 1.5) }
+}
+
+/* white lines set a cross apart from a bar behind it */
+function drawCrossOutline(x: number, h: number, holder) {
+	holder
+		.append('path')
+		.attr('transform', `translate(${x},${h / 2})`)
+		.attr('d', getCrossPath(getCrossRadius(h)))
+		.attr('stroke', 'white')
+		.attr('stroke-width', 3.5)
+}
+
+function getCrossRadius(h: number) {
+	return Math.max(minMarkRadius, h / 2 - 0.5)
+}
+
+function getCrossPath(r: number) {
+	return `M${-r},${-r}L${r},${r}M${-r},${r}L${r},${-r}`
 }
 
 function showItemTip(event, item: RowItem, row: SampleRow, tk) {

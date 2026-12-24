@@ -1,5 +1,6 @@
 import tape from 'tape'
 import { select } from 'd3-selection'
+import { Menu } from '#dom'
 import {
 	canShowSampleRows,
 	isBySample,
@@ -15,6 +16,7 @@ test sections:
 canShowSampleRows() and isBySample()
 getRowLayout()
 renderSampleRows() - svg, and clear
+renderSampleRows() - svg, rows of 1px
 renderSampleRows() - canvas
 */
 
@@ -60,14 +62,25 @@ tape('canShowSampleRows() and isBySample()', test => {
 tape('getRowLayout()', test => {
 	test.deepEqual(getRowLayout(1, 1), { kind: 'svg', pitch: 10, gap: 1, hasNames: true }, 'few rows: max height')
 	test.deepEqual(getRowLayout(150, 300), { kind: 'svg', pitch: 5, gap: 1, hasNames: false }, 'small rows have no names')
-	test.equal(getRowLayout(200, 300).kind, 'svg', 'svg for the max number of rows that fit')
+	test.deepEqual(
+		getRowLayout(320, 400),
+		{ kind: 'svg', pitch: 2.5, gap: 0, hasNames: false },
+		'smaller rows have no gap, and fill the max total height'
+	)
+	test.deepEqual(
+		getRowLayout(800, 800),
+		{ kind: 'svg', pitch: 1, gap: 0, hasNames: false },
+		'svg rows are at least 1px'
+	)
+	test.equal(getRowLayout(801, 801).kind, 'canvas', 'canvas for one more row')
 	test.deepEqual(
 		getRowLayout(1600, 1600),
 		{ kind: 'canvas', pitch: 0.5, gap: 0, hasNames: false },
-		'canvas when rows do not fit'
+		'canvas rows can be less than 1px'
 	)
 	test.equal(getRowLayout(100, maxSvgItems).kind, 'svg', 'svg for the max number of items')
 	test.equal(getRowLayout(100, maxSvgItems + 1).kind, 'canvas', 'canvas for more items')
+	test.equal(getRowLayout(500, maxSvgItems + 1).kind, 'canvas', 'also with rows that fit in svg')
 	test.end()
 })
 
@@ -111,6 +124,39 @@ tape('renderSampleRows() - svg, and clear', test => {
 	test.equal(holder.selectAll('[data-testid^="sjpp-mds3tk-samplerow"]').size(), 0, 'clearSampleRows() removes all')
 	test.notOk(tk.sampleRows, 'and tk.sampleRows')
 	test.equal(tk.subtk2height.sampleRows, 0, 'and resets the height')
+	if ((test as any)._ok) holder.remove()
+	test.end()
+})
+
+tape('renderSampleRows() - svg, rows of 1px', test => {
+	const { tk, block, holder } = getArg()
+	const samples = getSamples(800)
+	samples[0].values.push({ dt: 2, class: 'Fuserna', mname: 'f', chr: 'chr1', pos: 90, ssm_id: 'fusion' } as any)
+	renderSampleRows({ skewer: [] }, samples, tk, block)
+
+	const getItem = shape => holder.select(`[data-testid="sjpp-mds3tk-samplerow-${shape}"]`).node()
+	test.equal(getItem('bar').getAttribute('height'), '1', 'a bar is 1px high')
+	test.equal(getItem('circle').getBBox().height, 5, 'a circle is higher than the row')
+	test.equal(getItem('cross').getBBox().height, 5, 'a cross is higher than the row')
+
+	const bars = holder.selectAll('[data-testid="sjpp-mds3tk-samplerow-bar"]').nodes()
+	test.ok(
+		bars[799].compareDocumentPosition(getItem('cross')) & Node.DOCUMENT_POSITION_FOLLOWING,
+		'and is drawn over the bars of all rows'
+	)
+
+	const outlines = holder.selectAll('path[stroke="white"]').nodes()
+	test.equal(outlines.length, 800, 'each cross has an outline')
+	test.ok(
+		outlines[799].compareDocumentPosition(getItem('cross')) & Node.DOCUMENT_POSITION_FOLLOWING,
+		'which does not cover the crosses of other rows'
+	)
+
+	const bg = holder.select('[data-testid="sjpp-mds3tk-samplerow"]').node().querySelector('rect')
+	getItem('cross').dispatchEvent(new MouseEvent('mouseover', { bubbles: true }))
+	test.equal(bg.getAttribute('fill'), '#ddd', 'hovering over a cross also highlights its row')
+	getItem('cross').dispatchEvent(new MouseEvent('mouseout', { bubbles: true }))
+	test.equal(bg.getAttribute('fill'), 'transparent', 'until leaving it')
 	if ((test as any)._ok) holder.remove()
 	test.end()
 })
@@ -163,6 +209,7 @@ function getArg() {
 		hiddenMclassDt: new Set(),
 		legend: { mclass: { hiddenvalues: new Set() } },
 		color4disc: () => 'green',
+		hovertip: new Menu(),
 		mds: { termdbConfig: {} }
 	}
 	const block = { width: 100, labelfontsize: 14, seekcoord: (_, pos: number) => [{ x: pos }] }

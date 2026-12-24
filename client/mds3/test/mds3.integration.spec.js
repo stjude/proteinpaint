@@ -520,7 +520,7 @@ tape('Official - one row per sample, too many to show in svg', test => {
 			vocabApi.getAnnotatedSampleData = async opts => {
 				const data = await getData(opts)
 				const s = Object.values(data.samples)[0]
-				data.samples = Array.from({ length: 300 }, (_, i) => ({ ...s, _ref_: { label: 'copy' + i } }))
+				data.samples = Array.from({ length: 900 }, (_, i) => ({ ...s, _ref_: { label: 'copy' + i } }))
 				data.refs.byTermId[opts.terms[0].$id].alerts = ['fake alert']
 				return data
 			}
@@ -531,7 +531,7 @@ tape('Official - one row per sample, too many to show in svg', test => {
 			)
 			test.equal(
 				tk.leftlabels.doms.samples.text(),
-				'300 samples',
+				'900 samples',
 				'samples label has the number of samples of the rows'
 			)
 			test.equal(tk.leftlabels.doms.variants.attr('fill'), 'red', 'variants label indicates the alert of the rows')

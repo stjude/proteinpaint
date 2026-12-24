@@ -39,7 +39,8 @@ export type RowLayout = { kind: 'svg' | 'canvas'; pitch: number; gap: number; ha
 export const maxSvgItems = 2000
 const maxRowsHeight = 800
 const maxPitch = 10
-const minSvgPitch = 4 // rows of smaller height are too small to hover over
+const minSvgPitch = 1 // rows of smaller height are too small to hover over
+const minGapPitch = 4 // no gap between rows of smaller height, for these to fill the entire height
 const minNamePitch = 7
 
 /* if the track can show this mode. dataset requirements:
@@ -122,9 +123,10 @@ export function getShownVariants(tk) {
 
 export function getRowLayout(rowCount: number, itemCount: number): RowLayout {
 	const pitch = Math.min(maxPitch, maxRowsHeight / rowCount)
-	if (pitch < minSvgPitch) return { kind: 'canvas', pitch, gap: 0, hasNames: false }
+	const kind = pitch < minSvgPitch || itemCount > maxSvgItems ? 'canvas' : 'svg'
+	if (pitch < minGapPitch) return { kind, pitch, gap: 0, hasNames: false }
 	const p = Math.floor(pitch)
-	return { kind: itemCount > maxSvgItems ? 'canvas' : 'svg', pitch: p, gap: 1, hasNames: p >= minNamePitch }
+	return { kind, pitch: p, gap: 1, hasNames: p >= minNamePitch }
 }
 
 /* the subtracks of the other mode are not shown, but tk.skewer.rawmlst[] is still used by e.g. sample table and labels */
