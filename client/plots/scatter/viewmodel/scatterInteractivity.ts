@@ -89,7 +89,7 @@ export class ScatterInteractivity {
 	async searchSample(e) {
 		if (!this.searchMenu) {
 			this.searchMenu = new Menu({ padding: '3px' })
-			this.samplesData = await this.scatter.app.vocabApi.getSamplesByName({
+			this.samplesData = await this.scatter.app.vocabApi.listSamples({
 				filter: this.scatter.state.termfilter.filter
 			})
 			const callback = sampleName => {

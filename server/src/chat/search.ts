@@ -1,7 +1,7 @@
 import type { GeneMatch, GeneDataTypeAvailability, OmnisearchResult, OmnisearchResultKey, SampleMatch } from '#types'
 import { filterTerms } from '#src/termdb.server.init.ts'
 import { copy_term } from '#src/termdb.js'
-import { getSamplesByName } from '#routes/termdb.getSamplesByName.ts'
+import { listSamples } from '#routes/termdb.listSamples.ts'
 import { sampleHasPlainSlides } from '../routes/termdb.wsiBySample.ts'
 import { authApi } from '#src/auth.js'
 import { getDsAllowedTermTypes } from '../routes/termdb.config.ts'
@@ -241,7 +241,7 @@ export function userCanAccessDsData(req: any, auth: any = authApi): boolean {
 	return hasRealAuth || fromAuthorizedDemoReferer
 }
 
-/** Match the prompt against sample names and aliases using the name->id map from getSamplesByName(). */
+/** Match the prompt against sample names and aliases using the name->id map from listSamples(). */
 async function searchSamples(req: any, ds: any, prompt: string): Promise<{ matches: SampleMatch[]; total: number }> {
 	// Fail closed if auth has not been initialized.
 	if (!authApi) return { matches: [], total: 0 }
@@ -255,7 +255,7 @@ async function searchSamples(req: any, ds: any, prompt: string): Promise<{ match
 	if (!access.allowed) return { matches: [], total: 0 }
 
 	const q2: any = access.restrictFilter ? { filter: access.restrictFilter } : {}
-	const sampleName2Id = await getSamplesByName(q2, ds)
+	const sampleName2Id = await listSamples(q2, ds)
 	const singleCellSamples = await getSingleCellSamples(ds, {
 		filter: access.restrictFilter
 	})

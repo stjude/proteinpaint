@@ -1,7 +1,7 @@
 import type { ErrorResponse } from './errorResponse.ts'
 import type { Filter } from '../filter.ts'
 
-export type TermdbGetSamplesByNameRequest = {
+export type TermdbListSamplesRequest = {
 	/** Genome id */
 	genome: string
 	/** Dataset label */
@@ -30,4 +30,4 @@ export type SampleByName = {
 /** the samples by sample name; empty when the request may not read sample names */
 export type SamplesByName = { [sampleName: string]: SampleByName }
 
-export type TermdbGetSamplesByNameResponse = SamplesByName | ErrorResponse
+export type TermdbListSamplesResponse = SamplesByName | ErrorResponse

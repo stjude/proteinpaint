@@ -27,7 +27,7 @@ export type SamplePickerOpts = {
 	limit?: number
 }
 
-/** the samples of getSamplesByName: by sample name */
+/** the samples of vocabApi.listSamples(): by sample name */
 type SamplesByName = {
 	[name: string]: {
 		id: number
@@ -48,7 +48,7 @@ export async function showSamplePicker(opts: SamplePickerOpts) {
 	const dom = renderSkeleton(opts.holder)
 	let samplesData: SamplesByName
 	try {
-		samplesData = await opts.vocabApi.getSamplesByName({ filter: opts.filter })
+		samplesData = await opts.vocabApi.listSamples({ filter: opts.filter })
 		if ('error' in samplesData) throw samplesData.error
 	} catch (e: any) {
 		dom.status.style('color', '#b91c1c').text(`Cannot list the samples: ${e?.message || e}`)

@@ -4,7 +4,7 @@ import { validGenomeDs } from '#routes/common.ts'
 import { genomes } from '#src/initGenomesDs.js'
 import { authApi } from '#src/auth.js'
 import { protectedRoutes } from '#src/auth/protectedRoutes.ts'
-import { isAllowedByDsHook } from '#routes/termdb.getSamplesByName.ts'
+import { isAllowedByDsHook } from '#routes/termdb.listSamples.ts'
 import { isListedSampleName } from '#routes/termdb.singleSampleData.ts'
 import { getDriverKb } from '#src/driverRank/kb.ts'
 import { rankMutationResult } from '#src/driverRank/rank.ts'
@@ -126,7 +126,7 @@ function init({ genomes }) {
  * - otherwise authApi.canDisplaySampleIds() decides, which requires a login for a dataset with a termdb
  *   credential; a dataset that does not set displaySampleIds only requires the login
  * and when the dataset decides with its hook, or limits the samples of a request with getAdditionalFilter(), only
- * for a sample that termdb/getSamplesByName lists for the request.
+ * for a sample that termdb/listSamples lists for the request.
  * auth: defaults to the shared authApi, and is injectable so that unit tests can use a protected auth api
  * sample: the sample name, for a route that has it in another parameter than q.sample */
 export async function canGetSampleMutations(

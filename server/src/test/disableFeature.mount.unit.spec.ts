@@ -19,7 +19,7 @@ import * as tkbampile from '#src/routes/tkbampile.ts'
 import * as tkbigwig from '#src/routes/tkbigwig.ts'
 import * as vcfheader from '#src/routes/vcfheader.ts'
 import * as bcfheader from '#src/routes/bcfheader.ts'
-import * as getSamplesByName from '#src/routes/termdb.getSamplesByName.ts'
+import * as listSamples from '#src/routes/termdb.listSamples.ts'
 
 /*
 Tests:
@@ -53,9 +53,9 @@ const routeByFeature = {
 	disableFeature_tkbigwig: { routes: [tkbigwig], mounted: ['post /tkbigwig'] },
 	disableFeature_vcfheader: { routes: [vcfheader], mounted: ['get /vcfheader'] },
 	disableFeature_bcfheader: { routes: [bcfheader], mounted: ['get /bcfheader'] },
-	disableFeature_getSamplesByName: {
-		routes: [getSamplesByName],
-		mounted: ['get /termdb/getSamplesByName', 'post /termdb/getSamplesByName']
+	disableFeature_listSamples: {
+		routes: [listSamples],
+		mounted: ['get /termdb/listSamples', 'post /termdb/listSamples']
 	}
 }
 

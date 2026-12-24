@@ -21,7 +21,7 @@ Tests:
 	termdb/relatedSamples: derives ancestry from the termdb sample list
 	termdb/relatedSamples: the complete hierarchy of a dataset gives the parents
 	termdb/relatedSamples: returns sample lookup errors
-	termdb/relatedSamples: the canGetSamplesByName() hook of a dataset decides
+	termdb/relatedSamples: the canListSamples() hook of a dataset decides
 */
 
 /** a patient (type 1) with a sample (2) that has a PDX sample (3) */
@@ -314,13 +314,13 @@ tape('termdb/relatedSamples: returns sample lookup errors', async test => {
 	test.end()
 })
 
-tape('termdb/relatedSamples: the canGetSamplesByName() hook of a dataset decides', async test => {
+tape('termdb/relatedSamples: the canListSamples() hook of a dataset decides', async test => {
 	await ensureOpenAuth()
 	/** a dataset without sample ancestry, whose filter lists samples 20 and 21 */
-	const mkDs = (canGetSamplesByName?: any) => ({
+	const mkDs = (canListSamples?: any) => ({
 		cohort: {
 			termdb: {
-				canGetSamplesByName,
+				canListSamples,
 				filterSamples: async () => new Set([20, 21]),
 				q: { id2sampleName: id => `S${id}`, id2sampleType: () => undefined }
 			}
