@@ -6,6 +6,7 @@ import { to_textfile, Tabs, make_radios, shapes, shapeSelector } from '#dom'
 import { rangequery_rglst } from './tk'
 import { samples2columnsRows, block2source, findMbyId } from './sampletable'
 import { dt2label, mclass, dtsnvindel, dtsv, dtcnv, dtitd, dtfusionrna } from '#shared/common.js'
+import { canShowSampleRows, isBySample, countSampleRows, getShownVariants } from './sampleRows'
 import { testIdPrefix } from './skewer.render.shapes'
 
 /*
@@ -13,6 +14,7 @@ variant label covers any data item rendered in a mds3 tk
 if has tk.skewer{}
 	if type=skewer, cached at tk.skewer.data
 	if type=numeric, cached at currentMode.data
+if has tk.sampleRows{} (instead of above two), at tk.sampleRows.data.rows[]
 if has tk.cnv:
 	get count from data.cnv[] as that's per segment
 	but not tk.cnv.cnvLst as that's aggregated by sample
@@ -25,8 +27,8 @@ export function makeVariantLabel(data, tk, block, laby) {
 	if (!tk.leftlabels.doms.variants) {
 		tk.leftlabels.doms.variants = makelabel(tk, block, laby)
 		tk.leftlabels.doms.variants.attr('data-testid', testIdPrefix + 'variants-label')
-		if (data.variantAlerts?.length) tk.leftlabels.doms.variants.attr('fill', 'red')
 	}
+	tk.leftlabels.doms.variants.attr('fill', data.variantAlerts?.length ? 'red' : 'black')
 
 	const [labeltext, totalcount, showcount] = getVariantLabelText(data, tk, block)
 
@@ -52,6 +54,37 @@ export function makeVariantLabel(data, tk, block, laby) {
 }
 
 export function getVariantLabelText(data, tk, block) {
+	const { totalcount, showcount, dtset } = tk.sampleRows
+		? countSampleRows(tk.sampleRows.data)
+		: countByDatatype(data, tk, block)
+
+	if (totalcount == 0) return ['No data', 0, 0]
+
+	// what to call the items: if only a single dt shown, call by its name; if items are of multiple dts, use generic name "variant"
+	let vn = 'variant'
+	if (dtset.size == 1) {
+		const dt = [...dtset][0]
+		if (dt == dtsnvindel) {
+			// do not change. avoid using snv/indel, looks odd
+		} else {
+			vn = dt2label[dt]
+		}
+	}
+
+	if (showcount == 0) {
+		return [`0 out of ${totalcount} ${vn}${totalcount > 1 ? 's' : ''}`, totalcount, showcount]
+	}
+
+	return [
+		showcount < totalcount
+			? showcount + ' of ' + totalcount + ' ' + vn + 's'
+			: showcount + ' ' + vn + (showcount > 1 ? 's' : ''),
+		totalcount,
+		showcount
+	]
+}
+
+function countByDatatype(data, tk, block) {
 	let totalcount = 0,
 		showcount = 0
 	const dtset = new Set() // count number of unique dt, to detect if visible data has only one dt, if so show new label
@@ -75,7 +108,7 @@ export function getVariantLabelText(data, tk, block) {
 		}
 	}
 
-	if (totalcount == 0) return ['No data', 0, 0]
+	if (totalcount == 0) return { totalcount, showcount, dtset }
 
 	// there is at least 1 variant shown. start to count those that are shown which could be less than totalcount
 
@@ -102,29 +135,7 @@ export function getVariantLabelText(data, tk, block) {
 	} else if (data.cnvDensity) {
 		showcount += data.cnvDensity.segmentCount
 	}
-
-	// what to call the items: if only a single dt shown, call by its name; if items are of multiple dts, use generic name "variant"
-	let vn = 'variant'
-	if (dtset.size == 1) {
-		const dt = [...dtset][0]
-		if (dt == dtsnvindel) {
-			// do not change. avoid using snv/indel, looks odd
-		} else {
-			vn = dt2label[dt]
-		}
-	}
-
-	if (showcount == 0) {
-		return [`0 out of ${totalcount} ${vn}${totalcount > 1 ? 's' : ''}`, totalcount, showcount]
-	}
-
-	return [
-		showcount < totalcount
-			? showcount + ' of ' + totalcount + ' ' + vn + 's'
-			: showcount + ' ' + vn + (showcount > 1 ? 's' : ''),
-		totalcount,
-		showcount
-	]
+	return { totalcount, showcount, dtset }
 }
 
 function menu_variants(data, tk, block) {
@@ -152,6 +163,14 @@ function menu_variants(data, tk, block) {
 		}
 		return
 	}
+	if (tk.sampleRows?.layout.kind == 'canvas') {
+		tk.menutip.d
+			.append('div')
+			.attr('data-testid', testIdPrefix + 'samplerows-imagemsg')
+			.style('margin', '10px')
+			.style('font-size', '.8em')
+			.text('Too many samples or variants to show details of each on hovering. Zoom in or filter samples to enable.')
+	}
 	const listDiv = tk.menutip.d
 		.append('div')
 		.text('List')
@@ -165,7 +184,7 @@ function menu_variants(data, tk, block) {
 	listDiv.node().focus()
 	setTimeout(() => listDiv.node().blur(), 2000)
 
-	if (tk.skewer && !tk.hardcodeCnvOnly) {
+	if (tk.skewer && !tk.hardcodeCnvOnly && !tk.sampleRows) {
 		// these are skewer-specific options, if hardcoded cnv-only, do not show;
 		if (tk.skewer.hlssmid) {
 			tk.menutip.d
@@ -296,7 +315,7 @@ function menu_variants(data, tk, block) {
 		event.target.dispatchEvent(new KeyboardEvent('click'))
 	})
 
-	mayAddSkewerModeOption(tk, block)
+	mayAddViewModeOption(tk, block)
 }
 
 async function listVariantData(tk, block) {
@@ -315,7 +334,12 @@ async function listVariantData(tk, block) {
 	// group variants by dt; for each group, render with itemtable()
 	const dt2mlst = new Map()
 
-	if (tk.skewer) {
+	if (tk.sampleRows) {
+		for (const m of getShownVariants(tk)) {
+			if (!dt2mlst.has(m.dt)) dt2mlst.set(m.dt, [])
+			dt2mlst.get(m.dt).push(m)
+		}
+	} else if (tk.skewer) {
 		const currentMode = tk.skewer.viewModes.find(i => i.inuse)
 		let data
 		if (currentMode.type == 'skewer') {
@@ -406,22 +430,19 @@ export function renderShapePicker(arg) {
 	shapeSelector(holder, selectorCallback, shapePaths, opts)
 }
 
-function mayAddSkewerModeOption(tk, block) {
+function mayAddViewModeOption(tk, block) {
 	if (!tk.skewer) return
-	if (tk.skewer.viewModes.length <= 1) {
-		// only one possible mode, cannot toggle mode, do not add option
-		return
+	// also true when loading of the rows failed, to be able to choose another mode
+	const bySample = isBySample(tk)
+	const options = tk.skewer.viewModes.map((v, idx) => {
+		return { label: getViewmodeName(v), value: idx, checked: !bySample && v.inuse }
+	})
+	if (bySample || (tk.skewer.rawmlst.length && canShowSampleRows(tk))) {
+		options.push({ label: 'One row per sample', value: 'bySample', checked: bySample })
 	}
-	// there are more than 1 mode, print name of current mode
-	const options = []
-	for (const [idx, v] of tk.skewer.viewModes.entries()) {
-		const o = {
-			label: getViewmodeName(v),
-			value: idx
-		}
-		if (v.inuse) o.checked = true
-		options.push(o)
-	}
+	// only one possible mode, cannot toggle mode, do not add option
+	if (options.length <= 1) return
+
 	make_radios({
 		holder: tk.menutip.d
 			.append('div')
@@ -431,9 +452,22 @@ function mayAddSkewerModeOption(tk, block) {
 			display: 'block'
 		},
 		options,
-		callback: async idx => {
+		callback: async value => {
+			if (value == 'bySample') {
+				tk.mode = 'bySample'
+				tk.menutip.hide()
+				await tk.load()
+				return
+			}
+			tk.mode = 'byDatatype'
 			for (const i of tk.skewer.viewModes) i.inuse = false
-			tk.skewer.viewModes[idx].inuse = true
+			tk.skewer.viewModes[value].inuse = true
+			if (bySample) {
+				// leaving the rows. cnv is to be rendered too
+				tk.menutip.hide()
+				await tk.load()
+				return
+			}
 			may_render_skewer({ skewer: tk.skewer.rawmlst }, tk, block)
 			positionLeftlabelg(tk, block)
 			tk._finish()

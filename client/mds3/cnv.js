@@ -150,14 +150,7 @@ function renderDensity(data, tk, block) {
 function renderSegments(data, tk, block) {
 	const [cnvBySample, cnvLst, absoluteMax] = prepData(data, tk, block)
 	tk.cnv.cnvLst = cnvLst // raw list of events to be used in itemtable
-
-	// FIXME if this tk is subtk keep value from parent tk and do not overwrite
-	tk.cnv.absoluteMax = absoluteMax
-
-	tk.cnv.colorScale = scaleLinear(
-		tk.cnv.presetMax ? [-tk.cnv.presetMax, 0, tk.cnv.presetMax] : [-absoluteMax, 0, absoluteMax],
-		[tk.cnv.lossColor, 'white', tk.cnv.gainColor]
-	).clamp(true)
+	setCnvColorScale(tk, absoluteMax)
 
 	const [rowheight, rowspace] = getRowHeight(cnvBySample || cnvLst, tk)
 
@@ -188,6 +181,27 @@ function renderSegments(data, tk, block) {
 	tk.subtk2height.cnv = rowc * rowheight + (rowc - 1) * rowspace
 }
 
+export function setCnvColorScale(tk, absoluteMax) {
+	// FIXME if this tk is subtk keep value from parent tk and do not overwrite
+	tk.cnv.absoluteMax = absoluteMax
+
+	tk.cnv.colorScale = scaleLinear(
+		tk.cnv.presetMax ? [-tk.cnv.presetMax, 0, tk.cnv.presetMax] : [-absoluteMax, 0, absoluteMax],
+		[tk.cnv.lossColor, 'white', tk.cnv.gainColor]
+	).clamp(true)
+}
+
+/* returns on-screen positions {x1,x2} of a segment, x1<=x2 also when block is reversed. returns undefined if not visible */
+export function getSegmentX(v, block) {
+	if (!v.chr) return
+	if (!Number.isInteger(v.start) || !Number.isInteger(v.stop)) return
+	const t1 = block.seekcoord(v.chr, v.start)[0]
+	if (!t1) return
+	const t2 = block.seekcoord(v.chr, v.stop)[0]
+	if (!t2) return
+	return { x1: Math.min(t1.x, t2.x), x2: Math.max(t1.x, t2.x) }
+}
+
 export function prepData(data, tk, block) {
 	// return following 3 variables. contents will vary depends on if sample is present
 	let maxAbsoluteValue = 0 // updated if cnv uses numeric value
@@ -195,25 +209,12 @@ export function prepData(data, tk, block) {
 	const cnvLst = [] // raw list of events passing filter, each has structure of {samples:[]} to be used in itemtable. is used for cnv rendering when there's no sample
 
 	for (const v of data.cnv.cnvs) {
-		if (!v.chr) continue
-		if (!Number.isInteger(v.start) || !Number.isInteger(v.stop)) continue
-
-		const t1 = block.seekcoord(v.chr, v.start)[0]
-		if (!t1) continue
-		const t2 = block.seekcoord(v.chr, v.stop)[0]
-		if (!t2) continue
+		const seg = getSegmentX(v, block)
+		if (!seg) continue
 
 		// the segment is visible
 
-		const j = structuredClone(v)
-		if (t1.x > t2.x) {
-			// block is reverse
-			j.x1 = t2.x
-			j.x2 = t1.x
-		} else {
-			j.x1 = t1.x
-			j.x2 = t2.x
-		}
+		const j = Object.assign(structuredClone(v), seg)
 
 		// only when cnv uses numeric value
 		if (Number.isFinite(v.value)) maxAbsoluteValue = Math.max(maxAbsoluteValue, Math.abs(v.value))
@@ -311,7 +312,7 @@ lst:
 spacing:
 	mininum spacing width between items in one stack
 */
-function stackRows(lst, spacing) {
+export function stackRows(lst, spacing) {
 	const stacks = [] // each value is screen x position of a stack
 	for (const item of lst) {
 		for (let i = 0; i < stacks.length; i++) {
