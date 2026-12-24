@@ -1,9 +1,1 @@
-Features:
-- Cox regression: an analysis with the time scale of time, and without variants in a locus or a cubic spline, runs in rust instead of R, and also in a server without R. The results are the same, except for the Wald test of a model with coefficients of very different size, which was wrong in R, and for a model with a warning of an unreliable hazard ratio
-- Regression: a dataset may hide the cubic spline mode of a numeric variable (termdb.regression.settings.disableSpline)
 
-Fixes:
-- Cox regression: the warnings of a model name the variable and category, are also shown with univariate results, and cover a hazard ratio that cannot be estimated. An outcome without events is an error
-- Regression of the variants in a locus: a cox analysis no longer fails when a rare variant has a very small p-value, or when all or none of its samples have the event; a small p-value of Fisher's exact test is no longer rounded to 0
-- Cumulative incidence: a p-value of 0 from a permutation test is shown as <0.001 instead of <1e-16
-- Rust: the pre-compiled binaries are only downloaded on linux x64, and are compiled from source on any other platform
