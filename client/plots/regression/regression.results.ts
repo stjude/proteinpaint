@@ -1544,11 +1544,11 @@ function make_mds3_variants(tw, resultLst, regressionType) {
 			m.mlpv = -Math.log10(d.wilcoxon.pvalue)
 			m.shape = 'filledTriangle'
 		} else if (d.cuminc) {
-			/* { pvalue:float }
+			/* { pvalue: float, or a string such as "<0.001" or "NA" }
 			this variant is tested by cuminc, show as triangle
 			*/
 			m.regressionPvalue = d.cuminc.pvalue
-			m.mlpv = -Math.log10(d.cuminc.pvalue)
+			m.mlpv = getMlpv(d.cuminc.pvalue)
 			m.shape = 'filledTriangle'
 		} else {
 			// none of above. is monomorphic, show as hollow circle
@@ -1766,6 +1766,12 @@ export function showLDlegend(div, colorScale) {
 		position: `${xpad},${axisheight}`,
 		tickSize: 6
 	})
+}
+
+// -log10 of a p-value. one that is told as an upper bound, such as "<0.001", is plotted at the bound; NaN for "NA", which
+// the track shows as a missing value
+export function getMlpv(pvalue: number | string): number {
+	return -Math.log10(Number(String(pvalue).replace(/^</, '')))
 }
 
 function getMtooltipValues(m, regressionType) {

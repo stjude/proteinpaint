@@ -1,6 +1,7 @@
 import tape from 'tape'
-import { getGeneVariantWildtypeGrp } from '../regression.inputs.term.js'
+import { getGeneVariantWildtypeGrp, InputTerm } from '../regression.inputs.term.js'
 import { isLoneOutcome } from '../Regression.ts'
+import { getMlpv } from '../regression.results.ts'
 
 /*
 Tests:
@@ -18,6 +19,8 @@ Tests:
 	isLoneOutcome() - regression type other than cox
 	isLoneOutcome() - per cohort of a ds with subcohorts
 	isLoneOutcome() - unknown active cohort of a ds with subcohorts
+	InputTerm.furbishTsConstructorArg() - disableSpline
+	getMlpv()
 */
 
 /*************************
@@ -263,4 +266,38 @@ tape('isLoneOutcome() - unknown active cohort of a ds with subcohorts', test => 
 	}
 	// e.g. when restoring a session, before the active cohort is known
 	test.equal(isLoneOutcome('cox', termdbConfig), false, 'should be false when the cohort key cannot be determined')
+})
+
+tape('InputTerm.furbishTsConstructorArg() - disableSpline', test => {
+	const getModes = (configKey, regression?) => {
+		const arg: any = {}
+		InputTerm.prototype.furbishTsConstructorArg.call(
+			{
+				parent: { config: { regressionType: 'linear' } },
+				section: { configKey },
+				vocabApi: { termdbConfig: { regression } }
+			} as any,
+			arg
+		)
+		return arg.numericEditMenuVersion
+	}
+	test.deepEqual(getModes('independent'), ['continuous', 'discrete', 'spline'], 'should offer all modes by default')
+	test.deepEqual(
+		getModes('independent', { settings: { disableSpline: true } }),
+		['continuous', 'discrete'],
+		'should not offer spline with disableSpline'
+	)
+	test.deepEqual(
+		getModes('outcome', { settings: { disableSpline: true } }),
+		['continuous'],
+		'should not change the modes of the outcome'
+	)
+	test.end()
+})
+
+tape('getMlpv()', test => {
+	test.equal(getMlpv(0.01), 2, 'should convert a number')
+	test.equal(getMlpv('<0.001'), 3, 'should convert an upper bound')
+	test.ok(Number.isNaN(getMlpv('NA')), 'should not give a value for NA')
+	test.end()
 })

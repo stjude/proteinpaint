@@ -141,7 +141,8 @@ export class InputTerm {
 		if (this.section.configKey == 'independent') {
 			// this temr is independent
 			// do not allow condition term
-			arg.numericEditMenuVersion = ['continuous', 'discrete', 'spline']
+			arg.numericEditMenuVersion = ['continuous', 'discrete']
+			if (!this.vocabApi.termdbConfig.regression?.settings?.disableSpline) arg.numericEditMenuVersion.push('spline')
 			// for geneVariant term, only allow groupsetting
 			arg.geneVariantEditMenuOnlyGrp = true
 			return

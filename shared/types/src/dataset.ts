@@ -2253,6 +2253,8 @@ type RegressionSettings = {
 	coxDisclaimer?: string
 	/** disable interactions */
 	disableInteractions?: boolean
+	/** do not offer the cubic spline mode for a numeric independent variable, such as when the server has no R */
+	disableSpline?: boolean
 	/** hide type III statistics table in results */
 	hideType3?: boolean
 	/** hide statistical tests table in results */
