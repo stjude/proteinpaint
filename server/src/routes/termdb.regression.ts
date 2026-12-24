@@ -125,6 +125,8 @@ type RInput = {
 	outcome: ROutcome
 	independent: RIndependentVariable[]
 	includeUnivariate?: boolean
+	/** true to not compute the type III statistics; only the rust script supports it */
+	skipType3?: boolean
 }
 
 const payload: RoutePayload = {
@@ -598,7 +600,9 @@ function makeRinput(q: RegressionQuery, sampledata: SampleDataEntry[]): RInput {
 		data,
 		outcome,
 		independent,
-		includeUnivariate: q.includeUnivariate
+		includeUnivariate: q.includeUnivariate,
+		// not shown by the client then
+		skipType3: q.ds.cohort.termdb.regression?.settings?.hideType3
 	}
 
 	return Rinput
@@ -744,6 +748,7 @@ function validateRinput(Rinput: RInput) {
 		if (!t2e) throw 'outcome.timeToEvent missing for cox regression'
 		const vals = new Set<any>(Rinput.data.map(entry => entry[t2e.eventId]))
 		if ([...vals].find(v => ![0, 1].includes(v))) throw 'non-0/1 outcome event values found'
+		if (!vals.has(1)) throw 'no events in the outcome data of the analyzed samples'
 	}
 
 	// validate independent variables
@@ -770,12 +775,26 @@ async function runRegression(
 	q: RegressionQuery,
 	result: RegressionResponse
 ) {
-	// run regression analysis in R
 	stime = new Date().getTime()
-	const Routput = JSON.parse(await run_R('regression.R', JSON.stringify(Rinput)))
+	const input = JSON.stringify(Rinput)
+	// both scripts have the same input and output
+	const Routput = JSON.parse(
+		isSupportedByRust(Rinput) ? await run_rust('regression', input) : await run_R('regression.R', input)
+	)
 	await parseRoutput(Rinput, Routput, id2originalId, q, result)
 	etime = new Date().getTime()
 	benchmark['NodeJS']['runRegression'] = (etime - stime) / 1000 + ' sec'
+}
+
+/* true for an analysis that rust/src/regression.rs supports, which runs in a server without R. The other ones run in R:
+linear and logistic regression, the age time scale, a model for each snplocus variant, and cubic splines, whose plot is
+made by R */
+export function isSupportedByRust(Rinput: Pick<RInput, 'regressionType' | 'outcome' | 'independent'>): boolean {
+	return (
+		Rinput.regressionType == 'cox' &&
+		Rinput.outcome.timeToEvent?.timeScale == 'time' &&
+		!Rinput.independent.some(i => i.type == 'spline' || i.type == 'snplocus')
+	)
 }
 
 async function parseRoutput(

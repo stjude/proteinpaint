@@ -98,6 +98,10 @@ name="survival"
 path="src/survival.rs"
 
 [[bin]]
+name="regression"
+path="src/regression.rs"
+
+[[bin]]
 name="corr"
 path="src/corr.rs"
 

@@ -62,6 +62,10 @@ name = "survival"
 path = "../src/survival.rs"
 
 [[bin]]
+name = "regression"
+path = "../src/regression.rs"
+
+[[bin]]
 name = "hclust"
 path = "../src/hclust.rs"
 
