@@ -2,8 +2,6 @@ import { mclass, dtcnv } from '#shared/common.js'
 
 /* shared by the svg and canvas rows */
 
-export const rowColor = '#f5f5f5'
-
 export function getItemColor(m, tk): string {
 	if (m.dt == dtcnv && Number.isFinite(m.value)) return tk.cnv.colorScale(m.value)
 	if (m.dt == dtcnv) return mclass[m.class].color

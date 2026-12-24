@@ -2,7 +2,7 @@ import { mclass, dtsnvindel, dtsv, dtfusionrna } from '#shared/common.js'
 import { table2col } from '#dom'
 import { itemtable_oneItem, print_mname, printSvPair, table_cnv } from './itemtable'
 import { getSamples, displaySampleTable } from './sampletable'
-import { getItemColor, getBarY, rowColor } from './sampleRows.shapes'
+import { getItemColor, getBarY } from './sampleRows.shapes'
 import { testIdPrefix } from './skewer.render.shapes'
 import type { RowItem, SampleRow } from './sampleRows.data'
 import type { RowLayout } from './sampleRows'
@@ -25,9 +25,9 @@ export function drawSvgRows(rows: SampleRow[], layout: RowLayout, g, tk, block) 
 			.datum(row)
 			.attr('transform', `translate(0,${i * layout.pitch})`)
 			.attr('data-testid', testIdPrefix + 'samplerow')
-		const bg = rowg.append('rect').attr('width', block.width).attr('height', h).attr('fill', rowColor)
+		const bg = rowg.append('rect').attr('width', block.width).attr('height', h).attr('fill', 'transparent')
 		// these events also bubble up from the items
-		rowg.on('mouseover', () => bg.attr('fill', rowHoverColor)).on('mouseout', () => bg.attr('fill', rowColor))
+		rowg.on('mouseover', () => bg.attr('fill', rowHoverColor)).on('mouseout', () => bg.attr('fill', 'transparent'))
 		if (!layout.hasNames) {
 			bg.on('mouseover', event => {
 				tk.hovertip.clear().show(event.clientX, event.clientY)

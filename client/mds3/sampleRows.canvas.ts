@@ -1,4 +1,4 @@
-import { getItemColor, getBarY, rowColor } from './sampleRows.shapes'
+import { getItemColor, getBarY } from './sampleRows.shapes'
 import { testIdPrefix } from './skewer.render.shapes'
 import type { RowItem, SampleRow } from './sampleRows.data'
 import type { RowLayout } from './sampleRows'
@@ -21,9 +21,6 @@ export function drawCanvasRows(rows: SampleRow[], layout: RowLayout, g, tk, bloc
 	canvas.height = height * ratio
 	const ctx = canvas.getContext('2d')!
 	ctx.scale(ratio, ratio)
-
-	ctx.fillStyle = rowColor
-	for (let i = 0; i < rows.length; i++) ctx.fillRect(0, i * layout.pitch, block.width, layout.pitch - layout.gap)
 
 	// draw one shape in all rows before the next shape, since the marks of a small row extend into the rows next to it
 	for (const shape of ['bar', 'circle', 'cross'] as RowItem['shape'][]) {
