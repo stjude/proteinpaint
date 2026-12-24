@@ -184,7 +184,14 @@ class MassSearch implements RxComponent {
 				if (plan) {
 					// Structured search found nothing for this Enter-triggered search — fall back to chat,
 					// instead of a bare "No match" (typing-as-you-go searches never get this fallback).
-					const onEmpty = this.isChat ? () => this.submitChat(value.trim()) : undefined
+					const onEmpty = this.isChat
+						? () => {
+								// Skip a now-stale Enter-triggered submission: the user kept typing and the input no
+								// longer holds the text that produced this empty result.
+								if (this.dom.inputNode.value !== value) return Promise.resolve()
+								return this.submitChat(value.trim())
+						  }
+						: undefined
 					await this.runSearch(plan, onEmpty)
 					return
 				}
