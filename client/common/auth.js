@@ -419,6 +419,11 @@ export async function mayShowAuthUi(init, path, opts = {}) {
 // given for that token is still in use. Shares one in-flight login across concurrent requests
 async function mayLoginWithEmbedderToken(a) {
 	if (await isInEmbedderSession(a)) return
+	if (a.login) {
+		// the login that is in flight may be for a token that the embedder gave before its current one
+		await a.login
+		if (await isInEmbedderSession(a)) return
+	}
 	a.login ||= loginWithEmbedderToken(a).finally(() => delete a.login)
 	await a.login
 }

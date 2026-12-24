@@ -396,6 +396,54 @@ tape('mayShowAuthUi() with a token of the embedder for all routes', async test =
 	test.end()
 })
 
+tape('mayShowAuthUi() with a token of the embedder that changes during a request for a session', async test => {
+	const dslabel = 'p12'
+	const route = '/**'
+	const headerKey = 'x-ds-access-token'
+	await auth.setTokenByDsRoute(dslabel, route) // clear jwtByDsRoute[dslabel][route]
+
+	// answers the requests in place of the server, the first one when it is released, and keeps the tokens
+	const tokens = []
+	let release, started
+	const wait = new Promise(resolve => (release = resolve))
+	const firstRequest = new Promise(resolve => (started = resolve))
+	const sendRequest = window.fetch
+	window.fetch = async (url, init) => {
+		const path = url.split('?')[0].split('/').pop()
+		if (path == 'dslogout') return new Response('{"status":"ok"}', { headers: { 'content-type': 'application/json' } })
+		if (path != 'jwt-status') throw `unexpected request to ${path}`
+		const token = init.headers[headerKey]
+		tokens.push(token)
+		if (tokens.length == 1) {
+			started()
+			await wait
+		}
+		const body = { jwt: `session-of-${token}`, route }
+		return new Response(JSON.stringify(body), { headers: { 'content-type': 'application/json' } })
+	}
+	let token = 'token-1'
+	const getDatasetAccessToken = () => token
+	const request = () => auth.mayShowAuthUi({ body: JSON.stringify({ dslabel }) }, 'http://localhost/termdb')
+	try {
+		await auth.setDsAuthOk({ dsAuth: [{ dslabel, route, type: 'jwt', headerKey }], getDatasetAccessToken })
+		const first = request()
+		await firstRequest
+		token = 'token-2'
+		const second = request()
+		release()
+		await Promise.all([first, second])
+		test.deepEqual(tokens, ['token-1', 'token-2'], 'should get a session for the token that the embedder gives now')
+		test.equal(auth.getSavedToken(dslabel, route), 'session-of-token-2', 'should save the session of that token')
+		await request()
+		test.equal(tokens.length, 2, 'should use that session for the next request')
+	} finally {
+		window.fetch = sendRequest
+		await auth.setDsAuthOk({ dsAuth: [] })
+		await auth.setTokenByDsRoute(dslabel, route) // clear jwtByDsRoute[dslabel][route]
+	}
+	test.end()
+})
+
 tape('isInSession() with a saved session of a password login', async test => {
 	const dslabel = 'p9'
 	const route = 'termdb'
