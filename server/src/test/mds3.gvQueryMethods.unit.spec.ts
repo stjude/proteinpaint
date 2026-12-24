@@ -40,6 +40,16 @@ tape('getGvQueryMethods()', test => {
 		'svfusion.byname with byrange takes no region, as a region would miss the events of byname'
 	)
 	test.deepEqual(
+		getGvQueryMethods({ svfusion: { byrange: {}, byname: {} } } as any, true),
+		{ svfusion: both },
+		'svfusion.byname with byrange takes a region for a track, which only draws the events of byrange'
+	)
+	test.deepEqual(
+		getGvQueryMethods({ svfusion: { byname: {} } } as any, true),
+		{ svfusion: gene },
+		'svfusion.byname without byrange takes no region for a track either'
+	)
+	test.deepEqual(
 		getGvQueryMethods({ snvindel: { byrange: {} }, cnv: {}, geneCnv: { bygene: {} } } as any),
 		{ snvindel: both, cnv: gene },
 		'cnv takes no region when gene-level geneCnv is queried instead, as for gdc, while snvindel still does'

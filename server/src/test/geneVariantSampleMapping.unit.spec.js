@@ -210,6 +210,40 @@ for (const source of ['byrange', 'byisoform', 'fusion', 'sv', 'cnv', 'geneCnv', 
 	})
 }
 
+tape('geneVariant mapping: samples are filtered as cnv is read for a track, unless they are mapped', async t => {
+	const { ds, connection } = makeDs()
+	try {
+		const pass = (c, limit) => !limit || limit.has(c.samples[0].sample_id)
+		// like the cnv getter of a file, stops at a max number of cnv of the samples that pass the filter
+		const calls = []
+		ds.queries.cnv = {
+			get: async q => {
+				calls.push(q)
+				const limit = await mayLimitSamples(q, null, ds)
+				const maxCount = 1
+				return { cnvs: [mutation(4, [21]), mutation(4, [20])].filter(c => pass(c, limit)).slice(0, maxCount) }
+			}
+		}
+		mayAdd_mayGetGeneVariantData(ds, {})
+
+		const tw = makeTw()
+		let data = await getSampleValues(ds, tw, { filter: filter() })
+		t.deepEqual(Object.keys(data), [], 'by default, cnv of a sample to be dropped counts towards the max number')
+
+		tw.q.forTrack = true
+		data = await getSampleValues(ds, tw, { filter: filter() })
+		t.deepEqual(Object.keys(data), ['20'], 'for a track, only cnv of the filtered samples counts')
+
+		// the filter is of parents, and the cnv getter only knows the children
+		const q = { sampleMapping: 'childrenToParent', sampleTypes: [1], filter: filter('keep', 1) }
+		await getSampleValues(ds, tw, q)
+		t.equal(calls.at(-1).skipSampleFiltering, true, 'for a track with mapped samples, the filter is deferred')
+	} finally {
+		connection.close()
+	}
+	t.end()
+})
+
 tape('geneVariant mapping: getter receives hidden filters and request metadata', async t => {
 	const { ds, connection } = makeDs()
 	try {

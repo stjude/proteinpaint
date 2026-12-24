@@ -58,6 +58,7 @@ mapSampleLstGroups: the groups of a samplelst term are mapped to the queried sam
 isNegatedSampleLstOnlyRequest: only fires when a negation has no universe to subtract from
 hasFilterTermsUnsupportedByFilterSamples: detects filter terms filterSamples() cannot resolve
 getData: samplelst overlay resolves on a dataset without a sqlite db
+getData: alerts of a geneVariant term are returned with the term
 getData: a categorical groupset with filter groups is assigned by each group filter
 getData: an untrustworthy scope adds no absent group member
 getData: a request of only a negated samplelst group is rejected
@@ -2889,6 +2890,30 @@ tape('getData: geneVariant sample preserves nonnumeric string ID', async t => {
 	const data = await getData({ terms: [tw] }, ds)
 	t.notOk(data.error, 'query succeeds')
 	t.equal(data.samples[id].sample, id, 'sample row keeps the original string ID')
+	t.end()
+})
+
+tape('getData: alerts of a geneVariant term are returned with the term', async t => {
+	await ensureOpenAuth()
+	const ds = makeNoDbDs()
+	const makeVariantTw = $id => ({
+		$id,
+		term: {
+			type: 'geneVariant',
+			name: 'TP53',
+			sampleTypes: [],
+			genes: [{ kind: 'gene', type: 'geneVariant', id: 'TP53', gene: 'TP53', name: 'TP53' }]
+		},
+		q: { type: 'values', forTrack: true }
+	})
+	ds.mayGetGeneVariantData = async (tw, _q, alerts) => {
+		if (tw.$id == 'a') alerts.push('incomplete')
+		return new Map([[tw.$id, { c1: { key: 'TP53', values: [] } }]])
+	}
+	const data = await getData({ terms: [makeVariantTw('a'), makeVariantTw('b')] }, ds)
+	t.notOk(data.error, 'query succeeds')
+	t.deepEqual(data.refs.byTermId.a.alerts, ['incomplete'], 'the term has its alerts')
+	t.notOk(data.refs.byTermId.b?.alerts, 'a term without an alert has none')
 	t.end()
 })
 

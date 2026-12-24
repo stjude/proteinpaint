@@ -56,7 +56,7 @@ import { validate_query_geneExpression, validateQueryIsoformExpression } from '.
 import { validateSkipGeneNameValidation } from './geneRefValidation.ts'
 import { validateCheckAccessToSampleData } from './termdb.sampleAccess.ts'
 import { mayLimitSamples, combinePPfilterAndTid2value, normalizeSampleId } from './mds3.filter.js'
-import { mayMapNonDictionaryData, id2sampleRef } from './termdb.matrix.ts'
+import { getAnnotationSampleMapping, mayMapNonDictionaryData, id2sampleRef } from './termdb.matrix.ts'
 import { getResult } from '#src/gene.js'
 import { validate_query_getTopTermsByType } from '#routes/termdb.topTermsByType.ts'
 import { validate_query_getTopMutatedGenes } from '#routes/termdb.topMutatedGenes.ts'
@@ -3288,6 +3288,9 @@ export function mayAdd_mayGetGeneVariantData(ds, genome) {
 			optional. set by a caller that will apply its own dt-term filter carrying a maf filter to the
 			returned values (get_dtTerm() in termdb.filter.js), so that the allele counts mayFilterByMaf()
 			reads are fetched. a maf filter inside tw's own groupset is detected here and needs no flag
+	alerts[]
+		optional. a message is added for data of a tw.q.forTrack term that is incomplete, e.g. on
+		reaching the max number of cnv
 
 	output: Map keyed by tw.$id, containing an object keyed by sample ID with
 		{ key, values } or { key, value, values } for a groupset.
@@ -3299,7 +3302,7 @@ export function mayAdd_mayGetGeneVariantData(ds, genome) {
 	   {class/mname/samples[ {sample/formatK2v{origin}} ]}
 	2. this query hardcodes to load geneCnv for showing in gdc matrix, the other does not need it (gdc tk)
 	*/
-	ds.mayGetGeneVariantData = async (tw, q) => {
+	ds.mayGetGeneVariantData = async (tw, q, alerts = []) => {
 		// validate tw
 		if (typeof tw.term != 'object') throw 'tw.term{} is not object'
 		if (tw.term.type != 'geneVariant') throw 'tw.term.type is not geneVariant'
@@ -3316,10 +3319,17 @@ export function mayAdd_mayGetGeneVariantData(ds, genome) {
 
 		const sample2mlst = new Map() // collect genomic query results indexed by sample; key: sample id, value: array
 
+		// the values are for a track to draw, see TrackQ in shared/types/src/terms/geneVariant.ts
+		const forTrack = tw.q.type == 'values' && !!tw.q.forTrack
+		// a filter is of the target samples, so it can only limit the cnv being read when these are the source samples
+		const cnvOpts = forTrack
+			? { alerts, skipSampleFiltering: !!getAnnotationSampleMapping({ ...q, ds }, tw) }
+			: { skipSampleFiltering: true }
+
 		// collect dts to query
 		const dts = getDtsToQuery(tw, ds)
 		// kinds of term.genes[] entry, gene or region, that each query of those dts takes
-		const gvQueryMethods = getGvQueryMethods(ds.queries)
+		const gvQueryMethods = getGvQueryMethods(ds.queries, forTrack)
 
 		// retrieve mutation data for each gene
 		// query genes concurrently to speed up geneset query
@@ -3375,7 +3385,7 @@ export function mayAdd_mayGetGeneVariantData(ds, genome) {
 				*/
 				const cnvMlst = ds.queries.geneCnv
 					? await getGenecnvByTerm(ds, gene, genome, q)
-					: await getCnvByTw(ds, { term: gene, q: tw.q }, genome, q)
+					: await getCnvByTw(ds, { term: gene, q: tw.q }, genome, q, cnvOpts)
 				mlst.push(...cnvMlst)
 			}
 			if (ds.queries.itd && geneDts.includes(dtitd)) {
@@ -3434,6 +3444,7 @@ export function mayAdd_mayGetGeneVariantData(ds, genome) {
 					if (m.start) m2.start = m.start
 					if (m.stop) m2.stop = m.stop
 					if (m.pos) m2.pos = m.pos
+					if (forTrack) m2.ssm_id = m.ssm_id
 
 					if ('value' in m) {
 						// for what?
@@ -3482,7 +3493,7 @@ export function mayAdd_mayGetGeneVariantData(ds, genome) {
 				}
 			}
 
-			if (!q.disableAssayAvailability) {
+			if (!q.disableAssayAvailability && !forTrack) {
 				// add data availability for each dt
 				for (const dt of geneDts) {
 					mayAddDataAvailability(sample2mlst, dt, ds, gene, tw)
@@ -4051,7 +4062,7 @@ async function getSvfusionByTerm(ds, term, genome, q) {
 	/* byname matches events by the gene name of the entry, which an entry over a region has none
 	of, so a region is queried by range alone. Its events have no breakpoint positions to place in
 	the region either, see svfusionByNameGetter_file(), so getGeneMlst() does not query a region
-	here at all when byname is present, see getGvQueryMethods() */
+	here at all when byname is present, except for a track, see getGvQueryMethods() */
 	const isRegion = !term.gene
 	if (ds.queries.svfusion.byrange && ds.queries.svfusion.byname && !isRegion) {
 		await mayMapGeneName2coord(term, genome)
@@ -4076,13 +4087,15 @@ async function getSvfusionByTerm(ds, term, genome, q) {
 	}
 	throw 'unknown queries.svfusion method'
 }
-async function getCnvByTw(ds, tw, genome, q) {
+/* opts.skipSampleFiltering: defer sample filtering until source samples are mapped and filtered by the outer
+getter. The getter reads up to a max number of cnv, which then also counts those of the samples to be dropped
+opts.alerts[]: optional, collects the message of the getter on reaching that number */
+async function getCnvByTw(ds, tw, genome, q, opts) {
 	// tw.term.type is "geneVariant"
 	// note: when there is groupsetting, do not set cnvGainCutoff, cnvLossCutoff, or cnvMaxLength cutoffs here
 	// as these will be applied when filtering by groupsetting (see filterByItem())
 	const arg = {
-		// Defer sample filtering until source samples are mapped and filtered by the outer getter.
-		skipSampleFiltering: true,
+		skipSampleFiltering: opts.skipSampleFiltering,
 		__protected__: q.__protected__,
 		token: q.token,
 		tid2value: q.tid2value,
@@ -4104,6 +4117,8 @@ async function getCnvByTw(ds, tw, genome, q) {
 	arg.rglst = [tw.term]
 	const re = await ds.queries.cnv.get(arg)
 	if (!Array.isArray(re?.cnvs)) throw 're.cnvs not array'
+	// a term of several regions may give the same message for each
+	if (re.cnvMsg && opts.alerts && !opts.alerts.includes(re.cnvMsg)) opts.alerts.push(re.cnvMsg)
 	return re.cnvs
 }
 async function getGenecnvByTerm(ds, term, genome, q) {

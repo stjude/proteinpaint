@@ -70,6 +70,7 @@ Tests:
 	groupsetUsesMafFilter: detects a maf filter in the active groupset
 	tvsUsesMafFilter: a tvs carries a maf filter only when its lst[] has a cutoff
 	mayGetGeneVariantData: requests read depth from the snvindel getter only when a maf filter applies
+	mayGetGeneVariantData: values for a track
 	setFile: validates and resolves files
 	toBreakpointPos: parses breakpoint positions
 	svfusionByNameGetter_file: breakpoint positions of the file
@@ -3433,6 +3434,107 @@ test('mayGetGeneVariantData: a region skips a dt whose query takes no region', a
 	} catch (e) {
 		t.equal(e, 'CNV cannot be queried by a region', 'throws for a region over cnv alone')
 	}
+})
+
+/* q.forTrack: a track draws the variants of each sample by their positions, see TrackQ in
+shared/types/src/terms/geneVariant.ts */
+test('mayGetGeneVariantData: values for a track', async t => {
+	const svCalls = [] // getter of every svfusion call
+	const cnvMsg = 'max number of cnv reached'
+	const ds = {
+		genomename: 'hg38',
+		cohort: { termdb: {} },
+		assayAvailability: {
+			byDt: { 1: { yesSamples: new Set(['case-1', 'case-wt']), noSamples: new Set(['case-blank']) } }
+		},
+		queries: {
+			snvindel: {
+				byrange: {
+					get: async () => [
+						{ dt: 1, class: 'M', mname: 'G12D', pos: 150, ssm_id: 'snv-id', samples: [{ sample_id: 'case-1' }] }
+					]
+				}
+			},
+			svfusion: {
+				dtLst: [5],
+				byrange: {
+					get: async () => (
+						svCalls.push('byrange'),
+						[{ dt: 5, class: 'SV', mname: 'X', pos: 160, ssm_id: 'sv-id', samples: [{ sample_id: 'case-2' }] }]
+					)
+				},
+				byname: { get: async () => (svCalls.push('byname'), []) }
+			},
+			cnv: {
+				get: async () => ({
+					cnvs: [
+						{ dt: 4, class: 'CNV_amp', start: 110, stop: 190, ssm_id: 'cnv-id', samples: [{ sample_id: 'case-1' }] }
+					],
+					cnvMsg
+				})
+			}
+		}
+	}
+	mayAdd_mayGetGeneVariantData(ds, null) // genome is not consulted: the entries carry coordinates
+
+	const makeTerm = (...starts) => ({
+		type: 'geneVariant',
+		name: 'regions',
+		genes: starts.map(start => {
+			const name = `chr1:${start + 1}-${start + 100}`
+			return { kind: 'coord', id: name, name, type: 'geneVariant', chr: 'chr1', start, stop: start + 100 }
+		}),
+		groupsetting: { disabled: false }
+	})
+
+	{
+		const alerts = []
+		const tw = { $id: 'r', term: makeTerm(100), q: { type: 'values', forTrack: true } }
+		const data = (await ds.mayGetGeneVariantData(tw, {}, alerts)).get('r')
+		t.deepEqual(Object.keys(data).sort(), ['case-1', 'case-2'], 'only samples with a variant are returned')
+		t.deepEqual(
+			data['case-1'].values.map(v => v.ssm_id),
+			['snv-id', 'cnv-id'],
+			'a value has the ssm_id of its variant, and a sample has no status of a dt without a variant'
+		)
+		t.deepEqual(svCalls, ['byrange'], 'sv of a region is queried by range alone, although byname is present')
+		t.equal(data['case-2'].values[0].ssm_id, 'sv-id', 'the sv of the region is returned')
+		t.deepEqual(alerts, [cnvMsg], 'the message of the cnv getter is reported')
+	}
+	{
+		const alerts = []
+		const tw = { $id: 'r', term: makeTerm(100, 300), q: { type: 'values', forTrack: true } }
+		await ds.mayGetGeneVariantData(tw, {}, alerts)
+		t.deepEqual(alerts, [cnvMsg], 'the same message of two regions is reported once')
+	}
+
+	svCalls.length = 0
+	{
+		const alerts = []
+		const tw = { $id: 'r', term: makeTerm(100), q: { type: 'values' } }
+		const data = (await ds.mayGetGeneVariantData(tw, {}, alerts)).get('r')
+		t.deepEqual(
+			Object.keys(data).sort(),
+			['case-1', 'case-blank', 'case-wt'],
+			'without forTrack, assayed samples have a status'
+		)
+		t.notOk(
+			Object.values(data).some(d => d.values.some(v => 'ssm_id' in v)),
+			'without forTrack, a value has no ssm_id'
+		)
+		t.deepEqual(svCalls, [], 'without forTrack, sv of a region is not queried when byname is present')
+		t.deepEqual(alerts, [], 'without forTrack, no message is reported')
+	}
+	{
+		// a groupset may have a wildtype group, which needs the status of the assayed samples
+		const wildtype = { type: 'tvs', tvs: { term: { type: 'dtsnvindel', dt: 1 }, values: [], genotype: 'wt' } }
+		const filter = { type: 'tvslst', in: true, join: '', lst: [wildtype] }
+		const customset = { groups: [{ name: 'Wildtype', type: 'filter', filter }] }
+		const tw = { $id: 'r', term: makeTerm(100), q: { type: 'custom-groupset', customset, forTrack: true } }
+		const data = (await ds.mayGetGeneVariantData(tw, {})).get('r')
+		t.deepEqual(Object.keys(data), ['case-wt'], 'forTrack has no effect on a groupset')
+	}
+	t.end()
 })
 
 test('mayGetGeneVariantData: ungrouped term returns every origin', async t => {

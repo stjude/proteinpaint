@@ -15,7 +15,8 @@ the getters the dataset declares, as the two differ:
   byisoform is present, as a region has no gene to map to an isoform
 - svfusion takes a region by byrange, but not when byname is present too: byname matches events
   by gene name, and its events have no breakpoint positions to place in a region, so a region
-  query would miss them, see getSvfusionByTerm()
+  query would miss them, see getSvfusionByTerm(). Except for a track (tw.q.forTrack), which can
+  only draw the events with a position, i.e. those of byrange
 - cnv takes a region, unless geneCnv is present, which getGeneMlst() queries instead of cnv and
   which takes a gene only
 - itd always takes a region
@@ -23,7 +24,7 @@ the getters the dataset declares, as the two differ:
   geneVariant term of a request at once in place of the queries above (see getData() in
   termdb.matrix.ts), and is not required to take a region
 */
-export function getGvQueryMethods(q: Mds3['queries']): { [query: string]: GvQueryMethod[] } {
+export function getGvQueryMethods(q: Mds3['queries'], forTrack = false): { [query: string]: GvQueryMethod[] } {
 	const methods: { [query: string]: GvQueryMethod[] } = {}
 	if (!q) return methods
 	const batch = !!q.snvindel?.byisoform?.processTwsInOneQuery
@@ -31,7 +32,7 @@ export function getGvQueryMethods(q: Mds3['queries']): { [query: string]: GvQuer
 		methods[query] = takesRegion && !batch ? ['gene', 'coord'] : ['gene']
 	}
 	if (q.snvindel) add('snvindel', !!q.snvindel.byrange)
-	if (q.svfusion) add('svfusion', !!q.svfusion.byrange && !q.svfusion.byname)
+	if (q.svfusion) add('svfusion', !!q.svfusion.byrange && (forTrack || !q.svfusion.byname))
 	if (q.cnv || q.geneCnv) add('cnv', !q.geneCnv)
 	if (q.itd) add('itd', true)
 	return methods
