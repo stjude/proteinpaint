@@ -1,2 +1,1 @@
-Fixes:
-- Embedding: a dataset session follows the options of the embedding page
+
