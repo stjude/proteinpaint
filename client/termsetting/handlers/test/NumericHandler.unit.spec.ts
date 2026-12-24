@@ -177,6 +177,26 @@ tape('showEditMenu, multiple modes', async test => {
 	test.end()
 })
 
+tape('showEditMenu, the mode of the term is not offered', async test => {
+	// the term is discrete
+	const { handler, holder, destroy } = await getNumericHandler({ numericEditMenuVersion: ['continuous', 'spline'] })
+	await handler.showEditMenu(holder)
+	await sleep(0)
+	test.equal(handler.dom.errdiv.style('display'), 'none', 'should not show an error')
+	test.equal(handler.editHandler.constructor.name, 'NumContEditor', 'should show the editor of the first mode')
+	test.deepEqual(
+		handler.tabs.map(t => t.active),
+		[true, false],
+		'should only activate the first tab'
+	)
+	// assume that the first button is Apply
+	handler.dom.btnDiv.select('button').node().click()
+	await sleep(10)
+	test.deepEqual(handler.getPillStatus(), { text: 'continuous' }, 'should change the term to the first mode')
+	if ((test as any)._ok) destroy()
+	test.end()
+})
+
 tape('showEditMenu, single mode', async test => {
 	const { handler, holder, destroy } = await getNumericHandler({ numericEditMenuVersion: ['binary'] })
 	await handler.showEditMenu(holder)

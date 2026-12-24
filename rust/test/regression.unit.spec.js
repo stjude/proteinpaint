@@ -14,6 +14,7 @@ import { run_rust } from '@sjcrh/proteinpaint-rust'
 /*
 Tests:
 	cox regression, multivariable model
+	cox regression, Wald test of a rescaled variable
 	cox regression, univariate and multivariable models
 	cox regression, interaction
 	cox regression, samples with a missing value
@@ -145,6 +146,20 @@ tape('cox regression, multivariable model', async test => {
 	const withoutType3 = await run(getInput({ skipType3: true }))
 	test.notOk('type3' in withoutType3, 'should not give the type III statistics with skipType3')
 	test.deepEqual(withoutType3.coefficients, data.coefficients, 'should give the same coefficients with skipType3')
+	test.end()
+})
+
+tape('cox regression, Wald test of a rescaled variable', async test => {
+	// the unit of a variable does not change the statistic, so it is that of the model above, where R is correct. With these
+	// scales, the variances of the coefficients are of very different size, and coxph() of R gives 3.9 and 6.56
+	for (const scale of [1e-8, 1e8]) {
+		const data = await run(getInput({ data: getData().map(d => ({ ...d, id0_: d.id0_ * scale })) }))
+		test.deepEqual(
+			data.tests.rows[1],
+			['Wald test', '7.73', '4', '0.102'],
+			`should give the same Wald test with age multiplied by ${scale}`
+		)
+	}
 	test.end()
 })
 

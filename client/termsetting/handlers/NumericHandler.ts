@@ -158,6 +158,8 @@ export class NumericHandler extends HandlerBase implements Handler {
 			for (const t of this.tabs) {
 				t.active = this.tabs.length === 1 || self.q.mode == t.mode || (t.mode == 'continuous' && !self.q.mode)
 			}
+			// the mode of a saved term may not be offered, such as spline in a dataset that hides it
+			if (!this.tabs.some(t => t.active)) this.tabs[0].active = true
 
 			this.density_data = await this.density.setData()
 			await this.setEditHandler(this.tabs.find(t => t.active))

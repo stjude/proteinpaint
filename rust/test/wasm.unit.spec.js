@@ -192,3 +192,51 @@ tape('canRunRust is true for a binary with a wasm module, or any binary when a c
 	test.equal(allowed.status, 0, `a child process allows any binary ${allowed.status ? allowed.stderr : ''}`)
 	test.end()
 })
+
+tape('preferSpawn runs the binary instead of the wasm module, when a child process is allowed', async test => {
+	// a copy of index.js, with a module that writes nothing, and a script as the binary, that writes "spawned"
+	const dir = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), 'pp_test_rust_'))
+	const str = s => [s.length, ...Buffer.from(s)]
+	const exports = [2, ...str('memory'), 2, 0, ...str('_start'), 0, 0]
+	const moduleBytes = Buffer.from([
+		...[0, 0x61, 0x73, 0x6d, 1, 0, 0, 0],
+		...[1, 4, 1, 0x60, 0, 0], // a type without params and results
+		...[3, 2, 1, 0], // a function of this type
+		...[5, 3, 1, 0, 1], // a memory of 1 page
+		...[7, exports.length, ...exports],
+		...[10, 4, 1, 2, 0, 0x0b] // the empty function body
+	])
+	try {
+		fs.mkdirSync(path.join(dir, 'target/wasm'), { recursive: true })
+		fs.mkdirSync(path.join(dir, 'target/release'))
+		fs.writeFileSync(path.join(dir, 'package.json'), '{"type":"module"}')
+		fs.copyFileSync(path.join(rustDir, 'index.js'), path.join(dir, 'index.js'))
+		for (const name of ['both', 'moduleonly']) fs.writeFileSync(path.join(dir, `target/wasm/${name}.wasm`), moduleBytes)
+		fs.writeFileSync(path.join(dir, 'target/release/both'), '#!/bin/sh\ncat > /dev/null\nprintf spawned\n', {
+			mode: 0o755
+		})
+
+		const { run_rust } = await import(path.join(dir, 'index.js'))
+		const opts = { preferSpawn: true }
+		test.equal(await run_rust('both', '{}'), '', 'should run the module by default')
+		test.equal(await run_rust('both', '{}', [], opts), 'spawned', 'should spawn the binary with preferSpawn')
+		test.equal(await run_rust('moduleonly', '{}', [], opts), '', 'should run the module when the binary is not built')
+
+		const result = spawnSync(
+			process.execPath,
+			[
+				'--permission',
+				`--allow-fs-read=${dir}`,
+				'--input-type=module',
+				'-e',
+				`import { run_rust } from ${JSON.stringify(path.join(dir, 'index.js'))}
+				console.log(JSON.stringify(await run_rust('both', '{}', [], { preferSpawn: true })))`
+			],
+			{ encoding: 'utf8' }
+		)
+		test.equal(result.stdout.trim(), '""', `should run the module when a child process is not allowed ${result.stderr}`)
+	} finally {
+		fs.rmSync(dir, { recursive: true, force: true })
+	}
+	test.end()
+})

@@ -777,9 +777,12 @@ async function runRegression(
 ) {
 	stime = new Date().getTime()
 	const input = JSON.stringify(Rinput)
-	// both scripts have the same input and output
+	// both scripts have the same input and output. a model of many variables may take seconds, so rust is spawned when
+	// that is possible, to not block the server
 	const Routput = JSON.parse(
-		isSupportedByRust(Rinput) ? await run_rust('regression', input) : await run_R('regression.R', input)
+		isSupportedByRust(Rinput)
+			? await run_rust('regression', input, [], { preferSpawn: true })
+			: await run_R('regression.R', input)
 	)
 	await parseRoutput(Rinput, Routput, id2originalId, q, result)
 	etime = new Date().getTime()

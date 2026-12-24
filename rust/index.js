@@ -5,6 +5,9 @@ Arguments:
 	- <binfile>: [string] name of the rust binary file.
 	- <input_data>: [string|Buffer|ReadableStream] input data for the rust binary.
 	- <args>: [array] arguments for the rust binary (optional).
+	- <opts>: [object] (optional)
+		- signal: an AbortSignal
+		- preferSpawn: true to spawn a binary that also has a wasm module, for a computation that may take long
 
 Input data is streamed into the standard input of the rust binary.
 Standard output of the rust binary is returned.
@@ -16,7 +19,8 @@ it fails with a neutral error. A module is instantiated with only
 the WASI functions in wasiImports(), not node:wasi, so that no --allow-wasi permission is needed: its stdin, stdout
 and stderr are in memory, and it has no other file, no env vars, no args, no network, and cannot start a process. A
 module that imports any other function does not instantiate. A module runs synchronously, and blocks the event loop
-until it exits.
+until it exits, so a computation that may take seconds should use the preferSpawn option: its binary is spawned when
+that is possible, and the module only runs when a child process is not allowed or the binary is not built.
 */
 
 // Import necessary modules
@@ -61,8 +65,14 @@ export function canRunRust(binfile) {
 	return canSpawn || hasWasmModule(binfile)
 }
 
-export function run_rust(binfile, input_data, args = [], { signal } = {}) {
-	if (!canSpawn || hasWasmModule(binfile)) return run_wasm(binfile, input_data, args, { signal })
+export function run_rust(
+	binfile,
+	input_data,
+	args = [],
+	/** @type {{signal?: AbortSignal, preferSpawn?: boolean}} */ { signal, preferSpawn } = {}
+) {
+	if (!canSpawn || (hasWasmModule(binfile) && !(preferSpawn && hasBinary(binfile))))
+		return run_wasm(binfile, input_data, args, { signal })
 	return new Promise((resolve, reject) => {
 		const binpath = path.join(__dirname, '/target/release/', binfile)
 
@@ -150,6 +160,11 @@ const wasmModules = new Map()
 function hasWasmModule(binfile) {
 	if (typeof binfile != 'string' || !binaryName.test(binfile)) return false
 	return wasmModules.has(binfile) || fs.existsSync(path.join(wasmDir, binfile + '.wasm'))
+}
+
+// true when a binary is built; only called with a name that hasWasmModule() has checked
+function hasBinary(binfile) {
+	return fs.existsSync(path.join(binaryDir, binfile))
 }
 
 // runs the wasm module of a binary in this process, with its stdin, stdout and stderr in memory, so that no file is
