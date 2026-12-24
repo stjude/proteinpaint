@@ -1,1 +1,2 @@
-
+DevOps:
+- The route termdb/getSamplesByName is renamed to termdb/listSamples. Update a serverconfig or a dataset that uses the former names: features.disableFeature_getSamplesByName is now features.disableFeature_listSamples, and termdb.canGetSamplesByName() is now termdb.canListSamples()

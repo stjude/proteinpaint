@@ -146,8 +146,8 @@ function runScenario(sc: Scenario) {
 				const res = await get(server, '/termdb', query)
 				test.equal(res.status, 401, `should respond with 401 for ${label}`)
 			}
-			const byName = await get(server, '/termdb/getSamplesByName', base)
-			test.equal(byName.status, 401, `should respond with 401 for termdb/getSamplesByName`)
+			const byName = await get(server, '/termdb/listSamples', base)
+			test.equal(byName.status, 401, `should respond with 401 for termdb/listSamples`)
 			const single = await get(server, '/termdb/singleSampleData', singleSampleDataQuery(base))
 			test.equal(single.status, 401, `should respond with 401 for termdb/singleSampleData`)
 			const mutations = await get(server, '/termdb/singleSampleMutation', singleSampleMutationQuery(base))
@@ -161,8 +161,8 @@ function runScenario(sc: Scenario) {
 		const forArray = await get(server, '/termdb', reqs['for[]=convertSampleId'])
 		test.equal(forArray.body.error, 'invalid q.for', `should reject an array q.for`)
 
-		const byName = await get(server, '/termdb/getSamplesByName', base)
-		test.deepEqual(sampleKeys(byName.body), [], `should not return a sample name map for termdb/getSamplesByName`)
+		const byName = await get(server, '/termdb/listSamples', base)
+		test.deepEqual(sampleKeys(byName.body), [], `should not return a sample name map for termdb/listSamples`)
 
 		const list = await get(server, '/termdb', reqs.getsamplelist)
 		test.ok(Array.isArray(list.body) && list.body.length, `should still return the sample list for getsamplelist=1`)
@@ -270,7 +270,7 @@ function runScenario(sc: Scenario) {
 			const headers = bearer(token)
 			const matrix = await get(server, '/termdb/matrix', base, headers)
 			test.equal(matrix.status, 401, `should respond with 401 for /termdb/matrix with ${label}`)
-			const samples = await get(server, '/termdb/getSamplesByName', base, headers)
+			const samples = await get(server, '/termdb/listSamples', base, headers)
 			test.deepEqual(sampleKeys(samples.body), [], `should not return sample names with ${label}`)
 		}
 		test.end()
@@ -294,8 +294,8 @@ function runScenario(sc: Scenario) {
 			test.notEqual(res.status, 401, `should pass the auth middleware for ${path}`)
 		}
 
-		const byName = await get(server, '/termdb/getSamplesByName', base, headers)
-		test.ok(sampleKeys(byName.body).length, `should return a sample name map for termdb/getSamplesByName`)
+		const byName = await get(server, '/termdb/listSamples', base, headers)
+		test.ok(sampleKeys(byName.body).length, `should return a sample name map for termdb/listSamples`)
 
 		const list = await get(server, '/termdb', reqs.getsamplelist, headers)
 		test.ok(list.body.length && list.body.every(s => 'name' in s), `should include sample names in getsamplelist=1`)

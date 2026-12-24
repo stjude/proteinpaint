@@ -60,13 +60,13 @@
 	"termdb/file": [
 		"tpFile"
 	],
-	"termdb/getSamplesByName": [
-		"samples"
-	],
 	"termdb/junction/onesampletk": [
 		"tpFile"
 	],
 	"termdb/junctions/sampleEvents": [
+		"samples"
+	],
+	"termdb/listSamples": [
 		"samples"
 	],
 	"termdb/matrix": [

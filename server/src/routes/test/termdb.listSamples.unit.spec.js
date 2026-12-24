@@ -1,13 +1,8 @@
 import tape from 'tape'
 import Database from 'better-sqlite3'
-import { getAuthApi, authApi } from '../auth.js'
-import { guardDb } from '../sql.ts'
-import {
-	addParentSamples,
-	canListSamples,
-	getSamplesByName,
-	isAllowedByDsHook
-} from '../routes/termdb.getSamplesByName.ts'
+import { getAuthApi, authApi } from '#src/auth.js'
+import { guardDb } from '#src/sql.ts'
+import { addParentSamples, canListSamples, listSamples, isAllowedByDsHook } from '../termdb.listSamples.ts'
 
 async function ensureOpenAuth() {
 	if (authApi) return
@@ -15,7 +10,7 @@ async function ensureOpenAuth() {
 	await getAuthApi(app, {}, {}, true)
 }
 
-tape('getSamplesByName(): includes ancestry without a filter', async t => {
+tape('listSamples(): includes ancestry without a filter', async t => {
 	await ensureOpenAuth()
 	const parentId = 10
 	const sampleId = 20
@@ -44,7 +39,7 @@ tape('getSamplesByName(): includes ancestry without a filter', async t => {
 	let result
 
 	try {
-		result = await getSamplesByName({}, ds)
+		result = await listSamples({}, ds)
 
 		t.deepEqual(
 			result,
@@ -72,7 +67,7 @@ tape('getSamplesByName(): includes ancestry without a filter', async t => {
 	t.end()
 })
 
-tape('getSamplesByName(): applies limits to db-less samples', async t => {
+tape('listSamples(): applies limits to db-less samples', async t => {
 	await ensureOpenAuth()
 	const ds = {
 		cohort: {
@@ -103,7 +98,7 @@ tape('getSamplesByName(): applies limits to db-less samples', async t => {
 	}
 	let result
 
-	result = await getSamplesByName(
+	result = await listSamples(
 		{ filter: { lst: [{ type: 'tvs' }] }, sampleMapping: 'parentToChildren', sampleTypes: [2] },
 		ds
 	)
@@ -168,7 +163,7 @@ tape('addParentSamples(): includes all unique ancestors', t => {
 	t.end()
 })
 
-tape('getSamplesByName(): returns basic entries without sample ancestry', async t => {
+tape('listSamples(): returns basic entries without sample ancestry', async t => {
 	await ensureOpenAuth()
 	const ds = {
 		cohort: {
@@ -182,13 +177,13 @@ tape('getSamplesByName(): returns basic entries without sample ancestry', async 
 	}
 	let result
 
-	result = await getSamplesByName({ filter: { lst: [{ type: 'tvs' }] } }, ds)
+	result = await listSamples({ filter: { lst: [{ type: 'tvs' }] } }, ds)
 
 	t.deepEqual(result, { included: { id: 20, name: 'included' } }, 'should return only sample identity')
 	t.end()
 })
 
-tape('getSamplesByName(): propagates errors', async t => {
+tape('listSamples(): propagates errors', async t => {
 	const ds = {
 		cohort: {
 			termdb: {
@@ -200,7 +195,7 @@ tape('getSamplesByName(): propagates errors', async t => {
 		sampleName2Id: new Map()
 	}
 	try {
-		await getSamplesByName({ filter: { lst: [{ type: 'tvs' }] } }, ds)
+		await listSamples({ filter: { lst: [{ type: 'tvs' }] } }, ds)
 		t.fail('should propagate the lookup error')
 	} catch (error) {
 		t.equal(error, 'sample lookup failed', 'should propagate the lookup error')
@@ -231,7 +226,7 @@ tape('canListSamples(): the dataset hook decides', async t => {
 	const allowed = await canListSamples(req, {
 		cohort: {
 			termdb: {
-				canGetSamplesByName: q => {
+				canListSamples: q => {
 					hookArg = q
 					return true
 				}
@@ -240,10 +235,10 @@ tape('canListSamples(): the dataset hook decides', async t => {
 	})
 	t.equal(allowed, true, 'should allow when the hook returns true, without displaySampleIds')
 	t.equal(hookArg, req.query, 'should call the hook with req.query')
-	const asyncDs = { cohort: { termdb: { canGetSamplesByName: async () => true } } }
+	const asyncDs = { cohort: { termdb: { canListSamples: async () => true } } }
 	t.equal(await canListSamples(req, asyncDs), true, 'should allow when an async hook resolves to true')
 	t.equal(
-		await canListSamples(req, { cohort: { termdb: { displaySampleIds: true, canGetSamplesByName: () => false } } }),
+		await canListSamples(req, { cohort: { termdb: { displaySampleIds: true, canListSamples: () => false } } }),
 		false,
 		'should deny when the hook returns false, even with displaySampleIds'
 	)
@@ -253,7 +248,7 @@ tape('canListSamples(): the dataset hook decides', async t => {
 tape('canListSamples(): denies on a non-true hook result or a hook error', async t => {
 	await ensureOpenAuth()
 	const req = { query: {} }
-	const getDs = canGetSamplesByName => ({ cohort: { termdb: { displaySampleIds: true, canGetSamplesByName } } })
+	const getDs = hook => ({ cohort: { termdb: { displaySampleIds: true, canListSamples: hook } } })
 	const truthyDs = getDs(() => 1)
 	t.equal(await canListSamples(req, truthyDs), false, 'should deny a truthy non-boolean')
 	const asyncTruthyDs = getDs(async () => 1)

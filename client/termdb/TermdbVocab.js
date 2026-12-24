@@ -1176,7 +1176,7 @@ export class TermdbVocab extends Vocab {
 		return byTermId
 	}
 
-	async getSamplesByName(opts) {
+	async listSamples(opts) {
 		// the scatter plot may still render when not in session,
 		// but not have an option to list samples
 		const headers = await this.mayGetAuthHeaders('termdb')
@@ -1189,7 +1189,7 @@ export class TermdbVocab extends Vocab {
 			embedder: window.location.hostname
 		}
 		if (opts?.filter) body.filter = getNormalRoot(opts.filter)
-		const data = await this.dofetch3('termdb/getSamplesByName', { headers, body })
+		const data = await this.dofetch3('termdb/listSamples', { headers, body })
 		return data
 	}
 

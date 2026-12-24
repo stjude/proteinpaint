@@ -2523,7 +2523,7 @@ export type Termdb = {
 	checkAccessToSampleData?: CheckAccessToSampleData
 	/** if true, backend is allowed to send sample names to client in charts */
 	displaySampleIds?: (clientAuthResult: any) => boolean
-	/** (server-side) decides if a termdb/getSamplesByName request may list sample names, in place of the default
+	/** (server-side) decides if a termdb/listSamples request may list sample names, in place of the default
 	 * authApi.canDisplaySampleIds(), which requires a login when the dataset has a termdb credential. Receives
 	 * req.query as processed through app middleware: auth info at q.__protected__ (clientAuthResult, isUserLoggedIn),
 	 * and q.filter, which already includes this dataset's getAdditionalFilter() for the request, so that only the
@@ -2531,13 +2531,13 @@ export type Termdb = {
 	 * or a rejection denies, and the route responds with no samples. Also decides for termdb/relatedSamples, which
 	 * lists the samples related to a sample for the sample view. Not called when the termdb routes are forbidden for
 	 * the request, which is denied. */
-	canGetSamplesByName?: (q: any) => boolean | Promise<boolean>
+	canListSamples?: (q: any) => boolean | Promise<boolean>
 	/** (server-side) decides if a termdb/singleSampleData request may read the dictionary term values of a sample, for
 	 * the sample view, in place of the default authApi.canDisplaySampleIds(). Receives req.query the same as
-	 * canGetSamplesByName(), and returns the same way. When it allows, only a sample that termdb/getSamplesByName lists
+	 * canListSamples(), and returns the same way. When it allows, only a sample that termdb/listSamples lists
 	 * for the request is given: a sample passing q.filter, which includes getAdditionalFilter(), or an ancestor of one.
 	 * termdb/config also calls it with its request, to tell the client whether the sample view may request the data
-	 * without a login. Supply canGetSamplesByName() as well, so that the sample view can list the samples. */
+	 * without a login. Supply canListSamples() as well, so that the sample view can list the samples. */
 	canGetSingleSampleData?: (q: any) => boolean | Promise<boolean>
 	/** Exempts this dataset from the request-level gene/isoform name check that rejects a name
 	 * the genome gene db does not know (see server/src/geneRefValidation.ts). true exempts every

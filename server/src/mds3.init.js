@@ -311,8 +311,7 @@ export async function validate_termdb(ds) {
 	if (tdb.isTermVisible) {
 		if (typeof tdb.isTermVisible != 'function') throw 'tdb.isTermVisible not function'
 	}
-	if (tdb.canGetSamplesByName && typeof tdb.canGetSamplesByName != 'function')
-		throw 'tdb.canGetSamplesByName not function'
+	if (tdb.canListSamples && typeof tdb.canListSamples != 'function') throw 'tdb.canListSamples not function'
 	if (tdb.canGetSingleSampleData && typeof tdb.canGetSingleSampleData != 'function')
 		throw 'tdb.canGetSingleSampleData not function'
 

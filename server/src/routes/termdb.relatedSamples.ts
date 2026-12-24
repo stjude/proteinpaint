@@ -1,5 +1,5 @@
 import { protectedRoutes } from '#src/auth/protectedRoutes.ts'
-import { canListSamples, getSamplesByName } from '#routes/termdb.getSamplesByName.ts'
+import { canListSamples, listSamples } from '#routes/termdb.listSamples.ts'
 import { validGenomeDs } from '#routes/common.ts'
 import { getSampleAncestry } from '#src/utils/sampleAncestry.ts'
 import type {
@@ -13,8 +13,8 @@ import type {
 /*
  termdb/relatedSamples — the samples related to a sample, for the sample view: its root sample (e.g. the patient)
  and the samples under it (e.g. the patient's primary, PDX and CSF samples). Only the samples passing q.filter are
- included, as the sample list of termdb/getSamplesByName gives them, so that both list the same samples. The request
- may read them as decided for termdb/getSamplesByName, see canListSamples().
+ included, as the sample list of termdb/listSamples gives them, so that both list the same samples. The request
+ may read them as decided for termdb/listSamples, see canListSamples().
 */
 
 export const payload: RoutePayload = {
@@ -25,7 +25,7 @@ export const payload: RoutePayload = {
 
 export const api: RouteApi = {
 	endpoint: 'termdb/relatedSamples',
-	// the handler calls canListSamples(), which requires a login unless the dataset supplies canGetSamplesByName()
+	// the handler calls canListSamples(), which requires a login unless the dataset supplies ds.cohort.termdb.canListSamples()
 	middlewares: [protectedRoutes.samples],
 	methods: { get: payload, post: payload }
 }
@@ -70,7 +70,7 @@ async function getRelatedSamples(q: TermdbRelatedSamplesRequest, ds: any): Promi
 	const sampleId = q.sampleName == null ? q.sampleId : tdbq.sampleName2id(q.sampleName)
 	// a name that is not of a sample gives the same as a sample not passing the filter
 	if (sampleId == null) return { samples: [] }
-	const samples = Object.values(await getSamplesByName(q, ds))
+	const samples = Object.values(await listSamples(q, ds))
 	const getParentId = makeGetParentId(samples, ds)
 	const rows: SampleRow[] = samples.map(({ id, ancestor_id }) => ({
 		id,

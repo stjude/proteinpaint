@@ -7,7 +7,7 @@ import { filterTerms } from '#src/termdb.server.init.ts'
 import { typeGroup } from '#shared/terms.js'
 import { getUnavailableAnalysesOnce } from '#src/utils/unavailableAnalyses.ts'
 import { getDriverKb } from '#src/driverRank/kb.ts'
-import { isAllowedByDsHook } from '#routes/termdb.getSamplesByName.ts'
+import { isAllowedByDsHook } from '#routes/termdb.listSamples.ts'
 import { getGvQueryMethods } from '#src/mds3.gvQueryMethods.ts'
 import { dmrScanTakesCovariates } from '#src/utils/methylationMatrix.ts'
 import {

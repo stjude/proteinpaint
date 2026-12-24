@@ -3,8 +3,8 @@ import type {
 	RoutePayload,
 	SampleByName,
 	SamplesByName,
-	TermdbGetSamplesByNameRequest,
-	TermdbGetSamplesByNameResponse
+	TermdbListSamplesRequest,
+	TermdbListSamplesResponse
 } from '#types'
 import { authApi } from '#src/auth.js'
 import { protectedRoutes } from '#src/auth/protectedRoutes.ts'
@@ -15,24 +15,24 @@ import { mayLimitSamples } from '#src/mds3.filter.js'
 import serverconfig from '#src/serverconfig.js'
 
 /*
-termdb/getSamplesByName: the samples of a dataset by sample name, for the sample search of the scatter plot
+termdb/listSamples: the samples of a dataset by sample name, for the sample search of the scatter plot
 and the sample picker of the sample view. Only the samples passing q.filter are given, or all samples of the
 dataset when there is no filter. Empty when the request may not read sample names, as decided by the dataset's
-ds.cohort.termdb.canGetSamplesByName() when supplied, otherwise by authApi.canDisplaySampleIds(); see canListSamples()
+ds.cohort.termdb.canListSamples() when supplied, otherwise by authApi.canDisplaySampleIds(); see canListSamples()
 */
 
 export const payload: RoutePayload = {
-	// not set up when disabled by serverconfig.features.disableFeature_getSamplesByName
+	// not set up when disabled by serverconfig.features.disableFeature_listSamples
 	get init() {
-		return serverconfig.features.disableFeature_getSamplesByName ? null : init
+		return serverconfig.features.disableFeature_listSamples ? null : init
 	},
-	request: { typeId: 'TermdbGetSamplesByNameRequest' },
-	response: { typeId: 'TermdbGetSamplesByNameResponse' }
+	request: { typeId: 'TermdbListSamplesRequest' },
+	response: { typeId: 'TermdbListSamplesResponse' }
 }
 
 export const api: RouteApi = {
-	endpoint: 'termdb/getSamplesByName',
-	// the handler calls authApi.canDisplaySampleIds(), unless the dataset supplies canGetSamplesByName()
+	endpoint: 'termdb/listSamples',
+	// the handler calls authApi.canDisplaySampleIds(), unless the dataset supplies ds.cohort.termdb.canListSamples()
 	middlewares: [protectedRoutes.samples],
 	methods: {
 		get: payload,
@@ -43,32 +43,32 @@ export const api: RouteApi = {
 function init({ genomes }) {
 	return async (req: any, res: any): Promise<void> => {
 		try {
-			const q: TermdbGetSamplesByNameRequest = req.query
+			const q: TermdbListSamplesRequest = req.query
 			const genome = genomes[q.genome]
 			if (!genome) throw 'invalid genome'
 			const [ds] = get_ds_tdb(genome, q)
 			if (!(await canListSamples(req, ds))) return res.send({})
-			const result = await getSamplesByName(q, ds)
+			const result = await listSamples(q, ds)
 			res.send(result)
 		} catch (e: any) {
 			if (e?.stack) console.log(e.stack)
-			const result: TermdbGetSamplesByNameResponse = { status: 400, error: e?.message || e }
+			const result: TermdbListSamplesResponse = { status: 400, error: e?.message || e }
 			res.send(result)
 		}
 	}
 }
 
-/** whether the request may list sample names: the dataset decides with ds.cohort.termdb.canGetSamplesByName(),
+/** whether the request may list sample names: the dataset decides with ds.cohort.termdb.canListSamples(),
  * when supplied, otherwise authApi.canDisplaySampleIds() does. Also called by termdb/relatedSamples, which lists
  * the same samples */
 export async function canListSamples(req: any, ds: any): Promise<boolean> {
-	const canGetSamplesByName = ds.cohort?.termdb?.canGetSamplesByName
-	if (!canGetSamplesByName) return authApi.canDisplaySampleIds(req, ds)
-	return await isAllowedByDsHook(req, canGetSamplesByName)
+	const hook = ds.cohort?.termdb?.canListSamples
+	if (!hook) return authApi.canDisplaySampleIds(req, ds)
+	return await isAllowedByDsHook(req, hook)
 }
 
 /** whether a dataset hook that is used in place of authApi.canDisplaySampleIds(), such as
- * ds.cohort.termdb.canGetSamplesByName(), allows the request. The hook gets req.query, whose q.filter already
+ * ds.cohort.termdb.canListSamples(), allows the request. The hook gets req.query, whose q.filter already
  * includes the dataset's getAdditionalFilter() for the request. Fails closed: denies when the termdb routes are
  * forbidden for the request, as the sampleView chart support does, and allows only a returned or resolved true.
  * info: the auth info of the request, default from authApi.getNonsensitiveInfo(req) */
@@ -91,7 +91,7 @@ export async function isAllowedByDsHook(
 }
 
 /** returns samples by sample name; also called by relatedSamples and omnisearch */
-export async function getSamplesByName(q: any, ds: any): Promise<SamplesByName> {
+export async function listSamples(q: any, ds: any): Promise<SamplesByName> {
 	let samples
 	// map parents to children
 	// if patient-level filter defined, then patients will
