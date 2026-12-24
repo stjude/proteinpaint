@@ -81,7 +81,17 @@ export type GvBaseQ = MinBaseQ & {
  * only meaningful for a 'values' q; a groupset filters through its groups */
 type VariantFilterQ = { variantFilter?: any }
 
-type RawGvValuesQ = GvBaseQ & VariantFilterQ & { type?: 'values' }
+/** set by a genomic track that draws the values of each sample by their positions, rather than a plot that
+ * describes a sample by them. See mayGetGeneVariantData() in server/src/mds3.init.js, which then:
+ * - adds .ssm_id to each value
+ * - leaves out the samples without a variant, i.e. adds no wildtype or not tested status
+ * - queries sv/fusion of a region by range, also when the dataset has svfusion.byname
+ * - filters samples as cnv is read, so that the max number of cnv applies to the filtered samples
+ * - reports data that is incomplete as refs.byTermId[$id].alerts[] of the response
+ * only meaningful for a 'values' q */
+type TrackQ = { forTrack?: true }
+
+type RawGvValuesQ = GvBaseQ & VariantFilterQ & TrackQ & { type?: 'values' }
 /** a raw q may also carry a stray top-level .dt/.origin from an even older, pre-childTerms
  * groupset selection, predating q.predefined_groupset_idx/q.dtLst entirely. Not modeled as a
  * field here because nothing reads it anymore: GvPredefinedGS.fill() in
@@ -103,7 +113,7 @@ type RawGvCustomGsQ = GvBaseQ & {
 }
 export type RawGvQ = RawGvValuesQ | RawGvPredefinedGsQ | RawGvCustomGsQ
 
-export type GvValuesQ = GvBaseQ & VariantFilterQ & { type: 'values' }
+export type GvValuesQ = GvBaseQ & VariantFilterQ & TrackQ & { type: 'values' }
 export type GvPredefinedGsQ = GvBaseQ & {
 	type: 'predefined-groupset'
 	predefined_groupset_idx: number

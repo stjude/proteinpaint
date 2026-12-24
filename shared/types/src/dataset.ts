@@ -3701,10 +3701,12 @@ export type Mds3 = BaseMds & {
 	noGenomicMode4lollipopTk?: true
 	/** if ds.queries{} exists, server launch adds this convenient getter to wrap multiple queries data types
 	 */
-	/** Returns a Map from term wrapper $id to an object keyed by sample ID. */
+	/** Returns a Map from term wrapper $id to an object keyed by sample ID. Messages on incomplete data of a
+	 * tw.q.forTrack term are added to alerts[]. */
 	mayGetGeneVariantData?: (
 		tw: { $id: string; term: BaseTerm; q: object },
-		q: object
+		q: object,
+		alerts?: string[]
 	) => Promise<Map<string, Record<string, { key: string; value?: string; label?: string; values: unknown[] }>>>
 	/** optional key-value pairs to pass to genomic queries getter when called in mayGetGeneVariantData() 
 	- only used in mayGetGeneVariantData! not in mds3.load.js

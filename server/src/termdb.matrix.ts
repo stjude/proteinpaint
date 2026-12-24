@@ -367,7 +367,7 @@ async function getSampleData(q, ds) {
 					// a geneVariant term may have 1 more genes
 					numGenes += tw.term.genes?.length || 1
 					// this may contain 1 or more query promise
-					promises.push(setGeneVariantDataForTw(q, tw, samples))
+					promises.push(setGeneVariantDataForTw(q, tw, samples, byTermId))
 
 					// prevent excessive API calls that may lead to network errors,
 					// for example https://gdc-ctds.atlassian.net/browse/SV-2728
@@ -657,8 +657,10 @@ function twlstGeneCountReducer(sum, tw) {
 	return sum + (tw.term.genes?.length || 1)
 }
 
-async function setGeneVariantDataForTw(q, tw, samples) {
-	const term2sample2value = await q.ds.mayGetGeneVariantData(tw, q)
+async function setGeneVariantDataForTw(q, tw, samples, byTermId) {
+	const alerts: string[] = []
+	const term2sample2value = await q.ds.mayGetGeneVariantData(tw, q, alerts)
+	if (alerts.length) byTermId[tw.$id] = { ...byTermId[tw.$id], alerts }
 	const sample2value = term2sample2value.get(tw.$id)
 	for (const [sid, value] of Object.entries(sample2value)) {
 		const sampleId = normalizeSampleId(sid)
