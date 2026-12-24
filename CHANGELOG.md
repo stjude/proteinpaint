@@ -14,6 +14,9 @@ Fixes:
 - Cumulative incidence: a p-value of 0 from a permutation test is shown as <0.001 instead of <1e-16
 - Rust: the pre-compiled binaries are only downloaded on linux x64, and are compiled from source on any other platform
 
+DevOps:
+- The route termdb/getSamplesByName is renamed to termdb/listSamples. Update a serverconfig or a dataset that uses the former names: features.disableFeature_getSamplesByName is now features.disableFeature_listSamples, and termdb.canGetSamplesByName() is now termdb.canListSamples()
+
 
 ## 2.243.1
 
