@@ -2,7 +2,7 @@
 
 All notable changes to this project will be documented in this file.
 
-## Unreleased
+## 2.243.1
 
 Fixes:
 - Embedding: a dataset session follows the options of the embedding page
