@@ -164,14 +164,12 @@ downloadWasm(
 	path.join(__dirname, 'wasm.tar.gz')
 )
 
-const architecture = os.arch()
-let binaryUrl = ''
-
-if (architecture === 'x64') {
-	binaryUrl = `https://github.com/stjude/proteinpaint/releases/download/${pp_release_tag}/rust-binaries-${version}-linux-x64.tar.gz`
+// the release only has binaries for linux x64
+if (os.platform() === 'linux' && os.arch() === 'x64') {
+	const binaryUrl = `https://github.com/stjude/proteinpaint/releases/download/${pp_release_tag}/rust-binaries-${version}-linux-x64.tar.gz`
 	const outputPath = path.join(__dirname, 'binaries.tar.gz')
 	downloadBinary(binaryUrl, outputPath)
 } else {
-	console.log('Unsupported architecture, attempting to compile from source...')
+	console.log(`No pre-compiled binaries for ${os.platform()} ${os.arch()}, attempting to compile from source...`)
 	compileFromSource()
 }
