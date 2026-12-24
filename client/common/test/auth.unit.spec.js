@@ -373,9 +373,17 @@ tape('mayShowAuthUi() with a token of the embedder for all routes', async test =
 		await request()
 		test.deepEqual(paths, ['jwt-status'], 'should use the session for the next request')
 
+		// a request whose headers were prepared from the session, and one with a header of its own
+		const prepared = { body: JSON.stringify({ dslabel }), headers: auth.getDsLoginHeaders(dslabel, route) }
+		test.ok(prepared.headers.authorization, 'should have session headers for a request')
+		const own = { body: JSON.stringify({ dslabel }), headers: { authorization: 'Bearer own' } }
+
 		await auth.setDsAuthOk({ dsAuth: getDsAuth() })
 		paths.length = 0
-		await request()
+		await auth.mayShowAuthUi(prepared, 'http://localhost/termdb')
+		test.deepEqual(prepared.headers, {}, 'should remove the prepared headers of a session that was ended')
+		await auth.mayShowAuthUi(own, 'http://localhost/termdb')
+		test.equal(own.headers.authorization, 'Bearer own', 'should keep a header that the request set itself')
 		test.equal(auth.getSavedToken(dslabel, route), undefined, 'should remove the saved session without the function')
 		test.deepEqual(paths, ['dslogout'], 'should ask the server to end the session')
 		test.deepEqual(auth.getDsLoginHeaders(dslabel, route), {}, 'should have no session headers for a request')

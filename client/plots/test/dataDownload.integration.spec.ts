@@ -177,7 +177,7 @@ tape('Data download of a dataset whose session is given for a token of the embed
 	test.timeoutAfter(10000)
 	const dslabel = 'ProtectedTest'
 	const genome = 'hg38-test'
-	const host = window['testHost'] || 'http://localhost:3000'
+	const host = helpers.getTestHost()
 	setTokenByDsRoute(dslabel, 'termdb', null)
 
 	// the token that an embedder would give, see /demoToken in the barchart integration spec

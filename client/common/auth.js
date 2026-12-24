@@ -396,8 +396,11 @@ export async function mayShowAuthUi(init, path, opts = {}) {
 	for (const a of dsAuth) {
 		if (q.dslabel == a.dslabel && (a.route == '/**' || route == a.route)) {
 			// the embedder provides the login UI, and decides for each request if there is a session
-			if (a.type == 'jwt' && a.route == '/**') await mayLoginWithEmbedderToken(a)
-			else if (dsAuthOk.has(a)) return ok
+			if (a.type == 'jwt' && a.route == '/**') {
+				const before = getDsLoginHeaders(a.dslabel, a.route)
+				await mayLoginWithEmbedderToken(a)
+				replaceDsLoginHeaders(init, before, getDsLoginHeaders(a.dslabel, a.route))
+			} else if (dsAuthOk.has(a)) return ok
 			// dofetch should show the authUi only when all routes ('/**') are protected
 			// otherwise, the authUi should be opened only when requesting data from a protected route,
 			// that will be determined within feature code such as for 'termdb', 'burden', etc
@@ -418,6 +421,24 @@ async function mayLoginWithEmbedderToken(a) {
 	if (await isInEmbedderSession(a)) return
 	a.login ||= loginWithEmbedderToken(a).finally(() => delete a.login)
 	await a.login
+}
+
+/*
+	Updates the headers that the caller of a request prepared from the session of a dataset, see
+	getDsLoginHeaders(), after that session was replaced or ended: a header that still has the value of the
+	session before gets the value of the session after, or is removed when there is none. Other headers are kept,
+	such as one that the caller set itself, or the token of the embedder.
+
+	init: the init of the request
+	before, after: the getDsLoginHeaders() result before and after the session was checked
+*/
+function replaceDsLoginHeaders(init, before, after) {
+	if (!init.headers) return
+	for (const [name, value] of Object.entries(before)) {
+		if (init.headers[name] !== value || after[name] === value) continue
+		if (after[name]) init.headers[name] = after[name]
+		else delete init.headers[name]
+	}
 }
 
 // mirrors the /jwt-status exchange in Vocab.js
