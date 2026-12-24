@@ -217,6 +217,27 @@ tape('cox regression, samples with a missing value', async test => {
 		],
 		'should match the coefficients of R'
 	)
+
+	const both = await run({ ...input, independent: [getAge(), getStage()], includeUnivariate: true })
+	test.equal(both.sampleSize, 22, 'should count the samples of the multivariable model')
+	test.deepEqual(
+		both.coefficients_uni.rows,
+		[
+			['id0_', '', 'NA', 'NA', '1.018', '0.9919', '1.046', '0.1749'],
+			['id2_', 'II', '8/8', '3/4', '1.363', '0.3045', '6.102', '0.6855'],
+			['id2_', 'III', '8/7', '3/4', '4.354', '0.9212', '20.58', '0.0634']
+		],
+		'should match the univariate coefficients of R, which only leave out the samples without a value of the variable'
+	)
+	test.deepEqual(
+		both.coefficients_multi.rows,
+		[
+			['id0_', '', 'NA', 'NA', '1.044', '1.009', '1.081', '0.01253'],
+			['id2_', 'II', '8/8', '3/4', '3.66', '0.6647', '20.16', '0.136'],
+			['id2_', 'III', '8/6', '3/4', '19.78', '2.461', '158.9', '0.005']
+		],
+		'should match the multivariable coefficients of R'
+	)
 	test.end()
 })
 

@@ -7,7 +7,8 @@
 // Input JSON, read from stdin, see also regression.R:
 // {
 //   regressionType: "cox"
-//   data: [{}] the value of each variable by its id, for each sample. A sample with a null value is not analyzed
+//   data: [{}] the value of each variable by its id, for each sample. A sample with a null value is not in
+//     a model of that variable
 //   outcome: { timeToEvent: { timeScale: "time", timeId, eventId } } an event is 0 or 1
 //   independent: [{
 //     id, name
@@ -22,7 +23,8 @@
 
 // Output JSON, written to stdout, where each table is { header: [], rows: [] }:
 // { data: [{ id: "", data: {
-//   sampleSize, eventCnt
+//   sampleSize, eventCnt: of the multivariable model with includeUnivariate, where regression.R gives those of the last
+//     univariate model
 //   coefficients, type3, tests, other: tables of the model
 //   coefficients_uni, coefficients_multi: instead of the above tables, with includeUnivariate
 //   warnings: [] (optional)
@@ -41,6 +43,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
 use std::io::{self, Read};
+use std::slice;
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -137,7 +140,8 @@ fn cox_regression(input: &Input) -> Result<Value, String> {
     if outcome.time_scale != "time" {
         return Err(format!("unsupported time scale: {}", outcome.time_scale));
     }
-    let samples = complete_samples(input, &[&outcome.time_id, &outcome.event_id])?;
+    let outcome_ids = [&outcome.time_id, &outcome.event_id];
+    let samples = complete_samples(input, &outcome_ids, &input.independent)?;
     let survival = SurvivalData::new(&samples, outcome)?;
     let terms = make_terms(input, &samples)?;
     let all: Vec<&Term> = terms.iter().collect();
@@ -151,10 +155,14 @@ fn cox_regression(input: &Input) -> Result<Value, String> {
         }
         warnings.extend(model.warnings(&all, " in the multivariable model"));
         let mut rows: Vec<Value> = Vec::new();
-        for t in &terms {
-            let univariate = fit_cox(&survival, &[t]);
-            warnings.extend(univariate.warnings(&[t], " in the univariate model"));
-            rows.extend(cox_coefficients(&survival, &univariate, &[t]));
+        for v in &input.independent {
+            // as in R, a sample is only left out of the model of a variable when it has no value for that variable
+            let samples = complete_samples(input, &outcome_ids, slice::from_ref(v))?;
+            let survival = SurvivalData::new(&samples, outcome)?;
+            let term = make_term(v, input, &samples)?;
+            let univariate = fit_cox(&survival, &[&term]);
+            warnings.extend(univariate.warnings(&[&term], " in the univariate model"));
+            rows.extend(cox_coefficients(&survival, &univariate, &[&term]));
         }
         result["coefficients_uni"] = json!({ "header": COX_HEADER, "rows": rows });
         result["coefficients_multi"] =
@@ -668,12 +676,16 @@ fn fix_times(times: &mut [f64]) {
 // samples and variables
 /////////////////////////////
 
-// the samples that have a value for the outcome and each independent variable
-fn complete_samples<'a>(input: &'a Input, outcome_ids: &[&String]) -> Result<Vec<&'a Row>, String> {
+// the samples that have a value for the outcome and each of the variables
+fn complete_samples<'a>(
+    input: &'a Input,
+    outcome_ids: &[&String],
+    variables: &[Variable],
+) -> Result<Vec<&'a Row>, String> {
     let ids: Vec<&String> = outcome_ids
         .iter()
         .copied()
-        .chain(input.independent.iter().map(|v| &v.id))
+        .chain(variables.iter().map(|v| &v.id))
         .collect();
     let is_complete = |row: &&Row| ids.iter().all(|id| row.get(*id).is_some_and(|v| !v.is_null()));
     let samples: Vec<&Row> = input.data.iter().filter(is_complete).collect();
