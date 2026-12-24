@@ -1,17 +1,21 @@
 import tape from 'tape'
 import { gmmode } from '#shared/common.js'
+import { skewerLstMaxSize } from '#shared/mds3tk.js'
 import { getSampleValues, buildSampleRows } from '../sampleRows.data'
 
 /*
 test sections:
 
 getSampleValues() - request
+getSampleValues() - hidden values of format fields
 getSampleValues() - no request when all data types are hidden
 getSampleValues() - not signed in
 buildSampleRows() - rows, items and positions
 buildSampleRows() - row order at the same position
 buildSampleRows() - overlapping bars are in lanes
 buildSampleRows() - filters of the legend
+buildSampleRows() - skewer data at the max size
+buildSampleRows() - annotation on the isoform in view
 buildSampleRows() - out of cds in protein mode
 */
 
@@ -54,6 +58,24 @@ tape('getSampleValues() - request', async test => {
 	test.end()
 })
 
+tape('getSampleValues() - hidden values of format fields', async test => {
+	const { tk, requests } = getTk({ samples: {} })
+	tk.mds.termdbConfig.queries.snvindel.skewerRim = { type: 'format', formatKey: 'origin', rim1value: 'germline' }
+	tk.legend.formatFilter = { DP: { hiddenvalues: new Set() } }
+	await getSampleValues(tk, getBlock())
+	test.notOk('formatFilter' in requests[0].terms[0].q, 'q has no formatFilter when nothing is hidden')
+
+	tk.legend.formatFilter.DP.hiddenvalues.add('low')
+	tk.legend.skewerRim = { hiddenvaluelst: ['germline'] }
+	await getSampleValues(tk, getBlock())
+	test.deepEqual(
+		requests[1].terms[0].q.formatFilter,
+		{ DP: ['low'], origin: ['germline'] },
+		'q.formatFilter has the hidden values of format fields and of the rim'
+	)
+	test.end()
+})
+
 tape('getSampleValues() - no request when all data types are hidden', async test => {
 	const { tk, requests } = getTk({ samples: {} })
 	tk.mds.termdbConfig.queries = { snvindel: {} }
@@ -82,7 +104,7 @@ tape('buildSampleRows() - rows, items and positions', test => {
 		{ sampleName: 'outside', values: [snv(150)] }
 	]
 	// has what is not in the values of a sample
-	const skewer = [{ ...snv(40), ref: 'A', alt: 'T', occurrence: 3 }]
+	const skewer = [{ ...snv(40), ref: 'A', alt: 'T', occurrence: 3 }, snv(50), snv(150), fusion(30)]
 	const { rows, ssmIds, dts, sampleCount } = buildSampleRows(samples, skewer, tk, getBlock())
 
 	test.deepEqual(
@@ -103,7 +125,7 @@ tape('buildSampleRows() - rows, items and positions', test => {
 	test.deepEqual([...dts].sort(), [1, 2, 4], 'and their data types')
 	test.equal(sampleCount, 3, 'and the samples with these')
 
-	const reversed = buildSampleRows(samples, [], tk, getBlock({ reverse: true })).rows.find(
+	const reversed = buildSampleRows(samples, skewer, tk, getBlock({ reverse: true })).rows.find(
 		r => r.sampleName == 'mixed'
 	)!
 	const b = reversed.items[0] as any
@@ -138,15 +160,14 @@ tape('buildSampleRows() - overlapping bars are in lanes', test => {
 		'only an overlapping bar is in another lane'
 	)
 	test.equal(row.laneCount, 2, 'laneCount=2')
-	const [noBar] = buildSampleRows([{ sampleName: 's', values: [snv(10)] }], [], tk, getBlock()).rows
+	const [noBar] = buildSampleRows([{ sampleName: 's', values: [snv(10)] }], [snv(10)], tk, getBlock()).rows
 	test.equal(noBar.laneCount, 1, 'laneCount=1 without bars')
 	test.end()
 })
 
 tape('buildSampleRows() - filters of the legend', test => {
-	const values = [snv(10, { DP: 'high' }), snv(20), snv(30, { class: 'N', DP: 'low' }), cnv(40, 50)]
-	const skewer = [snv(10), snv(30)]
-	const getStarts = tk =>
+	const values = [snv(10), snv(20), snv(30), cnv(40, 50)]
+	const getStarts = (tk, skewer = [snv(10), snv(20), snv(30)]) =>
 		buildSampleRows([{ sampleName: 's', values }], skewer, tk, getBlock()).rows.flatMap(r =>
 			r.items.map((i: any) => i.x ?? i.x1)
 		)
@@ -154,28 +175,48 @@ tape('buildSampleRows() - filters of the legend', test => {
 	test.deepEqual(getStarts(getTk({}).tk), [40, 10, 20, 30], 'no filter: shows all')
 	{
 		const { tk } = getTk({})
-		tk.legend.mclass.hiddenvalues.add('N')
-		test.deepEqual(getStarts(tk), [40, 10, 20], 'hides by mclass')
+		tk.legend.mclass.hiddenvalues.add('CNV_amp')
+		test.deepEqual(getStarts(tk), [10, 20, 30], 'hides cnv by mclass')
 	}
 	{
 		const { tk } = getTk({})
 		tk.hiddenMclassDt.add(4)
 		test.deepEqual(getStarts(tk), [10, 20, 30], 'hides by dt')
 	}
-	{
-		const { tk } = getTk({})
-		tk.legend.formatFilter = { DP: { hiddenvalues: new Set(['low']) } }
-		test.deepEqual(getStarts(tk), [40, 10, 20], 'hides by the value of a format field')
-		tk.legend.formatFilter.DP.hiddenvalues = new Set(['Unannotated'])
-		test.deepEqual(getStarts(tk), [40, 10, 30], 'hides snvindel without a value of a format field')
-	}
-	{
-		const { tk } = getTk({})
-		tk.legend.bcfInfo = { CLNSIG: { hiddenvalues: new Set() } }
-		test.deepEqual(getStarts(tk), [40, 10, 20, 30], 'an info field without hidden values does not filter')
-		tk.legend.bcfInfo.CLNSIG.hiddenvalues.add('x')
-		test.deepEqual(getStarts(tk), [40, 10, 30], 'hides snvindel that the server left out of skewer data by info field')
-	}
+	test.deepEqual(
+		getStarts(getTk({}).tk, [snv(10), snv(30)]),
+		[40, 10, 30],
+		'hides snvindel that the server left out of skewer data'
+	)
+	test.end()
+})
+
+tape('buildSampleRows() - skewer data at the max size', test => {
+	// snv(10) and snv(20) are missing in skewer[], for the filters or for the limit
+	const skewer = Array.from({ length: skewerLstMaxSize }, (_, i) => snv(30 + i))
+	const samples = [{ sampleName: 's', values: [snv(10), snv(20, { class: 'N' }), snv(30)] }]
+	const getX = tk => buildSampleRows(samples, skewer, tk, getBlock()).rows[0].items.map((i: any) => i.x)
+
+	const { tk } = getTk({})
+	test.deepEqual(getX(tk), [10, 20, 30], 'shows variants that are missing in skewer data')
+	tk.legend.mclass.hiddenvalues.add('N')
+	test.deepEqual(getX(tk), [10, 30], 'hides these by their own mclass')
+	tk.legend.bcfInfo = { CLNSIG: { hiddenvalues: new Set() } }
+	test.deepEqual(getX(tk), [10, 30], 'an info field without hidden values does not filter')
+	tk.legend.bcfInfo.CLNSIG.hiddenvalues.add('x')
+	test.deepEqual(getX(tk), [30], 'hides all of these when filtering by info field, which is not known')
+	test.end()
+})
+
+tape('buildSampleRows() - annotation on the isoform in view', test => {
+	const { tk } = getTk({})
+	const values = [snv(10, { class: 'M', mname: 'R273H', isoform: 'default' })]
+	const skewer = [snv(10, { class: 'S', mname: 'R141H', isoform: 'inView' })]
+	const getItem = () => buildSampleRows([{ sampleName: 's', values }], skewer, tk, getBlock()).rows[0]?.items[0].m
+	const m = getItem()
+	test.deepEqual([m.class, m.mname, m.isoform], ['S', 'R141H', 'inView'], 'is that of skewer data')
+	tk.legend.mclass.hiddenvalues.add('M')
+	test.ok(getItem(), 'and is not hidden by the class on another isoform')
 	test.end()
 })
 
@@ -184,7 +225,12 @@ tape('buildSampleRows() - out of cds in protein mode', test => {
 	const block: any = getBlock()
 	block.gmmode = gmmode.protein
 	block.usegm = { codingstart: 20, codingstop: 80 }
-	const { rows, ssmIds } = buildSampleRows([{ sampleName: 's', values: [snv(10), snv(30)] }], [], tk, block)
+	const { rows, ssmIds } = buildSampleRows(
+		[{ sampleName: 's', values: [snv(10), snv(30)] }],
+		[snv(10), snv(30)],
+		tk,
+		block
+	)
 	test.deepEqual(
 		rows[0].items.map((i: any) => i.x),
 		[30],

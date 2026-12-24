@@ -17,6 +17,10 @@ the separator must avoid conflicting with characters from gene names, and can be
 */
 export const ssmIdFieldsSeparator = '__'
 
+/* max length of the skewer[] array that termdb/mds3 returns to client. this covers both snvindel & svfusion. user sees an alert
+when exceeded */
+export const skewerLstMaxSize = 2000
+
 /*
 input: array of mixture of ssm, svfusion and cnv
 

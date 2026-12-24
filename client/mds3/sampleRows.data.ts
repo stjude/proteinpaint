@@ -1,8 +1,8 @@
 import { dtsnvindel, dtsv, dtfusionrna, dtcnv, dtitd, mclass, mclasssv, mclassfusionrna } from '#shared/common.js'
-import { rangequery_rglst } from './tk'
+import { skewerLstMaxSize } from '#shared/mds3tk.js'
+import { rangequery_rglst, getFormatFilterArg, getSkewerRimArg } from './tk'
 import { getSegmentX, stackRows } from './cnv'
 import { isOutOfCds } from './datagroup'
-import { unannotatedKey } from './legend'
 
 /*
 data of the rows of tk.mode='bySample', see sampleRows.ts
@@ -67,11 +67,12 @@ export async function getSampleValues(tk, block): Promise<{ samples: SampleValue
 /*
 samples[]: from getSampleValues()
 skewer[]: snvindel and sv/fusion of the same view range from termdb/mds3, one object per variant.
-	has what is not in the values of a sample, e.g. ref/alt and info fields
+	has been filtered by legend, and has what is not in the values of a sample: ref/alt, info fields, and the annotation
+	(class, mname) on the isoform in view
 */
 export function buildSampleRows(samples: SampleValues[], skewer: any[], tk, block): SampleRowsData {
 	const id2variant = new Map(skewer.map(m => [m.ssm_id, m]))
-	const isHidden = getHiddenTest(tk, id2variant)
+	const isHidden = getHiddenTest(tk, skewer, id2variant)
 	const ssmIds = new Set<string>()
 	const dts = new Set<number>()
 	const rows: SampleRow[] = []
@@ -108,6 +109,8 @@ function getTw(tk, block, dtLst: number[]) {
 		return { kind: 'coord', type: 'geneVariant', id: name, name, chr, start, stop }
 	})
 	const q: any = { type: 'values', forTrack: true, dtLst }
+	const formatFilter = getFormatFilter(tk)
+	if (Object.keys(formatFilter).length) q.formatFilter = formatFilter
 	for (const k of ['cnvMaxLength', 'cnvGainCutoff', 'cnvLossCutoff']) {
 		if (tk.cnv?.[k]) q[k] = tk.cnv[k] // same as the termdb/mds3 request: do not filter by a missing or 0 value
 	}
@@ -135,25 +138,40 @@ function getHiddenKeys(tk): Set<string | number> {
 	return new Set([...(tk.legend.mclass?.hiddenvalues || []), ...tk.hiddenMclassDt])
 }
 
-/* returns a function to tell if an alteration of a sample is hidden by the legend. termdb/mds3 does this filtering on
-the server, while termdb/matrix does not take these filters */
-function getHiddenTest(tk, id2variant: Map<string, any>) {
+/* hidden values of format fields and of the skewer rim, which is also by a format field. termdb/mds3 combines the two the
+same way */
+function getFormatFilter(tk): { [formatKey: string]: string[] } {
+	const filter = getFormatFilterArg(tk)
+	const rim = getSkewerRimArg(tk)
+	if (rim?.type == 'format' && rim.hiddenvaluelst.length) filter[rim.formatKey] = rim.hiddenvaluelst
+	return filter
+}
+
+/* returns a function to tell if an alteration of a sample is hidden by mclass or info field in the legend, by which
+termdb/mds3 has filtered skewer[], while termdb/matrix does not take these filters */
+function getHiddenTest(tk, skewer: any[], id2variant: Map<string, any>) {
 	const hidden = getHiddenKeys(tk)
+	// skewer[] is not complete when it reaches the limit
+	const isComplete = skewer.length < skewerLstMaxSize
 	const byInfo = hasInfoFilter(tk)
-	const formatFilters = Object.entries(tk.legend.formatFilter || {}).filter(([, i]: any) => i.hiddenvalues.size)
 
 	return v => {
-		if (hidden.has(v.class) || hidden.has(v.dt)) return true
-		if (v.dt != dtsnvindel) return false
-		// info fields are of the variant, by which the server has filtered skewer[]
-		if (byInfo && !id2variant.has(v.ssm_id)) return true
-		// format fields are of the sample
-		return formatFilters.some(([key, i]: any) => i.hiddenvalues.has(v[key] ?? unannotatedKey))
+		if (hidden.has(v.dt)) return true
+		if (v.dt == dtcnv || v.dt == dtitd) return hidden.has(v.class)
+		if (id2variant.has(v.ssm_id)) return false
+		if (isComplete) return true
+		// not known if the variant is hidden or over the limit
+		return hidden.has(v.class) || (byInfo && v.dt == dtsnvindel)
 	}
 }
 
 function getVariant(v, id2variant: Map<string, any>) {
-	const m = { ...id2variant.get(v.ssm_id), ...v }
+	const variant = id2variant.get(v.ssm_id)
+	const m = { ...variant, ...v }
+	if (variant) {
+		// v is annotated on the default isoform of the region
+		for (const k of ['class', 'mname', 'isoform']) m[k] = variant[k]
+	}
 	// is the number of samples with the variant, and this is about one sample
 	delete m.occurrence
 	// guard against invalid class as in tk.js

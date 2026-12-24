@@ -37,6 +37,8 @@ Official - hardcodeCnvOnly
 Official - snvIndelOnly
 Official - sv/fusion with multiple partner breakpoints
 Official - one row per sample
+Official - one row per sample, hiding values of the rim
+Official - one row per sample, isoform that is not the default
 Official - one row per sample, too many to show in svg
 Official - one row per sample, failed request
 Incorrect dslabel
@@ -493,6 +495,73 @@ tape('Official - one row per sample', test => {
 			if (test._ok) {
 				holder.remove()
 				for (const menu of [tk.menutip, tk.itemtip, tk.hovertip]) menu.d.remove()
+			}
+		} catch (e) {
+			test.fail(e?.message || e)
+		}
+		test.end()
+	}
+})
+
+tape('Official - one row per sample, hiding values of the rim', test => {
+	test.timeoutAfter(30000)
+	const holder = getHolder()
+	runproteinpaint({
+		holder,
+		noheader: true,
+		genome: 'hg38-test',
+		gene: 'TP53',
+		tracks: [{ type: 'mds3', dslabel: 'TermdbTest', callbackOnRender }]
+	})
+	async function callbackOnRender(tk) {
+		delete tk.callbackOnRender
+		// labels of the numbers of variants and samples, in each mode
+		const getLabels = () => ['variants', 'samples'].map(k => tk.leftlabels.doms[k].text())
+		const countCrosses = () => tk.glider.selectAll('[data-testid="sjpp-mds3tk-samplerow-cross"]').size()
+		try {
+			await chooseViewMode(tk, 'One row per sample')
+			const all = countCrosses()
+			for (const value of ['germline', 'somatic']) {
+				tk.legend.skewerRim.hiddenvaluelst = [value]
+				await tk.load()
+				const labels = getLabels()
+				const count = countCrosses()
+				test.ok(count > 0 && count < all, `hiding ${value} leaves some of the mutations in the rows`)
+				await chooseViewMode(tk, 'As lollipops')
+				test.deepEqual(getLabels(), labels, 'numbers of variants and samples are the same as in the other mode')
+				await chooseViewMode(tk, 'One row per sample')
+			}
+			if (test._ok) {
+				holder.remove()
+				tk.menutip.d.remove()
+			}
+		} catch (e) {
+			test.fail(e?.message || e)
+		}
+		test.end()
+	}
+})
+
+tape('Official - one row per sample, isoform that is not the default', test => {
+	test.timeoutAfter(30000)
+	const holder = getHolder()
+	runproteinpaint({
+		holder,
+		noheader: true,
+		genome: 'hg38-test',
+		gene: 'NM_001126115',
+		tracks: [{ type: 'mds3', dslabel: 'TermdbTest', callbackOnRender }]
+	})
+	async function callbackOnRender(tk) {
+		delete tk.callbackOnRender
+		try {
+			await chooseViewMode(tk, 'One row per sample')
+			const names = new Set(tk.sampleRows.data.rows.flatMap(r => r.items.map(i => i.m.mname)))
+			test.ok(names.has('R141H'), 'a mutation is named by its change on the isoform in view')
+			test.notOk(names.has('R273H'), 'and not on the default isoform')
+			if (test._ok) {
+				holder.remove()
+				tk.menutip.d.remove()
 			}
 		} catch (e) {
 			test.fail(e?.message || e)

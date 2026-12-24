@@ -46,14 +46,14 @@ const minNamePitch = 7
 /* if the track can show this mode. dataset requirements:
 - is official and has termdb, for the termdb/matrix request
 - allows to show sample names
-- cnv can be queried by region. some datasets only have gene-level cnv from termdb/matrix, which has no segments
+- snvindel and cnv can be queried by region. some datasets only have gene-level cnv from termdb/matrix, which has no segments
 TODO support a track limited to one sample or to some sample types, once termdb/matrix can limit to these */
 export function canShowSampleRows(tk): boolean {
 	if (!tk.skewer || !tk.mds.label || !tk.mds.termdb) return false
 	if (tk.sampleName || tk.sampleTypes) return false
 	const { displaySampleIds, variant2samples, queries } = tk.mds.termdbConfig
 	if (!displaySampleIds || !variant2samples) return false
-	return !queries.cnv || queries.cnv.methods.includes('coord')
+	return [queries.snvindel, queries.cnv].every(q => !q || q.methods.includes('coord'))
 }
 
 export function isBySample(tk): boolean {
@@ -113,9 +113,15 @@ export function getShownVariants(tk) {
 	const shown = new Map<string, any>()
 	for (const row of tk.sampleRows.data.rows as SampleRow[]) {
 		for (const i of row.items) {
-			if (i.shape == 'bar' || shown.has(i.m.ssm_id)) continue
-			// the server limits the number of rawmlst[], and the variant could be missing there
-			shown.set(i.m.ssm_id, { ...((id2variant.get(i.m.ssm_id) as any) || i.m), __x: i.x })
+			if (i.shape == 'bar') continue
+			const variant: any = id2variant.get(i.m.ssm_id)
+			if (variant) {
+				shown.set(variant.ssm_id, { ...variant, __x: i.x })
+				continue
+			}
+			// the server limits the number of rawmlst[] and the variant is missing there. count its samples
+			const occurrence = (shown.get(i.m.ssm_id)?.occurrence || 0) + 1
+			shown.set(i.m.ssm_id, { ...i.m, __x: i.x, occurrence })
 		}
 	}
 	return [...shown.values()]

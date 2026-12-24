@@ -202,17 +202,10 @@ function getParameter(tk, block) {
 		}
 	}
 
-	if (tk.legend?.formatFilter) {
+	{
 		// add format fields to filter samples
-		const filter = {}
-		for (const k in tk.legend.formatFilter) {
-			if (tk.legend.formatFilter[k].hiddenvalues.size) {
-				filter[k] = [...tk.legend.formatFilter[k].hiddenvalues]
-			}
-		}
-		if (Object.keys(filter).length) {
-			par.formatFilter = filter
-		}
+		const filter = getFormatFilterArg(tk)
+		if (Object.keys(filter).length) par.formatFilter = filter
 	}
 	if (tk.cnv) {
 		if (tk.cnv.cnvMaxLength) par.cnvMaxLength = tk.cnv.cnvMaxLength
@@ -258,6 +251,17 @@ export function getSkewerRimArg(tk) {
 	const sk = tk.mds.termdbConfig.queries?.snvindel?.skewerRim
 	if (!sk) return
 	return { ...sk, hiddenvaluelst: tk.legend?.skewerRim?.hiddenvaluelst || [] }
+}
+
+/* the formatFilter{} request parameter: the values of format fields that the user hid in the legend, by format key
+returns an empty object when none is hidden */
+export function getFormatFilterArg(tk) {
+	/** @type {{ [formatKey: string]: string[] }} */
+	const filter = {}
+	for (const k in tk.legend?.formatFilter) {
+		if (tk.legend.formatFilter[k].hiddenvalues.size) filter[k] = [...tk.legend.formatFilter[k].hiddenvalues]
+	}
+	return filter
 }
 
 export function rangequery_rglst(tk, block, par) {

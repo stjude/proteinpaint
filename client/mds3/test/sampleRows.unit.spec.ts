@@ -7,6 +7,7 @@ import {
 	getRowLayout,
 	renderSampleRows,
 	clearSampleRows,
+	getShownVariants,
 	maxSvgItems
 } from '../sampleRows'
 
@@ -18,6 +19,7 @@ getRowLayout()
 renderSampleRows() - svg, and clear
 renderSampleRows() - svg, rows of 1px
 renderSampleRows() - canvas
+getShownVariants()
 */
 
 tape('\n', test => {
@@ -51,6 +53,14 @@ tape('canShowSampleRows() and isBySample()', test => {
 	test.notOk(
 		canShowSampleRows(getTk({}, { queries: { cnv: { methods: ['gene'] } } })),
 		'false when cnv cannot be queried by region'
+	)
+	test.ok(
+		canShowSampleRows(getTk({}, { queries: { snvindel: { methods: ['coord'] } } })),
+		'true with snvindel by region'
+	)
+	test.notOk(
+		canShowSampleRows(getTk({}, { queries: { snvindel: { methods: ['gene'] } } })),
+		'false when snvindel cannot be queried by region'
 	)
 
 	test.ok(isBySample(getTk({ mode: 'bySample' })), 'isBySample is true for tk.mode=bySample')
@@ -86,7 +96,7 @@ tape('getRowLayout()', test => {
 
 tape('renderSampleRows() - svg, and clear', test => {
 	const { tk, block, holder } = getArg()
-	renderSampleRows({ skewer: [] }, getSamples(3), tk, block)
+	renderSampleRows({ skewer }, getSamples(3), tk, block)
 
 	test.equal(holder.selectAll('[data-testid="sjpp-mds3tk-samplerow"]').size(), 3, 'has one <g> per sample')
 	test.deepEqual(
@@ -132,7 +142,7 @@ tape('renderSampleRows() - svg, rows of 1px', test => {
 	const { tk, block, holder } = getArg()
 	const samples = getSamples(800)
 	samples[0].values.push({ dt: 2, class: 'Fuserna', mname: 'f', chr: 'chr1', pos: 90, ssm_id: 'fusion' } as any)
-	renderSampleRows({ skewer: [] }, samples, tk, block)
+	renderSampleRows({ skewer }, samples, tk, block)
 
 	const getItem = shape => holder.select(`[data-testid="sjpp-mds3tk-samplerow-${shape}"]`).node()
 	test.equal(getItem('bar').getAttribute('height'), '1', 'a bar is 1px high')
@@ -163,7 +173,7 @@ tape('renderSampleRows() - svg, rows of 1px', test => {
 
 tape('renderSampleRows() - canvas', async test => {
 	const { tk, block, holder } = getArg()
-	renderSampleRows({ skewer: [] }, getSamples(1000), tk, block)
+	renderSampleRows({ skewer }, getSamples(1000), tk, block)
 
 	const image: any = holder.select('[data-testid="sjpp-mds3tk-samplerows-image"]').node()
 	test.ok(image, 'has one image')
@@ -184,7 +194,43 @@ tape('renderSampleRows() - canvas', async test => {
 	test.end()
 })
 
+tape('getShownVariants()', test => {
+	const { tk, block, holder } = getArg()
+	const samples = getSamples(3)
+	samples[0].values.push({ dt: 1, class: 'M', mname: 'm2', chr: 'chr1', pos: 90, ssm_id: 'snv2' } as any)
+	renderSampleRows({ skewer }, samples, tk, block)
+	const get = () => getShownVariants(tk).map(m => [m.ssm_id, m.occurrence])
+
+	tk.skewer.rawmlst = [{ ...skewer[0], occurrence: 5 }]
+	test.deepEqual(
+		get(),
+		[
+			['snv', 5],
+			['snv2', 1]
+		],
+		'has each variant once, and the occurrence from the server'
+	)
+	tk.skewer.rawmlst = []
+	test.deepEqual(
+		get(),
+		[
+			['snv', 3],
+			['snv2', 1]
+		],
+		'occurrence is the number of rows for a variant that is not in tk.skewer.rawmlst[]'
+	)
+	if ((test as any)._ok) holder.remove()
+	test.end()
+})
+
 /**************** helpers ****************/
+
+// from termdb/mds3: the variants of the samples
+const skewer = [
+	{ dt: 1, class: 'M', mname: 'm', chr: 'chr1', pos: 80, ssm_id: 'snv' },
+	{ dt: 1, class: 'M', mname: 'm2', chr: 'chr1', pos: 90, ssm_id: 'snv2' },
+	{ dt: 2, class: 'Fuserna', mname: 'f', chr: 'chr1', pos: 90, ssm_id: 'fusion' }
+]
 
 function getSamples(count: number) {
 	return Array.from({ length: count }, (_, i) => ({

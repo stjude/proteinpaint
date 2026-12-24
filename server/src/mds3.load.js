@@ -1,5 +1,5 @@
 import { fileurl } from './utils.js'
-import { snvindelByRangeGetter_bcf } from './mds3.init.js'
+import { snvindelByRangeGetter_bcf, parseFormatFilter } from './mds3.init.js'
 import { validate_variant2samples, setSampleName } from './mds3.variant2samples.js'
 import {
 	dtsnvindel,
@@ -13,7 +13,7 @@ import {
 	mclasscnvHomozygousDel,
 	mclassitd
 } from '#shared/common.js'
-import { summarize_mclass } from '#shared/mds3tk.js'
+import { summarize_mclass, skewerLstMaxSize } from '#shared/mds3tk.js'
 import { plotWiggle, validateCanvasSize } from './bw.js'
 import { resolveSampleMapping } from './termdb.matrix.js'
 import { parseJsonParam } from './routes/common.ts'
@@ -42,9 +42,6 @@ method good for somatic variants, in skewer and gp queries:
 		.sample_id
 .genecnvNosample[]
  */
-
-// max length of result.skewer[] array to return to client. this covers both snvindel & svfusion. user sees an alert when exceeded
-const skewerLstMaxSize = 2000
 
 export function mds3_request_closure(genomes) {
 	return async (req, res) => {
@@ -566,17 +563,7 @@ function may_validate_filters(q, ds) {
 			delete q.skewerRim.hiddenvaluelst
 		}
 	}
-	if (q.formatFilter) {
-		if (typeof q.formatFilter != 'object') throw 'formatFilter{} not object'
-		if (!ds.queries?.snvindel?.format) throw 'snvindel.format{} not found when formatFilter is used'
-		const f2 = {} // change list of format values to set
-		for (const k in q.formatFilter) {
-			if (!ds.queries.snvindel.format[k]) throw 'invalid format key from formatFilter'
-			if (!Array.isArray(q.formatFilter[k])) throw 'formatFilter[k] value is not array'
-			f2[k] = new Set(q.formatFilter[k])
-		}
-		q.formatFilter = f2
-	}
+	if (q.formatFilter) q.formatFilter = parseFormatFilter(q.formatFilter, ds)
 
 	// if format field is used for any purpose, set flag addFormatValues=true to retrieve format values on samples
 	// by default format values are not returned to increase efficiency
