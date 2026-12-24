@@ -44,7 +44,7 @@
 #       {
 #         series1: first series of test,
 #         series2: second series of test,
-#         pvalue: p-value of test,
+#         pvalue: p-value of test, a string such as "<0.001" when it is too small to be told,
 #         permutation: logical for whether permutation test was used
 #       }
 #     ]
@@ -158,7 +158,11 @@ run_cuminc <- function(chart, startTime) {
         usedPermutation[i] <- FALSE
         pvalue <- signif(res$Tests["1","pv"], 2)
       }
-      if (pvalue == 0) pvalue <- "<1e-16" # see https://stacks.cdc.gov/view/cdc/22757/cdc_22757_DS11.pdf
+      if (pvalue == 0) {
+        # a permutation p-value of 0 is from 1000 permutations, see permutationTest(), which cannot tell a smaller p-value
+        # for the other, see https://stacks.cdc.gov/view/cdc/22757/cdc_22757_DS11.pdf
+        pvalue <- ifelse(usedPermutation[i], "<0.001", "<1e-16")
+      }
       pvalues[i] <- pvalue
     }
     tests <- data.frame("series1" = series1s, "series2" = series2s, "pvalue" = pvalues, "permutation" = usedPermutation, stringsAsFactors = F)

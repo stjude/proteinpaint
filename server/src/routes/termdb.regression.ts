@@ -1207,7 +1207,7 @@ async function lowAFsnps_fisher(
 				headerRow: getLine4OneSnp(snpid, tw),
 				fisher: {
 					isChi: isChi,
-					pvalue: Number(pvalue.toFixed(4)),
+					pvalue: Number(pvalue.toPrecision(4)), // not toFixed(), see getCumincPvalue()
 					rows: [
 						['', 'Carry ' + effAle + ' allele', 'No ' + effAle + ' allele'],
 						['Have event', test.n1, test.n3],
@@ -1228,8 +1228,7 @@ async function lowAFsnps_cuminc(
 ) {
 	// for cox, perform cuminc analysis between samples having and missing effect allele
 	const cumincRinput: any = { data: {} } // input for cuminc analysis
-	const snpsToSkip = new Set<any>() // skip these snps
-	// because at least one allele is not found in any sample
+	const snpsToSkip = new Map<any, string>() // k: snp that cannot be tested, v: the reason
 	for (const [snpid, snpO] of tw.lowAFsnps) {
 		const snpData: any[] = []
 		for (const { sample } of sampledata) {
@@ -1261,29 +1260,31 @@ async function lowAFsnps_cuminc(
 		if (serieses.size < 2) {
 			// at least one allele of snp is not found in any sample
 			// cannot perform cuminc test on snp
-			snpsToSkip.add(snpid)
+			snpsToSkip.set(snpid, 'at least one allele is not found in any sample')
+			continue
+		}
+		if (new Set(snpData.map(sample => sample.event)).size < 2) {
+			// cuminc.R fails for all snps when it is given such a snp
+			snpsToSkip.set(snpid, 'either all or none of the samples with a genotype have the event')
 			continue
 		}
 		cumincRinput.data[snpid] = snpData
 	}
 
 	// run cumulative incidence analysis in R
-	const ci_data = await runCumincR(cumincRinput)
+	const ci_data = Object.keys(cumincRinput.data).length ? await runCumincR(cumincRinput) : {}
 
 	// parse cumulative incidence results
 	let cuminc: any
 	for (const [snpid] of tw.lowAFsnps) {
 		if (snpsToSkip.has(snpid)) {
 			// cuminc test was not performed on this snp
-			const msg =
-				'Cannot perform cumulative incidence test on this snp - at least one allele is not found in any sample'
+			const msg = `Cannot perform cumulative incidence test on this snp - ${snpsToSkip.get(snpid)}`
 			cuminc = { pvalue: 'NA', msg }
 		} else {
 			if (ci_data[snpid].tests?.length != 1) throw 'must have a single test'
-			const pvalue = Number(ci_data[snpid].tests[0].pvalue)
-			if (!Number.isFinite(pvalue)) throw 'invalid pvalue'
 			cuminc = {
-				pvalue: Number(pvalue.toFixed(4)),
+				pvalue: getCumincPvalue(ci_data[snpid].tests[0].pvalue),
 				ci_data: { [snpid]: ci_data[snpid] }
 			}
 		}
@@ -1300,6 +1301,15 @@ async function lowAFsnps_cuminc(
 
 		result.resultLst.push(analysisResult)
 	}
+}
+
+/* returns the p-value of cuminc.R as a number, or as the string that it is when it is too small to be told, such as
+"<0.001". it is not rounded to a number of decimals, as a small one would be 0, which has no -log10 value to plot */
+export function getCumincPvalue(pvalue: number | string): number | string {
+	const isUpperBound = typeof pvalue == 'string' && pvalue.startsWith('<')
+	const value = Number(isUpperBound ? pvalue.slice(1) : pvalue)
+	if (!(value > 0)) throw 'invalid pvalue'
+	return isUpperBound ? pvalue : value
 }
 
 function addResult4monomorphic(tw: TermWrapperLike, result: RegressionResponse) {

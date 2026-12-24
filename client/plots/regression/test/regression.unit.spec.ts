@@ -1,6 +1,7 @@
 import tape from 'tape'
 import { getGeneVariantWildtypeGrp, InputTerm } from '../regression.inputs.term.js'
 import { isLoneOutcome } from '../Regression.ts'
+import { getMlpv } from '../regression.results.ts'
 
 /*
 Tests:
@@ -19,6 +20,7 @@ Tests:
 	isLoneOutcome() - per cohort of a ds with subcohorts
 	isLoneOutcome() - unknown active cohort of a ds with subcohorts
 	InputTerm.furbishTsConstructorArg() - disableSpline
+	getMlpv()
 */
 
 /*************************
@@ -290,5 +292,12 @@ tape('InputTerm.furbishTsConstructorArg() - disableSpline', test => {
 		['continuous'],
 		'should not change the modes of the outcome'
 	)
+	test.end()
+})
+
+tape('getMlpv()', test => {
+	test.equal(getMlpv(0.01), 2, 'should convert a number')
+	test.equal(getMlpv('<0.001'), 3, 'should convert an upper bound')
+	test.ok(Number.isNaN(getMlpv('NA')), 'should not give a value for NA')
 	test.end()
 })

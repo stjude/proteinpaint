@@ -4,3 +4,5 @@ Features:
 
 Fixes:
 - Cox regression: the warnings of a model name the variable and category, are also shown with univariate results, and cover a hazard ratio that cannot be estimated. An outcome without events is an error
+- Regression of the variants in a locus: a cox analysis no longer fails when a rare variant has a very small p-value, or when all or none of its samples have the event; a small p-value of Fisher's exact test is no longer rounded to 0
+- Cumulative incidence: a p-value of 0 from a permutation test is shown as <0.001 instead of <1e-16

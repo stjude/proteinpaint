@@ -1,9 +1,10 @@
 import tape from 'tape'
-import { isSupportedByRust } from '../termdb.regression.ts'
+import { getCumincPvalue, isSupportedByRust } from '../termdb.regression.ts'
 
 /*
 Tests:
 	isSupportedByRust()
+	getCumincPvalue()
 */
 
 /*************************
@@ -49,5 +50,15 @@ tape('isSupportedByRust()', test => {
 			false,
 			`should be false for ${regressionType} regression`
 		)
+	test.end()
+})
+
+tape('getCumincPvalue()', test => {
+	test.equal(getCumincPvalue(0.25), 0.25, 'should give a number')
+	test.equal(getCumincPvalue('0.25'), 0.25, 'should convert a number that is a string')
+	test.equal(getCumincPvalue(0.0000012), 0.0000012, 'should not round a small number to 0')
+	test.equal(getCumincPvalue('<0.001'), '<0.001', 'should keep an upper bound')
+	for (const v of ['NA', '<', '', 0])
+		test.throws(() => getCumincPvalue(v), /invalid pvalue/, `should not accept "${v}"`)
 	test.end()
 })
