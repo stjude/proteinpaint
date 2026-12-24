@@ -1,7 +1,7 @@
 import tape from 'tape'
 import * as helpers from '../../test/front.helpers.js'
 import { detectOne, sleep } from '../../test/test.helpers.js'
-import { dofetch, dofetch3, clearServerDataCache } from '#common/dofetch'
+import { dofetch, dofetch3, clearServerDataCache, setTokenByDsRoute } from '#common/dofetch'
 import { stubDownloads } from './user.helpers.ts'
 
 /**
@@ -32,6 +32,27 @@ const runpp = helpers.getRunPp('mass', {
 	},
 	debug: 1
 })
+
+/**
+ * As runpp(), with a function of the embedding page that gives its token of the dataset: the session of
+ * a jwt credential is given for that token, see mockRequiredAuth()
+ */
+const runppEmbedded = helpers.getRunPp('', {
+	mass: {
+		state: {
+			dslabel: 'TermdbTest',
+			genome: 'hg38-test',
+			nav: {
+				header_mode: 'with_tabs'
+			}
+		},
+		debounceInterval: 0,
+		debug: 1
+	}
+})
+function runppSignedIn(massOpts: any) {
+	return runppEmbedded({ getDatasetAccessToken: () => 'embedder-token', mass: massOpts })
+}
 
 /** The tab cells in the nav, with the text of each column */
 function getTabLabels(nav: any): string[] {
@@ -84,12 +105,14 @@ function clickUserTab(nav: any) {
 let sessionIdRequests = 0
 
 const jwtAuth = { route: 'termdb', type: 'jwt', headerKey: 'x-ds-access-token' }
+const sessionJwt = getSessionJwt()
 
 /**
  * The test server does not require authorization for the TermdbTest dataset. To test the tab of
  * a dataset that does, this adds a jwt credential to the termdb/config response, and replies to the
  * request for the server sessions of the user, with no request to the server.
- * signedIn: also reports an active session for the dataset, so that the user is signed in.
+ * signedIn: also reports an active session for the dataset, and replies to the request that gives a session
+ *   for the token of the embedder, so that the user is signed in. Launch with runppSignedIn().
  * userTab: the termdbConfig.massNav.tabs.user entry to respond with, if any
  * Returns a function that restores fetch().
  */
@@ -105,6 +128,16 @@ function mockRequiredAuth(serverSessionIds: string[] = [], failSessionIds = fals
 		if (path.includes('sessionIds') && failSessionIds) throw new TypeError('Failed to fetch') // network failure
 		if (path.includes('sessionIds')) {
 			return new Response(JSON.stringify({ sessionIds: serverSessionIds }), {
+				status: 200,
+				headers: { 'content-type': 'application/json' }
+			})
+		}
+		if (signedIn && path.includes('jwt-status')) {
+			const data = { status: 'ok', route: jwtAuth.route, jwt: sessionJwt, [jwtAuth.headerKey]: 'session-1' }
+			return new Response(JSON.stringify(data), { status: 200, headers: { 'content-type': 'application/json' } })
+		}
+		if (signedIn && path.includes('dslogout')) {
+			return new Response(JSON.stringify({ status: 'ok' }), {
 				status: 200,
 				headers: { 'content-type': 'application/json' }
 			})
@@ -129,8 +162,17 @@ function mockRequiredAuth(serverSessionIds: string[] = [], failSessionIds = fals
 	}
 	return () => {
 		window.fetch = origFetch
+		// the session of a test is not used by the next one
+		if (signedIn) setTokenByDsRoute('TermdbTest', jwtAuth.route, undefined)
 		clearCache()
 	}
+}
+
+/** A session jwt as in the server response, not signed, that expires in an hour */
+function getSessionJwt() {
+	const encode = (o: any) => btoa(JSON.stringify(o)).replace(/=+$/, '')
+	const payload = { dslabel: 'TermdbTest', route: jwtAuth.route, exp: Math.floor(Date.now() / 1000) + 3600 }
+	return `${encode({ alg: 'HS256', typ: 'JWT' })}.${encode(payload)}.unsigned`
 }
 
 /**************
@@ -479,7 +521,7 @@ tape('launch when the lookup of the sessions on the server fails', test => {
 	const restoreFetch = mockRequiredAuth(['unused'], true, true)
 	const warn = console.warn
 	console.warn = () => {}
-	runpp({
+	runppSignedIn({
 		nav: {
 			callbacks: {
 				'postRender.test': runTests
@@ -512,7 +554,7 @@ tape('launch when the lookup of the sessions on the server fails', test => {
 tape('sessions on the server for a signed in user', test => {
 	test.timeoutAfter(8000)
 	const restoreFetch = mockRequiredAuth(['server-session-1'], false, true)
-	runpp({
+	runppSignedIn({
 		nav: {
 			callbacks: {
 				'postRender.test': runTests

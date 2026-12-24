@@ -68,8 +68,8 @@ export function setEmbedderTokenByDsRoute(dslabel, route, token) {
 
 /*
 	Asks the embedder for its token of a dataset, for a credential whose session is given for a token of the
-	embedder. The embedder decides if there is a session: when it gives no token, or throws, the session of the
-	dataset is ended, see endDsSession().
+	embedder. The embedder decides if there is a session: when there is no function of the embedder, or it gives
+	no token or throws, the session of the dataset is ended, see endDsSession().
 
 	dslabel: the dataset
 	route: the route key of the dataset credential, such as 'termdb'
@@ -77,16 +77,15 @@ export function setEmbedderTokenByDsRoute(dslabel, route, token) {
 	getToken: the function of the embedder
 
 	Returns one of
-	{ status: 'noEmbedder' }    the credential is not of type 'jwt', or there is no function of the embedder:
-	                            the session does not depend on an embedder
+	{ status: 'noEmbedder' }    the credential is not of type 'jwt': the session does not depend on an embedder
 	{ status: 'token', token }  the token of the embedder
-	{ status: 'noToken' }       the embedder gave no token, and the session was ended
+	{ status: 'noToken' }       there is no function of the embedder, or it gave no token, and the session was ended
 */
 export async function checkEmbedderToken(dslabel, route, type, getToken = getDatasetAccessToken) {
-	if (type != 'jwt' || !getToken) return { status: 'noEmbedder' }
+	if (type != 'jwt') return { status: 'noEmbedder' }
 	let token
 	try {
-		token = await getToken(route)
+		token = await getToken?.(route)
 	} catch (e) {
 		console.warn(e)
 	}
@@ -298,7 +297,7 @@ export async function isInSession(dslabel, route) {
 	if (!Array.isArray(dsAuth)) return false
 	for (const a of dsAuth) {
 		if (a.dslabel != dslabel || (a.route != route && a.route != '/**')) continue
-		if (a.type == 'jwt' && getDatasetAccessToken) return await isInEmbedderSession(a)
+		if (a.type == 'jwt') return await isInEmbedderSession(a)
 		if (dsAuthOk.has(a)) return true
 		if (a.checked) return false
 		// for other auth types like basic (password login), recover related saved jwt that
@@ -396,26 +395,55 @@ export async function mayShowAuthUi(init, path, opts = {}) {
 
 	for (const a of dsAuth) {
 		if (q.dslabel == a.dslabel && (a.route == '/**' || route == a.route)) {
-			if (dsAuthOk.has(a)) return ok
+			// the embedder provides the login UI, and decides for each request if there is a session
+			if (a.type == 'jwt' && a.route == '/**') {
+				const before = getDsLoginHeaders(a.dslabel, a.route)
+				await mayLoginWithEmbedderToken(a)
+				replaceDsLoginHeaders(init, before, getDsLoginHeaders(a.dslabel, a.route))
+			} else if (dsAuthOk.has(a)) return ok
 			// dofetch should show the authUi only when all routes ('/**') are protected
 			// otherwise, the authUi should be opened only when requesting data from a protected route,
 			// that will be determined within feature code such as for 'termdb', 'burden', etc
 			else if (a.route != '/**') return ok
 			else if (a.type == 'basic') return await authUi(a.dslabel, a, opts)
-			else if (a.type == 'jwt') {
-				// the embedder provides the login UI; if it supplied getDatasetAccessToken(),
-				// exchange its token for a session token. Share one in-flight login across concurrent requests
-				if (getDatasetAccessToken) {
-					a.login ||= loginWithEmbedderToken(a).finally(() => delete a.login)
-					await a.login
-				}
-			} else if (a.type == 'forbidden') {
+			else if (a.type == 'forbidden') {
 				alert('Forbidden access')
 				// don't do anything
 			} else throw `unsupported dsAuth type='${a.type}'`
 		}
 	}
 	return ok
+}
+
+// Exchanges the token of the embedder's getDatasetAccessToken() for a session token, unless the session that was
+// given for that token is still in use. Shares one in-flight login across concurrent requests
+async function mayLoginWithEmbedderToken(a) {
+	if (await isInEmbedderSession(a)) return
+	if (a.login) {
+		// the login that is in flight may be for a token that the embedder gave before its current one
+		await a.login
+		if (await isInEmbedderSession(a)) return
+	}
+	a.login ||= loginWithEmbedderToken(a).finally(() => delete a.login)
+	await a.login
+}
+
+/*
+	Updates the headers that the caller of a request prepared from the session of a dataset, see
+	getDsLoginHeaders(), after that session was replaced or ended: a header that still has the value of the
+	session before gets the value of the session after, or is removed when there is none. Other headers are kept,
+	such as one that the caller set itself, or the token of the embedder.
+
+	init: the init of the request
+	before, after: the getDsLoginHeaders() result before and after the session was checked
+*/
+function replaceDsLoginHeaders(init, before, after) {
+	if (!init.headers) return
+	for (const [name, value] of Object.entries(before)) {
+		if (init.headers[name] !== value || after[name] === value) continue
+		if (after[name]) init.headers[name] = after[name]
+		else delete init.headers[name]
+	}
 }
 
 // mirrors the /jwt-status exchange in Vocab.js
@@ -567,7 +595,7 @@ export async function mayLoginToDataset(dslabel, route) {
 		// a custom login UI may not return a promise
 		a.login ||= Promise.resolve(authUi(dslabel, a, { setDomRefs: () => {} })).finally(() => delete a.login)
 		await a.login
-	} else if (a?.type == 'jwt' && getDatasetAccessToken) {
+	} else if (a?.type == 'jwt') {
 		a.login ||= loginWithEmbedderToken(a).finally(() => delete a.login)
 		await a.login
 	}
