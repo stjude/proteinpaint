@@ -3,6 +3,7 @@
 export * from './boxplot.js'
 export * from './bulk.js'
 export * from './clustering.js'
+export * from './color.js'
 export * from './common.js'
 export * from './continuousTransform.js'
 export * from './daSampleLimits.js'
