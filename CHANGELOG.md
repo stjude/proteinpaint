@@ -7,6 +7,7 @@ All notable changes to this project will be documented in this file.
 Features:
 - Cox regression: an analysis with the time scale of time, and without variants in a locus or a cubic spline, runs in rust instead of R, and also in a server without R. The results are the same, except for the Wald test of a model with coefficients of very different size, which was wrong in R, and for a model with a warning of an unreliable hazard ratio
 - Regression: a dataset may hide the cubic spline mode of a numeric variable (termdb.regression.settings.disableSpline)
+- Genome browser: the track of a dataset can show one row per sample, with all alterations of the sample in its row: mutations as crosses, sv/fusion breakpoints as circles, cnv and itd as bars. Choose "One row per sample" from the menu of the variants label at the left of the track, or set mode=bySample on the track. Available when the dataset allows to show sample names, and has cnv queried by region if it has cnv
 
 Fixes:
 - Cox regression: the warnings of a model name the variable and category, are also shown with univariate results, and cover a hazard ratio that cannot be estimated. An outcome without events is an error
