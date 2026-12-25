@@ -1,2 +1,1 @@
-Fixes:
-- Genome browser plot: the choices of "One row per sample", lollipops or a numeric Y axis, the range of that axis, and the classes hidden from the legend of the variant track are saved in the plot state, so these are kept when a filter changes, and in a saved session
+
