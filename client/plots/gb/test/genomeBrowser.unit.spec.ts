@@ -828,3 +828,50 @@ tape('mode of the mds3 track and its subtracks is kept in the plot state', async
 	)
 	test.end()
 })
+
+tape('view mode and hidden classes of the mds3 track and its subtracks are kept in the plot state', async test => {
+	let plot: any = { id: 'gb', snvindel: { shown: true } }
+	const app: any = {
+		getState: () => ({ plots: [plot], termfilter: {}, vocab: { dslabel: 'ds' } }),
+		save: action => (plot = { ...plot, ...action.config })
+	}
+	const interactions = new Interactions(app, {}, 'gb')
+	const getChoices = async () => {
+		const state = { config: plot, vocab: { dslabel: 'ds' } }
+		const tklst = await new View(state, null, null, {}, { app, vocabApi }, interactions).generateTracks()
+		return tklst.map(t => [t.viewMode, t.legend && [...t.legend.mclass.hiddenvalues]])
+	}
+	const getTk = (inuse: any, hidden: any[]) => ({
+		type: 'mds3',
+		skewer: { viewModes: [{ ...inuse, inuse: true }] },
+		legend: { mclass: { hiddenvalues: new Set(hidden) } }
+	})
+	const lollipop = { type: 'skewer' }
+	const occurrence = { type: 'numeric', byAttribute: 'occurrence' }
+	const occurrenceId = 'numeric.byAttribute.occurrence'
+	const filterObj = { type: 'tvslst', in: true, join: '', lst: [{ type: 'tvs', tvs: {} }] }
+
+	test.deepEqual(await getChoices(), [[undefined, undefined]], 'should leave the defaults when nothing is saved')
+
+	interactions.maySaveTrackUpdatesToState({ tklst: [getTk(occurrence, ['M', 4])] })
+	test.deepEqual(await getChoices(), [[occurrenceId, ['M', 4]]], 'should keep the choices of a track without a filter')
+
+	interactions.maySaveTrackUpdatesToState({
+		tklst: [
+			{ ...getTk(lollipop, []), filterObj },
+			{ ...getTk(occurrence, ['M']), filterObj, subtk: true },
+			// not initiated yet: has what View gave it
+			{ type: 'mds3', viewMode: occurrenceId, filterObj, subtk: true }
+		]
+	})
+	test.deepEqual(
+		await getChoices(),
+		[
+			['skewer', []],
+			[occurrenceId, ['M']],
+			[occurrenceId, undefined]
+		],
+		'should keep the choices of the track and of each subtrack apart, and that all classes are shown again'
+	)
+	test.end()
+})

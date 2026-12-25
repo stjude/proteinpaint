@@ -2,6 +2,7 @@ import type { MassAppApi } from '#mass/types/mass'
 import { getNormalRoot } from '#filter'
 import { sanitizeTrackLstConfig } from '../trackLst.ts'
 import { locusOf } from '../view/View.ts'
+import { getViewModeId } from '../../../mds3/viewMode.ts'
 
 export class Interactions {
 	app: MassAppApi
@@ -96,7 +97,8 @@ export class Interactions {
 	maySaveTrackUpdatesToState = blockInstance => {
 		/* following changes will be saved in state:
 		- when a mds3 subtk is created/updated, its tk.filterObj should be saved to state so it can be recovered from session
-		- tk.mode of the mds3 track and of each subtk, e.g. one row per sample, so it is kept when a filter change rebuilds the block
+		- choices made in the menus and legend of the mds3 track and of each subtk, see getMds3Choices(), so they are kept when a
+		  filter change rebuilds the block
 		- a facet track is removed by user via block ui */
 		if (!blockInstance) return
 		// since maySaveTrackUpdatesToState() is used as callback in block.js,
@@ -107,29 +109,22 @@ export class Interactions {
 		sanitizeTrackLstConfig(config)
 		config.subMds3Tks = []
 		for (const t of blockInstance.tklst) {
-			// also saved when the track has no filter. t.mode is missing until the track is initiated, see mds3/makeTk.js
-			if (t.type == 'mds3' && !t.subtk && t.mode) config.mds3Mode = t.mode
-			if (t.type == 'mds3' && t.filterObj) {
-				const mclassHiddenValues = t.legend?.mclass?.hiddenvalues
-				if (!t.subtk) {
-					// "main" track
-					if (mclassHiddenValues) {
-						// track has hidden mclass values, store in config root
-						config.mclassHiddenValues = [...mclassHiddenValues]
-					}
-					// do not add this track to subMds3Tks[], as it would cause an issue of auto-creating unwanted subtk on global filter change
-					continue
-				} else {
-					// sub track
-					const subtk: any = { filterObj: t.filterObj }
-					if (t.mode) subtk.mode = t.mode
-					if (mclassHiddenValues) {
-						// track has hidden mclass values, store in subtk obj
-						subtk.mclassHiddenValues = [...mclassHiddenValues]
-					}
-					config.subMds3Tks.push(subtk)
-					// filter0?
-				}
+			if (t.type != 'mds3') continue
+			const { mode, viewMode, mclassHiddenValues } = getMds3Choices(t)
+			if (!t.subtk) {
+				/* "main" track, store in config root, also when the track has no filter.
+				do not add this track to subMds3Tks[], as it would cause an issue of auto-creating unwanted subtk on global filter change */
+				if (mode) config.mds3Mode = mode
+				if (viewMode) config.mds3ViewMode = viewMode
+				if (mclassHiddenValues) config.mclassHiddenValues = mclassHiddenValues
+			} else if (t.filterObj) {
+				// sub track
+				const subtk: any = { filterObj: t.filterObj }
+				if (mode) subtk.mode = mode
+				if (viewMode) subtk.viewMode = viewMode
+				if (mclassHiddenValues) subtk.mclassHiddenValues = mclassHiddenValues
+				config.subMds3Tks.push(subtk)
+				// filter0?
 			}
 		}
 		// the gene, sort and row annotation chosen in the methylation track's menu
@@ -274,6 +269,13 @@ export class Interactions {
 			config: { variantFilter: { filter } }
 		})
 	}
+}
+
+/* what the user chose for a mds3 track, in the form that is saved in state: tk.mode, the view mode of tk.skewer{}, and the
+classes hidden from legend. each is undefined when the track, e.g. one that is not initiated yet, does not have it */
+function getMds3Choices(tk): { mode?: string; viewMode?: string; mclassHiddenValues?: (string | number)[] } {
+	const hidden = tk.legend?.mclass?.hiddenvalues
+	return { mode: tk.mode, viewMode: getViewModeId(tk), mclassHiddenValues: hidden && [...hidden] }
 }
 
 export function getBlockState(blockInstance, rglst) {

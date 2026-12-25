@@ -2,6 +2,7 @@ import { mclass, dtsnvindel, dtsv, dtfusionrna, dtitd, dtdel, dtnloss, dtcloss }
 import { skewer_make, settle_glyph, fold_glyph, unfold_glyph, mayHighlightDiskBySsmid } from './skewer.render'
 import { make_datagroup } from './datagroup'
 import { renderNumericMode } from './numericmode'
+import { makeOccurrenceMode } from './viewMode'
 
 /*
 at some point, data.skewer will return aggregated data,
@@ -447,12 +448,7 @@ function detectNumericMode(tk, mlst) {
 		// has occurrence, assume all data points have it thus numeric mode is possible
 		if (!tk.skewer.viewModes.find(n => n.type == 'numeric' && n.byAttribute == 'occurrence')) {
 			// occurrence mode obj is missing, add it
-			tk.skewer.viewModes.push({
-				type: 'numeric',
-				byAttribute: 'occurrence',
-				label: 'Occurrence',
-				isinteger: true
-			})
+			tk.skewer.viewModes.push(makeOccurrenceMode())
 		}
 	}
 	// TODO more sources e.g. bcf numeric info fields
