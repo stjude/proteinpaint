@@ -36,6 +36,11 @@ Official - hardcodeCnvOnly hidegenelegend
 Official - hardcodeCnvOnly
 Official - snvIndelOnly
 Official - sv/fusion with multiple partner breakpoints
+Official - one row per sample
+Official - one row per sample, hiding values of the rim
+Official - one row per sample, isoform that is not the default
+Official - one row per sample, too many to show in svg
+Official - one row per sample, failed request
 Incorrect dslabel
 Custom cnv, numeric, no sample
 Custom cnv, categorical, no sample
@@ -415,6 +420,257 @@ tape('Official - sv/fusion with multiple partner breakpoints', test => {
 		test.end()
 	}
 })
+
+tape('Official - one row per sample', test => {
+	test.timeoutAfter(60000)
+	const holder = getHolder()
+	runproteinpaint({
+		holder,
+		noheader: true,
+		genome: 'hg38-test',
+		gene: 'TP53',
+		tracks: [{ type: 'mds3', dslabel: 'TermdbTest', callbackOnRender }]
+	})
+	async function callbackOnRender(tk) {
+		delete tk.callbackOnRender
+		const count = shape => tk.glider.selectAll(`[data-testid="sjpp-mds3tk-samplerow-${shape}"]`).size()
+		try {
+			const variantsLabel = tk.leftlabels.doms.variants.text()
+			const sampleCount = Number(tk.leftlabels.doms.samples.text().split(' ')[0])
+			const barCount = tk.cnv.cnvLst.length
+
+			await chooseViewMode(tk, 'One row per sample')
+			test.equal(tk.mode, 'bySample', 'tk.mode is changed')
+			const { rows } = tk.sampleRows.data
+			test.equal(rows.length, sampleCount, 'number of rows is that of the samples label')
+			test.equal(tk.leftlabels.doms.variants.text(), variantsLabel, 'variants label is the same as in the other mode')
+			test.equal(count('bar'), barCount, 'has a bar for each cnv and itd')
+			test.ok(count('circle') > 0, 'has circles for sv/fusion')
+			test.ok(count('cross') > 0, 'has crosses for snvindel')
+			test.ok(
+				rows.some(r => new Set(r.items.map(i => i.shape)).size > 1),
+				'a sample with different data types has these in one row'
+			)
+			test.equal(tk.skewer.g.selectAll('*').size(), 0, 'lollipops are not shown')
+			test.equal(tk.cnv.g.selectAll('*').size(), 0, 'cnv subtrack is not shown')
+			test.equal(tk.duplicateTk().mode, 'bySample', 'duplicateTk() copies the mode')
+
+			// each type of item can be clicked
+			for (const shape of ['bar', 'circle', 'cross']) {
+				const item = tk.glider.select(`[data-testid="sjpp-mds3tk-samplerow-${shape}"]`).node()
+				const { sampleName } = item.parentNode.__data__
+				item.dispatchEvent(new Event('click'))
+				await whenVisible(tk.itemtip.d)
+				// also when the variant is in multiple samples
+				const nameButton = await detectOne({
+					elem: tk.itemtip.dnode,
+					selector: '[data-testid="sjpp-samplename-sampleview-btn"]'
+				})
+				test.equal(nameButton.textContent, sampleName, `clicking a ${shape} shows only the sample of the row`)
+				test.notOk(tk.itemtip.dnode.textContent.includes('Error'), 'without error')
+				tk.itemtip.hide()
+			}
+
+			// list has all variants
+			tk.leftlabels.doms.variants.node().dispatchEvent(new Event('click'))
+			tk.menutip.d.select('[data-testid="sjpp-mds3tk-variantleftlabel-list"]').node().dispatchEvent(new Event('click'))
+			const tabs = await detectOne({ elem: tk.menutip.dnode, selector: '.sja_pp_vlb_dttabdiv' })
+			test.ok(tabs, 'variants of the rows are listed by data type')
+			tk.menutip.hide()
+
+			tk.legend.mclass.hiddenvalues.add('M')
+			await tk.load()
+			test.notOk(
+				tk.sampleRows.data.rows.some(r => r.items.some(i => i.m.class == 'M')),
+				'a class hidden in legend is not in the rows'
+			)
+			tk.legend.mclass.hiddenvalues.delete('M')
+
+			await chooseViewMode(tk, 'As lollipops')
+			test.equal(tk.mode, 'byDatatype', 'tk.mode is changed back')
+			test.equal(count('bar') + count('circle') + count('cross'), 0, 'rows are removed')
+			test.ok(tk.skewer.g.selectAll('.sja_aa_disckick').size() > 0, 'lollipops are shown again')
+			test.ok(tk.cnv.g.selectAll('rect').size() > 0, 'cnv subtrack is shown again')
+			test.equal(tk.leftlabels.doms.variants.text(), variantsLabel, 'variants label is unchanged')
+			if (test._ok) {
+				holder.remove()
+				for (const menu of [tk.menutip, tk.itemtip, tk.hovertip]) menu.d.remove()
+			}
+		} catch (e) {
+			test.fail(e?.message || e)
+		}
+		test.end()
+	}
+})
+
+tape('Official - one row per sample, hiding values of the rim', test => {
+	test.timeoutAfter(30000)
+	const holder = getHolder()
+	runproteinpaint({
+		holder,
+		noheader: true,
+		genome: 'hg38-test',
+		gene: 'TP53',
+		tracks: [{ type: 'mds3', dslabel: 'TermdbTest', callbackOnRender }]
+	})
+	async function callbackOnRender(tk) {
+		delete tk.callbackOnRender
+		// labels of the numbers of variants and samples, in each mode
+		const getLabels = () => ['variants', 'samples'].map(k => tk.leftlabels.doms[k].text())
+		const countCrosses = () => tk.glider.selectAll('[data-testid="sjpp-mds3tk-samplerow-cross"]').size()
+		try {
+			await chooseViewMode(tk, 'One row per sample')
+			const all = countCrosses()
+			for (const value of ['germline', 'somatic']) {
+				tk.legend.skewerRim.hiddenvaluelst = [value]
+				await tk.load()
+				const labels = getLabels()
+				const count = countCrosses()
+				test.ok(count > 0 && count < all, `hiding ${value} leaves some of the mutations in the rows`)
+				await chooseViewMode(tk, 'As lollipops')
+				test.deepEqual(getLabels(), labels, 'numbers of variants and samples are the same as in the other mode')
+				await chooseViewMode(tk, 'One row per sample')
+			}
+			if (test._ok) {
+				holder.remove()
+				tk.menutip.d.remove()
+			}
+		} catch (e) {
+			test.fail(e?.message || e)
+		}
+		test.end()
+	}
+})
+
+tape('Official - one row per sample, isoform that is not the default', test => {
+	test.timeoutAfter(30000)
+	const holder = getHolder()
+	runproteinpaint({
+		holder,
+		noheader: true,
+		genome: 'hg38-test',
+		gene: 'NM_001126115',
+		tracks: [{ type: 'mds3', dslabel: 'TermdbTest', callbackOnRender }]
+	})
+	async function callbackOnRender(tk) {
+		delete tk.callbackOnRender
+		try {
+			await chooseViewMode(tk, 'One row per sample')
+			const names = new Set(tk.sampleRows.data.rows.flatMap(r => r.items.map(i => i.m.mname)))
+			test.ok(names.has('R141H'), 'a mutation is named by its change on the isoform in view')
+			test.notOk(names.has('R273H'), 'and not on the default isoform')
+			if (test._ok) {
+				holder.remove()
+				tk.menutip.d.remove()
+			}
+		} catch (e) {
+			test.fail(e?.message || e)
+		}
+		test.end()
+	}
+})
+
+tape('Official - one row per sample, too many to show in svg', test => {
+	test.timeoutAfter(30000)
+	const holder = getHolder()
+	runproteinpaint({
+		holder,
+		noheader: true,
+		genome: 'hg38-test',
+		gene: 'TP53',
+		tracks: [{ type: 'mds3', dslabel: 'TermdbTest', callbackOnRender }]
+	})
+	async function callbackOnRender(tk) {
+		delete tk.callbackOnRender
+		try {
+			// return many copies of the first sample, with an alert
+			const { vocabApi } = tk.mds.termdb
+			const getData = vocabApi.getAnnotatedSampleData.bind(vocabApi)
+			vocabApi.getAnnotatedSampleData = async opts => {
+				const data = await getData(opts)
+				const s = Object.values(data.samples)[0]
+				data.samples = Array.from({ length: 900 }, (_, i) => ({ ...s, _ref_: { label: 'copy' + i } }))
+				data.refs.byTermId[opts.terms[0].$id].alerts = ['fake alert']
+				return data
+			}
+			await chooseViewMode(tk, 'One row per sample')
+			test.ok(
+				tk.glider.select('[data-testid="sjpp-mds3tk-samplerows-image"]').node(),
+				'shows an image, for more rows than can be hovered over'
+			)
+			test.equal(
+				tk.leftlabels.doms.samples.text(),
+				'900 samples',
+				'samples label has the number of samples of the rows'
+			)
+			test.equal(tk.leftlabels.doms.variants.attr('fill'), 'red', 'variants label indicates the alert of the rows')
+
+			tk.leftlabels.doms.variants.node().dispatchEvent(new Event('click'))
+			test.equal(
+				tk.menutip.d.select('[data-testid="sjpp-mds3tk-variantalerts"]').text(),
+				'fake alert',
+				'the alert is in the menu'
+			)
+			test.ok(
+				tk.menutip.d.select('[data-testid="sjpp-mds3tk-samplerows-imagemsg"]').node(),
+				'the menu tells why there is no detail on hovering'
+			)
+
+			await chooseViewMode(tk, 'As lollipops')
+			test.equal(tk.leftlabels.doms.variants.attr('fill'), 'black', 'no alert in the other mode')
+			if (test._ok) {
+				holder.remove()
+				tk.menutip.d.remove()
+			}
+		} catch (e) {
+			test.fail(e?.message || e)
+		}
+		test.end()
+	}
+})
+
+tape('Official - one row per sample, failed request', test => {
+	test.timeoutAfter(30000)
+	const holder = getHolder()
+	runproteinpaint({
+		holder,
+		noheader: true,
+		genome: 'hg38-test',
+		gene: 'TP53',
+		tracks: [{ type: 'mds3', dslabel: 'TermdbTest', callbackOnRender }]
+	})
+	async function callbackOnRender(tk) {
+		delete tk.callbackOnRender
+		try {
+			tk.mds.termdb.vocabApi.getAnnotatedSampleData = async () => {
+				throw 'fake failure'
+			}
+			await chooseViewMode(tk, 'One row per sample')
+			test.ok(holder.textContent.includes('fake failure'), 'error is shown')
+
+			await chooseViewMode(tk, 'As lollipops')
+			test.notOk(holder.textContent.includes('fake failure'), 'error is gone after choosing another mode')
+			test.ok(tk.skewer.g.selectAll('.sja_aa_disckick').size() > 0, 'and lollipops are shown')
+			if (test._ok) holder.remove()
+		} catch (e) {
+			test.fail(e?.message || e)
+		}
+		test.end()
+	}
+})
+
+/* choose a mode from the menu of the variants label, and wait for the track to render */
+async function chooseViewMode(tk, label) {
+	tk.leftlabels.doms.variants.node().dispatchEvent(new Event('click'))
+	const div = await detectOne({ elem: tk.menutip.dnode, selector: '.sja_pp_vlb_viewmoderadiodiv' })
+	const radio = [...div.querySelectorAll('label')].find(l => l.textContent.trim() == label).querySelector('input')
+	const rendered = new Promise(resolve => {
+		tk.callbackOnRender = resolve
+	})
+	radio.click()
+	await rendered
+	delete tk.callbackOnRender
+}
 
 tape('Incorrect dslabel', test => {
 	const holder = getHolder()

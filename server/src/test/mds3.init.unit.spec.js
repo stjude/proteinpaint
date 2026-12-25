@@ -3534,6 +3534,33 @@ test('mayGetGeneVariantData: values for a track', async t => {
 		const data = (await ds.mayGetGeneVariantData(tw, {})).get('r')
 		t.deepEqual(Object.keys(data), ['case-wt'], 'forTrack has no effect on a groupset')
 	}
+	{
+		// format values to hide are passed to the getter of each data type
+		const filters = {}
+		const { snvindel, svfusion, cnv } = ds.queries
+		snvindel.format = { origin: {} }
+		for (const [k, query] of Object.entries({ snvindel: snvindel.byrange, svfusion: svfusion.byrange, cnv })) {
+			const get = query.get
+			query.get = async arg => {
+				filters[k] = arg.formatFilter
+				return await get(arg)
+			}
+		}
+		const run = q => ds.mayGetGeneVariantData({ $id: 'r', term: makeTerm(100), q: { type: 'values', ...q } }, {})
+		const hidden = { origin: new Set(['germline']) }
+		await run({ forTrack: true, formatFilter: { origin: ['germline'] } })
+		t.deepEqual(filters, { snvindel: hidden, svfusion: hidden, cnv: hidden }, 'formatFilter is used by all getters')
+		await run({ forTrack: true })
+		t.deepEqual(Object.values(filters), [undefined, undefined, undefined], 'no formatFilter is used by default')
+		await run({ formatFilter: { origin: ['germline'] } })
+		t.equal(filters.snvindel, undefined, 'without forTrack, formatFilter is not used')
+		try {
+			await run({ forTrack: true, formatFilter: { unknown: ['x'] } })
+			t.fail('should throw for an unknown format field')
+		} catch (e) {
+			t.equal(e, 'invalid format key from formatFilter', 'throws for an unknown format field')
+		}
+	}
 	t.end()
 })
 

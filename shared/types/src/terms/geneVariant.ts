@@ -89,7 +89,12 @@ type VariantFilterQ = { variantFilter?: any }
  * - filters samples as cnv is read, so that the max number of cnv applies to the filtered samples
  * - reports data that is incomplete as refs.byTermId[$id].alerts[] of the response
  * only meaningful for a 'values' q */
-type TrackQ = { forTrack?: true }
+type TrackQ = {
+	forTrack?: true
+	/** only for forTrack. values of sample-level format fields to hide, by key of queries.snvindel.format{}. A variant of a
+	 * sample is left out by these the same way as by formatFilter of a termdb/mds3 request */
+	formatFilter?: { [formatKey: string]: string[] }
+}
 
 type RawGvValuesQ = GvBaseQ & VariantFilterQ & TrackQ & { type?: 'values' }
 /** a raw q may also carry a stray top-level .dt/.origin from an even older, pre-childTerms

@@ -16,6 +16,7 @@ import {
 	getColors
 } from '#shared/common.js'
 import { ssmIdFieldsSeparator } from '#shared/mds3tk.js'
+import { clearSampleRows } from './sampleRows'
 import { testIdPrefix } from './skewer.render.shapes'
 import { getFilterName } from './filterName'
 import { fillTermWrapper } from '#termsetting'
@@ -99,6 +100,11 @@ In numeric mode, the shape is defined individually via the custom_variants.shape
 The default is the `filledCircle` for both modes. 
 */
 
+/* what a row or subtrack of the track stands for, as tk.mode
+byDatatype: default. a skewer subtrack for snvindel and sv/fusion, and a cnv subtrack
+bySample: one row per sample, see sampleRows.ts. falls back to byDatatype if the track doesn't support it */
+const modes = ['byDatatype', 'bySample']
+
 // names of client-supplied optional callbacks attached to tk body, to centralize list and easy validation
 const callbacknames = [
 	'onClose', // this only takes effect if tk shows the "Close" handle, e.g. on subtk
@@ -138,6 +144,9 @@ export async function makeTk(tk, block) {
 		tk.hiddenMclassDt.add(dtitd)
 	}
 
+	if (!tk.mode) tk.mode = 'byDatatype'
+	if (!modes.includes(tk.mode)) throw new Error('unknown tk.mode')
+
 	/* some tk components will contribute to determination of total tk height
 	declare all these components, default height for each to 0 for not rendered, so the values can be easily assessed
 	when a component rendered, set actual height
@@ -145,7 +154,8 @@ export async function makeTk(tk, block) {
 	tk.subtk2height = {
 		skewer: 0,
 		leftlabels: 0,
-		cnv: 0
+		cnv: 0,
+		sampleRows: 0
 	}
 
 	tk.leftlabels = {
@@ -199,6 +209,7 @@ export async function makeTk(tk, block) {
 	tk.clear = () => {
 		// called in loadTk, when uninitialized is true
 		if (tk.skewer) tk.skewer.g.selectAll('*').remove()
+		clearSampleRows(tk)
 	}
 
 	// TODO <g> for other file types
@@ -295,7 +306,8 @@ export async function makeTk(tk, block) {
 			hardcodeCnvOnly: tk.hardcodeCnvOnly, // still needed by legend.js
 			token: tk.token, // for testing
 			// the sample types chosen in the genome browser, which a subtk of a sample category reads too
-			sampleTypes: tk.sampleTypes
+			sampleTypes: tk.sampleTypes,
+			mode: tk.mode
 		}
 		if (tk.cnv?.presetMax) tkarg.cnv = { presetMax: tk.cnv.presetMax } // preset value is present, pass to subtk
 		if (tk.legend.mclass?.hiddenvalues?.size) {
@@ -377,7 +389,7 @@ export function setTkHeight(tk) {
 	tk.height_main =
 		Math.max(
 			tk.subtk2height.leftlabels, // won't be added if tk crashed
-			tk.subtk2height.skewer + tk.subtk2height.cnv
+			tk.subtk2height.skewer + tk.subtk2height.cnv + tk.subtk2height.sampleRows
 		) +
 		tk.toppad +
 		tk.bottompad

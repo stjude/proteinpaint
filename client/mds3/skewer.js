@@ -14,6 +14,7 @@ availability of ssm_id decides if variant2samples query is allowed
 
 ********************** EXPORTED
 may_render_skewer
+setSkewerData
 
 *********** function cascade
 make_skewer_data
@@ -84,31 +85,10 @@ export function may_render_skewer(data, tk, block) {
 		return
 	}
 
-	// numericmode axis label and any other skewer things rendered into gleft
-	// record the max width
-	tk.skewer.maxwidth = 0
-
-	updateViewModes(tk, data.skewer)
-	// tk.skewer.viewModes[] updated
-
-	hlaachange2ssmid(tk, data.skewer) // tk.skewer.hlssmid may be set
+	setSkewerData(data, tk)
 
 	const currentMode = tk.skewer.viewModes.find(n => n.inuse)
 	if (!currentMode) throw 'no mode!!'
-	if (data.skewer) {
-		// register new mlst data
-		// otherwise will not overwrite skewer.mlst
-		tk.skewer.rawmlst = data.skewer
-		data.skewer.forEach(d => {
-			if (!d.id) d.id = Math.random().toString()
-		})
-	} else {
-		tk.skewer.rawmlst.forEach(d => {
-			if (!d.id) d.id = Math.random().toString()
-		})
-		// server will not return skewer data when panning/zooming in protein mode
-		// the data is already kept as tk.skewer.rawmlst
-	}
 
 	if (currentMode.type == 'numeric') {
 		tk.subtk2height.skewer = renderNumericMode(currentMode, data, tk, block)
@@ -176,6 +156,33 @@ export function may_render_skewer(data, tk, block) {
 	}
 
 	tk.subtk2height.skewer = tk.skewer.maxheight + tk.skewer.stem1 + tk.skewer.stem2 + tk.skewer.stem3
+}
+
+/* register the data without rendering it. also used when the data is rendered as rows of samples, see sampleRows.ts */
+export function setSkewerData(data, tk) {
+	// numericmode axis label and any other skewer things rendered into gleft
+	// record the max width
+	tk.skewer.maxwidth = 0
+
+	updateViewModes(tk, data.skewer)
+	// tk.skewer.viewModes[] updated
+
+	hlaachange2ssmid(tk, data.skewer) // tk.skewer.hlssmid may be set
+
+	if (data.skewer) {
+		// register new mlst data
+		// otherwise will not overwrite skewer.mlst
+		tk.skewer.rawmlst = data.skewer
+		data.skewer.forEach(d => {
+			if (!d.id) d.id = Math.random().toString()
+		})
+	} else {
+		tk.skewer.rawmlst.forEach(d => {
+			if (!d.id) d.id = Math.random().toString()
+		})
+		// server will not return skewer data when panning/zooming in protein mode
+		// the data is already kept as tk.skewer.rawmlst
+	}
 }
 
 function hlaachange2ssmid(tk, mlst) {

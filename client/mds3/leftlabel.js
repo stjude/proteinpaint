@@ -89,7 +89,10 @@ export function positionLeftlabelg(tk, block) {
 		return
 	}
 	tk.leftlabels.xoff = 0
-	if (tk.skewer) {
+	if (tk.sampleRows) {
+		// labels are on the left of sample names
+		tk.leftlabels.xoff = tk.sampleRows.labelWidth
+	} else if (tk.skewer) {
 		const nm = tk.skewer.viewModes.find(i => i.inuse)
 		if (nm.type == 'numeric') {
 			// in numeric mode now, axis opens to left,

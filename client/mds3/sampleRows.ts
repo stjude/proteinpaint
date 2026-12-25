@@ -1,0 +1,183 @@
+import { dtcnv, dtitd } from '#shared/common.js'
+import { setCnvColorScale } from './cnv'
+import { setSkewerData } from './skewer'
+import { buildSampleRows, type SampleRow, type SampleRowsData, type SampleValues } from './sampleRows.data'
+import { drawSvgRows } from './sampleRows.svg'
+import { drawCanvasRows } from './sampleRows.canvas'
+import { testIdPrefix } from './skewer.render.shapes'
+
+/*
+tk.mode='bySample': one row per sample, with all alterations of the sample in its row. snvindel are crosses,
+sv/fusion breakpoints are circles, cnv and itd are bars
+in contrast, tk.mode='byDatatype' has a skewer subtrack for snvindel and sv/fusion, over a cnv subtrack
+
+termdb/mds3 is still requested in this mode, as it supplies the legend, left labels, and details of a variant. the rows
+are from termdb/matrix, see sampleRows.data.ts
+
+********************** EXPORTED
+canShowSampleRows()
+isBySample()
+renderSampleRows()
+clearSampleRows()
+countSampleRows()
+getShownVariants()
+getRowLayout()
+
+********************** tk.sampleRows{}
+only present when the rows are showing
+.data{}: SampleRowsData
+.layout{}: RowLayout
+.g, .labelg: holders of rows and sample names
+.labelWidth: width of sample names, 0 when not shown
+*/
+
+/** pitch: height from one row to the next, gap: blank space of a pitch that is between two rows
+ * svg: hover over and click on an item. canvas: an image without interactivity */
+export type RowLayout = { kind: 'svg' | 'canvas'; pitch: number; gap: number; hasNames: boolean }
+
+// more items than this are drawn in canvas
+export const maxSvgItems = 2000
+const maxRowsHeight = 800
+const maxPitch = 10
+const minSvgPitch = 1 // rows of smaller height are too small to hover over
+const minGapPitch = 4 // no gap between rows of smaller height, for these to fill the entire height
+const minNamePitch = 7
+
+/* if the track can show this mode. dataset requirements:
+- is official and has termdb, for the termdb/matrix request
+- allows to show sample names
+- snvindel and cnv can be queried by region. some datasets only have gene-level cnv from termdb/matrix, which has no segments
+TODO support a track limited to one sample or to some sample types, once termdb/matrix can limit to these */
+export function canShowSampleRows(tk): boolean {
+	if (!tk.skewer || !tk.mds.label || !tk.mds.termdb) return false
+	if (tk.sampleName || tk.sampleTypes) return false
+	const { displaySampleIds, variant2samples, queries } = tk.mds.termdbConfig
+	if (!displaySampleIds || !variant2samples) return false
+	return [queries.snvindel, queries.cnv].every(q => !q || q.methods.includes('coord'))
+}
+
+export function isBySample(tk): boolean {
+	return tk.mode == 'bySample' && canShowSampleRows(tk)
+}
+
+/*
+data{}: from termdb/mds3
+samples[]: from getSampleValues()
+*/
+export function renderSampleRows(data, samples: SampleValues[], tk, block) {
+	clearSampleRows(tk)
+	clearDatatypeSubtracks(data, tk)
+
+	const rowsData = buildSampleRows(samples, data.skewer || [], tk, block)
+	const { rows } = rowsData
+	setCnvOfRows(rows, tk)
+
+	const layout = getRowLayout(
+		rows.length,
+		rows.reduce((n, r) => n + r.items.length, 0)
+	)
+	// sample names start below the track name
+	const top = layout.hasNames ? block.labelfontsize + 5 : 0
+	const g = tk.glider
+		.append('g')
+		.attr('data-testid', testIdPrefix + 'samplerows')
+		.attr('transform', `translate(0,${top})`)
+	const labelg = tk.gleft.append('g').attr('transform', `translate(0,${top})`)
+	tk.sampleRows = { data: rowsData, layout, g, labelg, labelWidth: 0 }
+	if (!rows.length) return
+
+	if (layout.kind == 'svg') drawSvgRows(rows, layout, g, tk, block)
+	else drawCanvasRows(rows, layout, g, tk, block)
+	if (layout.hasNames) tk.sampleRows.labelWidth = drawSampleNames(rows, layout, labelg)
+
+	tk.subtk2height.sampleRows = top + Math.ceil(rows.length * layout.pitch)
+}
+
+export function clearSampleRows(tk) {
+	tk.subtk2height.sampleRows = 0
+	if (!tk.sampleRows) return
+	tk.sampleRows.g.remove()
+	tk.sampleRows.labelg.remove()
+	delete tk.sampleRows
+}
+
+/* numbers for the variants label. a variant is counted once no matter how many samples have it, same as in the other mode */
+export function countSampleRows({ rows, ssmIds, dts }: SampleRowsData) {
+	const shown = new Set(rows.flatMap(r => r.items.map(i => i.m.ssm_id)))
+	return { totalcount: ssmIds.size, showcount: shown.size, dtset: new Set(dts) }
+}
+
+/* snvindel and sv/fusion in the rows, one per variant and with .occurrence, to list in itemtable. cnv and itd are at tk.cnv.cnvLst[] */
+export function getShownVariants(tk) {
+	const id2variant = new Map(tk.skewer.rawmlst.map(m => [m.ssm_id, m]))
+	const shown = new Map<string, any>()
+	for (const row of tk.sampleRows.data.rows as SampleRow[]) {
+		for (const i of row.items) {
+			if (i.shape == 'bar') continue
+			const variant: any = id2variant.get(i.m.ssm_id)
+			if (variant) {
+				shown.set(variant.ssm_id, { ...variant, __x: i.x })
+				continue
+			}
+			// the server limits the number of rawmlst[] and the variant is missing there. count its samples
+			const occurrence = (shown.get(i.m.ssm_id)?.occurrence || 0) + 1
+			shown.set(i.m.ssm_id, { ...i.m, __x: i.x, occurrence })
+		}
+	}
+	return [...shown.values()]
+}
+
+export function getRowLayout(rowCount: number, itemCount: number): RowLayout {
+	const pitch = Math.min(maxPitch, maxRowsHeight / rowCount)
+	const kind = pitch < minSvgPitch || itemCount > maxSvgItems ? 'canvas' : 'svg'
+	if (pitch < minGapPitch) return { kind, pitch, gap: 0, hasNames: false }
+	const p = Math.floor(pitch)
+	return { kind, pitch: p, gap: 1, hasNames: p >= minNamePitch }
+}
+
+/* the subtracks of the other mode are not shown, but tk.skewer.rawmlst[] is still used by e.g. sample table and labels */
+function clearDatatypeSubtracks(data, tk) {
+	// lollipops are to be shown on leaving this mode, unless another mode is chosen. also removes the axis of a numeric mode
+	for (const n of tk.skewer.viewModes) n.inuse = n.type == 'skewer'
+	setSkewerData(data, tk)
+	tk.skewer.g.selectAll('*').remove()
+	tk.skewer.data = []
+	tk.subtk2height.skewer = 0
+	tk.cnv?.g.selectAll('*').remove()
+	tk.subtk2height.cnv = 0
+}
+
+/* set the same attributes of tk.cnv{} as may_render_cnv(), for legend and tables. the rows always have the segments, also when
+termdb/mds3 returned cnv density for too many segments */
+function setCnvOfRows(rows: SampleRow[], tk) {
+	if (!tk.cnv) return
+	delete tk.cnv.cnvInDensity
+	delete tk.cnv.cnvMsg
+	tk.cnv.cnvLst = []
+	let max = 0
+	for (const { sampleName, items } of rows) {
+		for (const { m } of items) {
+			if (m.dt != dtcnv && m.dt != dtitd) continue
+			tk.cnv.cnvLst.push({ ...m, samples: [{ sample_id: sampleName }], occurrence: 1 })
+			if (Number.isFinite(m.value)) max = Math.max(max, Math.abs(m.value))
+		}
+	}
+	setCnvColorScale(tk, Math.min(tk.cnv.absoluteValueRenderMax, max))
+}
+
+/* returns the width of the names */
+function drawSampleNames(rows: SampleRow[], layout: RowLayout, labelg): number {
+	labelg
+		.selectAll('text')
+		.data(rows)
+		.enter()
+		.append('text')
+		.text(r => r.sampleName)
+		.attr('data-testid', testIdPrefix + 'samplerow-name')
+		.attr('x', -5)
+		.attr('y', (_, i) => (i + 0.5) * layout.pitch)
+		.attr('font-size', layout.pitch)
+		.attr('text-anchor', 'end')
+		.attr('dominant-baseline', 'central')
+	return labelg.node().getBBox().width + 5
+}

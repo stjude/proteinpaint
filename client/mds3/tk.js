@@ -3,12 +3,16 @@ import { makeTk } from './makeTk'
 import { may_render_skewer } from './skewer'
 import { may_render_cnv } from './cnv'
 import { make_leftlabels } from './leftlabel'
+import { isBySample, renderSampleRows, clearSampleRows } from './sampleRows'
+import { getSampleValues, hasInfoFilter } from './sampleRows.data'
 import { mclass, dtsnvindel, dtsv, dtfusionrna, dtcnv, dtitd } from '#shared/common.js'
 import { summarize_mclass } from '#shared/mds3tk.js'
 import { unannotatedKey } from './legend'
 
 /*
 loadTk
+	loadByDatatype
+	loadBySample
 	getTkData
 		dataFromCustomVariants
 			mayDoLDoverlay
@@ -43,20 +47,9 @@ export async function loadTk(tk, block) {
 			await makeTk(tk, block)
 		}
 
-		const data = await getTkData(tk, block)
-		if (tk.uninitialized) {
-			tk.clear()
-			delete tk.uninitialized
-		}
+		const data = isBySample(tk) ? await loadBySample(tk, block) : await loadByDatatype(tk, block)
 
-		// render each possible track type. if indeed rendered, return sub track height
-
-		// left labels and skewer at same row, whichever taller
-		may_render_skewer(data, tk, block)
-
-		may_render_cnv(data, tk, block)
-
-		// must render skewer first, then left labels
+		// must render data first, then left labels
 		await make_leftlabels(data, tk, block)
 
 		////////// add new subtrack type
@@ -70,6 +63,39 @@ export async function loadTk(tk, block) {
 		if (tk._finish) tk._finish({ error: e.message || e })
 		return
 	}
+}
+
+/* tk.mode=byDatatype. returns data{} */
+async function loadByDatatype(tk, block) {
+	const data = await getTkData(tk, block)
+	mayClearUninitialized(tk)
+	clearSampleRows(tk)
+
+	// render each possible track type. if indeed rendered, return sub track height
+
+	// left labels and skewer at same row, whichever taller
+	may_render_skewer(data, tk, block)
+
+	may_render_cnv(data, tk, block)
+	return data
+}
+
+/* tk.mode=bySample. returns data{} */
+async function loadBySample(tk, block) {
+	const [data, { samples, alerts }] = await Promise.all([getTkData(tk, block), getSampleValues(tk, block)])
+	mayClearUninitialized(tk)
+	renderSampleRows(data, samples, tk, block)
+	/* termdb/mds3 limits the number of variants in data.skewer[], and its alerts and sample count are about these. the rows
+	are not limited, except on filtering by info field, which uses data.skewer[] */
+	data.variantAlerts = hasInfoFilter(tk) ? [...data.variantAlerts, ...alerts] : alerts
+	data.sampleTotalNumber = tk.sampleRows.data.sampleCount
+	return data
+}
+
+function mayClearUninitialized(tk) {
+	if (!tk.uninitialized) return
+	tk.clear()
+	delete tk.uninitialized
 }
 
 function getParameter(tk, block) {
@@ -176,17 +202,10 @@ function getParameter(tk, block) {
 		}
 	}
 
-	if (tk.legend?.formatFilter) {
+	{
 		// add format fields to filter samples
-		const filter = {}
-		for (const k in tk.legend.formatFilter) {
-			if (tk.legend.formatFilter[k].hiddenvalues.size) {
-				filter[k] = [...tk.legend.formatFilter[k].hiddenvalues]
-			}
-		}
-		if (Object.keys(filter).length) {
-			par.formatFilter = filter
-		}
+		const filter = getFormatFilterArg(tk)
+		if (Object.keys(filter).length) par.formatFilter = filter
 	}
 	if (tk.cnv) {
 		if (tk.cnv.cnvMaxLength) par.cnvMaxLength = tk.cnv.cnvMaxLength
@@ -232,6 +251,17 @@ export function getSkewerRimArg(tk) {
 	const sk = tk.mds.termdbConfig.queries?.snvindel?.skewerRim
 	if (!sk) return
 	return { ...sk, hiddenvaluelst: tk.legend?.skewerRim?.hiddenvaluelst || [] }
+}
+
+/* the formatFilter{} request parameter: the values of format fields that the user hid in the legend, by format key
+returns an empty object when none is hidden */
+export function getFormatFilterArg(tk) {
+	/** @type {{ [formatKey: string]: string[] }} */
+	const filter = {}
+	for (const k in tk.legend?.formatFilter) {
+		if (tk.legend.formatFilter[k].hiddenvalues.size) filter[k] = [...tk.legend.formatFilter[k].hiddenvalues]
+	}
+	return filter
 }
 
 export function rangequery_rglst(tk, block, par) {

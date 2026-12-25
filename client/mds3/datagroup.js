@@ -158,6 +158,13 @@ export function make_datagroup(tk, rawmlst, block) {
 	return datagroup
 }
 
+export function isOutOfCds(pos, block) {
+	if (block.gmmode != gmmode.protein || !block.usegm.codingstart || !block.usegm.codingstop) return false
+	// in protein view, exclude those out of cds, e.g. utr ones
+	// this may be risky as those p53 utr SVs are no longer visible
+	return pos < block.usegm.codingstart || pos > block.usegm.codingstop
+}
+
 /*
 legacy function kept to add in new filters
 guard against bad data
@@ -178,13 +185,9 @@ function mlst_pretreat(rawmlst, tk, block) {
 	for (const m of rawmlst) {
 		delete m.__x
 
-		if (block.gmmode == gmmode.protein && block.usegm.codingstart && block.usegm.codingstop) {
-			// in protein view, exclude those out of cds, e.g. utr ones
-			// this may be risky as those p53 utr SVs are no longer visible
-			if (m.pos < block.usegm.codingstart || m.pos > block.usegm.codingstop) {
-				outofcds++
-				continue
-			}
+		if (isOutOfCds(m.pos, block)) {
+			outofcds++
+			continue
 		}
 
 		if (!m.chr) {

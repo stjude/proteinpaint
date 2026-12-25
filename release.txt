@@ -1,1 +1,2 @@
-
+Features:
+- Genome browser: the track of a dataset can show one row per sample, with all alterations of the sample in its row: mutations as crosses, sv/fusion breakpoints as circles, cnv and itd as bars. Choose "One row per sample" from the menu of the variants label at the left of the track, or set mode=bySample on the track. Available when the dataset allows to show sample names, and has cnv queried by region if it has cnv

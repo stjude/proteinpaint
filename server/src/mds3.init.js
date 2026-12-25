@@ -1447,6 +1447,19 @@ function bcfRegions(rglst, tk) {
 	return rglst.map(r => ({ chr: tk.nochr ? r.chr.replace('chr', '') : r.chr, start: r.start + 1, stop: r.stop }))
 }
 
+/* validate the formatFilter{} of a request, and return a copy with the list of hidden values of each format key as a set */
+export function parseFormatFilter(formatFilter, ds) {
+	if (typeof formatFilter != 'object') throw 'formatFilter{} not object'
+	if (!ds.queries?.snvindel?.format) throw 'snvindel.format{} not found when formatFilter is used'
+	const f2 = {}
+	for (const k in formatFilter) {
+		if (!ds.queries.snvindel.format[k]) throw 'invalid format key from formatFilter'
+		if (!Array.isArray(formatFilter[k])) throw 'formatFilter[k] value is not array'
+		f2[k] = new Set(formatFilter[k])
+	}
+	return f2
+}
+
 /*
 combine these two optional format-based filter (into the same structure as q.formatFilter), and return
 the two filters work the same way, to declare format values to exclude samples
@@ -3321,9 +3334,10 @@ export function mayAdd_mayGetGeneVariantData(ds, genome) {
 
 		// the values are for a track to draw, see TrackQ in shared/types/src/terms/geneVariant.ts
 		const forTrack = tw.q.type == 'values' && !!tw.q.forTrack
+		const formatFilter = forTrack && tw.q.formatFilter ? parseFormatFilter(tw.q.formatFilter, ds) : undefined
 		// a filter is of the target samples, so it can only limit the cnv being read when these are the source samples
 		const cnvOpts = forTrack
-			? { alerts, skipSampleFiltering: !!getAnnotationSampleMapping({ ...q, ds }, tw) }
+			? { alerts, formatFilter, skipSampleFiltering: !!getAnnotationSampleMapping({ ...q, ds }, tw) }
 			: { skipSampleFiltering: true }
 
 		// collect dts to query
@@ -3362,13 +3376,13 @@ export function mayAdd_mayGetGeneVariantData(ds, genome) {
 			if (dts.length && !geneDts.length) throw `${dts.map(dt => dt2label[dt]).join(', ')} cannot be queried by a region`
 			const mlst = []
 			if (ds.queries.snvindel && geneDts.includes(dtsnvindel)) {
-				const snvIndelMlst = await getSnvindelByTerm(ds, gene, genome, q, { addReadDepth })
+				const snvIndelMlst = await getSnvindelByTerm(ds, gene, genome, q, { addReadDepth, formatFilter })
 				mlst.push(...snvIndelMlst)
 			}
 			if (ds.queries.svfusion && (geneDts.includes(dtfusionrna) || geneDts.includes(dtsv))) {
 				// important to query getSvfusionByTerm() once and not multiple times
 				// for each svfusion dt, otherwise mutations will get duplicated for samples
-				const svFusionMlst = await getSvfusionByTerm(ds, gene, genome, q)
+				const svFusionMlst = await getSvfusionByTerm(ds, gene, genome, q, { formatFilter })
 				mlst.push(...svFusionMlst)
 			}
 			if ((ds.queries.geneCnv || ds.queries.cnv) && geneDts.includes(dtcnv)) {
@@ -4005,6 +4019,7 @@ async function getSnvindelByTerm(ds, term, genome, q, opts = {}) {
 		{
 			addFormatValues: true,
 			addReadDepth: opts.addReadDepth || false,
+			formatFilter: opts.formatFilter,
 			filter0: q.filter0, // hidden filter
 			filterObj: q.filter, // pp filter, must change key name to "filterObj" to be consistent with mds3 client
 			sessionid: q.sessionid,
@@ -4044,8 +4059,9 @@ async function getSnvindelByTerm(ds, term, genome, q, opts = {}) {
 	if (isRegion) throw 'queries.snvindel.byrange is missing, which a region is queried by'
 	throw 'unknown queries.snvindel method'
 }
-async function getSvfusionByTerm(ds, term, genome, q) {
+async function getSvfusionByTerm(ds, term, genome, q, opts = {}) {
 	const arg = {
+		formatFilter: opts.formatFilter,
 		// Defer sample filtering until source samples are mapped and filtered by the outer getter.
 		skipSampleFiltering: true,
 		__protected__: q.__protected__,
@@ -4096,6 +4112,7 @@ async function getCnvByTw(ds, tw, genome, q, opts) {
 	// as these will be applied when filtering by groupsetting (see filterByItem())
 	const arg = {
 		skipSampleFiltering: opts.skipSampleFiltering,
+		formatFilter: opts.formatFilter,
 		__protected__: q.__protected__,
 		token: q.token,
 		tid2value: q.tid2value,
