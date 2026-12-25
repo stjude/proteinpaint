@@ -783,3 +783,176 @@ tape('show or hide a facet track', test => {
 	test.equal(interactions.facetTrackNames.size, 5, 'should keep the names of the facet tracks')
 	test.end()
 })
+
+tape('mode of the mds3 track and its subtracks is kept in the plot state', async test => {
+	let plot: any = { id: 'gb', snvindel: { shown: true } }
+	const app: any = {
+		getState: () => ({ plots: [plot], termfilter: {}, vocab: { dslabel: 'ds' } }),
+		save: action => (plot = { ...plot, ...action.config })
+	}
+	const interactions = new Interactions(app, {}, 'gb')
+	const getModes = async () => {
+		const state = { config: plot, vocab: { dslabel: 'ds' } }
+		const tklst = await new View(state, null, null, {}, { app, vocabApi }, interactions).generateTracks()
+		return tklst.map(t => t.mode)
+	}
+	const filterObj = { type: 'tvslst', in: true, join: '', lst: [{ type: 'tvs', tvs: {} }] }
+
+	test.deepEqual(await getModes(), [undefined], 'should leave the mode to the default of the track when none is saved')
+
+	interactions.maySaveTrackUpdatesToState({ tklst: [{ type: 'mds3', dslabel: 'ds', mode: 'bySample' }] })
+	test.equal(plot.mds3Mode, 'bySample', 'should save the mode of a track without a filter')
+	test.deepEqual(await getModes(), ['bySample'], 'should make the track in the saved mode')
+
+	interactions.maySaveTrackUpdatesToState({
+		tklst: [
+			{ type: 'mds3', dslabel: 'ds', mode: 'byDatatype', filterObj },
+			{ type: 'mds3', dslabel: 'ds', mode: 'bySample', filterObj, subtk: true },
+			{ type: 'mds3', dslabel: 'ds', mode: 'byDatatype', filterObj, subtk: true }
+		]
+	})
+	test.deepEqual(
+		await getModes(),
+		['byDatatype', 'bySample', 'byDatatype'],
+		'should keep the mode of the track and of each subtrack apart'
+	)
+
+	interactions.maySaveTrackUpdatesToState({ tklst: [{ type: 'mds3', dslabel: 'ds' }] })
+	test.equal(plot.mds3Mode, 'byDatatype', 'should keep the saved mode while a track is not initiated')
+
+	interactions.maySaveTrackUpdatesToState({ tklst: [] })
+	test.equal(
+		plot.mds3Mode,
+		'byDatatype',
+		'should keep the saved mode when the track is hidden, for it to be shown again'
+	)
+	test.end()
+})
+
+tape('view mode and hidden classes of the mds3 track and its subtracks are kept in the plot state', async test => {
+	let plot: any = { id: 'gb', snvindel: { shown: true } }
+	const app: any = {
+		getState: () => ({ plots: [plot], termfilter: {}, vocab: { dslabel: 'ds' } }),
+		save: action => (plot = { ...plot, ...action.config })
+	}
+	const interactions = new Interactions(app, {}, 'gb')
+	const getChoices = async () => {
+		const state = { config: plot, vocab: { dslabel: 'ds' } }
+		const tklst = await new View(state, null, null, {}, { app, vocabApi }, interactions).generateTracks()
+		return tklst.map(t => [t.viewMode, t.legend && [...t.legend.mclass.hiddenvalues]])
+	}
+	const getTk = (inuse: any, hidden: any[]) => ({
+		type: 'mds3',
+		dslabel: 'ds',
+		skewer: { viewModes: [{ ...inuse, inuse: true }] },
+		legend: { mclass: { hiddenvalues: new Set(hidden) } }
+	})
+	const lollipop = { type: 'skewer' }
+	const occurrence = { type: 'numeric', byAttribute: 'occurrence' }
+	const occurrenceId = 'numeric.byAttribute.occurrence'
+	const filterObj = { type: 'tvslst', in: true, join: '', lst: [{ type: 'tvs', tvs: {} }] }
+
+	test.deepEqual(await getChoices(), [[undefined, undefined]], 'should leave the defaults when nothing is saved')
+
+	interactions.maySaveTrackUpdatesToState({ tklst: [getTk(occurrence, ['M', 4])] })
+	test.deepEqual(await getChoices(), [[occurrenceId, ['M', 4]]], 'should keep the choices of a track without a filter')
+
+	const other = { ...getTk(lollipop, ['F']), dslabel: 'other', mode: 'byDatatype' }
+	interactions.maySaveTrackUpdatesToState({
+		tklst: [{ ...getTk(occurrence, ['M', 4]), mode: 'bySample' }, other, { ...other, filterObj, subtk: true }]
+	})
+	test.deepEqual(await getChoices(), [[occurrenceId, ['M', 4]]], 'should not keep those of a track of another dataset')
+	test.equal(plot.mds3Mode, 'bySample', 'should not replace the mode with that of a track of another dataset')
+
+	interactions.maySaveTrackUpdatesToState({
+		tklst: [
+			{ ...getTk(lollipop, []), filterObj },
+			{ ...getTk(occurrence, ['M']), filterObj, subtk: true },
+			// not initiated yet: has what View gave it
+			{ type: 'mds3', dslabel: 'ds', viewMode: occurrenceId, filterObj, subtk: true }
+		]
+	})
+	test.deepEqual(
+		await getChoices(),
+		[
+			['skewer', []],
+			[occurrenceId, ['M']],
+			[occurrenceId, undefined]
+		],
+		'should keep the choices of the track and of each subtrack apart, and that all classes are shown again'
+	)
+	test.end()
+})
+
+tape('Y axis ranges of the mds3 track and its subtracks are kept in the plot state', async test => {
+	let plot: any = { id: 'gb', snvindel: { shown: true } }
+	const app: any = {
+		getState: () => ({ plots: [plot], termfilter: {}, vocab: { dslabel: 'ds' } }),
+		save: action => (plot = { ...plot, ...action.config })
+	}
+	const interactions = new Interactions(app, {}, 'gb')
+	const getRanges = async () => {
+		const state = { config: plot, vocab: { dslabel: 'ds' } }
+		const tklst = await new View(state, null, null, {}, { app, vocabApi }, interactions).generateTracks()
+		return tklst.map(t => t.axisRanges)
+	}
+	const getTk = (axisSetting: any) => ({
+		type: 'mds3',
+		dslabel: 'ds',
+		skewer: { viewModes: [{ type: 'numeric', byAttribute: 'occurrence', inuse: true, axisSetting }] }
+	})
+	const filterObj = { type: 'tvslst', in: true, join: '', lst: [{ type: 'tvs', tvs: {} }] }
+	const viewMode = 'numeric.byAttribute.occurrence'
+
+	interactions.maySaveTrackUpdatesToState({
+		tklst: [getTk({ fixed: { min: 0, max: 5 } }), { ...getTk({ fixed: { min: 1, max: 2 } }), filterObj, subtk: true }]
+	})
+	test.deepEqual(
+		await getRanges(),
+		[[{ viewMode, min: 0, max: 5 }], [{ viewMode, min: 1, max: 2 }]],
+		'should keep the range of the track and of the subtrack apart'
+	)
+	interactions.maySaveTrackUpdatesToState({ tklst: [getTk({ auto: 1 })] })
+	test.deepEqual(await getRanges(), [[]], 'should have no range after changing it back to automatic')
+	test.end()
+})
+
+tape('choices of the mds3 track of precomputed variants are kept in the plot state', async test => {
+	let plot: any = {
+		id: 'gb',
+		snvindel: { shown: true, details: { groups: [{ type: 'population', key: 'p' }] } }
+	}
+	const app: any = {
+		getState: () => ({ plots: [plot], termfilter: {}, vocab: { dslabel: 'ds' } }),
+		save: action => (plot = { ...plot, ...action.config })
+	}
+	const interactions = new Interactions(app, {}, 'gb')
+	const launch = async () => {
+		const state = { config: plot, vocab: { dslabel: 'ds' } }
+		const view = new View(state, null, { mlst: [] }, {}, { app, vocabApi }, interactions)
+		const [tk] = await view.generateTracks()
+		return { view, tk }
+	}
+	const { view, tk } = await launch()
+	test.equal(tk.viewMode, undefined, 'should leave the defaults when nothing is saved')
+
+	// as after the user made choices and the track is rendered
+	const range = { viewMode: 'numeric.byAttribute.nm_axis_value', min: 0, max: 5 }
+	tk.skewer = {
+		viewModes: [
+			{ ...tk.skewerModes[0], inuse: false, axisSetting: { fixed: { min: 0, max: 5 } } },
+			{ type: 'skewer', inuse: true }
+		]
+	}
+	tk.legend = { mclass: { hiddenvalues: new Set(['M']) } }
+	view.blockInstance = { tklst: [tk] }
+	tk.callbackOnRender()
+
+	const { tk: tk2 } = await launch()
+	test.deepEqual(
+		[tk2.viewMode, tk2.axisRanges, [...tk2.legend.mclass.hiddenvalues]],
+		['skewer', [range], ['M']],
+		'should make the track with the saved choices'
+	)
+	test.end()
+})
