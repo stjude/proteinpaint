@@ -800,15 +800,15 @@ tape('mode of the mds3 track and its subtracks is kept in the plot state', async
 
 	test.deepEqual(await getModes(), [undefined], 'should leave the mode to the default of the track when none is saved')
 
-	interactions.maySaveTrackUpdatesToState({ tklst: [{ type: 'mds3', mode: 'bySample' }] })
+	interactions.maySaveTrackUpdatesToState({ tklst: [{ type: 'mds3', dslabel: 'ds', mode: 'bySample' }] })
 	test.equal(plot.mds3Mode, 'bySample', 'should save the mode of a track without a filter')
 	test.deepEqual(await getModes(), ['bySample'], 'should make the track in the saved mode')
 
 	interactions.maySaveTrackUpdatesToState({
 		tklst: [
-			{ type: 'mds3', mode: 'byDatatype', filterObj },
-			{ type: 'mds3', mode: 'bySample', filterObj, subtk: true },
-			{ type: 'mds3', mode: 'byDatatype', filterObj, subtk: true }
+			{ type: 'mds3', dslabel: 'ds', mode: 'byDatatype', filterObj },
+			{ type: 'mds3', dslabel: 'ds', mode: 'bySample', filterObj, subtk: true },
+			{ type: 'mds3', dslabel: 'ds', mode: 'byDatatype', filterObj, subtk: true }
 		]
 	})
 	test.deepEqual(
@@ -817,7 +817,7 @@ tape('mode of the mds3 track and its subtracks is kept in the plot state', async
 		'should keep the mode of the track and of each subtrack apart'
 	)
 
-	interactions.maySaveTrackUpdatesToState({ tklst: [{ type: 'mds3' }] })
+	interactions.maySaveTrackUpdatesToState({ tklst: [{ type: 'mds3', dslabel: 'ds' }] })
 	test.equal(plot.mds3Mode, 'byDatatype', 'should keep the saved mode while a track is not initiated')
 
 	interactions.maySaveTrackUpdatesToState({ tklst: [] })
@@ -843,6 +843,7 @@ tape('view mode and hidden classes of the mds3 track and its subtracks are kept 
 	}
 	const getTk = (inuse: any, hidden: any[]) => ({
 		type: 'mds3',
+		dslabel: 'ds',
 		skewer: { viewModes: [{ ...inuse, inuse: true }] },
 		legend: { mclass: { hiddenvalues: new Set(hidden) } }
 	})
@@ -856,12 +857,19 @@ tape('view mode and hidden classes of the mds3 track and its subtracks are kept 
 	interactions.maySaveTrackUpdatesToState({ tklst: [getTk(occurrence, ['M', 4])] })
 	test.deepEqual(await getChoices(), [[occurrenceId, ['M', 4]]], 'should keep the choices of a track without a filter')
 
+	const other = { ...getTk(lollipop, ['F']), dslabel: 'other', mode: 'byDatatype' }
+	interactions.maySaveTrackUpdatesToState({
+		tklst: [{ ...getTk(occurrence, ['M', 4]), mode: 'bySample' }, other, { ...other, filterObj, subtk: true }]
+	})
+	test.deepEqual(await getChoices(), [[occurrenceId, ['M', 4]]], 'should not keep those of a track of another dataset')
+	test.equal(plot.mds3Mode, 'bySample', 'should not replace the mode with that of a track of another dataset')
+
 	interactions.maySaveTrackUpdatesToState({
 		tklst: [
 			{ ...getTk(lollipop, []), filterObj },
 			{ ...getTk(occurrence, ['M']), filterObj, subtk: true },
 			// not initiated yet: has what View gave it
-			{ type: 'mds3', viewMode: occurrenceId, filterObj, subtk: true }
+			{ type: 'mds3', dslabel: 'ds', viewMode: occurrenceId, filterObj, subtk: true }
 		]
 	})
 	test.deepEqual(

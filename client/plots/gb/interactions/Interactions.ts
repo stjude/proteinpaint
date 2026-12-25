@@ -109,7 +109,8 @@ export class Interactions {
 		sanitizeTrackLstConfig(config)
 		config.subMds3Tks = []
 		for (const t of blockInstance.tklst) {
-			if (t.type != 'mds3') continue
+			// user can add a mds3 track of another dataset to the block, which is not kept in state
+			if (t.type != 'mds3' || t.dslabel != state.vocab?.dslabel) continue
 			const { mode, viewMode, mclassHiddenValues } = getMds3Choices(t)
 			if (!t.subtk) {
 				/* "main" track, store in config root, also when the track has no filter.
