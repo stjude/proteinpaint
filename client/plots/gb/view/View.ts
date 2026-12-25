@@ -5,6 +5,7 @@ import { TabsRenderer } from './TabsRenderer.ts'
 import { GeneSearchRenderer } from './GeneSearchRenderer.ts'
 import { renderSampleTracksButton } from './facetTrackMenu.ts'
 import { openSampleView } from '#plots/sampleView/sampleName.ts'
+import type { Mds3Choices } from '../interactions/Interactions.ts'
 
 export class View {
 	state: any
@@ -107,11 +108,7 @@ export class View {
 				sample view: the track is of that sample, of the samples of the filters */
 				const sampleName = this.state.config.snvindel?.sampleName
 				if (sampleName) tk.sampleName = sampleName
-				if (this.state.config.mclassHiddenValues) {
-					tk.legend = { mclass: { hiddenvalues: new Set(this.state.config.mclassHiddenValues) } }
-				}
-				if (this.state.config.mds3Mode) tk.mode = this.state.config.mds3Mode
-				if (this.state.config.mds3ViewMode) tk.viewMode = this.state.config.mds3ViewMode
+				applyMds3Choices(tk, getMainMds3Choices(this.state.config))
 				tklst.push(tk)
 
 				if (this.state.config?.subMds3Tks) {
@@ -143,11 +140,7 @@ export class View {
 						if (this.state.filter0) t2.filter0 = this.state.filter0
 						Object.assign(t2, this.trackSampleTypes)
 						if (sampleName) t2.sampleName = sampleName
-						if (subtk.mclassHiddenValues) {
-							t2.legend = { mclass: { hiddenvalues: new Set(subtk.mclassHiddenValues) } }
-						}
-						if (subtk.mode) t2.mode = subtk.mode
-						if (subtk.viewMode) t2.viewMode = subtk.viewMode
+						applyMds3Choices(t2, subtk)
 						tklst.push(t2)
 					}
 				}
@@ -283,8 +276,10 @@ export class View {
 			custom_variants: this.data.mlst,
 			skewerModes: [nm],
 			filter0: this.state.filter0,
-			openSampleView: sample => openSampleView(this.opts.app, sample)
+			openSampleView: sample => openSampleView(this.opts.app, sample),
+			callbackOnRender: () => this.interactions.maySaveTrackUpdatesToState(this.blockInstance)
 		}
+		applyMds3Choices(tk, getMainMds3Choices(this.state.config))
 		return tk
 	}
 
@@ -477,6 +472,24 @@ export class View {
 
 		const _ = await import('#src/block')
 		this.blockInstance = new _.Block(arg)
+	}
+}
+
+/* give a new mds3 track what the user chose for it earlier, as saved in state by Interactions.maySaveTrackUpdatesToState() */
+function applyMds3Choices(tk, { mode, viewMode, axisRanges, mclassHiddenValues }: Mds3Choices) {
+	if (mode) tk.mode = mode
+	if (viewMode) tk.viewMode = viewMode
+	if (axisRanges) tk.axisRanges = structuredClone(axisRanges)
+	if (mclassHiddenValues) tk.legend = { mclass: { hiddenvalues: new Set(mclassHiddenValues) } }
+}
+
+/* choices of the main track are in the root of plot config. those of a subtk are in its config.subMds3Tks[] element */
+function getMainMds3Choices(config): Mds3Choices {
+	return {
+		mode: config.mds3Mode,
+		viewMode: config.mds3ViewMode,
+		axisRanges: config.mds3AxisRanges,
+		mclassHiddenValues: config.mclassHiddenValues
 	}
 }
 

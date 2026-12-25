@@ -17,7 +17,7 @@ import {
 } from '#shared/common.js'
 import { ssmIdFieldsSeparator } from '#shared/mds3tk.js'
 import { clearSampleRows } from './sampleRows'
-import { mayUseViewMode } from './viewMode'
+import { mayApplyViewModeChoices } from './viewMode'
 import { testIdPrefix } from './skewer.render.shapes'
 import { getFilterName } from './filterName'
 import { fillTermWrapper } from '#termsetting'
@@ -82,7 +82,7 @@ each element is one mode, defines how to show snv/indel data points; will also c
 obj can offer flexibility on defining complex data source/method/arithmetics
 viewModes[] is a merge from tk.skewerModes (custom) and tk.mds.termdbConfig.viewModes (official)
 viewModes[] is dynamically modified in may_render_skewer, upon getting new data
-tk.viewMode is optional, the id of the mode to use at start in place of the default, see viewMode.ts
+tk.viewMode and tk.axisRanges[] are optional, the mode and Y axis ranges to use at start in place of the defaults, see viewMode.ts
 later may add cnv.viewModes[] to control mode of other data types
 
 ********************************
@@ -524,7 +524,7 @@ function setSkewerMode(tk) {
 		}
 	}
 	if (!vm.find(n => n.inuse)) vm[0].inuse = true
-	mayUseViewMode(tk)
+	mayApplyViewModeChoices(tk)
 }
 
 /*

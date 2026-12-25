@@ -917,6 +917,9 @@ function render_axis(tk, nm, block) {
 					nm.axisSetting = s
 					clearTk(tk)
 					numeric_make(nm, tk, block)
+					// labels move with the width of the axis
+					positionLeftlabelg(tk, block)
+					tk._finish()
 				},
 				setting: nm.axisSetting
 			})

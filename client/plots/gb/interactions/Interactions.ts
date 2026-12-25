@@ -2,7 +2,14 @@ import type { MassAppApi } from '#mass/types/mass'
 import { getNormalRoot } from '#filter'
 import { sanitizeTrackLstConfig } from '../trackLst.ts'
 import { locusOf } from '../view/View.ts'
-import { getViewModeId } from '../../../mds3/viewMode.ts'
+import { getViewModeId, getAxisRanges, type AxisRange } from '../../../mds3/viewMode.ts'
+
+export type Mds3Choices = {
+	mode?: string
+	viewMode?: string
+	axisRanges?: AxisRange[]
+	mclassHiddenValues?: (string | number)[]
+}
 
 export class Interactions {
 	app: MassAppApi
@@ -111,18 +118,20 @@ export class Interactions {
 		for (const t of blockInstance.tklst) {
 			// user can add a mds3 track of another dataset to the block, which is not kept in state
 			if (t.type != 'mds3' || t.dslabel != state.vocab?.dslabel) continue
-			const { mode, viewMode, mclassHiddenValues } = getMds3Choices(t)
+			const { mode, viewMode, axisRanges, mclassHiddenValues } = getMds3Choices(t)
 			if (!t.subtk) {
 				/* "main" track, store in config root, also when the track has no filter.
 				do not add this track to subMds3Tks[], as it would cause an issue of auto-creating unwanted subtk on global filter change */
 				if (mode) config.mds3Mode = mode
 				if (viewMode) config.mds3ViewMode = viewMode
+				if (axisRanges) config.mds3AxisRanges = axisRanges
 				if (mclassHiddenValues) config.mclassHiddenValues = mclassHiddenValues
 			} else if (t.filterObj) {
 				// sub track
 				const subtk: any = { filterObj: t.filterObj }
 				if (mode) subtk.mode = mode
 				if (viewMode) subtk.viewMode = viewMode
+				if (axisRanges) subtk.axisRanges = axisRanges
 				if (mclassHiddenValues) subtk.mclassHiddenValues = mclassHiddenValues
 				config.subMds3Tks.push(subtk)
 				// filter0?
@@ -272,11 +281,17 @@ export class Interactions {
 	}
 }
 
-/* what the user chose for a mds3 track, in the form that is saved in state: tk.mode, the view mode of tk.skewer{}, and the
-classes hidden from legend. each is undefined when the track, e.g. one that is not initiated yet, does not have it */
-function getMds3Choices(tk): { mode?: string; viewMode?: string; mclassHiddenValues?: (string | number)[] } {
+/* what the user chose for a mds3 track, in the form that is saved in state: tk.mode, the view mode of tk.skewer{}, the
+fixed ranges of numeric Y axes, and the classes hidden from legend. each is undefined when the track, e.g. one that is not
+initiated yet, does not have it. applied to a new track by applyMds3Choices() of View.ts */
+function getMds3Choices(tk): Mds3Choices {
 	const hidden = tk.legend?.mclass?.hiddenvalues
-	return { mode: tk.mode, viewMode: getViewModeId(tk), mclassHiddenValues: hidden && [...hidden] }
+	return {
+		mode: tk.mode,
+		viewMode: getViewModeId(tk),
+		axisRanges: getAxisRanges(tk),
+		mclassHiddenValues: hidden && [...hidden]
+	}
 }
 
 export function getBlockState(blockInstance, rglst) {
