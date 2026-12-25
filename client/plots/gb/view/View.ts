@@ -110,6 +110,7 @@ export class View {
 				if (this.state.config.mclassHiddenValues) {
 					tk.legend = { mclass: { hiddenvalues: new Set(this.state.config.mclassHiddenValues) } }
 				}
+				if (this.state.config.mds3Mode) tk.mode = this.state.config.mds3Mode
 				tklst.push(tk)
 
 				if (this.state.config?.subMds3Tks) {
@@ -144,6 +145,7 @@ export class View {
 						if (subtk.mclassHiddenValues) {
 							t2.legend = { mclass: { hiddenvalues: new Set(subtk.mclassHiddenValues) } }
 						}
+						if (subtk.mode) t2.mode = subtk.mode
 						tklst.push(t2)
 					}
 				}

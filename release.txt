@@ -1,1 +1,2 @@
-
+Fixes:
+- Genome browser plot: the choice of "One row per sample" is saved in the plot state, so it is kept when a filter changes, and in a saved session

@@ -783,3 +783,48 @@ tape('show or hide a facet track', test => {
 	test.equal(interactions.facetTrackNames.size, 5, 'should keep the names of the facet tracks')
 	test.end()
 })
+
+tape('mode of the mds3 track and its subtracks is kept in the plot state', async test => {
+	let plot: any = { id: 'gb', snvindel: { shown: true } }
+	const app: any = {
+		getState: () => ({ plots: [plot], termfilter: {}, vocab: { dslabel: 'ds' } }),
+		save: action => (plot = { ...plot, ...action.config })
+	}
+	const interactions = new Interactions(app, {}, 'gb')
+	const getModes = async () => {
+		const state = { config: plot, vocab: { dslabel: 'ds' } }
+		const tklst = await new View(state, null, null, {}, { app, vocabApi }, interactions).generateTracks()
+		return tklst.map(t => t.mode)
+	}
+	const filterObj = { type: 'tvslst', in: true, join: '', lst: [{ type: 'tvs', tvs: {} }] }
+
+	test.deepEqual(await getModes(), [undefined], 'should leave the mode to the default of the track when none is saved')
+
+	interactions.maySaveTrackUpdatesToState({ tklst: [{ type: 'mds3', mode: 'bySample' }] })
+	test.equal(plot.mds3Mode, 'bySample', 'should save the mode of a track without a filter')
+	test.deepEqual(await getModes(), ['bySample'], 'should make the track in the saved mode')
+
+	interactions.maySaveTrackUpdatesToState({
+		tklst: [
+			{ type: 'mds3', mode: 'byDatatype', filterObj },
+			{ type: 'mds3', mode: 'bySample', filterObj, subtk: true },
+			{ type: 'mds3', mode: 'byDatatype', filterObj, subtk: true }
+		]
+	})
+	test.deepEqual(
+		await getModes(),
+		['byDatatype', 'bySample', 'byDatatype'],
+		'should keep the mode of the track and of each subtrack apart'
+	)
+
+	interactions.maySaveTrackUpdatesToState({ tklst: [{ type: 'mds3' }] })
+	test.equal(plot.mds3Mode, 'byDatatype', 'should keep the saved mode while a track is not initiated')
+
+	interactions.maySaveTrackUpdatesToState({ tklst: [] })
+	test.equal(
+		plot.mds3Mode,
+		'byDatatype',
+		'should keep the saved mode when the track is hidden, for it to be shown again'
+	)
+	test.end()
+})

@@ -96,6 +96,7 @@ export class Interactions {
 	maySaveTrackUpdatesToState = blockInstance => {
 		/* following changes will be saved in state:
 		- when a mds3 subtk is created/updated, its tk.filterObj should be saved to state so it can be recovered from session
+		- tk.mode of the mds3 track and of each subtk, e.g. one row per sample, so it is kept when a filter change rebuilds the block
 		- a facet track is removed by user via block ui */
 		if (!blockInstance) return
 		// since maySaveTrackUpdatesToState() is used as callback in block.js,
@@ -106,6 +107,8 @@ export class Interactions {
 		sanitizeTrackLstConfig(config)
 		config.subMds3Tks = []
 		for (const t of blockInstance.tklst) {
+			// also saved when the track has no filter. t.mode is missing until the track is initiated, see mds3/makeTk.js
+			if (t.type == 'mds3' && !t.subtk && t.mode) config.mds3Mode = t.mode
 			if (t.type == 'mds3' && t.filterObj) {
 				const mclassHiddenValues = t.legend?.mclass?.hiddenvalues
 				if (!t.subtk) {
@@ -119,6 +122,7 @@ export class Interactions {
 				} else {
 					// sub track
 					const subtk: any = { filterObj: t.filterObj }
+					if (t.mode) subtk.mode = t.mode
 					if (mclassHiddenValues) {
 						// track has hidden mclass values, store in subtk obj
 						subtk.mclassHiddenValues = [...mclassHiddenValues]
