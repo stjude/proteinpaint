@@ -53,6 +53,9 @@ export async function importPlot(chartType, notFoundMessage = '') {
 		case 'methylationLinks':
 			return await import('./methylationLinks/MethylationLinks.ts')
 
+		case 'geneIsoformScatter':
+			return await import('./geneIsoformScatter/GeneIsoformScatter.ts')
+
 		case 'methylationStarburst':
 			return await import('./methylationStarburst/MethylationStarburst.ts')
 

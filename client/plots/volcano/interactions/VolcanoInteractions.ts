@@ -279,6 +279,20 @@ export class VolcanoInteractions {
 		})
 	}
 
+	/** Each isoform's fold change against its gene's, for this volcano's groups and settings: the run of this volcano is
+	 * one of the two that it needs */
+	launchGeneIsoformScatter() {
+		const config = this.app.getState().plots.find((p: VolcanoPlotConfig) => p.id === this.id)
+		this.launchPlot({
+			chartType: 'geneIsoformScatter',
+			tw: config.tw,
+			samplelst: config.samplelst,
+			confounderTws: config.confounderTws,
+			filter: config.filter,
+			settings: { volcano: config.settings.volcano }
+		})
+	}
+
 	/** show or hide the starburst beside a DMR scan's volcano: its own setting, which the volcano's state leaves out, so
 	 * the volcano does not re-run */
 	openEmbeddedStarburst(open: boolean) {

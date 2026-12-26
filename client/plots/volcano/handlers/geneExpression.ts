@@ -1,6 +1,6 @@
 import type { DERequest } from '#types'
 import { DATermTypes as tt } from '../../diffAnalysis/enabledTermTypes'
-import type { VolcanoHandler } from './types'
+import type { VolcanoAction, VolcanoHandler } from './types'
 import { countGroupSamples, geneIdColumns, geneTooltipRows, methylationLocusAction } from './shared'
 
 /** Differential gene expression on bulk RNA-seq counts, or on a single-cell pseudobulk category */
@@ -36,12 +36,15 @@ export const geneExpressionHandler: VolcanoHandler = {
 
 	getRowNoun: () => 'genes',
 	getSignificantNoun: () => 'DE genes',
-	actions: ['confounders', 'highlight', 'statistics', 'pValueTable', 'clustering'],
+	actions: ['confounders', 'highlight', 'statistics', 'pValueTable', 'clustering', 'geneIsoform'],
 	// wilcoxon adjusts for no covariate, and edgeR is offered confounders on up to 100 samples only
 	getHiddenActions({ settings, config }) {
-		if (settings.method == 'wilcoxon') return ['confounders']
-		if (settings.method == 'edgeR' && countGroupSamples(config.samplelst.groups) > 100) return ['confounders']
-		return []
+		const hidden: VolcanoAction[] = []
+		if (settings.method == 'wilcoxon') hidden.push('confounders')
+		if (settings.method == 'edgeR' && countGroupSamples(config.samplelst.groups) > 100) hidden.push('confounders')
+		// the isoform counts are of bulk samples
+		if (config.tw?.pseudobulk) hidden.push('geneIsoform')
+		return hidden
 	},
 	gsea: true,
 

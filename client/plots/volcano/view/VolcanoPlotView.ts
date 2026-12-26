@@ -14,6 +14,7 @@ import {
 	type VolcanoHandler
 } from '../handlers'
 import { hasIsoformStarburst } from '../handlers/dnaMethylation'
+import { hasGeneIsoformScatter } from '../handlers/isoformExpression'
 
 export class VolcanoPlotView {
 	dom: VolcanoDom
@@ -153,6 +154,8 @@ export class VolcanoPlotView {
 				})
 			}
 		}
+		if (hasGeneIsoformScatter(this.interactions.app.vocabApi.termdbConfig))
+			this.addActionButton('Gene vs isoform', 'geneIsoform', () => this.interactions.launchGeneIsoformScatter())
 		/* The view model builds exactly one "Number of significant <noun>" row, the noun following the
 		term type. Matching a hardcoded "genes" missed proteomics ("proteins") entirely, so its caption
 		and direction split never rendered. */

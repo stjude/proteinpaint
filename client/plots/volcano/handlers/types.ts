@@ -35,6 +35,8 @@ export type VolcanoAction =
 	| 'clustering'
 	/** methylation against expression change by isoform, when the dataset has transcript counts and per-CpG data */
 	| 'starburst'
+	/** gene against isoform fold change, when the dataset's gene counts are sums of its isoform counts */
+	| 'geneIsoform'
 
 /** What decides whether an offered action applies to this run */
 export type VolcanoRunContext = {
