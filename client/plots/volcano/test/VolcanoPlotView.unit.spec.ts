@@ -1,6 +1,7 @@
 import tape from 'tape'
 import { select } from 'd3-selection'
 import { VolcanoPlotView } from '../view/VolcanoPlotView'
+import { getVolcanoHandler } from '../handlers'
 import { DATermTypes as tt } from '../../diffAnalysis/enabledTermTypes'
 import { DMR_SCAN_ELEMENT_TYPE } from '#types'
 
@@ -79,6 +80,30 @@ tape('renderUserActions(): gene expression', test => {
 		['Confounding factors', 'Highlight genes', 'Statistics'],
 		'should leave out the caption and the table button with no significant gene'
 	)
+	test.end()
+})
+
+tape('renderUserActions(): gene against isoform', test => {
+	const sums = { rnaseqGeneCount: true, isoformExpressionCount: { sumsToGeneCounts: true } }
+	const offers = (termType: string, queries: any, noShow: string[] = []) =>
+		renderActions(
+			getView(termType, queries),
+			{ method: 'edgeR' },
+			{ statsData: sigStats('genes', 0), userActions: { noShow: new Set(noShow) } }
+		).includes('Gene vs isoform')
+	test.ok(offers(tt.GENE_EXPRESSION, sums), 'should be offered in a gene volcano')
+	test.ok(offers(tt.ISOFORM_EXPRESSION, sums), 'should be offered in an isoform volcano')
+	test.notOk(
+		offers(tt.GENE_EXPRESSION, { rnaseqGeneCount: true, isoformExpressionCount: true }),
+		'should not be offered when the gene counts are not declared to be sums of the isoform counts'
+	)
+	test.notOk(offers(tt.GENE_EXPRESSION, sums, ['geneIsoform']), 'should not be offered when the run hides it')
+	test.notOk(offers(tt.JUNCTION, sums), 'should not be offered for another data type')
+
+	const hidden = (tw: any) =>
+		getVolcanoHandler(tt.GENE_EXPRESSION).getHiddenActions!({ settings: { method: 'limma' }, config: { tw } })
+	test.deepEqual(hidden({ pseudobulk: { assay: 'a' } }), ['geneIsoform'], 'a pseudobulk run should hide it')
+	test.deepEqual(hidden({}), [], 'a bulk run should not hide it')
 	test.end()
 })
 

@@ -315,7 +315,7 @@ export async function validate_query_geneExpression(ds: any, _genome: any) {
  * @param {string[]} query - Array of item names (genes or gene sets) to query
  * @returns {Promise<Object>} Promise resolving to the queried data
  */
-async function queryHDF5(hdf5_file, query) {
+export async function queryHDF5(hdf5_file, query) {
 	// Create the input params as a JSON object
 	const input: any = {
 		hdf5_file: hdf5_file,

@@ -695,9 +695,11 @@ export function addNonDictionaryQueries(c, ds: Mds3, genome): void {
 	}
 	if (q.isoformExpressionCount) {
 		// differential isoform expression, in the form of rnaseqGeneCount above
-		q2.isoformExpressionCount = q.isoformExpressionCount.defaultMethod
-			? { defaultMethod: q.isoformExpressionCount.defaultMethod }
-			: true
+		const { defaultMethod, sumsToGeneCounts } = q.isoformExpressionCount
+		q2.isoformExpressionCount =
+			defaultMethod || sumsToGeneCounts
+				? { ...(defaultMethod ? { defaultMethod } : {}), ...(sumsToGeneCounts ? { sumsToGeneCounts } : {}) }
+				: true
 	}
 	if (q.w2) {
 		/* presence-only capability marker: the ds has whole-slide/spatial images.

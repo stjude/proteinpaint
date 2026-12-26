@@ -2035,7 +2035,12 @@ type Mds3Queries = {
 	/** Read counts of transcripts, for differential isoform expression. The layout of rnaseqGeneCount's file, with
 	 * transcript ids such as ENST00000269305 as the items. Takes a static file only: buildCountsFile and
 	 * previewCountsFiles are not supported for it. */
-	isoformExpressionCount?: RnaseqGeneCount
+	isoformExpressionCount?: RnaseqGeneCount & {
+		/** The counts of rnaseqGeneCount are the sums of these transcript counts, for the same samples, as when one
+		 * quantification gave both files. Offers the plot of gene against isoform fold changes (termdb/geneIsoformDE), where
+		 * counts of two tools would show their differences as changes of isoform usage. Set it only after comparing the files. */
+		sumsToGeneCounts?: true
+	}
 	/** Used to create the top mutated genes UI in the gene
 	 * set edit ui and data requests. */
 	topMutatedGenes?: TopMutatedGenes
