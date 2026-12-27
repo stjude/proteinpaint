@@ -125,7 +125,6 @@ tape('gene expression request body', async test => {
 		filter: termfilter.filter,
 		filter0: termfilter.filter0,
 		cpm_cutoff: 1,
-		volcanoRender: getExpectedRender(),
 		tw: confounderTws[0],
 		tw2: confounderTws[1]
 	}
@@ -164,7 +163,6 @@ tape('isoform expression request body', async test => {
 			filter: termfilter.filter,
 			filter0: termfilter.filter0,
 			cpm_cutoff: 1,
-			volcanoRender: getExpectedRender(),
 			tw: confounderTws[0],
 			tw2: confounderTws[1],
 			termType: 'isoformExpression'

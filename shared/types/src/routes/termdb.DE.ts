@@ -29,10 +29,6 @@ export type DERequest = {
 	tw2?: any
 	/** Option to return early with actual number of samples with expression values */
 	preAnalysis?: boolean
-	/** Parameters for the server-side `da` Rust renderer: significance thresholds,
-	 * PNG dimensions, and dot styling. The server always renders the volcano PNG
-	 * and returns it plus the threshold-passing rows as the interactive `data`. */
-	volcanoRender: VolcanoRenderRequest
 	/** if present, loads data from pseudobulk. otherwise loads from rnaseqGeneCount, or from
 	 * isoformExpressionCount for termType 'isoformExpression'
 	 */
@@ -46,7 +42,7 @@ export type DERequest = {
 }
 
 /** Thresholds used to classify a data point as "significant" on the volcano plot.
- * Shared across DE, diffMeth, and singleCell/DEgenes routes. */
+ * Shared by the routes that render a volcano, and by the client, which draws that of a DE run. */
 export type SignificanceThresholds = {
 	/** Cutoff on the -log10 scale; rows with -log10(p) > pValueCutoff pass. */
 	pValueCutoff: number
@@ -281,11 +277,26 @@ export type DEPreAnalysisResponse = {
 	lowMemoryMethods?: string[]
 }
 
+/** Every row that a DE run tested, by column to keep the response small: entry i of each column is of row i. The
+ * thresholds of a volcano are applied by the client, which draws it, see client/plots/volcano/view/drawVolcano.ts */
+export type DETable = {
+	/** the item of the counts file: the gene, or the transcript id of an isoform run */
+	gene_name: string[]
+	/** of an isoform run, the gene of each transcript; null when the genome's annotation does not have the transcript */
+	gene?: (string | null)[]
+	fold_change: number[]
+	original_p_value: number[]
+	adjusted_p_value: (number | null)[]
+	/** of a gene run, the indexes of the rows whose gene_name is not in the genome's gene db, see
+	 * GeneDEEntry.unknownGene */
+	unknownGenes?: number[]
+	/** Server-side cache ID of this run, see VolcanoData.cacheId */
+	cacheId: string
+}
+
 /** Response for a full DE run (DERequest.preAnalysis absent/false). */
 export type DEFullResponse = {
-	/** The volcano payload — per-gene interactive dots + PNG + extents + totals.
-	 * See VolcanoData for details. */
-	data: VolcanoData<GeneDEEntry>
+	data: DETable
 	/** Effective sample size for group 1 */
 	sample_size1: number
 	/** Effective sample size for group 2 */
@@ -318,7 +329,6 @@ export type VolcanoRow = {
 }
 
 export type GeneDEEntry = DataEntry & {
-	gene_id: string
 	/** the item of the counts file: the gene, or the transcript id of an isoform run */
 	gene_name: string
 	/** of an isoform run, the gene of the transcript, when the genome's annotation has it */

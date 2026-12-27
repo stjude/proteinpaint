@@ -1,2 +1,3 @@
 Features:
 - Differential expression: a gene or isoform volcano has a "Gene vs isoform" button, which plots the fold change of each isoform against that of its gene and lists the isoforms of a gene with their share of its expression in each group. Available when a dataset declares that its gene counts are the sums of its isoform counts (queries.isoformExpressionCount.sumsToGeneCounts)
+- Differential expression: the volcano of genes or isoforms has every one that was tested, so that those that are not significant can also be hovered, clicked and highlighted, and a change of the p-value or fold change cutoff shows without another request to the server

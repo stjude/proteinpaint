@@ -1,11 +1,18 @@
 import type { RoutePayload, RouteApi } from '#types'
-import type { CountsFilePreview, DEFullResponse, DEImage, DERequest, ExpressionInput, GeneDEEntry } from '#types'
+import type {
+	CountsFilePreview,
+	DEFullResponse,
+	DEImage,
+	DERequest,
+	DETable,
+	ExpressionInput,
+	GeneDEEntry
+} from '#types'
 import { mayLog } from '#src/helpers.ts'
 import serverconfig from '#src/serverconfig.js'
 import { run_R } from '@sjcrh/proteinpaint-r'
 import { run_rust } from '@sjcrh/proteinpaint-rust'
 import { formatElapsedTime, maxDESampleCutoff, sampleLimitAlert, stripAccessionVersion } from '#shared'
-import { renderVolcano } from '#src/renderVolcano.ts'
 import { cacheOrRecompute, readCached } from '#src/utils/cacheOrRecompute.ts'
 import {
 	getAvailableMemoryMB,
@@ -137,15 +144,13 @@ export function init({ genomes }) {
 
 			const { result, cacheId, images } = await loadDeForResponse(q, genomes)
 
-			const rendered = await renderVolcano<GeneDEEntry>(result.geneRows, q.volcanoRender)
-			rendered.cacheId = cacheId
-			if (!isIsoformDE(q)) {
-				const genome = genomes[q.genome]
-				flagUnknownGenes(rendered.dots, genome, genome?.datasets?.[q.dslabel])
-			}
-
+			const genome = genomes[q.genome]
 			const output: DEFullResponse = {
-				data: rendered,
+				data: {
+					...getDETable(result.geneRows, isIsoformDE(q)),
+					...(isIsoformDE(q) ? {} : getUnknownGenes(result.geneRows, genome, genome?.datasets?.[q.dslabel])),
+					cacheId
+				},
 				sample_size1: result.sample_size1,
 				sample_size2: result.sample_size2,
 				method: result.method
@@ -306,15 +311,25 @@ export function addIsoformGenes(rows: GeneDEEntry[], genome: any) {
 	}
 }
 
-/** Flags each row of a gene run whose gene a gene expression term of a later request could not name, as
- * row.unknownGene: one that the genome's gene db does not have, such as a clone-based name (AC011767.1) of the counts
- * file, which the server refuses in a request (geneRefValidation.ts). Done on the rows of the response, not on the
- * cached result, so a cached run is flagged as well. */
-export function flagUnknownGenes(rows: GeneDEEntry[], genome: any, ds: any) {
-	if (!isGeneRefChecked(genome, ds, GENE_EXPRESSION)) return
-	for (const row of rows) {
-		if (!isKnownGeneName(genome, row.gene_name)) row.unknownGene = true
+/** The rows of a run by column, for the response */
+export function getDETable(rows: GeneDEEntry[], isIsoform: boolean): Omit<DETable, 'cacheId'> {
+	return {
+		gene_name: rows.map(r => r.gene_name),
+		...(isIsoform ? { gene: rows.map(r => r.gene ?? null) } : {}),
+		fold_change: rows.map(r => r.fold_change),
+		original_p_value: rows.map(r => r.original_p_value),
+		adjusted_p_value: rows.map(r => r.adjusted_p_value ?? null)
 	}
+}
+
+/** The rows of a gene run whose gene a gene expression term of a later request could not name, by index: one that
+ * the genome's gene db does not have, such as a clone-based name (AC011767.1) of the counts file, which the server
+ * refuses in a request (geneRefValidation.ts). Not in the cached result, so a cached run has them as well. */
+export function getUnknownGenes(rows: GeneDEEntry[], genome: any, ds: any): Pick<DETable, 'unknownGenes'> {
+	if (!isGeneRefChecked(genome, ds, GENE_EXPRESSION)) return {}
+	const unknownGenes: number[] = []
+	for (const [i, row] of rows.entries()) if (!isKnownGeneName(genome, row.gene_name)) unknownGenes.push(i)
+	return unknownGenes.length ? { unknownGenes } : {}
 }
 
 export function resolveDE(req, ds): ResolvedDE {

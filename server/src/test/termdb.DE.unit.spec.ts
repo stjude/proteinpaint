@@ -7,7 +7,8 @@ import {
 	selectedColumnSpan,
 	isIsoformDE,
 	addIsoformGenes,
-	flagUnknownGenes,
+	getDETable,
+	getUnknownGenes,
 	resolveDE
 } from '#src/routes/termdb.DE.ts'
 
@@ -22,7 +23,8 @@ import {
  * - isIsoformDE()
  * - resolveDE() picks the counts of the term type
  * - addIsoformGenes()
- * - flagUnknownGenes()
+ * - getDETable()
+ * - getUnknownGenes()
  */
 
 /**************
@@ -276,7 +278,28 @@ tape('addIsoformGenes', function (test) {
 	test.end()
 })
 
-tape('flagUnknownGenes', function (test) {
+tape('getDETable', function (test) {
+	const p = { original_p_value: 0.01, adjusted_p_value: 0.02 }
+	const rows = [
+		{ gene_name: 'ENST1', gene: 'TP53', fold_change: 1, ...p },
+		{ gene_name: 'ENST2', fold_change: -2, original_p_value: 0.5 }
+	]
+	const columns = {
+		gene_name: ['ENST1', 'ENST2'],
+		fold_change: [1, -2],
+		original_p_value: [0.01, 0.5],
+		adjusted_p_value: [0.02, null]
+	}
+	test.deepEqual(getDETable(rows, false), columns, 'has every row of a gene run by column')
+	test.deepEqual(
+		getDETable(rows, true),
+		{ ...columns, gene: ['TP53', null] },
+		'also has the gene of each transcript of an isoform run, or null'
+	)
+	test.end()
+})
+
+tape('getUnknownGenes', function (test) {
 	const genome = {
 		genomicNameRegexp: /[^a-zA-Z0-9.:_-]/,
 		genedb: {
@@ -285,26 +308,18 @@ tape('flagUnknownGenes', function (test) {
 			mapByAlias: new Map([['P53', ['TP53']]])
 		}
 	}
-	const getRows = (): any[] => [{ gene_name: 'TP53' }, { gene_name: 'p53' }, { gene_name: 'AC011767.1' }]
-
-	const rows = getRows()
-	flagUnknownGenes(rows, genome, {})
-	test.notOk('unknownGene' in rows[0], 'does not flag a gene that the gene db has')
-	test.notOk('unknownGene' in rows[1], 'does not flag an alias that the gene db has')
-	test.equal(rows[2].unknownGene, true, 'flags a gene that the gene db does not have')
-
-	const skipped = getRows()
-	flagUnknownGenes(skipped, genome, { cohort: { termdb: { skipGeneNameValidation: ['geneExpression'] } } })
-	test.notOk(
-		skipped.some(r => r.unknownGene),
-		'flags no gene for a dataset whose gene expression names are not checked'
+	const rows: any[] = [{ gene_name: 'TP53' }, { gene_name: 'p53' }, { gene_name: 'AC011767.1' }]
+	test.deepEqual(
+		getUnknownGenes(rows, genome, {}),
+		{ unknownGenes: [2] },
+		'has the index of a gene that the gene db does not have, by name or alias'
 	)
-
-	const noGenedb = getRows()
-	flagUnknownGenes(noGenedb, {}, {})
-	test.notOk(
-		noGenedb.some(r => r.unknownGene),
-		'flags no gene on a genome without gene db lookups'
+	test.deepEqual(getUnknownGenes(rows.slice(0, 2), genome, {}), {}, 'is left out when the gene db has every gene')
+	test.deepEqual(
+		getUnknownGenes(rows, genome, { cohort: { termdb: { skipGeneNameValidation: ['geneExpression'] } } }),
+		{},
+		'is left out for a dataset whose gene expression names are not checked'
 	)
+	test.deepEqual(getUnknownGenes(rows, {}, {}), {}, 'is left out on a genome without gene db lookups')
 	test.end()
 })

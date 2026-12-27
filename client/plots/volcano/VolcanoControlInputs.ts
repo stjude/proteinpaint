@@ -91,12 +91,13 @@ export class VolcanoControlInputs {
 				max: 10
 			},
 			{
-				label: 'Max interactive dots',
+				label: handler?.returnsAllRows ? 'Max SVG dots' : 'Max interactive dots',
 				type: 'number',
 				chartType: 'volcano',
 				settingsKey: 'maxInteractiveDots',
-				title:
-					'Cap on the number of top-significant points the server returns as interactive overlay circles. The PNG still shows every dot.',
+				title: handler?.returnsAllRows
+					? 'The most significant points, up to this number, are drawn as SVG circles and listed in the p-value table. The other points are drawn as an image. Every point can be hovered and clicked.'
+					: 'Cap on the number of top-significant points the server returns as interactive overlay circles. The PNG still shows every dot.',
 				min: 0,
 				max: 20000,
 				step: 100

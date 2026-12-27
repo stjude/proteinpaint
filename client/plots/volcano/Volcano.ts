@@ -197,6 +197,7 @@ export class Volcano extends PlotBase implements RxComponent {
 			//Pass table data for downloading
 			this.interactions.pValueTableData = viewModel.viewData.pValueTableData
 			this.interactions.data = response.data.dots
+			this.interactions.otherRows = response.data.others || []
 			//the analysis request, which the junction tracks of the groups re-send for the introns in view
 			this.interactions.daRequest = response.daRequest
 			//pre-cap count, so the download knows whether the on-screen rows are a subset
@@ -205,8 +206,8 @@ export class Volcano extends PlotBase implements RxComponent {
 			this.interactions.provenance = viewModel.viewData.provenance
 			/* Lets the download write every significant row while the interactive table keeps only
 			the most-significant maxInteractiveDots (the dot overlay does not scale past that).
-			maxInteractiveDots null tells renderVolcano to keep them all; it is not part of the DA
-			cache key, so this re-uses the cached analysis and only re-renders. Rebuilt on each
+			maxInteractiveDots null keeps them all; it is not part of the DA cache key, so this re-uses
+			the cached analysis and only re-renders, in the browser when it has every row. Rebuilt on each
 			response so it closes over the current config/settings rather than a stale pair. */
 			this.interactions.fetchAllRows = async () => {
 				const full = await new VolcanoModel(this, this.termType).getData(config, {

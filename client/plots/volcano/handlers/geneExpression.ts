@@ -7,6 +7,7 @@ import { countGroupSamples, geneIdColumns, geneTooltipRows, methylationLocusActi
 export const geneExpressionHandler: VolcanoHandler = {
 	termType: tt.GENE_EXPRESSION,
 	route: 'termdb/DE',
+	returnsAllRows: true,
 	comparesGroups: true,
 
 	getRequestBody(ctx) {
@@ -23,8 +24,7 @@ export const geneExpressionHandler: VolcanoHandler = {
 			samplelst: config.samplelst,
 			filter: state.termfilter.filter,
 			filter0: state.termfilter.filter0,
-			cpm_cutoff: settings.cpmCutoff,
-			volcanoRender: ctx.getVolcanoRender()
+			cpm_cutoff: settings.cpmCutoff
 		} as Partial<DERequest> //remove Partial when storage_type is removed from DERequest
 		const pseudobulk = config.tw?.pseudobulk
 		if (pseudobulk) body.pseudobulk = pseudobulk

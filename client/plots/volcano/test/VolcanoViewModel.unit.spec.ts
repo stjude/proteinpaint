@@ -8,6 +8,7 @@ import { VolcanoViewModel } from '../viewModel/VolcanoViewModel'
     - setMinMaxValues
     - setPlotDimensions
     - setPointData
+    - setPointData, when every row is in the browser
     - setStatsData
 	- setUserActions
 	- pValueLabel per term type (scan, proteome DAP)
@@ -192,7 +193,8 @@ tape('setPointData', function (test) {
 	const viewModel = new VolcanoViewModel(mockConfig as any, mockResponse, mockSettings as any)
 
 	const plotDim = viewModel.setPlotDimensions()
-	const pointData = viewModel.setPointData(plotDim, 'red', 'blue')
+	const { pointData, imagePoints } = viewModel.setPointData(plotDim, 'red', 'blue')
+	test.equal(imagePoints, undefined, 'Should have no imagePoints when the server drew every dot in the image')
 
 	// Only significant rows are in response.data; non-significant dots live in the PNG.
 	test.equal(pointData.length, 1, 'Should properly set pointData length')
@@ -618,5 +620,44 @@ tape('labels and hidden actions by data type', function (test) {
 	} as any)
 	dm.scan = { yAxis: 'min_smoothed_fdr' } as any
 	test.deepEqual([...dm.setUserActions().noShow], [], 'a DMR scan may adjust for confounders')
+	test.end()
+})
+
+tape('setPointData, when every row is in the browser', function (test) {
+	const other = { ...significantWithPixels, pixel_x: 10, pixel_y: 20 }
+	const response: any = {
+		...mockResponse,
+		data: {
+			...mockResponse.data,
+			others: [
+				{ ...other, gene_name: 'FLAT', significant: false },
+				{ ...other, gene_name: 'BEYOND_CAP', fold_change: 2, significant: true },
+				{ ...other, gene_name: 'HIGHLIGHTED', significant: false }
+			]
+		}
+	}
+	const config: any = { ...mockConfig, highlightedData: ['HIGHLIGHTED'] }
+	const { pointData, imagePoints, plotDim, pValueTableData } = new VolcanoViewModel(
+		config,
+		response,
+		mockSettings as any
+	).viewData
+	test.deepEqual(
+		pointData.map((d: any) => [d.gene_name, d.significant, d.highlighted]),
+		[
+			['C1orf159', true, false],
+			['HIGHLIGHTED', false, true]
+		],
+		'Should draw a highlighted dot as a circle, over the others, also when it is not significant'
+	)
+	test.deepEqual(
+		imagePoints?.map((d: any) => [d.gene_name, d.significant, d.x - plotDim.plot.x, d.y - plotDim.plot.y]),
+		[
+			['FLAT', false, 10, 20],
+			['BEYOND_CAP', true, 10, 20]
+		],
+		'Should have the other dots at their place in the image'
+	)
+	test.equal(pValueTableData.rows.length, 1, 'Should list only the significant dots in the p-value table')
 	test.end()
 })

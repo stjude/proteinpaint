@@ -331,10 +331,9 @@ export class VolcanoPlotView {
 		this.renderScale(plotDim.xScale)
 		this.renderScale(plotDim.yScale, true)
 
-		// Server-rendered PNG of the full scatter (every dot, non-interactive).
-		// Drawn first so overlay circles + the border rect sit on top. The volcano
-		// binary emits a borderless image whose data extent matches the client's
-		// scales, so placing it over the plot rect aligns dot-for-dot.
+		// Image of every dot, or of those that are not drawn as circles (viewData.imagePoints).
+		// Drawn first so the circles sit on top. It has no border, and its data extent matches
+		// the scales, so placing it over the plot rect aligns dot-for-dot.
 		if (this.viewData.volcanoPng) {
 			this.volcanoDom.plot
 				.append('image')
@@ -458,6 +457,13 @@ export class VolcanoPlotView {
 					})`
 				)
 		}
+		// by the key of its data point; looked up for each row of the table, which can have thousands
+		const circles = this.volcanoDom.plot.selectAll('circle').nodes()
+		const key2circle = new Map<string, any>()
+		for (const c of circles as any[]) {
+			const key = this.handler.getRowKey(c.__data__)
+			if (!key2circle.has(key)) key2circle.set(key, c)
+		}
 		renderTable({
 			columns: this.viewData.pValueTableData.columns,
 			rows,
@@ -481,9 +487,8 @@ export class VolcanoPlotView {
 				// if (this.termType != GENE_EXPRESSION) return
 				//Highlight the data point when hovering over the table row
 				//Previously highlighted data points are not affected
-				const circles = this.volcanoDom.plot.selectAll('circle').nodes()
 				const key = this.viewData.pValueTableData.rowKeys.get(row)
-				const circle = circles.find((d: any) => this.handler.getRowKey(d.__data__) == key) as any
+				const circle = key == undefined ? undefined : key2circle.get(key)
 				if (!circle || circle.__data__.highlighted) return
 
 				/** Circles may render behind several other circles, making it hard
@@ -505,7 +510,7 @@ export class VolcanoPlotView {
 					selectAll(circles).attr('stroke-opacity', 0.075)
 				})
 				this.volcanoDom.pValueTable.on('mouseleave', () => {
-					selectAll(circles).attr('stroke-opacity', (d: any) => (d.significant ? 0.35 : 0.2))
+					selectAll(circles).attr('stroke-opacity', (d: any) => getStrokeOpacity(this.viewData, d))
 				})
 			}
 		})
@@ -519,8 +524,8 @@ export class VolcanoPlotView {
 	}
 
 	private attachInteractions(plotDim: VolcanoPlotDimensions) {
-		const points = this.viewData.pointData as DataPointEntry[]
-		if (!points || points.length === 0) return
+		const points = [...this.viewData.pointData, ...(this.viewData.imagePoints || [])]
+		if (points.length === 0) return
 
 		const dotRadiusPx = this.viewData.plotExtent.dotRadiusPx
 		const hitRadius = dotRadiusPx + 3
@@ -568,6 +573,8 @@ export class VolcanoPlotView {
 				stroke: 'none'
 			}),
 			maxTooltipRows: this.settings.maxTooltipGenes,
+			// thousands of genes without a change overlap at the base of a volcano
+			maxMenuRows: 100,
 			itemNoun: 'gene',
 			renderSingleHoverTooltip: (d, container) => {
 				const table = table2col({ holder: container.append('table') })
@@ -657,6 +664,13 @@ function addTooltipRow(table: any, text: string, value: number | string) {
 	td2.text(value)
 }
 
+/** An image that the server drew has the ring of every dot, and that of a circle is drawn over it. Otherwise the circle is
+ * the only ring of its dot. */
+function getStrokeOpacity(viewData: VolcanoViewData, d: DataPointEntry): number {
+	if (viewData.imagePoints) return 1
+	return d.significant ? 0.35 : 0.2
+}
+
 function renderDataPoints(self: any) {
 	// Visual-only circles. The cover rect added in setupOverlayInteractions
 	// drives all hover/click — we strip pointer-events here so events fall
@@ -668,7 +682,7 @@ function renderDataPoints(self: any) {
 		.enter()
 		.append('circle')
 		.attr('stroke', (d: DataPointEntry) => rgb(d.color).formatHex())
-		.attr('stroke-opacity', (d: DataPointEntry) => (d.significant ? 0.35 : 0.2))
+		.attr('stroke-opacity', (d: DataPointEntry) => getStrokeOpacity(self.viewData, d))
 		// Match the rust PNG's stroke-width (1) so the overlay ring sits
 		// exactly on top of the rasterized dot.
 		.attr('stroke-width', 1)

@@ -21,6 +21,8 @@ export class VolcanoInteractions {
 	id: string
 	pValueTableData: any
 	data: any
+	/** the rows that are not in data, when every row of the analysis is in the browser */
+	otherRows: any[]
 	/** Significant rows before maxInteractiveDots capped them. When this exceeds the rows on
 	 * screen, the download re-fetches the uncapped set via fetchAllRows(). */
 	totalSignificantRows: number
@@ -39,6 +41,7 @@ export class VolcanoInteractions {
 		this.id = id
 		this.pValueTableData = []
 		this.data = []
+		this.otherRows = []
 		this.totalSignificantRows = 0
 		this.provenance = ''
 	}
@@ -129,7 +132,7 @@ export class VolcanoInteractions {
 
 	That second request is cheap. volcanoRender is deliberately not part of the DA cache key (see
 	dmKeyInputs in server/src/diffMeth/dmCache.ts), so lifting the cap re-uses the cached R result
-	and pays only for a re-render.
+	and pays only for a re-render. An analysis whose every row is in the browser needs no request.
 
 	If the re-request fails the download still happens, with the capped rows and a note saying so --
 	losing the file entirely would be a worse outcome than a disclosed subset. */
@@ -308,7 +311,7 @@ export class VolcanoInteractions {
 		const holder = this.dom.actionsTip.d.append('div').style('padding', '5px') as any
 		// the keys that config.highlightedData holds
 		const rowKey = getVolcanoHandler(plotConfig.termType).getRowKey
-		const limitedGenesList = this.data.map(d => rowKey(d))
+		const limitedGenesList = [...this.data, ...this.otherRows].map(d => rowKey(d))
 		new GeneSetEditUI({
 			holder,
 			genome: this.app.opts.genome,

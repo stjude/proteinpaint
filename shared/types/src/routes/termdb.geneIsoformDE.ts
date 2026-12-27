@@ -2,7 +2,7 @@ import type { DERequest } from './termdb.DE.ts'
 
 /** The two groups, method, count filters and confounders of a differential expression run, as termdb/DE takes them. The
  * route runs them on genes and on transcripts, so a volcano of either with the same settings is the same cached run. */
-type RunRequest = Omit<DERequest, 'termType' | 'pseudobulk' | 'volcanoRender' | 'preAnalysis'>
+type RunRequest = Omit<DERequest, 'termType' | 'pseudobulk' | 'preAnalysis'>
 
 export type GeneIsoformDERequest =
 	| (RunRequest & {

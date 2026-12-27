@@ -98,10 +98,7 @@ class GeneIsoformScatter extends PlotBase implements RxComponent {
 		const model = new VolcanoModel(this, GENE_EXPRESSION)
 		model.config = config
 		model.settings = config.settings.volcano
-		const body: any = await getVolcanoHandler(GENE_EXPRESSION).getRequestBody(model)
-		// no volcano is drawn
-		delete body.volcanoRender
-		return body
+		return await getVolcanoHandler(GENE_EXPRESSION).getRequestBody(model)
 	}
 
 	async loadScatter(run: any, key: string) {
