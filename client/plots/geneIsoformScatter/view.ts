@@ -1,4 +1,4 @@
-import { scaleLinear } from 'd3-scale'
+import { scaleLinear, scaleSqrt } from 'd3-scale'
 import { axisBottom, axisLeft } from 'd3-axis'
 import { table2col } from '#dom/table2col'
 import { DataPointInteractions } from '#dom/dataPointInteractions'
@@ -76,9 +76,15 @@ const MARGIN = { left: 100, bottom: 100, right: 30 }
 const AXIS_OFFSET = 20
 const LINE = 16
 const TITLE_LINE = 20
+/** the radius of a dot of FDR 1, and of one with the lowest FDR */
+const RADIUS = [0.7, 5]
+/** a circle around a dot stays visible around the smallest */
+const MIN_RING = 4.5
+/** the height of the key of the dot sizes */
+const SIZE_KEY = 24
 
 /** The fold change of each isoform against its gene's, on two axes of the same scale, so that an isoform that follows its
- * gene is on the diagonal. Returns the svg, the number of points beyond the axes, the functions that mark the isoforms of
+ * gene is on the diagonal. The area of a dot is by the FDR of the isoform. Returns the svg, the number of points beyond the axes, the functions that mark the isoforms of
  * genes, and destroy() for the click menus, to call before drawing again. */
 export function drawScatter(holder: any, data: GeneIsoformScatter, opts: ScatterOpts) {
 	const { cutoffs, groups, size, top } = opts
@@ -87,21 +93,28 @@ export function drawScatter(holder: any, data: GeneIsoformScatter, opts: Scatter
 		.append('svg')
 		.attr('data-testid', 'sjpp-geneIsoformScatter-svg')
 		.attr('width', MARGIN.left + size + MARGIN.right)
-		.attr('height', top + size + MARGIN.bottom + LINE * (relations.length + 1))
+		.attr('height', top + size + MARGIN.bottom + LINE * (relations.length + 1) + SIZE_KEY)
 	const g = svg.append('g').attr('transform', `translate(${MARGIN.left},${top})`)
 
 	const max = axisLimit(data, relation)
 	const x = scaleLinear().domain([-max, max]).range([0, size]).nice().clamp(true)
 	const y = x.copy().range([size, 0])
-	const radius = (r: Relation) => (r == 'follows' ? 1.5 : 2.5)
-	const points: Point[] = relation.map((r, i) => ({ i, x: x(data.geneFc[i]), y: y(data.isoformFc[i]), r: radius(r) }))
+	const radius = getRadiusScale(data.isoformQ)
+	const points: Point[] = relation.map((_, i) => ({
+		i,
+		x: x(data.geneFc[i]),
+		y: y(data.isoformFc[i]),
+		r: radius(significance(data.isoformQ[i]))
+	}))
 
 	drawGuides(g, x, y, cutoffs.minShareChange)
 	drawDots(g, points, relation, size)
 	const pinLayer = g.append('g').attr('data-testid', 'sjpp-geneIsoformScatter-rings')
 	const linkLayer = g.append('g').attr('data-testid', 'sjpp-geneIsoformScatter-linked')
 	drawAxes(g, x, y, groups, size)
-	drawLegend(svg.append('g').attr('transform', `translate(${MARGIN.left},${top + size + MARGIN.bottom})`), relation)
+	const legend = svg.append('g').attr('transform', `translate(${MARGIN.left},${top + size + MARGIN.bottom})`)
+	drawLegend(legend.append('g'), relation)
+	drawSizeKey(legend.append('g').attr('transform', `translate(0,${LINE * relations.length + SIZE_KEY / 2})`), radius)
 
 	const interactions = attachInteractions(g, data, points, opts)
 	const pointsOf = new Map<string, Point[]>()
@@ -142,6 +155,26 @@ export function axisLimit(data: GeneIsoformScatter, relation: Relation[]) {
 	return extent.reduce((m, v, i) => (relation[i] == 'follows' ? m : Math.max(m, v)), most) * 1.05 || 1
 }
 
+/** −log10 of an adjusted p-value */
+function significance(q: number) {
+	return -Math.log10(q)
+}
+
+/** The radius of a dot by −log10 of the FDR, which its area is proportional to. The 0.1% lowest FDRs have the same size,
+ * as a few of them would make all others tiny, and dots are not large when no FDR is low. */
+export function getRadiusScale(isoformQ: number[]) {
+	const sorted = isoformQ
+		.map(significance)
+		.filter(Number.isFinite)
+		.sort((a, b) => a - b)
+	const most = sorted[Math.ceil(sorted.length * 0.999) - 1] || 0
+	const scale = scaleSqrt()
+		.domain([0, Math.max(3, Math.ceil(most))])
+		.range([0, RADIUS[1]])
+		.clamp(true)
+	return Object.assign((v: number) => Math.max(RADIUS[0], scale(v)), { max: scale.domain()[1] })
+}
+
 /** the zero lines, the diagonal, and dashed lines at the share cutoff on both sides of it, clipped to the plot */
 function drawGuides(g: any, x: any, y: any, minShareChange: number) {
 	const [lo, hi] = x.domain()
@@ -164,20 +197,26 @@ function drawGuides(g: any, x: any, y: any, minShareChange: number) {
 
 /** tens of thousands of points, so on a canvas that the svg shows as an image */
 function drawDots(g: any, points: Point[], relation: Relation[], size: number) {
+	// a large dot does not hide a small one of its color
+	const bySize = [...points].sort((a, b) => b.r - a.r)
 	const dpr = Math.max(window.devicePixelRatio || 1, 2)
 	const canvas = document.createElement('canvas')
 	canvas.width = size * dpr
 	canvas.height = size * dpr
 	const ctx = canvas.getContext('2d')!
 	ctx.scale(dpr, dpr)
+	ctx.strokeStyle = 'white'
+	ctx.lineWidth = 0.5
 	for (const { key } of [...relations].reverse()) {
 		ctx.globalAlpha = key == 'follows' ? 0.4 : 0.9
 		ctx.fillStyle = colorOf[key]
-		for (const p of points) {
+		for (const p of bySize) {
 			if (relation[p.i] != key) continue
 			ctx.beginPath()
 			ctx.arc(p.x, p.y, p.r, 0, 2 * Math.PI)
 			ctx.fill()
+			// separates the dots that overlap
+			if (key != 'follows') ctx.stroke()
 		}
 	}
 	g.append('image').attr('width', size).attr('height', size).attr('href', canvas.toDataURL())
@@ -189,18 +228,23 @@ function drawRings(g: any, gene: string, points: Point[], isThick: (p: Point) =>
 		g.append('circle')
 			.attr('cx', p.x)
 			.attr('cy', p.y)
-			.attr('r', 4.5)
+			.attr('r', Math.max(MIN_RING, p.r + 1))
 			.attr('fill', 'none')
 			.attr('stroke', '#000')
 			.attr('stroke-width', isThick(p) ? 2.5 : 1)
 	const top = points.reduce((a, b) => (b.y < a.y ? b : a))
-	drawGeneName(g, gene, top.x, top.y - 9)
+	drawGeneName(g, gene, top.x, top.y - top.r - 7)
 }
 
 function drawLinked(g: any, points: Point[]) {
 	g.selectAll('*').remove()
 	for (const p of points)
-		g.append('circle').attr('cx', p.x).attr('cy', p.y).attr('r', 4).attr('fill', LINKED_COLOR).attr('stroke', '#000')
+		g.append('circle')
+			.attr('cx', p.x)
+			.attr('cy', p.y)
+			.attr('r', Math.max(4, p.r))
+			.attr('fill', LINKED_COLOR)
+			.attr('stroke', '#000')
 }
 
 function drawAxes(g: any, x: any, y: any, groups: [string, string], size: number) {
@@ -234,6 +278,23 @@ function drawLegend(g: any, relation: Relation[]) {
 		row.append('circle').attr('cx', 4).attr('cy', -4).attr('r', 4).attr('fill', color)
 		const n = relation.filter(r => r == key).length
 		row.append('text').attr('x', 14).attr('font-size', 12).text(`${label} (${n.toLocaleString()})`)
+	})
+}
+
+/** the dot of an isoform at the usual cutoff, of the largest size, and of one between them */
+function drawSizeKey(g: any, radius: ReturnType<typeof getRadiusScale>) {
+	g.attr('data-testid', 'sjpp-geneIsoformScatter-sizes')
+	g.append('text').attr('font-size', 12).attr('dominant-baseline', 'central').text('Dot area, isoform FDR:')
+	const middle = Math.round(radius.max / 2.5)
+	const entries = [
+		{ value: significance(0.05), label: '0.05' },
+		...(middle > 1 ? [{ value: middle, label: `1e-${middle}` }] : []),
+		{ value: radius.max, label: `≤1e-${radius.max}` }
+	]
+	entries.forEach(({ value, label }, i) => {
+		const entry = g.append('g').attr('transform', `translate(${145 + i * 65},0)`)
+		entry.append('circle').attr('r', radius(value)).attr('fill', '#777')
+		entry.append('text').attr('x', 9).attr('font-size', 12).attr('dominant-baseline', 'central').text(label)
 	})
 }
 

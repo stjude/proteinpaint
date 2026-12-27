@@ -1,7 +1,7 @@
 import tape from 'tape'
 import { select } from 'd3-selection'
 import { Menu } from '#dom'
-import { axisLimit, classify, drawScatter, fmtFc, getStandouts, type ScatterOpts } from '../view'
+import { axisLimit, classify, drawScatter, fmtFc, getRadiusScale, getStandouts, type ScatterOpts } from '../view'
 import { getGeneIsoformsTerm, getTsv, renderShares, renderStandoutTable } from '../GeneIsoformScatter'
 import type { GeneIsoformScatter } from '#types'
 
@@ -14,6 +14,7 @@ Tests:
 	- drawScatter: pin() rings and names the isoforms of a gene, hover() marks those of several
 	- drawScatter: an isoform that follows its gene is on the diagonal
 	- axisLimit: leaves out an extreme isoform that does not stand out, and drawScatter counts it
+	- getRadiusScale: the area by −log10 of the FDR, the lowest FDRs at one size, and drawScatter has its key
 	- drawScatter: the hover gives the gene, and a click picks the isoform and offers its actions
 	- renderShares: tested, untested and minor isoforms, and the picked one
 	- getGeneIsoformsTerm: every isoform in the order given, the picked one in color, and the most shown of a large gene
@@ -190,6 +191,35 @@ tape('axisLimit', test => {
 	const opts = getOpts()
 	const drawn = drawScatter(holder, data, opts)
 	test.equal(drawn.beyond, 1, 'should count the point beyond the axes')
+	drawn.destroy()
+	opts.tip.destroy()
+	if ((test as any)._ok) holder.remove()
+	test.end()
+})
+
+tape('getRadiusScale', test => {
+	// 0.01% of the FDRs are far lower than the others, or zero
+	const q = Array.from({ length: 20000 }, (_, i) => (i == 0 ? 0 : i == 1 ? 1e-300 : 10 ** -(i % 21)))
+	const radius = getRadiusScale(q)
+	test.equal(radius.max, 20, 'should not follow a few extreme FDRs')
+	test.ok(Math.abs((radius(20) / radius(5)) ** 2 - 4) < 1e-6, 'should draw 4 times the area for 4 times the −log10')
+	test.deepEqual(
+		[radius(300), radius(Infinity)],
+		[radius(20), radius(20)],
+		'should draw a lower FDR at the largest size'
+	)
+	test.ok(radius(0) > 0, 'should keep a dot of FDR 1 visible')
+	test.ok(getRadiusScale([0.5, 0.9])(-Math.log10(0.5)) < radius(20) / 2, 'should have no large dot without a low FDR')
+
+	const holder = getHolder()
+	const opts = getOpts()
+	const drawn = drawScatter(holder, getData(), opts)
+	const key = holder.select('[data-testid="sjpp-geneIsoformScatter-sizes"]')
+	const sizes = key
+		.selectAll('circle')
+		.nodes()
+		.map((n: any) => Number(n.getAttribute('r')))
+	test.ok(sizes.length > 1 && sizes.every((r, i) => !i || r > sizes[i - 1]), 'should show the sizes in the legend')
 	drawn.destroy()
 	opts.tip.destroy()
 	if ((test as any)._ok) holder.remove()

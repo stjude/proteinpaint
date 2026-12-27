@@ -278,7 +278,7 @@ class GeneIsoformScatter extends PlotBase implements RxComponent {
 			this.dom.plot,
 			`${data.sampleSize1.toLocaleString()} vs ${data.sampleSize2.toLocaleString()} samples, ${data.method}. ` +
 				'On the diagonal, an isoform changes as much as its gene. Away from it, its share of the gene changes. ' +
-				'The FDR is of the change of the isoform, or of the gene. The change of the share is not tested, and a gene ' +
+				'A larger dot is an isoform with a lower FDR. The FDR is of the change of the isoform, or of the gene. The change of the share is not tested, and a gene ' +
 				'that is not significant may still change.' +
 				(n ? ` ${n.toLocaleString()} isoforms are only in the download, as their gene was not tested.` : '') +
 				(beyond ? ` ${beyond.toLocaleString()} isoforms beyond the axes are drawn at the edge.` : '') +
