@@ -1,1 +1,2 @@
-
+Fixes:
+- Differential expression, methylation to expression links: the exact Wilcoxon p-values, of two groups of fewer than 50 samples each, no longer vary from run to run, and such a run no longer fails at random. Cached differential expression results of the Wilcoxon method are computed again

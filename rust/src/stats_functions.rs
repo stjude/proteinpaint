@@ -5,6 +5,15 @@ use r_mathlib::chi_squared_cdf;
 use statrs::distribution::{ChiSquared, ContinuousCDF};
 use std::collections::HashSet;
 use std::panic;
+use std::sync::{Mutex, MutexGuard};
+
+/// The C code of R's exact Wilcoxon distributions fills one table that all calls share, so that calls from several threads
+/// at once give a wrong p-value or crash. Every call of wilcox_cdf() and signrank_cdf() must hold this lock.
+static EXACT_TABLES: Mutex<()> = Mutex::new(());
+
+fn lock_exact_tables() -> MutexGuard<'static, ()> {
+    EXACT_TABLES.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+}
 
 #[allow(dead_code)]
 pub fn strand_analysis_one_iteration(
@@ -376,6 +385,7 @@ pub fn wilcoxon_rank_sum_test(
 #[allow(dead_code)]
 fn calculate_exact_probability(weight: f64, x: usize, y: usize, alternative: char) -> f64 {
     //println!("Using Wilcoxon CDF");
+    let _lock = lock_exact_tables();
     let mut p_value;
     if alternative == 't' {
         if weight > ((x * y) as f64) / 2.0 {
@@ -432,6 +442,7 @@ pub fn wilcoxon_signed_rank_test(differences: &[f64], threshold: usize, correct:
     let n = n as f64;
     let expected = n * (n + 1.0) / 4.0;
     let p_value = if (n as usize) < threshold && !zeroes && nties_sum == 0.0 {
+        let _lock = lock_exact_tables();
         if statistic > expected {
             2.0 * r_mathlib::signrank_cdf(statistic - 1.0, n, false, false)
         } else {
