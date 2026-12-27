@@ -1,4 +1,1 @@
-Features:
-- Differential expression: the plot of gene against isoform fold changes, and the enriched gene sets, always show beside a gene volcano, without the buttons that hid them
-- Differential expression: a click on an isoform in the plot of gene against isoform fold changes shows a table of all isoforms of its gene, with a dot for the median expression in each group, dark when the FDR of the isoform is significant. It replaces the violins of the isoforms, and the table of their shares under the plot
-- Differential analysis: the volcano is 350 pixels wide and high by default, instead of 400
+

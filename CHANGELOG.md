@@ -14,6 +14,9 @@ Features:
 - Differential expression: a dataset with both gene and isoform counts offers one expression analysis of two groups, instead of one of genes and one of isoforms. When its isoforms can be compared with its genes, the analysis starts with the Wilcoxon test, the only method for isoforms; edgeR and limma give the results of genes. An isoform volcano of a saved session still opens
 - Differential expression: a Wilcoxon run needs 2 to 20 times less memory and half the time or less, so that isoforms can be compared in larger groups, and in samples that are far apart in the counts file. A run of 918 samples and 156,843 isoforms takes 0.7 GB instead of 3.3 GB
 - Violin and box plots of a collection of numeric terms, such as the isoforms of a gene, can be divided by another term, and a collection of isoforms is read at once instead of one isoform at a time
+- Differential expression: the plot of gene against isoform fold changes, and the enriched gene sets, always show beside a gene volcano, without the buttons that hid them
+- Differential expression: a click on an isoform in the plot of gene against isoform fold changes shows a table of all isoforms of its gene, with a dot for the median expression in each group, dark when the FDR of the isoform is significant. It replaces the violins of the isoforms, and the table of their shares under the plot
+- Differential analysis: the volcano is 350 pixels wide and high by default, instead of 400
 
 Fixes:
 - Cox regression: the warnings of a model name the variable and category, are also shown with univariate results, and cover a hazard ratio that cannot be estimated. An outcome without events is an error
