@@ -11,8 +11,6 @@ import { drawBars, getLabels, getTopSets, selectBar, type EnrichedSet } from './
 
 /** settings.geneSetBars of the plot config of the volcano. Its defaults are in ../volcano/settings/defaults.ts */
 type Settings = {
-	/** toggled by a button of the volcano */
-	open: boolean
 	/** its enrichment plot is shown; '' for none */
 	geneSet: string
 	/** the table of all gene sets */
@@ -85,12 +83,10 @@ class GeneSetBars extends PlotBase implements RxComponent {
 	}
 
 	async main() {
-		const { settings, isVolcanoShown } = this.state
-		if (!isVolcanoShown) return
+		if (!this.state.isVolcanoShown) return
 		const run = this.opts.getRun()
-		const isShown = settings.open && !!run
-		this.opts.holder.property('hidden', !isShown)
-		if (!isShown) return this.enrichment.hide()
+		this.opts.holder.property('hidden', !run)
+		if (!run) return this.enrichment.hide()
 		const body = this.getRequest(run)
 		const key = JSON.stringify(body)
 		if (key != this.requestKey) void this.load(body, key)

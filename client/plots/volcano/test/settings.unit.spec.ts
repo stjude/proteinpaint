@@ -20,11 +20,11 @@ const base = {
 	defaultNonSignColor: 'black',
 	defaultHighlightColor: '#ffa200',
 	foldChangeCutoff: 0.3,
-	height: 400,
+	height: 350,
 	pValue: 1.3,
 	pValueType: 'adjusted',
 	showPValueTable: false,
-	width: 400,
+	width: 350,
 	maxInteractiveDots: 5000,
 	maxTooltipGenes: 5
 }
@@ -401,22 +401,18 @@ tape('getPlotConfig() by data type', async test => {
 	const withScatter: any = {
 		vocabApi: { termdbConfig: { queries: { isoformExpressionCount: { sumsToGeneCounts: true } } } }
 	}
-	const scatter = { open: true, minShareChange: 1, maxQ: 0.05, gene: '', isoform: '', showTable: false }
+	const scatter = { minShareChange: 1, maxQ: 0.05, gene: '', isoform: '', showTable: false }
 	const ofGenes: any = await getPlotConfig({ termType: tt.GENE_EXPRESSION, samplelst }, withScatter)
 	const daOfGenes: any = getDaPlotConfig(
-		{ termType: tt.GENE_EXPRESSION, samplelst, settings: { geneIsoformScatter: { open: false, gene: 'G1' } } },
+		{ termType: tt.GENE_EXPRESSION, samplelst, settings: { geneIsoformScatter: { gene: 'G1' } } },
 		withScatter
 	)
 	test.deepEqual(
 		ofGenes.settings.geneIsoformScatter,
 		scatter,
-		'a gene config of a dataset with the scatter shows it at first'
+		'a gene config of a dataset with the scatter has its settings'
 	)
-	test.deepEqual(
-		daOfGenes.settings.geneIsoformScatter,
-		{ ...scatter, open: false, gene: 'G1' },
-		'a saved scatter that was hidden stays hidden, and keeps its gene'
-	)
+	test.deepEqual(daOfGenes.settings.geneIsoformScatter, { ...scatter, gene: 'G1' }, 'a saved scatter keeps its gene')
 	const ofIsoforms: any = await getPlotConfig({ termType: tt.ISOFORM_EXPRESSION, samplelst }, withScatter)
 	test.equal(ofIsoforms.settings.geneIsoformScatter, undefined, 'none beside an isoform volcano')
 	test.equal(ofGenes.settings.geneSetBars, undefined, 'no gene sets for a dataset without a collection')
@@ -426,14 +422,9 @@ tape('getPlotConfig() by data type', async test => {
 		((await getPlotConfig({ termType, samplelst }, withSets)) as any).settings.geneSetBars
 	test.deepEqual(
 		await sets(tt.GENE_EXPRESSION),
-		{ open: true, geneSet: '', showTable: false },
-		'the gene sets are shown beside a gene volcano at first'
+		{ geneSet: '', showTable: false },
+		'the gene sets are beside a gene volcano'
 	)
 	test.equal(await sets(tt.ISOFORM_EXPRESSION), undefined, 'and not beside an isoform volcano')
-	const closed: any = getDaPlotConfig(
-		{ termType: tt.GENE_EXPRESSION, samplelst, settings: { geneSetBars: { open: false } } },
-		withSets
-	)
-	test.equal(closed.settings.geneSetBars.open, false, 'gene sets that were hidden stay hidden')
 	test.end()
 })

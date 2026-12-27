@@ -15,7 +15,6 @@ import {
 	type VolcanoHandler
 } from '../handlers'
 import { hasIsoformStarburst } from '../handlers/dnaMethylation'
-import { hasGeneIsoformScatter, hasGeneSetBars } from '../handlers/geneExpression'
 
 export class VolcanoPlotView {
 	dom: VolcanoDom
@@ -153,10 +152,6 @@ export class VolcanoPlotView {
 			if (!this.viewData.scan) this.addActionButton(label, 'starburst', () => this.interactions.launchStarburst())
 			else this.addEmbeddedToggle(label, 'starburst', 'methylationStarburst')
 		}
-		if (hasGeneIsoformScatter(this.interactions.app.vocabApi.termdbConfig))
-			this.addEmbeddedToggle('Gene vs isoform', 'geneIsoform', 'geneIsoformScatter')
-		if (hasGeneSetBars(this.interactions.app.vocabApi.termdbConfig))
-			this.addEmbeddedToggle('Enriched gene sets', 'geneSets', 'geneSetBars')
 		/* The view model builds exactly one "Number of significant <noun>" row, the noun following the
 		term type. Matching a hardcoded "genes" missed proteomics ("proteins") entirely, so its caption
 		and direction split never rendered. */
@@ -654,8 +649,7 @@ export class VolcanoPlotView {
 				drawGeneName(pinLayer, gene, d.x, isAtTop ? d.y + d.radius + 16 : d.y - d.radius - 6)
 			}
 		}
-		const scatter = this.interactions.getEmbeddedSettings('geneIsoformScatter')
-		if (scatter?.open) this.geneLink.volcano.pin(scatter.gene || undefined)
+		this.geneLink.volcano.pin(this.interactions.getEmbeddedSettings('geneIsoformScatter')?.gene || undefined)
 	}
 
 	/** The hover table of several dots: the columns that name a row, the plotted effect size, and the

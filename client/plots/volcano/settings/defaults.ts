@@ -25,11 +25,11 @@ export function getDefaultVolcanoSettings(overrides = {}, opts: any): ValidatedV
 		defaultNonSignColor: 'black',
 		defaultHighlightColor: '#ffa200', // orange-yellow
 		foldChangeCutoff: 0.3,
-		height: 400,
+		height: 350,
 		pValue: roundValue(-Math.log10(0.05), 2),
 		pValueType: 'adjusted',
 		showPValueTable: false,
-		width: 400,
+		width: 350,
 		maxInteractiveDots: 5000,
 		maxTooltipGenes: 5
 	} satisfies DefaultVolcanoSettings
@@ -62,7 +62,6 @@ export const starburstCutoffDefaults = { minDeltaBeta: 0.05, maxQ: 0.05 }
 
 /** The settings of the plot of gene against isoform fold changes, beside a gene volcano */
 export const geneIsoformDefaults = {
-	open: true,
 	minShareChange: 1,
 	maxQ: 0.05,
 	gene: '',
@@ -71,7 +70,7 @@ export const geneIsoformDefaults = {
 }
 
 /** The settings of the enriched gene sets beside a gene volcano */
-export const geneSetBarsDefaults = { open: true, geneSet: '', showTable: false }
+export const geneSetBarsDefaults = { geneSet: '', showTable: false }
 
 /** The settings of the plots that open beside a volcano, by the key of each: for a methylation volcano of a dataset with
  * the starburst, and a gene volcano of one with the gene against isoform scatter, or with a gene set collection, whether

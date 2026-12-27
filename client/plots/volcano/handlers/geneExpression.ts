@@ -38,14 +38,12 @@ export const geneExpressionHandler: VolcanoHandler = {
 
 	getRowNoun: () => 'genes',
 	getSignificantNoun: () => 'DE genes',
-	actions: ['confounders', 'highlight', 'statistics', 'pValueTable', 'clustering', 'geneIsoform', 'geneSets'],
+	actions: ['confounders', 'highlight', 'statistics', 'pValueTable', 'clustering'],
 	// wilcoxon adjusts for no covariate, and edgeR is offered confounders on up to 100 samples only
 	getHiddenActions({ settings, config }) {
 		const hidden: VolcanoAction[] = []
 		if (settings.method == 'wilcoxon') hidden.push('confounders')
 		if (settings.method == 'edgeR' && countGroupSamples(config.samplelst.groups) > 100) hidden.push('confounders')
-		// the isoform counts are of bulk samples
-		if (config.tw?.pseudobulk) hidden.push('geneIsoform')
 		return hidden
 	},
 	gsea: true,
