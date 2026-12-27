@@ -2903,7 +2903,8 @@ export type SampleViewOutliers = {
 	/** least number of other samples in a reference group; a smaller group is not offered. Default 20 */
 	minGroupSize?: number
 	/** the ssGSEA tile, or false for none. .geneSetCollection: the gene sets of the ssGSEA file to score, the
-	children of this term of the genome gene set db. Default 'H: hallmark gene sets' of msigdb */
+	children of this term of the genome gene set db. Default 'H: hallmark gene sets' of msigdb. The gene sets beside
+	the volcano of differential gene expression are of this collection too */
 	ssGSEA?: false | { geneSetCollection?: string }
 	/** the gene expression tile, or false for none. .minValue: a gene is ranked when its value in the sample
 	or the reference group's mean (of log2(value+1), back in the file's unit, e.g. FPKM) is at least this, so

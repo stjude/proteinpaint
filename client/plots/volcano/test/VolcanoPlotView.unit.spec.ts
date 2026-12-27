@@ -113,6 +113,24 @@ tape('renderUserActions(): gene against isoform', test => {
 	test.end()
 })
 
+tape('renderUserActions(): enriched gene sets', test => {
+	const offered = (termType: string, queries: any, unavailable: string[] = [], open = true) => {
+		const view: any = getView(termType, queries)
+		view.interactions.app.vocabApi.termdbConfig.unavailable = unavailable
+		view.interactions.getEmbeddedSettings = (plot: string) => (plot == 'geneSetBars' ? { open } : undefined)
+		return renderActions(view, { method: 'edgeR' }, { statsData: sigStats('genes', 0) }).find(
+			b => typeof b == 'string' && /enriched gene sets/i.test(b)
+		)
+	}
+	const queries = { rnaseqGeneCount: true, geneSetCollection: 'H: hallmark gene sets' }
+	test.equal(offered(tt.GENE_EXPRESSION, queries), 'Hide enriched gene sets', 'should be offered in a gene volcano')
+	test.equal(offered(tt.GENE_EXPRESSION, queries, [], false), 'Enriched gene sets', 'should show them once hidden')
+	test.notOk(offered(tt.GENE_EXPRESSION, { rnaseqGeneCount: true }), 'should not be offered without a collection')
+	test.notOk(offered(tt.GENE_EXPRESSION, queries, ['blitzgsea']), 'should not be offered when it cannot be run')
+	test.notOk(offered(tt.ISOFORM_EXPRESSION, queries), 'should not be offered in an isoform volcano')
+	test.end()
+})
+
 tape('renderUserActions(): dna methylation', test => {
 	const isoformQueries = { isoformExpressionCount: true, dnaMethylation: { regionAnalysis: 'cpg' } }
 	test.deepEqual(

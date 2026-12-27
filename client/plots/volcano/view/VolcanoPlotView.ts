@@ -16,6 +16,7 @@ import {
 } from '../handlers'
 import { hasIsoformStarburst } from '../handlers/dnaMethylation'
 import { hasGeneIsoformScatter } from '../handlers/isoformExpression'
+import { hasGeneSetBars } from '../handlers/geneExpression'
 
 export class VolcanoPlotView {
 	dom: VolcanoDom
@@ -24,12 +25,13 @@ export class VolcanoPlotView {
 	termType: string
 	volcanoDom: VolcanoPlotDom
 	viewData!: VolcanoViewData
-	/** the volcano and the plot embedded beside it, side by side; the p-value table follows them */
+	/** the volcano and the plots embedded beside it, side by side; the p-value table follows them */
 	row: any
 	/** the holders of the plots embedded beside a volcano, see Volcano.ts: the starburst of a DMR scan, and the gene
-	 * against isoform scatter of a gene volcano */
+	 * against isoform scatter and the enriched gene sets of a gene volcano */
 	starburstDiv: any
 	scatterDiv: any
+	geneSetsDiv: any
 	/** under the row, what the scatter lists */
 	scatterDetailsDiv: any
 	/** marks the same genes in the volcano and the scatter */
@@ -66,6 +68,7 @@ export class VolcanoPlotView {
 				.style('white-space', 'normal')
 		this.starburstDiv = addSlot('sjpp-volcano-starburst')
 		this.scatterDiv = addSlot('sjpp-volcano-geneIsoform')
+		this.geneSetsDiv = addSlot('sjpp-volcano-geneSets')
 		this.scatterDetailsDiv = this.dom.holder.append('div').property('hidden', true)
 		this.volcanoDom = {
 			actions,
@@ -153,6 +156,8 @@ export class VolcanoPlotView {
 		}
 		if (hasGeneIsoformScatter(this.interactions.app.vocabApi.termdbConfig))
 			this.addEmbeddedToggle('Gene vs isoform', 'geneIsoform', 'geneIsoformScatter')
+		if (hasGeneSetBars(this.interactions.app.vocabApi.termdbConfig))
+			this.addEmbeddedToggle('Enriched gene sets', 'geneSets', 'geneSetBars')
 		/* The view model builds exactly one "Number of significant <noun>" row, the noun following the
 		term type. Matching a hardcoded "genes" missed proteomics ("proteins") entirely, so its caption
 		and direction split never rendered. */

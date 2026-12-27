@@ -411,5 +411,21 @@ tape('getPlotConfig() by data type', async test => {
 	)
 	const ofIsoforms: any = await getPlotConfig({ termType: tt.ISOFORM_EXPRESSION, samplelst }, withScatter)
 	test.equal(ofIsoforms.settings.geneIsoformScatter, undefined, 'none beside an isoform volcano')
+	test.equal(ofGenes.settings.geneSetBars, undefined, 'no gene sets for a dataset without a collection')
+
+	const withSets: any = { vocabApi: { termdbConfig: { queries: { geneSetCollection: 'H' } } } }
+	const sets = async (termType: string) =>
+		((await getPlotConfig({ termType, samplelst }, withSets)) as any).settings.geneSetBars
+	test.deepEqual(
+		await sets(tt.GENE_EXPRESSION),
+		{ open: true },
+		'the gene sets are shown beside a gene volcano at first'
+	)
+	test.equal(await sets(tt.ISOFORM_EXPRESSION), undefined, 'and not beside an isoform volcano')
+	const closed: any = getDaPlotConfig(
+		{ termType: tt.GENE_EXPRESSION, samplelst, settings: { geneSetBars: { open: false } } },
+		withSets
+	)
+	test.deepEqual(closed.settings.geneSetBars, { open: false }, 'gene sets that were hidden stay hidden')
 	test.end()
 })

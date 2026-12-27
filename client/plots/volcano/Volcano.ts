@@ -12,6 +12,7 @@ import { VolcanoInteractions } from './interactions/VolcanoInteractions'
 import { VolcanoPlotView } from './view/VolcanoPlotView'
 import { hasIsoformStarburst } from './handlers/dnaMethylation'
 import { hasGeneIsoformScatter } from './handlers/isoformExpression'
+import { hasGeneSetBars } from './handlers/geneExpression'
 import { VolcanoControlInputs } from './VolcanoControlInputs'
 import { getCombinedTermFilter } from '#filter'
 import { DMR_SCAN_ELEMENT_TYPE, DNA_METHYLATION, GENE_EXPRESSION } from '#types'
@@ -32,12 +33,14 @@ const MIN_WILCOXON_GROUP_SIZE = 20
 export class Volcano extends PlotBase implements RxComponent {
 	static type = 'volcano'
 	type: string
-	components: { controls: any; starburst?: any; geneIsoformScatter?: any }
+	components: { controls: any; starburst?: any; geneIsoformScatter?: any; geneSetBars?: any }
 	dom: VolcanoDom
 	interactions?: VolcanoInteractions
 	model!: VolcanoModel
 	view!: VolcanoPlotView
 	termType: string
+	/** the analysis that is shown, for the gene sets beside it; none until it has succeeded */
+	run?: { cacheId: string; daRequest: any }
 
 	constructor(opts: VolcanoOpts, api: ComponentApi) {
 		super(opts, api)
@@ -164,6 +167,18 @@ export class Volcano extends PlotBase implements RxComponent {
 				getPlotArea: () => this.view.viewData.plotDim.plot
 			})
 		}
+		/* And the gene sets that are enriched in its analysis, shown at once, and updated without holding up the volcano */
+		if (this.termType == GENE_EXPRESSION && hasGeneSetBars(this.app.vocabApi.termdbConfig)) {
+			const { componentInit } = await import('../geneSetBars/GeneSetBars.ts')
+			this.components.geneSetBars = await componentInit({
+				app: this.app,
+				id: this.id,
+				holder: this.view.geneSetsDiv,
+				link: this.view.geneLink,
+				getRun: () => this.run,
+				getPlotArea: () => this.view.viewData.plotDim.plot
+			})
+		}
 	}
 
 	async main() {
@@ -195,6 +210,7 @@ export class Volcano extends PlotBase implements RxComponent {
 			if (findVolcanoHandler(this.termType)?.showsElapsedTime) stopTimer = startElapsedTimer(this.dom.wait, waitText)
 
 			/** Fetch data */
+			this.run = undefined
 			const response = await this.model.getData(config, settings)
 			this.dom.error.text('')
 			if (!response || response.error || !response.data || !response.data.volcanoPng || !response.data.totalRows) {
@@ -238,6 +254,7 @@ export class Volcano extends PlotBase implements RxComponent {
 
 			/** Render formatted data */
 			this.view.render(settings, viewModel.viewData)
+			this.run = { cacheId: response.data.cacheId, daRequest: response.daRequest }
 
 			/* Non-fatal notes on how to read the result. Both can apply at once, so they are collected
 			and shown together rather than one overwriting the other. */

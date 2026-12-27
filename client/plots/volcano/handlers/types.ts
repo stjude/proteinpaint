@@ -37,6 +37,8 @@ export type VolcanoAction =
 	| 'starburst'
 	/** gene against isoform fold change, when the dataset's gene counts are sums of its isoform counts */
 	| 'geneIsoform'
+	/** the gene sets that are enriched in the analysis, when the server names a collection */
+	| 'geneSets'
 
 /** What decides whether an offered action applies to this run */
 export type VolcanoRunContext = {

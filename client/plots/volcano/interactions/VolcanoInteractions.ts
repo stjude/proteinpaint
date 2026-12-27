@@ -16,7 +16,7 @@ import { HYPER_COLOR, HYPO_COLOR } from '#shared/dmrColors.js'
 import { launchMethylationBrowser } from '../../../dnameth/launch'
 
 /** a plot that opens beside the volcano, as the key of its settings */
-export type EmbeddedPlot = 'methylationStarburst' | 'geneIsoformScatter'
+export type EmbeddedPlot = 'methylationStarburst' | 'geneIsoformScatter' | 'geneSetBars'
 
 export class VolcanoInteractions {
 	app: MassAppApi
@@ -100,9 +100,13 @@ export class VolcanoInteractions {
 		const starbursts = this.dom.holder
 			.selectAll('[data-testid="sjpp-volcano-starburst"]:not([hidden]) [data-testid="sjpp-methylationStarburst-svg"]')
 			.nodes() as SVGSVGElement[]
+		// likewise the enriched gene sets beside a gene volcano
+		const geneSets = this.dom.holder
+			.selectAll('[data-testid="sjpp-volcano-geneSets"]:not([hidden]) [data-testid="sjpp-geneSetBars-svg"]')
+			.nodes() as SVGSVGElement[]
 		const opts = [
 			{
-				text: starbursts.length ? 'Download volcano plot' : 'Download plot',
+				text: starbursts.length || geneSets.length ? 'Download volcano plot' : 'Download plot',
 				callback: () => {
 					const svg = this.dom.holder.select('#sjpp-volcano-svg').node() as Node
 					to_svg(svg, `Differential ${termType} analysis volcano`, { apply_dom_styles: true })
@@ -116,6 +120,10 @@ export class VolcanoInteractions {
 					callback: () => to_svg(svg, name, { apply_dom_styles: true })
 				}
 			}),
+			...geneSets.map(svg => ({
+				text: 'Download enriched gene sets',
+				callback: () => to_svg(svg, 'Enriched gene sets', { apply_dom_styles: true })
+			})),
 			{
 				// DAP volcanoes report a single FDR rather than a p-value.
 				text: findVolcanoHandler(termType)?.fdrOnly ? 'Download FDR table' : 'Download p-value table',

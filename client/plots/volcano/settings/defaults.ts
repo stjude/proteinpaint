@@ -4,6 +4,7 @@ import { sampleLimitAlert } from '#shared'
 import { findVolcanoHandler, getSampleNum } from '../handlers'
 import { hasIsoformStarburst } from '../handlers/dnaMethylation'
 import { hasGeneIsoformScatter } from '../handlers/isoformExpression'
+import { hasGeneSetBars } from '../handlers/geneExpression'
 import { DNA_METHYLATION, GENE_EXPRESSION } from '#types'
 import type { ValidatedVolcanoSettings, DefaultVolcanoSettings } from '../settings/Settings'
 
@@ -70,15 +71,21 @@ export const geneIsoformDefaults = {
 	showTable: false
 }
 
-/** The settings of the plot that opens beside a volcano, by the key of that plot, else none: for a methylation volcano of
- * a dataset with the starburst, and a gene volcano of one with the gene against isoform scatter, whether built by the
- * volcano or by the differential analysis that the groups menu opens. The controls of that plot read them before it
- * opens. */
+/** The settings of the enriched gene sets beside a gene volcano */
+export const geneSetBarsDefaults = { open: true }
+
+/** The settings of the plots that open beside a volcano, by the key of each: for a methylation volcano of a dataset with
+ * the starburst, and a gene volcano of one with the gene against isoform scatter, or with a gene set collection, whether
+ * built by the volcano or by the differential analysis that the groups menu opens. The controls of a plot read them
+ * before it opens. */
 export function getEmbeddedPlotSettings(termType: string, termdbConfig: any) {
 	if (termType == DNA_METHYLATION && hasIsoformStarburst(termdbConfig))
 		return { methylationStarburst: { ...starburstCutoffDefaults } }
-	if (termType == GENE_EXPRESSION && hasGeneIsoformScatter(termdbConfig))
-		return { geneIsoformScatter: { ...geneIsoformDefaults } }
+	if (termType == GENE_EXPRESSION)
+		return {
+			...(hasGeneIsoformScatter(termdbConfig) ? { geneIsoformScatter: { ...geneIsoformDefaults } } : {}),
+			...(hasGeneSetBars(termdbConfig) ? { geneSetBars: { ...geneSetBarsDefaults } } : {})
+		}
 	return {}
 }
 

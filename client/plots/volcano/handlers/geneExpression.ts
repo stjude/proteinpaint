@@ -36,7 +36,7 @@ export const geneExpressionHandler: VolcanoHandler = {
 
 	getRowNoun: () => 'genes',
 	getSignificantNoun: () => 'DE genes',
-	actions: ['confounders', 'highlight', 'statistics', 'pValueTable', 'clustering', 'geneIsoform'],
+	actions: ['confounders', 'highlight', 'statistics', 'pValueTable', 'clustering', 'geneIsoform', 'geneSets'],
 	// wilcoxon adjusts for no covariate, and edgeR is offered confounders on up to 100 samples only
 	getHiddenActions({ settings, config }) {
 		const hidden: VolcanoAction[] = []
@@ -144,6 +144,12 @@ export const geneExpressionHandler: VolcanoHandler = {
 		(measured ~25x slower on a 1370-case cohort) */
 		getPreferredMethod: termdbConfig => termdbConfig?.queries?.rnaseqGeneCount?.defaultMethod
 	}
+}
+
+/** Whether the enriched gene sets are shown beside a gene volcano: the server names the collection when the genome has it,
+ * and lists the enrichment as unavailable when it cannot run it */
+export function hasGeneSetBars(termdbConfig: any): boolean {
+	return !!termdbConfig?.queries?.geneSetCollection && !termdbConfig.unavailable?.includes('blitzgsea')
 }
 
 /** the analysis methods of the volcano's control: the ones that the server offers, or all of them */

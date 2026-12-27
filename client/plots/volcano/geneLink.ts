@@ -1,4 +1,4 @@
-/** How the gene volcano and the plot beside it mark the same genes: each sets its own entry when it is drawn, and calls
+/** How the gene volcano and the plots beside it mark the same genes: each sets its own entry when it is drawn, and calls
  * that of the other, which is absent while that plot is not shown. */
 export type GeneLink = {
 	volcano?: {
