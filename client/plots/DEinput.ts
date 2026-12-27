@@ -18,7 +18,7 @@ import { renderPreAnalysisData, getSamplelstTWFromFilters } from '#mass/groups'
 import { TermTypeGroups, termType2label } from '#shared/terms.js'
 import { TermTypes } from '#types'
 import { uiLabel } from '#shared'
-import { getVolcanoHandler } from '#plots/volcano/handlers/index.ts'
+import { getAnalysisLabel, getVolcanoHandler } from '#plots/volcano/handlers/index.ts'
 
 const colorScale = getColors(5)
 
@@ -30,9 +30,8 @@ in only three places: which ds query proves the assay exists and the expression-
 (methylation has no pseudobulk counterpart), both branched on `isExpression` below, and which server route
 the pre-analysis hits, the route of the data type's volcano handler. The group table, filter prompt and submit flow are shared.
 
-Gene and isoform expression are the two count types of bulk RNA-seq: when the dataset has both
-ds.queries.rnaseqGeneCount and ds.queries.isoformExpressionCount, the bulk source offers a choice of
-the two, which switches this.termType. Pseudobulk counts are of genes only.
+The bulk source analyzes ds.queries.rnaseqGeneCount, with the isoforms beside the gene volcano when the dataset can
+compare them, or ds.queries.isoformExpressionCount when the dataset has no gene counts. Pseudobulk counts are of genes only.
 
 config.filter limits the group picker, sample counts, and analysis to the plot's selected samples.
 The results view is a separate chart, 'differentialAnalysis'; this plot only builds groups
@@ -67,11 +66,8 @@ class DEinputPlot extends PlotBase implements RxComponent {
 	/** geneExpression (default), isoformExpression or dnaMethylation. Resolved in init() from state.config, NOT from
 	 * opts: mass/plot.js hands the component only {app, holder, header, id, ...}, so config fields
 	 * are not on opts and reading it in the constructor would silently always be undefined.
-	 * Switches between gene and isoform expression with the expression source and the bulk count type */
+	 * Of expression, it is that of the counts of the expression source */
 	termType!: string
-	/** the count type that the bulk source analyzes, gene or isoform expression. Kept apart from termType, which is
-	 * gene expression under the pseudobulk source, so returning to bulk restores the choice */
-	bulkTermType?: string
 
 	constructor(opts: any, api: ComponentApi) {
 		super(opts, api)
@@ -88,7 +84,8 @@ class DEinputPlot extends PlotBase implements RxComponent {
 	/** sets the data type of the analysis and the header that names it */
 	setTermType(termType: string) {
 		this.termType = termType
-		this.dom.header?.html(`Differential ${termType2label(termType)}`)
+		const tw = this.expressionSource === 'pseudobulk' ? { pseudobulk: true } : undefined
+		this.dom.header?.html(`Differential ${getAnalysisLabel(termType, this.app.vocabApi.termdbConfig, tw)}`)
 	}
 
 	getDom() {
@@ -222,25 +219,19 @@ class DEinputPlot extends PlotBase implements RxComponent {
 			return
 		}
 
-		// the bulk count types of the dataset, genes first
-		const bulkTermTypes = [
-			...(config.queries?.rnaseqGeneCount ? [TermTypes.GENE_EXPRESSION] : []),
-			...(config.queries?.isoformExpressionCount ? [TermTypes.ISOFORM_EXPRESSION] : [])
-		]
-		const hasBulk = bulkTermTypes.length > 0
+		const { rnaseqGeneCount, isoformExpressionCount } = config.queries || {}
+		const hasBulk = !!(rnaseqGeneCount || isoformExpressionCount)
+		const bulkTermType = rnaseqGeneCount ? TermTypes.GENE_EXPRESSION : TermTypes.ISOFORM_EXPRESSION
 		const terms = config.termType2terms?.[TermTypeGroups.PSEUDOBULK] || []
 		const hasPseudobulk = terms.length > 0
-		if (this.termType == TermTypes.ISOFORM_EXPRESSION && !bulkTermTypes.includes(this.termType))
+		if (this.termType == TermTypes.ISOFORM_EXPRESSION && !isoformExpressionCount)
 			throw new Error('No isoform expression count data configured for differential analysis')
 		if (!hasBulk && !hasPseudobulk)
 			throw new Error('No gene expression count data configured for differential analysis')
-		// the termType of the config when the dataset has its counts, else the first count type
-		this.bulkTermType = bulkTermTypes.includes(this.termType) ? this.termType : bulkTermTypes[0]
 
 		if (hasBulk && !hasPseudobulk) {
 			this.expressionSource = 'bulk'
-			this.setTermType(this.bulkTermType!)
-			this.renderBulkTermTypeSelection(this.dom.expressionSource, bulkTermTypes)
+			this.setTermType(bulkTermType)
 			return
 		}
 
@@ -256,9 +247,8 @@ class DEinputPlot extends PlotBase implements RxComponent {
 				active: true,
 				callback: async (_event, tab) => {
 					this.expressionSource = 'bulk'
-					this.setTermType(this.bulkTermType!)
+					this.setTermType(bulkTermType)
 					tab.contentHolder.selectAll('*').remove()
-					this.renderBulkTermTypeSelection(tab.contentHolder, bulkTermTypes)
 					await this.main()
 				}
 			},
@@ -274,28 +264,6 @@ class DEinputPlot extends PlotBase implements RxComponent {
 			}
 		]
 		await new Tabs({ holder: this.dom.expressionSource, tabs }).main()
-	}
-
-	/** the choice of gene or isoform counts in the bulk source. Nothing to choose with one count type */
-	renderBulkTermTypeSelection(holder, bulkTermTypes: string[]) {
-		if (bulkTermTypes.length < 2) return
-		holder.append('div').style('opacity', 0.7).text('Analyze:')
-		make_radios({
-			holder: holder.append('div'),
-			inputName: `sjpp-de-bulk-termtype-${this.id}`,
-			options: bulkTermTypes.map(termType => ({
-				label: termType2label(termType),
-				value: termType,
-				checked: termType == this.bulkTermType,
-				testid: `sjpp-de-bulk-termtype-${termType}`
-			})),
-			styles: { display: 'inline-block', padding: '3px 5px' },
-			callback: async termType => {
-				this.bulkTermType = termType
-				this.setTermType(termType)
-				await this.main()
-			}
-		})
 	}
 
 	renderPseudobulkSelection(holder, terms) {

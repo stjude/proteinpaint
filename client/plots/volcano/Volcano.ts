@@ -11,8 +11,7 @@ import { VolcanoViewModel } from './viewModel/VolcanoViewModel'
 import { VolcanoInteractions } from './interactions/VolcanoInteractions'
 import { VolcanoPlotView } from './view/VolcanoPlotView'
 import { hasIsoformStarburst } from './handlers/dnaMethylation'
-import { hasGeneIsoformScatter } from './handlers/isoformExpression'
-import { hasGeneSetBars } from './handlers/geneExpression'
+import { comparesIsoforms, hasGeneSetBars } from './handlers/geneExpression'
 import { VolcanoControlInputs } from './VolcanoControlInputs'
 import { getCombinedTermFilter } from '#filter'
 import { DMR_SCAN_ELEMENT_TYPE, DNA_METHYLATION, GENE_EXPRESSION } from '#types'
@@ -39,8 +38,8 @@ export class Volcano extends PlotBase implements RxComponent {
 	model!: VolcanoModel
 	view!: VolcanoPlotView
 	termType: string
-	/** the analysis that is shown, for the gene sets beside it; none until it has succeeded */
-	run?: { cacheId: string; daRequest: any }
+	/** the analysis that is shown, for the plots beside it; none until it has succeeded */
+	run?: { cacheId: string; daRequest: any; sampleSizes: [number, number] }
 
 	constructor(opts: VolcanoOpts, api: ComponentApi) {
 		super(opts, api)
@@ -154,8 +153,7 @@ export class Volcano extends PlotBase implements RxComponent {
 		pseudobulk counts, which have no isoforms */
 		if (
 			this.termType == GENE_EXPRESSION &&
-			hasGeneIsoformScatter(this.app.vocabApi.termdbConfig) &&
-			!this.app.getState().plots.find((p: any) => p.id === this.id)?.tw?.pseudobulk
+			comparesIsoforms(this.app.vocabApi.termdbConfig, this.app.getState().plots.find((p: any) => p.id === this.id)?.tw)
 		) {
 			const { componentInit } = await import('../geneIsoformScatter/GeneIsoformScatter.ts')
 			this.components.geneIsoformScatter = await componentInit({
@@ -163,6 +161,7 @@ export class Volcano extends PlotBase implements RxComponent {
 				id: this.id,
 				holder: this.view.scatterDiv,
 				details: this.view.scatterDetailsDiv,
+				getSampleSizes: () => this.run?.sampleSizes,
 				link: this.view.geneLink,
 				getPlotArea: () => this.view.viewData.plotDim.plot
 			})
@@ -254,7 +253,11 @@ export class Volcano extends PlotBase implements RxComponent {
 
 			/** Render formatted data */
 			this.view.render(settings, viewModel.viewData)
-			this.run = { cacheId: response.data.cacheId, daRequest: response.daRequest }
+			this.run = {
+				cacheId: response.data.cacheId,
+				daRequest: response.daRequest,
+				sampleSizes: [response.sample_size1, response.sample_size2]
+			}
 
 			/* Non-fatal notes on how to read the result. Both can apply at once, so they are collected
 			and shown together rather than one overwriting the other. */

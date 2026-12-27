@@ -2032,12 +2032,14 @@ type Mds3Queries = {
 		scanOnly?: boolean
 	}
 	rnaseqGeneCount?: RnaseqGeneCount
-	/** Read counts of transcripts, for differential isoform expression. The layout of rnaseqGeneCount's file, with
+	/** Read counts of transcripts, for the isoforms of a differential expression analysis: of their own only when the dataset
+	 * has no rnaseqGeneCount, else beside the genes, see sumsToGeneCounts. The layout of rnaseqGeneCount's file, with
 	 * transcript ids such as ENST00000269305 as the items. Takes a static file only: buildCountsFile and
 	 * previewCountsFiles are not supported for it. */
 	isoformExpressionCount?: RnaseqGeneCount & {
 		/** The counts of rnaseqGeneCount are the sums of these transcript counts, for the same samples, as when one
-		 * quantification gave both files. Offers the plot of gene against isoform fold changes (termdb/geneIsoformDE), where
+		 * quantification gave both files. Differential expression is then of genes and isoforms, by the Wilcoxon test by
+		 * default, and offers the plot of gene against isoform fold changes (termdb/geneIsoformDE), where
 		 * counts of two tools would show their differences as changes of isoform usage. Set it only after comparing the files. */
 		sumsToGeneCounts?: true
 	}

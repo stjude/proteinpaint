@@ -120,6 +120,14 @@ tape('getDefaultVolcanoSettings() by data type', test => {
 			'gene expression starts on wilcoxon when the server offers it'
 		)
 	})
+	withFeatures({}, () => {
+		const queries = { isoformExpressionCount: { sumsToGeneCounts: true } }
+		const app = { vocabApi: { termdbConfig: { queries } } }
+		const method = (opts: any) =>
+			(getDefaultVolcanoSettings({}, { termType: tt.GENE_EXPRESSION, ...opts }) as any).method
+		test.equal(method({ app }), 'wilcoxon', 'and when the isoforms are compared with their genes')
+		test.equal(method({ app, tw: { pseudobulk: {} } }), 'edgeR', 'but not of pseudobulk counts')
+	})
 	test.end()
 })
 

@@ -88,6 +88,8 @@ export type SharedTooltipRows = {
  * volcano can ask the handler instead of testing the term type. */
 export type VolcanoHandler = {
 	termType: string
+	/** what the analysis is of, when that is not the label of the term type. tw: the samplelst tw of its groups */
+	getLabel?(termdbConfig: any, tw?: any): string | undefined
 	/** server route of the analysis */
 	route: string
 	/** The route returns every tested row (DETable), and the client applies the thresholds and draws the volcano, so that
@@ -219,7 +221,9 @@ export type PreAnalysisHandler = {
 		pairAlert?: string
 	}): MethodOption[]
 	/** the method that the dataset prefers, listed first */
-	getPreferredMethod?(termdbConfig: any): string | undefined
+	getPreferredMethod?(termdbConfig: any, tw?: any): string | undefined
+	/** what to know of the methods before choosing one, below them */
+	getMethodNote?(ctx: { termdbConfig: any; tw?: any; numControl: number; numCase: number }): string | undefined
 	/** volcano settings of the launch that follow from the number of samples with data */
 	getLaunchSettings?(numSamples: number): object
 	/** the element classes to choose from, and the class that the panel starts on */

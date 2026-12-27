@@ -4,7 +4,6 @@ import { getCompInit, copyMerge, type RxComponent, type ComponentApi } from '#rx
 import { PlotBase } from '../PlotBase'
 import { importPlot } from '../importPlot.js'
 import { Menu, formatHeaderText } from '#dom'
-import { termType2label } from '#shared/terms.js'
 import type { DiffAnalysisDom, /*DiffAnalysisOpts,*/ DiffAnalysisPlotConfig } from './DiffAnalysisTypes'
 import { DiffAnalysisView } from './view/DiffAnalysisView'
 import {
@@ -13,6 +12,7 @@ import {
 	getEmbeddedPlotSettings
 } from '../volcano/settings/defaults.ts'
 import { getDefaultGseaSettings } from '#plots/gsea/settings/defaults.ts'
+import { getAnalysisLabel } from '../volcano/handlers'
 import { DATermTypes, enabledTermTypes } from './enabledTermTypes'
 
 const { SINGLECELL_CELLTYPE } = DATermTypes
@@ -93,7 +93,7 @@ class DifferentialAnalysis extends PlotBase implements RxComponent {
 
 		if (this.dom.header) {
 			const text = config?.headerText || (config.tw?.term?.name ?? '')
-			const typeStr = termType2label(config.termType).toUpperCase()
+			const typeStr = getAnalysisLabel(config.termType, this.app.vocabApi.termdbConfig, config.tw).toUpperCase()
 			formatHeaderText({
 				header: this.dom.header,
 				chartType: `DIFFERENTIAL ${typeStr} ANALYSIS`,

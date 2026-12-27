@@ -15,8 +15,7 @@ import {
 	type VolcanoHandler
 } from '../handlers'
 import { hasIsoformStarburst } from '../handlers/dnaMethylation'
-import { hasGeneIsoformScatter } from '../handlers/isoformExpression'
-import { hasGeneSetBars } from '../handlers/geneExpression'
+import { hasGeneIsoformScatter, hasGeneSetBars } from '../handlers/geneExpression'
 
 export class VolcanoPlotView {
 	dom: VolcanoDom

@@ -12,7 +12,13 @@ import { mayLog } from '#src/helpers.ts'
 import serverconfig from '#src/serverconfig.js'
 import { run_R } from '@sjcrh/proteinpaint-r'
 import { run_rust } from '@sjcrh/proteinpaint-rust'
-import { formatElapsedTime, maxDESampleCutoff, sampleLimitAlert, stripAccessionVersion } from '#shared'
+import {
+	formatElapsedTime,
+	isTooSmallForWilcoxon,
+	maxDESampleCutoff,
+	sampleLimitAlert,
+	stripAccessionVersion
+} from '#shared'
 import { cacheOrRecompute, readCached } from '#src/utils/cacheOrRecompute.ts'
 import {
 	getAvailableMemoryMB,
@@ -638,7 +644,7 @@ export function pickDeEngine(
 	group1Size: number,
 	group2Size: number
 ): { engine: 'edgeR' | 'wilcoxon'; DE_method: 'edgeR' | 'limma' | 'wilcoxon' } {
-	const small = group1Size <= 8 && group2Size <= 8
+	const small = isTooSmallForWilcoxon(group1Size, group2Size)
 	const engine: 'edgeR' | 'wilcoxon' = small || method === 'edgeR' || method === 'limma' ? 'edgeR' : 'wilcoxon'
 	return { engine, DE_method: engine === 'edgeR' && method === 'limma' ? 'limma' : engine }
 }

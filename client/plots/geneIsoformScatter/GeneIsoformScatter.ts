@@ -9,6 +9,7 @@ import type { GeneIsoformDEResponse, GeneIsoformScatter as ScatterData, GeneIsof
 import type { ControlInputEntry } from '#mass/types/mass'
 import { VolcanoModel } from '../volcano/model/VolcanoModel'
 import { getVolcanoHandler } from '../volcano/handlers'
+import { canTestIsoforms } from '../volcano/handlers/geneExpression'
 import { getIsoformTerm, sampleLevelGroups } from '../volcano/handlers/isoformExpression'
 import { getClusterPlotConfig } from '../volcano/interactions/VolcanoInteractions'
 import type { GeneLink } from '../volcano/geneLink'
@@ -33,6 +34,8 @@ type EmbedOpts = {
 	/** under both plots: the isoforms that stand out, and those of a gene */
 	details: any
 	link: GeneLink
+	/** control, case: of the run of the volcano, undefined while it has none */
+	getSampleSizes: () => [number, number] | undefined
 	/** the plot area in the svg of the volcano, to draw this one at the same height */
 	getPlotArea: () => { y: number; height: number }
 }
@@ -43,7 +46,7 @@ const MAX_TABLE_ROWS = 1000
 const MAX_CLUSTERED = 100
 
 /* The fold change of each isoform against that of its gene, beside the gene volcano of the same two groups, with its
-method, count filters and confounding factors. An isoform off the diagonal changes its share of the gene's expression.
+method and count filters. By edgeR or limma, which need too much memory for the isoforms, it offers Wilcoxon instead. An isoform off the diagonal changes its share of the gene's expression.
 
 It is a child of the volcano and shares its plot config, as the isoform starburst of a DMR scan: rx updates it after the
 volcano, and an error of it shows in its own panel. A gene that is hovered in one plot is marked in the other. One that is
@@ -132,11 +135,34 @@ class GeneIsoformScatter extends PlotBase implements RxComponent {
 		if (!settings.open) return this.unlink()
 
 		const config = structuredClone(this.state.config)
+		if (!canTestIsoforms(config.settings.volcano.method, this.opts.getSampleSizes())) return this.renderMethodNote()
 		const run = await this.getRun(config)
 		const key = JSON.stringify(run)
 		if (key != this.dataKey) await this.loadScatter(run, key)
 		this.draw(settings, config, run.samplelst.groups.map(g => g.name) as [string, string])
 		await this.showGene(settings, run)
+	}
+
+	/** in place of the plot, when the volcano is by a method that the isoforms are not compared with */
+	renderMethodNote() {
+		this.clear()
+		const div = this.dom.plot.append('div').attr('data-testid', 'sjpp-geneIsoformScatter-method')
+		div.style('padding', '20px').style('min-inline-size', '24em')
+		div
+			.append('div')
+			.style('margin-bottom', '10px')
+			.text('Isoforms are compared with the Wilcoxon test only. The volcano is of genes, by another method.')
+		div
+			.append('button')
+			.attr('type', 'button')
+			.text('Compare genes and isoforms with Wilcoxon')
+			.on('click', () =>
+				this.app.dispatch({
+					type: 'plot_edit',
+					id: this.id,
+					config: { settings: { volcano: { method: 'wilcoxon' } } }
+				})
+			)
 	}
 
 	/** nothing to mark in the volcano, or to be marked from it */

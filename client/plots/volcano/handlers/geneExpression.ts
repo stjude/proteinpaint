@@ -1,4 +1,5 @@
 import type { DERequest } from '#types'
+import { isTooSmallForWilcoxon, maxSmallGroup } from '#shared'
 import { DATermTypes as tt } from '../../diffAnalysis/enabledTermTypes'
 import type { VolcanoAction, VolcanoHandler } from './types'
 import { countGroupSamples, geneIdColumns, geneTooltipRows, methylationLocusAction } from './shared'
@@ -6,6 +7,7 @@ import { countGroupSamples, geneIdColumns, geneTooltipRows, methylationLocusActi
 /** Differential gene expression on bulk RNA-seq counts, or on a single-cell pseudobulk category */
 export const geneExpressionHandler: VolcanoHandler = {
 	termType: tt.GENE_EXPRESSION,
+	getLabel: (termdbConfig, tw) => (comparesIsoforms(termdbConfig, tw) ? 'Gene and Isoform Expression' : undefined),
 	route: 'termdb/DE',
 	returnsAllRows: true,
 	comparesGroups: true,
@@ -53,9 +55,11 @@ export const geneExpressionHandler: VolcanoHandler = {
 	getTooltipRows: (d, _run, shared) => geneTooltipRows(d, shared),
 	getProvenance: s => [`method: ${s.method}`],
 
-	addDefaultSettings(defaults) {
+	addDefaultSettings(defaults, opts) {
 		const features = JSON.parse(sessionStorage.getItem('optionalFeatures') as string)
-		const method = features?.runDE_methods?.includes('Wilcoxon') ? 'wilcoxon' : 'edgeR'
+		const usesWilcoxon =
+			features?.runDE_methods?.includes('Wilcoxon') || comparesIsoforms(opts?.app?.vocabApi?.termdbConfig, opts?.tw)
+		const method = usesWilcoxon ? 'wilcoxon' : 'edgeR'
 
 		defaults.cpmCutoff = 1
 		defaults.method = method
@@ -124,7 +128,6 @@ export const geneExpressionHandler: VolcanoHandler = {
 		as its tooltip: small groups rule out wilcoxon here, and the server lists the methods that would
 		be refused for memory */
 		getMethodOptions({ numControl, numCase, lowMemoryMethods, sampleLabel }) {
-			const sample_size_limit = 8
 			const total = numControl + numCase
 			return [
 				{ label: 'edgeR', value: 'edgeR' },
@@ -132,8 +135,8 @@ export const geneExpressionHandler: VolcanoHandler = {
 				{ label: 'Limma', value: 'limma' }
 			].map(o => {
 				const reason =
-					numControl <= sample_size_limit && numCase <= sample_size_limit && o.value == 'wilcoxon'
-						? `Wilcoxon needs more than ${sample_size_limit} ${sampleLabel} in at least one group`
+					o.value == 'wilcoxon' && isTooSmallForWilcoxon(numControl, numCase)
+						? `Wilcoxon needs more than ${maxSmallGroup} ${sampleLabel} in at least one group`
 						: lowMemoryMethods.includes(o.value)
 						? `Server memory is too low to run ${o.label} on ${total} ${sampleLabel}`
 						: ''
@@ -141,9 +144,33 @@ export const geneExpressionHandler: VolcanoHandler = {
 			})
 		},
 		/* gdc prefers wilcoxon because its cohorts are large enough that edgeR's estimateDisp dominates
-		(measured ~25x slower on a 1370-case cohort) */
-		getPreferredMethod: termdbConfig => termdbConfig?.queries?.rnaseqGeneCount?.defaultMethod
+		(measured ~25x slower on a 1370-case cohort). The isoforms are compared with it only, see canTestIsoforms() */
+		getPreferredMethod: (termdbConfig, tw) =>
+			termdbConfig?.queries?.rnaseqGeneCount?.defaultMethod ||
+			(comparesIsoforms(termdbConfig, tw) ? 'wilcoxon' : undefined),
+		getMethodNote({ termdbConfig, tw, numControl, numCase }) {
+			if (!comparesIsoforms(termdbConfig, tw) || isTooSmallForWilcoxon(numControl, numCase)) return
+			return 'Isoforms are compared with Wilcoxon only. The other methods give the results of genes only.'
+		}
 	}
+}
+
+/** Whether the dataset offers the plot of gene against isoform fold changes, beside a gene volcano. Its gene and isoform
+ * expression are then one analysis */
+export function hasGeneIsoformScatter(termdbConfig: any): boolean {
+	return !!termdbConfig?.queries?.isoformExpressionCount?.sumsToGeneCounts
+}
+
+/** Whether an analysis of the groups of this samplelst tw has the isoforms too. Not of pseudobulk counts, which are of
+ * genes only */
+export function comparesIsoforms(termdbConfig: any, tw?: any): boolean {
+	return hasGeneIsoformScatter(termdbConfig) && !tw?.pseudobulk
+}
+
+/** Whether the isoforms are compared by this method: there are several times more of them than genes, which edgeR and limma
+ * need too much memory for, unless the groups are too small for the Wilcoxon test. sampleSizes: of the run of genes */
+export function canTestIsoforms(method: string, sampleSizes?: [number, number]): boolean {
+	return method == 'wilcoxon' || (!!sampleSizes && isTooSmallForWilcoxon(...sampleSizes))
 }
 
 /** Whether the enriched gene sets are shown beside a gene volcano: the server names the collection when the genome has it,

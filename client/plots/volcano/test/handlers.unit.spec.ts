@@ -4,6 +4,7 @@ import { DATermTypes as tt } from '../../diffAnalysis/enabledTermTypes'
 import { DMR_SCAN_ELEMENT_TYPE } from '#types'
 import { getVolcanoHandler } from '../handlers'
 import { sendsConfounders } from '../handlers/dnaMethylation'
+import { canTestIsoforms } from '../handlers/geneExpression'
 import { VolcanoControlInputs } from '../VolcanoControlInputs'
 import { DiffAnalysisView } from '../../diffAnalysis/view/DiffAnalysisView'
 import { select } from 'd3-selection'
@@ -24,6 +25,7 @@ import { select } from 'd3-selection'
 	- p-value controls by data type
 	- GSEA tab by data type
 	- getRowKey() by data type
+	- canTestIsoforms(): the methods that isoforms are compared by
 */
 
 const termfilter = {
@@ -1028,5 +1030,13 @@ tape('getRowKey() by data type', test => {
 	for (const [termType, d, key] of cases) {
 		test.equal(getVolcanoHandler(termType).getRowKey(d), key, `a ${termType} row should be keyed by ${key}`)
 	}
+	test.end()
+})
+
+tape('canTestIsoforms()', test => {
+	test.equal(canTestIsoforms('wilcoxon'), true, 'by Wilcoxon')
+	test.equal(canTestIsoforms('edgeR', [9, 3]), false, 'not by edgeR')
+	test.equal(canTestIsoforms('limma'), false, 'nor by limma, also before the group sizes are known')
+	test.equal(canTestIsoforms('edgeR', [8, 8]), true, 'by any method when the groups are too small for Wilcoxon')
 	test.end()
 })
