@@ -122,11 +122,9 @@ export function init({ genomes }) {
 				let lowMemoryMethods: string[] = []
 				if (countsFile && !alerts.length) {
 					try {
-						const selected = [...groups.group1names, ...groups.group2names]
 						lowMemoryMethods = deMethodsOverMemory(
-							selected.length,
+							groups.group1names.length + groups.group2names.length,
 							(await getH5shape(countsFile, 'item'))[0],
-							selectedColumnSpan([...allSampleSet], selected),
 							await getAvailableMemoryMB()
 						)
 					} catch (e: any) {
@@ -183,9 +181,10 @@ function deKeyInputs(req: DERequest) {
 		min_total_count: req.min_total_count,
 		cpm_cutoff: req.cpm_cutoff,
 		method: req.method ?? null,
-		/* The Wilcoxon run drops genes under the CPM cutoff, as the edgeR run does. A result cached before it did has
-		another key; pickDeEngine runs Wilcoxon for every method but these two. */
-		...(req.method == 'edgeR' || req.method == 'limma' ? {} : { cpmFilter: true }),
+		/* Changed when the results of the Wilcoxon run change, so that one cached before has another key: it drops genes
+		under the CPM cutoff, as the edgeR run does (cpmFilter), and its exact p-values of groups under 50 samples no
+		longer vary by run (stableExact). pickDeEngine runs Wilcoxon for every method but these two. */
+		...(req.method == 'edgeR' || req.method == 'limma' ? {} : { cpmFilter: true, stableExact: true }),
 		// left out of a gene run's key, as JSON.stringify drops an undefined value, so its cached results stay valid
 		termType: isIsoformDE(req) ? ISOFORM_EXPRESSION : undefined,
 		pseudobulk: req.pseudobulk ?? null,
@@ -455,11 +454,6 @@ async function runDeFresh(
 			n1: groups.group1names.length,
 			n2: groups.group2names.length,
 			genes,
-			// a built file's samples are in file order, as are a static file's in allSampleSet, read at startup
-			spanSamples: selectedColumnSpan(built ? built.samples : [...allSampleSet], [
-				...groups.group1names,
-				...groups.group2names
-			]),
 			availableMB: await getAvailableMemoryMB(),
 			confounded: Boolean(param.tw || param.tw2)
 		})
@@ -538,39 +532,25 @@ export function deSampleLimitAlert(
  * genes allows fewer samples, e.g. ~158 for limma on ~59,400 genes. */
 export const DE_MAX_MB = 2200
 
-/** Peak memory of one DE run by engine, per cell of the samples x genes counts matrix it reads. Measured on ASH (17,928
- * genes, 102 to 4,438 samples, 2026-10-19) as the R or rust child's peak footprint plus the Node server's rise, and
- * set at or above every run. The real curves are not straight: edgeR levels off and limma keeps climbing, so a large
- * edgeR run is overestimated by up to ~3 GB. Only ASH was measured, so the cost per cell on another dataset is unverified.
+/** Peak memory of one DE run by engine, per cell of the samples x genes counts matrix it reads, as the R or rust child's
+ * peak footprint plus the Node server's rise, set at or above every run that was measured.
+ * edgeR and limma: measured on ASH (17,928 genes, 102 to 4,438 samples, 2026-10-19). The real curves are not straight:
+ * edgeR levels off and limma keeps climbing, so a large edgeR run is overestimated by up to ~3 GB. The cost per cell on
+ * another dataset is unverified.
  * Each has maxMB DE_MAX_MB. */
 export const DE_MEMORY: Record<'edgeR' | 'limma' | 'wilcoxon', MemoryCost> = {
 	edgeR: { baseMB: 950, perUnitMB: { cells: 1.8 / 17928 }, maxMB: DE_MAX_MB },
 	limma: { baseMB: 1100, perUnitMB: { cells: 2.1 / 17928 }, maxMB: DE_MAX_MB },
-	/* plus spanCells (genes x the columns from the first to the last selected sample) at 4 bytes each: DEanalysis.rs
-	reads that whole span as f32 in one call, so 20 samples spread over 10,000 columns cost 10,000 columns. The runs
-	above were measured as selected cells only, so this term only raises the estimate. */
-	wilcoxon: { baseMB: 250, perUnitMB: { cells: 0.45 / 17928, spanCells: 4 / 1024 ** 2 }, maxMB: DE_MAX_MB }
+	/* DEanalysis.rs holds one copy of the selected cells, as f32, and reads the file in blocks of rows, so that the other
+	samples of the file cost nothing. genes: the results, which this server holds as well. Measured on ASH, MMRF and AML,
+	genes and transcripts, 30 to 4,438 samples, 2026-12-26. A file whose chunks are of all genes would be read at once;
+	none is. */
+	wilcoxon: { baseMB: 130, perUnitMB: { cells: 4 / 1024 ** 2, genes: 0.0011 }, maxMB: DE_MAX_MB }
 }
 
-/** Columns of the counts file from the first selected sample to the last, in file order, which DEanalysis.rs reads
- * in full; `fileSamples` is the file's 'samples' dataset in order */
-export function selectedColumnSpan(fileSamples: string[], selected: string[]): number {
-	const column = new Map(fileSamples.map((s, i) => [s, i]))
-	let first = Infinity,
-		last = -Infinity
-	for (const s of selected) {
-		const i = column.get(s)
-		if (i === undefined) continue
-		first = Math.min(first, i)
-		last = Math.max(last, i)
-	}
-	return last >= first ? last - first + 1 : selected.length
-}
-
-/** The sizes of a DE run of `samples` samples and `genes` genes in the units of DE_MEMORY; `spanSamples` is from
- * selectedColumnSpan() */
-function deMemoryUnits(samples: number, genes: number, spanSamples = 0): MemoryUnits {
-	return { cells: samples * genes, spanCells: Math.max(samples, spanSamples) * genes }
+/** The sizes of a DE run of `samples` samples and `genes` genes in the units of DE_MEMORY */
+function deMemoryUnits(samples: number, genes: number): MemoryUnits {
+	return { cells: samples * genes, genes }
 }
 
 /** The methods whose DE run of these sizes admitDeRun() would refuse now, beside the runs in progress; none in report
@@ -578,12 +558,11 @@ function deMemoryUnits(samples: number, genes: number, spanSamples = 0): MemoryU
 export function deMethodsOverMemory(
 	samples: number,
 	genes: number,
-	spanSamples: number,
 	availableMB: number,
 	reportOnly = MEMORY_REPORT_ONLY
 ): string[] {
 	if (reportOnly) return []
-	const units = deMemoryUnits(samples, genes, spanSamples)
+	const units = deMemoryUnits(samples, genes)
 	return Object.keys(DE_MEMORY).filter(m => !runFitsInMemory(DE_MEMORY[m], units, availableMB))
 }
 
@@ -597,8 +576,6 @@ export function admitDeRun(opts: {
 	n1: number
 	n2: number
 	genes: number
-	/** the columns wilcoxon reads, from selectedColumnSpan(); n1 + n2 when the selected samples are adjacent */
-	spanSamples?: number
 	availableMB: number
 	/** the run adjusts for a confounder (tw or tw2) */
 	confounded?: boolean
@@ -606,7 +583,7 @@ export function admitDeRun(opts: {
 }): () => void {
 	const { method, n1, n2, genes, availableMB, confounded } = opts
 	const runDE_methods = 'runDE_methods' in opts ? opts.runDE_methods : serverconfig.features?.runDE_methods
-	const units = deMemoryUnits(n1 + n2, genes, opts.spanSamples)
+	const units = deMemoryUnits(n1 + n2, genes)
 	return admitRun(`DE ${method}`, DE_MEMORY[method], units, availableMB, () => {
 		const tryWilcoxon =
 			method != 'wilcoxon' &&

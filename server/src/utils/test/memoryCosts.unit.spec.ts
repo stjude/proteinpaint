@@ -72,24 +72,30 @@ tape('DE', test => {
 			[385, 994],
 			[1773, 4778],
 			[4438, 9059]
-		],
-		wilcoxon: [
-			[102, 244],
-			[138, 298],
-			[385, 155],
-			[1773, 779],
-			[4438, 2017]
 		]
 	}
-	// spanCells at its least, the selected samples side by side, so the check cannot pass on a wide span
 	for (const [method, lst] of Object.entries(runs))
 		for (const [samples, peak] of lst)
-			covers(
-				test,
-				`${method} ${samples} samples`,
-				estimatePeakMB(DE_MEMORY[method], { cells: samples * genes, spanCells: samples * genes }),
-				peak
-			)
+			covers(test, `${method} ${samples} samples`, estimatePeakMB(DE_MEMORY[method], { cells: samples * genes }), peak)
+
+	// [file, samples, genes, peak], measured 2026-12-26, with samples from all over the file. Those of transcripts with
+	// min_count and min_total_count at 1, for the most rows in the result, except the 918 samples
+	for (const [file, samples, genes, peak] of [
+		['ASH', 300, 17928, 104],
+		['ASH', 1500, 17928, 187],
+		['ASH', 4438, 17928, 391],
+		['AML', 300, 59087, 206],
+		['AML transcripts', 36, 227887, 313],
+		['AML transcripts', 500, 227887, 767],
+		['MMRF transcripts', 30, 156843, 257],
+		['MMRF transcripts', 918, 156843, 767]
+	] as [string, number, number, number][])
+		covers(
+			test,
+			`wilcoxon ${file} ${samples} samples`,
+			estimatePeakMB(DE_MEMORY.wilcoxon, { cells: samples * genes, genes }),
+			peak
+		)
 	test.end()
 })
 
@@ -163,20 +169,13 @@ tape('DM routes (dmrcate)', test => {
 })
 
 tape('memory.ts @example outputs', test => {
-	const allAsh = { cells: 4438 * 17928, spanCells: 4438 * 17928 }
-	// 20 samples spread over 10,000 columns of a 60,660-gene file
-	const wideSpan = { cells: 20 * 60660, spanCells: 10000 * 60660 }
+	const allAsh = { cells: 4438 * 17928, genes: 17928 }
 	const mmrfAllccre = { fileCells: 267531 * 415, cells: 267531 * 400 }
 	const r = (mb: number) => Math.round(mb)
 
 	test.equal(r(estimatePeakMB(GRIN2_MEMORY, { lesions: 250_000 })), 283, 'GRIN2 250,000 lesions => 283 MB')
 	test.equal(r(estimatePeakMB(DE_MEMORY.edgeR, allAsh)), 8938, 'edgeR on all ASH => ≈ 8938 MB')
-	test.equal(r(estimatePeakMB(DE_MEMORY.wilcoxon, allAsh)), 2551, 'wilcoxon on all ASH => ≈ 2551 MB')
-	test.equal(
-		r(estimatePeakMB(DE_MEMORY.wilcoxon, wideSpan)),
-		2594,
-		'wilcoxon on 20 samples over 10,000 columns => ≈ 2594 MB'
-	)
+	test.equal(r(estimatePeakMB(DE_MEMORY.wilcoxon, allAsh)), 453, 'wilcoxon on all ASH => ≈ 453 MB')
 	test.equal(r(estimatePeakMB(TOPVE_MEMORY, { samples: 4873 })), 145, 'topVE on 4,873 samples => ≈ 145 MB')
 	test.equal(r(estimatePeakMB(DM_MEMORY, mmrfAllccre)), 6134, 'DM MMRF allccre, 400 selected => ≈ 6134 MB')
 	test.throws(
@@ -186,20 +185,16 @@ tape('memory.ts @example outputs', test => {
 	)
 
 	test.equal(runFitsInMemory(DE_MEMORY.edgeR, allAsh, 12000), false, 'edgeR on all ASH at 12 GB => does not fit')
+	test.equal(runFitsInMemory(DE_MEMORY.wilcoxon, allAsh, 12000), true, 'wilcoxon on all ASH at 12 GB => fits')
 	test.equal(
-		runFitsInMemory(DE_MEMORY.wilcoxon, allAsh, 12000),
+		runFitsInMemory(DE_MEMORY.edgeR, { cells: 750 * 17928 }, 12000),
 		false,
-		'wilcoxon on all ASH at 12 GB => fits the budget, not DE maxMB'
+		'edgeR on 750 ASH samples at 12 GB => fits the budget, not DE maxMB'
 	)
 	test.equal(
 		runFitsInMemory(DE_MEMORY.limma, { cells: 500 * 17928 }, 100000),
 		true,
 		'limma on 500 ASH samples => within DE maxMB'
-	)
-	test.equal(
-		runFitsInMemory(DE_MEMORY.wilcoxon, wideSpan, 1000),
-		false,
-		'wilcoxon on 20 samples over a wide span at 1 GB => does not fit'
 	)
 	test.equal(
 		runFitsInMemory(DM_MEMORY, mmrfAllccre, 16000),
