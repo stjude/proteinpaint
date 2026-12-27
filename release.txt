@@ -1,1 +1,2 @@
-
+Fixes:
+- Groups menu and differential analysis of numeric dictionary terms: no longer slow in a dataset whose cohort filter is resolved by its API. The filter is resolved once for all terms with cached values of a query, instead of once for each term

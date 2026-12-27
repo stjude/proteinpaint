@@ -727,6 +727,54 @@ tape('getSampleData_dictionaryTerms_cached: maps cached values to the queried sa
 	t.end()
 })
 
+tape('getSampleData_dictionaryTerms_cached: resolves the filters once for all terms', async t => {
+	const filters = []
+	const ds = {
+		validate_filter0: f => f,
+		cohort: {
+			termdb: {
+				// as of a dataset that resolves a filter by its api
+				filterSamples: async q => {
+					filters.push(q.filter0)
+					return new Set([1, 2, 9])
+				}
+			}
+		},
+		termid2sample2value: new Map([
+			[
+				'a',
+				new Map([
+					[1, 0.1],
+					[3, 0.3]
+				])
+			],
+			[
+				'b',
+				new Map([
+					[1, 1],
+					[2, 2]
+				])
+			],
+			['c', new Map([[3, 30]])]
+		])
+	}
+	const tws = ['a', 'b', 'c'].map(id => ({ $id: id, term: { id, type: 'float' }, q: { mode: 'continuous' } }))
+	const get = async (q, twLst) => {
+		const samples = Object.create(null)
+		await getSampleData_dictionaryTerms_cached({ ds, ...q }, twLst, samples, {})
+		return Object.fromEntries(
+			Object.entries(samples).map(([id, s]) => [id, twLst.filter(tw => s[tw.$id]).map(tw => s[tw.$id].value)])
+		)
+	}
+	const filter0 = { and: [] }
+	t.deepEqual(await get({ filter0 }, tws), { 1: [0.1, 1], 2: [2] }, 'each term has the values of the kept samples')
+	t.deepEqual(filters, [filter0], 'the filter is resolved once')
+	t.deepEqual(await get({ filter0 }, []), {}, 'no term has no value')
+	t.equal(filters.length, 1, 'and no filter is resolved for it')
+	t.deepEqual(await get({}, tws), { 1: [0.1, 1], 2: [2], 3: [0.3, 30] }, 'all values are given without a filter')
+	t.end()
+})
+
 tape('sample mapping in a database: a sample gets the value of the nearest source, then of the lowest id', async t => {
 	const connection = guardDb(new Database(':memory:'), 'off')
 	// case 10 > visits 20 and 21 > specimens 30 (of 20) and 31 (of 21)

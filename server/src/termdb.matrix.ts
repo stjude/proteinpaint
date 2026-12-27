@@ -1281,20 +1281,33 @@ to the queried sample types when the values are of other sample types, as a gett
 samples that the filters keep. Also used to compute the default bins of the term (termdb.getDefaultBins.js), so
 that these are of the values that the query returns. */
 export async function getCachedTermValues(q, tw, ds = q.ds): Promise<Map<any, any>> {
+	return limitCachedValues(await mapCachedTermValues(q, tw, ds), await mayLimitSamples(q, null, ds))
+}
+
+/** the cached values of a term, mapped to the queried sample types, before the filters */
+async function mapCachedTermValues(q, tw, ds): Promise<Map<any, any>> {
 	let sample2value = ds.termid2sample2value.get(tw.term.id)
 	const _q = q.ds ? q : { ...q, ds }
 	if (getAnnotationSampleMapping(_q, tw)) {
 		const mapped = await mayMapNonDictionaryData(tw, _q, Object.fromEntries(sample2value))
 		sample2value = new Map(Object.entries(mapped).map(([sid, value]) => [normalizeSampleId(sid), value]))
 	}
-	const limitSamples = await mayLimitSamples(q, [...sample2value.keys()], ds)
+	return sample2value
+}
+
+/** limitSamples: from mayLimitSamples(), undefined without a filter */
+function limitCachedValues(sample2value: Map<any, any>, limitSamples?: Set<any>): Map<any, any> {
 	if (!limitSamples) return sample2value
 	return new Map([...sample2value].filter(([sample]) => limitSamples.has(sample)))
 }
 
 export async function getSampleData_dictionaryTerms_cached(q, termWrappers, samples, byTermId) {
+	if (!termWrappers.length) return
+	/* once for all terms, which have the same filters: a dataset may resolve these by a request to its api, and a query
+	may have hundreds of terms */
+	const limitSamples = await mayLimitSamples(q, null, q.ds)
 	for (const tw of termWrappers) {
-		const sample2value = await getCachedTermValues(q, tw)
+		const sample2value = limitCachedValues(await mapCachedTermValues(q, tw, q.ds), limitSamples)
 		let lstOfBins // of this tw. only set when q.mode is discrete
 		if (tw.q?.mode == 'discrete' || tw.q?.mode == 'binary') {
 			lstOfBins = await findListOfBins(q, tw, q.ds)
