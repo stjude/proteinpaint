@@ -15,6 +15,7 @@ Fixes:
 - Cumulative incidence: a p-value of 0 from a permutation test is shown as <0.001 instead of <1e-16
 - Rust: the pre-compiled binaries are only downloaded on linux x64, and are compiled from source on any other platform
 - Genome browser plot: the choices of "One row per sample", lollipops or a numeric Y axis, the range of that axis, and the classes hidden from the legend of the variant track are saved in the plot state, so these are kept when a filter changes, and in a saved session
+- Differential expression, methylation to expression links: the exact Wilcoxon p-values, of two groups of fewer than 50 samples each, no longer vary from run to run, and such a run no longer fails at random. Cached differential expression results of the Wilcoxon method are computed again
 
 DevOps:
 - The route termdb/getSamplesByName is renamed to termdb/listSamples. Update a serverconfig or a dataset that uses the former names: features.disableFeature_getSamplesByName is now features.disableFeature_listSamples, and termdb.canGetSamplesByName() is now termdb.canListSamples()
