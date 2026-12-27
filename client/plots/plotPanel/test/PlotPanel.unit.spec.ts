@@ -11,6 +11,7 @@ Tests:
 	- an action closes the menu, and gets the button
 	- actions are in a row, and one with an icon has its label as a tooltip
 	- update() draws an open menu again, keeps the focus, and does not lose a number that is typed
+	- update() keeps the focus on a radio button, also on that which was just chosen
 	- the caption, and a hidden panel
 */
 
@@ -197,6 +198,32 @@ tape('update()', test => {
 	value = 3
 	p.panel.update()
 	test.equal(p.input('N').value, '33', 'should not replace a number that is typed')
+	p.end(test)
+	test.end()
+})
+
+tape('update() with radio buttons', async test => {
+	let value = 'a'
+	const options = [
+		{ label: 'A', value: 'a' },
+		{ label: 'B', value: 'b' }
+	]
+	const p = getPanel(() => [
+		{ kind: 'choice', label: 'First', value, options, onChange: v => ((value = v), p.panel.update()) },
+		{ kind: 'choice', label: 'Second', value: 'a', options, onChange: () => undefined }
+	])
+	p.button.click()
+	p.input('Second: B').focus()
+	p.panel.update()
+	test.equal(document.activeElement, p.input('Second: B'), 'should keep the focus on the option of the same setting')
+	const chosen = p.input('First: B')
+	chosen.focus()
+	chosen.checked = true
+	chosen.dispatchEvent(new Event('input', { bubbles: true }))
+	await new Promise(resolve => setTimeout(resolve, 0))
+	test.notEqual(p.input('First: B'), chosen, 'should draw the menu again by a choice')
+	test.ok(p.input('First: B').checked, 'should have the choice')
+	test.equal(document.activeElement, p.input('First: B'), 'should keep the focus on it')
 	p.end(test)
 	test.end()
 })

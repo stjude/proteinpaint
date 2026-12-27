@@ -92,7 +92,9 @@ class GeneIsoformScatter extends PlotBase implements RxComponent {
 			settings: config.settings.geneIsoformScatter as Settings,
 			// a change of these runs the comparison again
 			config: { tw, samplelst, confounderTws, filter, settings: { volcano: config.settings.volcano } },
-			termfilter: getCombinedTermFilter(appState, filter)
+			termfilter: getCombinedTermFilter(appState, filter),
+			// a run that succeeds after one that failed, or the reverse, may come without a change of the above
+			cacheId: this.opts.getRun()?.cacheId
 		}
 	}
 
@@ -158,6 +160,8 @@ class GeneIsoformScatter extends PlotBase implements RxComponent {
 		// nothing of the previous comparison to show or download while this one is pending, or after it fails
 		this.dataKey = undefined
 		this.clear()
+		// without what is done with the result
+		this.opts.panel.update()
 		const wait = this.dom.plot.append('div').style('padding', '20px 0').style('opacity', 0.75)
 		wait.style('min-inline-size', '36em')
 		const stopTimer = startElapsedTimer(wait, 'Comparing genes and isoforms. A first run can take up to a minute.')
@@ -370,9 +374,11 @@ class GeneIsoformScatter extends PlotBase implements RxComponent {
 	}
 
 	download(anchor: HTMLElement) {
+		// the menu is not drawn again while a number is typed in it
+		if (!this.drawn) return
 		this.downloadMenu?.menu.destroy()
 		this.downloadMenu = new CustomDownloadMenu({
-			chartImages: [{ name: 'Gene vs isoform fold change', svg: this.drawn!.svg }],
+			chartImages: [{ name: 'Gene vs isoform fold change', svg: this.drawn.svg }],
 			filename: 'gene_vs_isoform',
 			extraOptions: [
 				{

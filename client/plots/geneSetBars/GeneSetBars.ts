@@ -82,6 +82,8 @@ class GeneSetBars extends PlotBase implements RxComponent {
 			settings: settings.geneSetBars as Settings,
 			gsea: settings.gsea,
 			config: { tw, samplelst, termType },
+			// a new run, or a failed one, may come without a change of the plot, such as by the filter of the app
+			cacheId: this.opts.getRun()?.cacheId,
 			// the volcano and the plot area beside it change with these
 			volcano: settings.volcano
 		}
@@ -170,6 +172,8 @@ class GeneSetBars extends PlotBase implements RxComponent {
 		this.requestKey = key
 		this.sets = undefined
 		this.clear()
+		// without what is done with the result
+		this.opts.panel.update()
 		this.enrichment.hide()
 		const wait = this.dom.plot.append('div').attr('data-testid', 'sjpp-geneSetBars-wait')
 		wait.style('padding', '20px 0').style('opacity', 0.75).style('min-inline-size', '24em')
@@ -228,13 +232,18 @@ class GeneSetBars extends PlotBase implements RxComponent {
 	draw(sets: EnrichedSet[]) {
 		const { config, settings } = this.state
 		const { y: top, height } = this.opts.getRun()!.plotArea
-		const maxFdr = this.getGseaSettings().fdr_cutoff
+		const {
+			fdr_cutoff: maxFdr,
+			min_gene_set_size_cutoff: minSize,
+			max_gene_set_size_cutoff: maxSize
+		} = this.getGseaSettings()
 		const names = config.samplelst.groups.map(g => g.name) as [string, string]
 		const { controlColor, caseColor } = getGroupColors(config)
 		const key = JSON.stringify([
 			this.requestKey,
-			// a cutoff of the size leaves out sets
-			sets.length,
+			// the cutoffs of the size leave out sets
+			minSize,
+			maxSize,
 			settings.numSets,
 			top,
 			height,
@@ -339,7 +348,9 @@ class GeneSetBars extends PlotBase implements RxComponent {
 	}
 
 	download(anchor: HTMLElement) {
-		const sets = this.sets!.filter(s => this.isWithinSize(s))
+		// the menu is not drawn again while a number is typed in it
+		if (!this.sets) return
+		const sets = this.sets.filter(s => this.isWithinSize(s))
 		this.downloadMenu?.menu.destroy()
 		this.downloadMenu = new CustomDownloadMenu({
 			chartImages: [{ name: `Gene set enrichment, ${this.getLabel()}`, svg: this.svg }],

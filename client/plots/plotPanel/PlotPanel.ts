@@ -60,6 +60,8 @@ export class PlotPanel {
 	body: any
 	menu: Menu
 	private button: any
+	/** the label of the setting that was last used in the menu */
+	private lastUsed: string | null = null
 	private caption: any
 	/** read each time the menu is drawn, for the settings and the actions of then */
 	private getSections: () => MenuSection[] = () => []
@@ -74,6 +76,9 @@ export class PlotPanel {
 			.style('min-inline-size', '24em')
 			.style('white-space', 'normal')
 		this.menu = new Menu({ padding: '10px', testid: `${opts.testid}-menu`, onHide: () => this.markButton(false) })
+		this.menu.d.on('focusin', (event: FocusEvent) => {
+			this.lastUsed = (event.target as HTMLElement).getAttribute('aria-label')
+		})
 		// a row of buttons wraps
 		this.menu.d.style('max-inline-size', '31em')
 		const header = this.root
@@ -107,7 +112,8 @@ export class PlotPanel {
 		const menu = this.menu.d.node() as HTMLElement
 		const isInMenu = !!active && menu.contains(active)
 		if (isInMenu && isTyping(active)) return
-		const label = isInMenu ? active.getAttribute('aria-label') : null
+		// a radio button is disabled while its choice is applied, and so loses the focus to the body
+		const label = isInMenu || active == document.body ? this.lastUsed : null
 		this.renderMenu()
 		if (!label) return
 		const same = [...menu.querySelectorAll('[aria-label]')].find(e => e.getAttribute('aria-label') == label)
@@ -171,6 +177,7 @@ export class PlotPanel {
 
 	private toggleMenu() {
 		if (this.isOpen()) return this.menu.hide()
+		this.lastUsed = null
 		this.renderMenu()
 		this.menu.showunder(this.button.node())
 		this.markButton(true)
@@ -283,12 +290,13 @@ function renderNumber(cell: any, item: Extract<MenuItem, { kind: 'number' }>) {
 }
 
 function renderRadios(cell: any, item: Extract<MenuItem, { kind: 'choice' }>) {
-	make_radios({
+	const { inputs } = make_radios({
 		holder: cell,
 		options: item.options.map(o => ({ ...o, checked: o.value === item.value })),
 		styles: { display: 'inline-block', padding: '0 10px 0 0' },
 		callback: async (value: any) => void (await item.onChange(value))
 	} as any)
+	inputs.attr('aria-label', (o: { label: string }) => `${item.label}: ${o.label}`)
 }
 
 function renderDropdown(cell: any, item: Extract<MenuItem, { kind: 'choice' }>) {
