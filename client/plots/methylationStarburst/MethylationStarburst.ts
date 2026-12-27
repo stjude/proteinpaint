@@ -9,7 +9,7 @@ import { getCombinedTermFilter } from '#filter'
 import { getStarburstDeSettings, starburstCutoffDefaults } from '../volcano/settings/defaults'
 import type { MethylationStarburstResponse } from '#types'
 import { takeTranscriptIds } from '../transcriptSearch'
-import { getIsoformTerm, sampleLevelGroups } from '../volcano/handlers/isoformExpression'
+import { getIsoformTerm } from '../volcano/handlers/isoformExpression'
 import { sendsConfounders } from '../volcano/handlers/dnaMethylation'
 import { DMR_SCAN_ELEMENT_TYPE } from '#types'
 import { drawStarburst, regionLabels, type Cutoffs, type StarburstData } from './view'
@@ -360,7 +360,7 @@ class MethylationStarburst extends PlotBase implements RxComponent {
 					filter,
 					term: { q: { mode: 'continuous' }, term: getIsoformTerm({ gene_name: isoform, gene }, termdbConfig) },
 					term2: {
-						q: { groups: sampleLevelGroups(groups, termdbConfig), type: 'custom-samplelst' },
+						q: { groups, type: 'custom-samplelst' },
 						term
 					}
 				}

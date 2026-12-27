@@ -4,7 +4,6 @@ import { roundValueAuto } from '#shared/roundValue.js'
 import { DATermTypes as tt } from '../../diffAnalysis/enabledTermTypes'
 import type { TooltipRow, VolcanoColumn, VolcanoHandler } from './types'
 import type { LRVolcanoSettings } from '../settings/Settings'
-import { sampleLevelGroups } from './isoformExpression'
 import {
 	LR_FEATURE_TYPES,
 	getDefaultLRFeatureType,
@@ -198,9 +197,9 @@ export const ligandReceptorHandler: VolcanoHandler = {
 					feature: d.feature
 				}
 			},
-			// the value is of a sample, so a group of patients asks for their samples
+			// the server maps the groups, such as of patients, to the samples of the value
 			term2: {
-				q: { groups: sampleLevelGroups(ctx.config.tw.q.groups, ctx.termdbConfig), type: 'custom-samplelst' },
+				q: { groups: ctx.config.tw.q.groups, type: 'custom-samplelst' },
 				term: ctx.config.tw.term
 			}
 		})
