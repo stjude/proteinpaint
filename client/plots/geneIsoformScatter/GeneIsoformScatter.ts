@@ -12,15 +12,13 @@ import { getVolcanoHandler } from '../volcano/handlers'
 import { canTestIsoforms } from '../volcano/handlers/geneExpression'
 import { getIsoformTerm } from '../volcano/handlers/isoformExpression'
 import { getClusterPlotConfig } from '../volcano/interactions/VolcanoInteractions'
-import { LINKED_COLOR, type GeneLink } from '../volcano/geneLink'
-import { getIsoformCollectionTerm } from '../../termdb/handlers/isoformExpression'
+import type { GeneLink } from '../volcano/geneLink'
 import { takeTranscriptIds } from '../transcriptSearch'
+import { renderIsoformDots, type DotsOpts } from './isoformDots'
 import { classify, drawScatter, fmtFc, fmtQ, getStandouts, relations, shareChange, type Cutoffs } from './view'
 
 /** settings.geneIsoformScatter of the plot config of the volcano. Its defaults are in ../volcano/settings/defaults.ts */
 type Settings = Cutoffs & {
-	/** true at first, and toggled by a button of the volcano */
-	open: boolean
 	/** its isoforms are ringed and listed; '' for none */
 	gene: string
 	/** the one of these that was clicked or searched, if any */
@@ -39,13 +37,11 @@ type EmbedOpts = {
 	getPlotArea: () => { y: number; height: number }
 }
 
-/** isoforms under this share in both groups, and not tested, are only counted in the list of a gene's isoforms */
-const MIN_LISTED_SHARE = 0.01
+/** the isoforms of a gene, or why they cannot be listed */
+type GeneResult = { shares: GeneIsoformShares } | { error: string }
+
 const MAX_TABLE_ROWS = 1000
 const MAX_CLUSTERED = 100
-/** of the 19,903 genes of MMRF, 0.4% have more isoforms */
-const MAX_VIOLINS = 50
-const OTHER_ISOFORM_COLOR = '#b5b5b5'
 
 /* The fold change of each isoform against that of its gene, beside the gene volcano of the same two groups, with its
 method and count filters. By edgeR or limma, which need too much memory
@@ -53,7 +49,7 @@ for the isoforms, it offers Wilcoxon instead. An isoform off the diagonal change
 
 It is a child of the volcano and shares its plot config, as the isoform starburst of a DMR scan: rx updates it after the
 volcano, and an error of it shows in its own panel. A gene that is hovered in one plot is marked in the other. One that is
-clicked is ringed in both, and its isoforms are listed under this one, with their shares in each group. See
+clicked is ringed in both, and its isoforms are listed under this one, with a dot for their expression in each group. See
 server/src/routes/termdb.geneIsoformDE.ts for the data. */
 class GeneIsoformScatter extends PlotBase implements RxComponent {
 	static type = 'geneIsoformScatter'
@@ -66,6 +62,10 @@ class GeneIsoformScatter extends PlotBase implements RxComponent {
 	/** what the plot was drawn from */
 	drawKey?: string
 	drawn?: ReturnType<typeof drawScatter>
+	/** the gene whose isoforms are listed under the plot, and what lists them elsewhere */
+	listed?: { gene: string; isoform: string; render: (holder: any) => void }
+	/** the isoform whose click menu waits for the isoforms of its gene */
+	clicked?: { gene: string; isoform: string; div: any }
 	downloadMenu?: CustomDownloadMenu
 	declare opts: EmbedOpts & { [key: string]: any }
 	declare components: { controls: any }
@@ -137,8 +137,7 @@ class GeneIsoformScatter extends PlotBase implements RxComponent {
 	async main() {
 		const { settings, isVolcanoShown } = this.state
 		if (!isVolcanoShown) return
-		this.opts.holder.property('hidden', !settings.open)
-		if (!settings.open) return this.unlink()
+		this.opts.holder.property('hidden', false)
 
 		const config = structuredClone(this.state.config)
 		if (!canTestIsoforms(config.settings.volcano.method, this.opts.getSampleSizes())) return this.renderMethodNote()
@@ -215,6 +214,8 @@ class GeneIsoformScatter extends PlotBase implements RxComponent {
 		this.drawn?.destroy()
 		this.drawn = undefined
 		this.drawKey = undefined
+		this.listed = undefined
+		this.clicked = undefined
 		for (const name of ['plot', 'actions', 'gene', 'table']) this.dom[name].selectAll('*').remove()
 	}
 
@@ -233,7 +234,7 @@ class GeneIsoformScatter extends PlotBase implements RxComponent {
 				size,
 				top,
 				tip: this.tip,
-				getActions: i => this.getActions(i, config),
+				renderPicked: (i, holder) => this.renderPicked(i, holder),
 				onHover: genes => this.opts.link.volcano?.hover(genes),
 				onPick: i => void this.editSettings({ gene: data.genes[i], isoform: data.isoforms[i] })
 			})
@@ -246,26 +247,52 @@ class GeneIsoformScatter extends PlotBase implements RxComponent {
 		this.opts.link.scatter = { hover: this.drawn!.hover }
 	}
 
-	/** Rings the gene in both plots and lists its isoforms. A gene that cannot be listed says so in the list, and leaves the
-	 * plot as it is */
-	async showGene({ gene, isoform }: Settings, run: any) {
-		const holder = this.dom.gene
+	/** Rings the gene in both plots and lists its isoforms, under the plot and in the menu of the click that picked it. A
+	 * gene that cannot be listed says so in the list, and leaves the plot as it is */
+	async showGene({ gene, isoform, maxQ }: Settings, run: any) {
 		this.drawn!.pin(gene, isoform)
 		this.opts.link.volcano?.pin(gene || undefined)
-		if (!gene) return holder.selectAll('*').remove()
-		let shares: GeneIsoformShares
+		this.listed = undefined
+		if (!gene) return this.dom.gene.selectAll('*').remove()
+		let result: GeneResult
 		try {
-			shares = await this.fetchView<GeneIsoformShares>({ ...run, view: 'gene', gene })
+			result = { shares: await this.fetchView<GeneIsoformShares>({ ...run, view: 'gene', gene }) }
 		} catch (e: any) {
 			if (this.app.isAbortError(e)) throw e
-			holder.selectAll('*').remove()
-			renderGeneHeading(holder, gene, this.data!, () => this.unpin())
-			holder.append('div').text(e?.message || String(e))
-			return
+			result = { error: e?.message || String(e) }
 		}
-		holder.selectAll('*').remove()
-		renderGeneHeading(holder, gene, this.data!, () => this.unpin())
-		renderShares(holder, shares, this.data!, run.samplelst.groups.map(g => g.name) as [string, string], isoform)
+		const opts = {
+			groups: run.samplelst.groups.map(g => g.name) as [string, string],
+			maxQ,
+			unit: this.app.vocabApi.termdbConfig?.queries?.isoformExpression?.unit || 'TPM',
+			picked: isoform
+		}
+		const data = this.data!
+		renderGene(this.dom.gene, gene, result, data, { ...opts, maxHeight: '60vh' }, () => this.unpin())
+		this.listed = {
+			gene,
+			isoform,
+			render: holder => renderGene(holder, gene, result, data, { ...opts, maxHeight: '40vh' })
+		}
+		this.fillClickMenu()
+	}
+
+	/** The menu of a click on an isoform lists the isoforms of its gene, once showGene() has them: the click also picks the
+	 * gene, and the list under the plot may be out of view */
+	renderPicked(i: number, holder: any) {
+		const div = holder.append('div').attr('data-testid', 'sjpp-geneIsoformScatter-clicked').text('Loading...')
+		this.clicked = { gene: this.data!.genes[i], isoform: this.data!.isoforms[i], div }
+		// a click on the isoform that is already picked changes no state, so showGene() is not called again
+		this.fillClickMenu()
+	}
+
+	fillClickMenu() {
+		const { clicked, listed } = this
+		if (!clicked || clicked.gene != listed?.gene || clicked.isoform != listed.isoform) return
+		this.clicked = undefined
+		clicked.div.text('')
+		listed.render(clicked.div)
+		this.drawn?.placeMenu()
 	}
 
 	unpin() {
@@ -375,49 +402,6 @@ class GeneIsoformScatter extends PlotBase implements RxComponent {
 		return this.app.dispatch({ type: 'plot_edit', id: this.id, config: { settings: { geneIsoformScatter: s } } })
 	}
 
-	getActions(i: number, config: any): { label: string; onClick: () => Promise<void> }[] {
-		const { isoforms, genes } = this.data!
-		if (!this.app.vocabApi.termdbConfig?.queries?.isoformExpression) return []
-		return [
-			{
-				label: `Expression of all ${genes[i]} isoforms`,
-				onClick: () => this.launchIsoformViolins(genes[i], isoforms[i], config)
-			}
-		]
-	}
-
-	/** The expression of every isoform of the gene, in one chart for each group on the same axis, by share, highest first.
-	 * The picked one is in color */
-	async launchIsoformViolins(gene: string, picked: string, config: any) {
-		let shares: GeneIsoformShares
-		try {
-			const run = await this.getRun(structuredClone(config))
-			shares = await this.fetchView<GeneIsoformShares>({ ...run, view: 'gene', gene })
-		} catch (e: any) {
-			if (!this.app.isAbortError(e)) this.printError(e)
-			return
-		}
-		const { termdbConfig } = this.app.vocabApi
-		await this.app.dispatch({
-			type: 'plot_create',
-			config: {
-				chartType: 'summary',
-				childType: 'violin',
-				filter: config.filter,
-				term: {
-					term: getGeneIsoformsTerm(shares, picked, termdbConfig.queries.isoformExpression.unit || 'TPM'),
-					q: {}
-				},
-				// the server maps the groups to the samples of the isoform expression
-				term0: { q: { groups: config.tw.q.groups, type: 'custom-samplelst' }, term: config.tw.term },
-				// the tests would compare the isoforms with each other, and the statistics would be of all of them together
-				settings: {
-					violin: { showAssociationTests: false, showStats: false, svgw: 400, plotThickness: 30, rowSpace: 4 }
-				}
-			}
-		})
-	}
-
 	download(event: MouseEvent) {
 		// none while a comparison is pending or after it failed
 		if (!this.drawn) return
@@ -473,18 +457,7 @@ function getControlInputs(): ControlInputEntry[] {
 	] as ControlInputEntry[]
 }
 
-/** The isoforms of a gene as one term, in the order given. Of a gene with more than can be shown, those with the largest
- * share, and always the picked one */
-export function getGeneIsoformsTerm({ gene, isoforms }: GeneIsoformShares, picked: string, unit: string) {
-	const ids = isoforms.map(d => d.isoform)
-	const shown = ids.filter((id, i) => i < MAX_VIOLINS || id == picked)
-	const count = shown.length < ids.length ? `${shown.length} of ${ids.length} isoforms` : 'isoforms'
-	return getIsoformCollectionTerm(`${gene} ${count} (${unit})`, shown, id =>
-		id == picked ? LINKED_COLOR : OTHER_ISOFORM_COLOR
-	)
-}
-
-function renderGeneHeading(holder: any, gene: string, data: ScatterData, unpin: () => void) {
+function renderGeneHeading(holder: any, gene: string, data: ScatterData, unpin?: () => void) {
 	const heading = holder.append('div').style('margin', '10px 0')
 	heading.append('span').style('font-weight', 'bold').style('font-style', 'italic').text(gene)
 	const i = data.genes.indexOf(gene)
@@ -495,6 +468,7 @@ function renderGeneHeading(holder: any, gene: string, data: ScatterData, unpin: 
 				? ': no isoform was tested together with it'
 				: ` log2 fold change ${fmtFc(data.geneFc[i])}, FDR ${fmtQ(data.geneQ[i])}`
 		)
+	if (!unpin) return
 	heading
 		.append('button')
 		.attr('type', 'button')
@@ -504,51 +478,26 @@ function renderGeneHeading(holder: any, gene: string, data: ScatterData, unpin: 
 		.on('click', unpin)
 }
 
-/** The isoforms of a gene, by share: the share in each group, and the fold change where the isoform was tested */
-export function renderShares(
+/** The heading and the isoforms of a gene. unpin: none in the menu of a click */
+function renderGene(
 	holder: any,
-	{ isoforms }: GeneIsoformShares,
+	gene: string,
+	result: GeneResult,
 	data: ScatterData,
-	names: [string, string],
-	/** shown in bold */
-	picked = ''
+	opts: DotsOpts,
+	unpin?: () => void
 ) {
-	const indexOf = new Map(data.isoforms.map((id, i) => [id, i]))
-	const listed = isoforms.filter(
-		d => indexOf.has(d.isoform) || Math.max(d.share1 ?? 0, d.share2 ?? 0) >= MIN_LISTED_SHARE
-	)
-	const percent = (v: number | null) => (v == null ? '—' : `${(v * 100).toFixed(1)}%`)
-	renderTable({
-		div: holder.append('div'),
-		columns: [
-			{ label: 'Isoform' },
-			{ label: `Share, ${names[0]}`, align: 'right' },
-			{ label: `Share, ${names[1]}`, align: 'right' },
-			{ label: 'log2 fold change', align: 'right' },
-			{ label: 'FDR', align: 'right' },
-			{ label: 'Isoform − gene', align: 'right' }
-		],
-		rows: listed.map(d => {
-			const i = indexOf.get(d.isoform)
-			const change =
-				i == undefined
-					? ['not tested', '', '']
-					: [fmtFc(data.isoformFc[i]), fmtQ(data.isoformQ[i]), fmtFc(shareChange(data, i))]
-			return [d.isoform, percent(d.share1), percent(d.share2), ...change].map(value => ({ value }))
-		}),
-		hoverEffects: (tr, row) => {
-			if (row[0].value === picked) tr.style('font-weight', 'bold')
-		},
-		showLines: false,
-		maxHeight: '60vh',
-		dataTestId: 'sjpp-geneIsoformScatter-shares'
-	})
-	const left = isoforms.length - listed.length
-	appendNote(
-		holder,
-		'Share: of the mean expression (TPM) of the gene in the group. Not tested: too few reads.' +
-			(left ? ` ${left.toLocaleString()} more isoforms, each under ${MIN_LISTED_SHARE * 100}%, are not listed.` : '')
-	)
+	holder.selectAll('*').remove()
+	renderGeneHeading(holder, gene, data, unpin)
+	if ('error' in result) return holder.append('div').text(result.error)
+	const { numLeft, minShare } = renderIsoformDots(holder, result.shares, data, opts)
+	if (numLeft)
+		appendNote(
+			holder,
+			`${numLeft.toLocaleString()} more isoforms, each not tested and under ${
+				minShare * 100
+			}% of the gene, are not listed.`
+		)
 }
 
 /** The isoforms that stand out, sortable, the largest change of share first. A click on a row gives its isoform, and the

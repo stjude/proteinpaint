@@ -1,7 +1,6 @@
 import tape from 'tape'
 import { select } from 'd3-selection'
 import { VolcanoPlotView } from '../view/VolcanoPlotView'
-import { getVolcanoHandler } from '../handlers'
 import { DATermTypes as tt } from '../../diffAnalysis/enabledTermTypes'
 import { DMR_SCAN_ELEMENT_TYPE } from '#types'
 import { Menu } from '#dom'
@@ -86,48 +85,17 @@ tape('renderUserActions(): gene expression', test => {
 	test.end()
 })
 
-tape('renderUserActions(): gene against isoform', test => {
-	const sums = { rnaseqGeneCount: true, isoformExpressionCount: { sumsToGeneCounts: true } }
-	const offers = (termType: string, queries: any, noShow: string[] = []) =>
-		renderActions(
-			getView(termType, queries),
-			{ method: 'edgeR' },
-			{ statsData: sigStats('genes', 0), userActions: { noShow: new Set(noShow) } }
-		).includes('Gene vs isoform')
-	test.ok(offers(tt.GENE_EXPRESSION, sums), 'should be offered in a gene volcano')
-	test.notOk(
-		offers(tt.ISOFORM_EXPRESSION, sums),
-		'should not be offered in an isoform volcano, whose rows are not genes'
-	)
-	test.notOk(
-		offers(tt.GENE_EXPRESSION, { rnaseqGeneCount: true, isoformExpressionCount: true }),
-		'should not be offered when the gene counts are not declared to be sums of the isoform counts'
-	)
-	test.notOk(offers(tt.GENE_EXPRESSION, sums, ['geneIsoform']), 'should not be offered when the run hides it')
-	test.notOk(offers(tt.JUNCTION, sums), 'should not be offered for another data type')
-
-	const hidden = (tw: any) =>
-		getVolcanoHandler(tt.GENE_EXPRESSION).getHiddenActions!({ settings: { method: 'limma' }, config: { tw } })
-	test.deepEqual(hidden({ pseudobulk: { assay: 'a' } }), ['geneIsoform'], 'a pseudobulk run should hide it')
-	test.deepEqual(hidden({}), [], 'a bulk run should not hide it')
-	test.end()
-})
-
-tape('renderUserActions(): enriched gene sets', test => {
-	const offered = (termType: string, queries: any, unavailable: string[] = [], open = true) => {
-		const view: any = getView(termType, queries)
-		view.interactions.app.vocabApi.termdbConfig.unavailable = unavailable
-		view.interactions.getEmbeddedSettings = (plot: string) => (plot == 'geneSetBars' ? { open } : undefined)
-		return renderActions(view, { method: 'edgeR' }, { statsData: sigStats('genes', 0) }).find(
-			b => typeof b == 'string' && /enriched gene sets/i.test(b)
-		)
+tape('renderUserActions(): the plots that always show beside a gene volcano have no button', test => {
+	const queries = {
+		rnaseqGeneCount: true,
+		isoformExpressionCount: { sumsToGeneCounts: true },
+		geneSetCollection: 'H: hallmark gene sets'
 	}
-	const queries = { rnaseqGeneCount: true, geneSetCollection: 'H: hallmark gene sets' }
-	test.equal(offered(tt.GENE_EXPRESSION, queries), 'Hide enriched gene sets', 'should be offered in a gene volcano')
-	test.equal(offered(tt.GENE_EXPRESSION, queries, [], false), 'Enriched gene sets', 'should show them once hidden')
-	test.notOk(offered(tt.GENE_EXPRESSION, { rnaseqGeneCount: true }), 'should not be offered without a collection')
-	test.notOk(offered(tt.GENE_EXPRESSION, queries, ['blitzgsea']), 'should not be offered when it cannot be run')
-	test.notOk(offered(tt.ISOFORM_EXPRESSION, queries), 'should not be offered in an isoform volcano')
+	test.deepEqual(
+		renderActions(getView(tt.GENE_EXPRESSION, queries), { method: 'edgeR' }, { statsData: sigStats('genes', 0) }),
+		['Confounding factors', 'Highlight genes', 'Statistics'],
+		'should offer neither the scatter of isoforms nor the enriched gene sets'
+	)
 	test.end()
 })
 
@@ -218,7 +186,7 @@ tape('marks of genes from the plot beside the volcano', test => {
 	const view: any = getView(tt.GENE_EXPRESSION)
 	const holder = view.dom.holder
 	const edits: any[] = []
-	let scatter: any = { open: true, gene: 'B' }
+	let scatter: any = { gene: 'B' }
 	view.interactions.getEmbeddedSettings = () => scatter
 	view.interactions.editEmbeddedSettings = (plot: string, s: any) => edits.push([plot, s])
 	view.dom.tip = new Menu()
@@ -272,10 +240,10 @@ tape('marks of genes from the plot beside the volcano', test => {
 	cover.dispatchEvent(new MouseEvent('mousemove', { bubbles: true, clientX: left + 80, clientY: top + 50 }))
 	test.deepEqual(hovered[hovered.length - 1], ['B'], 'should give the hovered gene to the other plot')
 
-	scatter = { open: false, gene: 'B' }
+	scatter = { gene: '' }
 	view.initDom()
 	view.linkGenes()
-	test.deepEqual(marks('pinned').x, [], 'should ring no gene when the other plot is closed')
+	test.deepEqual(marks('pinned').x, [], 'should ring no gene when none is pinned')
 	view.dom.tip.destroy()
 	if ((test as any)._ok) holder.remove()
 	test.end()

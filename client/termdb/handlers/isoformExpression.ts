@@ -133,7 +133,7 @@ export class SearchHandler {
 }
 
 /** a custom numeric termCollection with an isoform expression term for each isoform */
-export function getIsoformCollectionTerm(
+function getIsoformCollectionTerm(
 	name: string,
 	isoforms: string[],
 	getColor: (isoform: string) => string

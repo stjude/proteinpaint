@@ -77,7 +77,7 @@ tape('joinRows() pairs each isoform with its gene, and lists the ones without', 
 	test.end()
 })
 
-tape('computeShares() gives the shares of each group, highest first', test => {
+tape('computeShares() gives the shares and medians of each group, highest share first', test => {
 	const values = new Map([
 		['minor', { s1: 1, s2: 1, s3: 2, s4: 4 }],
 		['major', { s1: 9, s2: 9, s3: 3, s4: 1 }]
@@ -85,8 +85,8 @@ tape('computeShares() gives the shares of each group, highest first', test => {
 	test.deepEqual(
 		computeShares(values, ['s1', 's2'], ['s3', 's4']),
 		[
-			{ isoform: 'major', share1: 0.9, share2: 0.4 },
-			{ isoform: 'minor', share1: 0.1, share2: 0.6 }
+			{ isoform: 'major', share1: 0.9, share2: 0.4, median1: 9, median2: 2 },
+			{ isoform: 'minor', share1: 0.1, share2: 0.6, median1: 1, median2: 3 }
 		],
 		'should divide the expression of an isoform by that of the gene in the samples of the group'
 	)
@@ -101,8 +101,8 @@ tape('computeShares() with a group that has no expression, and samples without a
 	test.deepEqual(
 		computeShares(values, ['s1', 's2', 'absent'], ['s3']),
 		[
-			{ isoform: 'a', share1: 0.75, share2: null },
-			{ isoform: 'b', share1: 0.25, share2: null }
+			{ isoform: 'a', share1: 0.75, share2: null, median1: 3, median2: null },
+			{ isoform: 'b', share1: 0.25, share2: null, median1: 1, median2: null }
 		],
 		'should skip missing values, and give null for a group in which the gene has no expression'
 	)

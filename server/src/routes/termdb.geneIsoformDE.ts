@@ -2,6 +2,7 @@ import type { RoutePayload, RouteApi, DERequest, GeneDEEntry } from '#types'
 import type { GeneIsoformDERequest, GeneIsoformDEResponse, GeneIsoformScatter, GeneIsoformShares } from '#types'
 import { ISOFORM_EXPRESSION } from '#types'
 import { stripAccessionVersion } from '#shared'
+import { median } from 'd3'
 import { genomes } from '#src/initGenomesDs.js'
 import { getDeCacheResult, resolveDE, resolveSampleGroups } from '#src/routes/termdb.DE.ts'
 import { queryHDF5 } from '#src/routes/termdb.cluster.ts'
@@ -130,7 +131,7 @@ export function joinRows(geneRows: GeneDEEntry[], isoformRows: GeneDEEntry[]) {
 	return out
 }
 
-/* The share of each transcript in the expression of its gene, in the samples that the run compared. From the isoform
+/* The median expression of each transcript, and its share in the expression of its gene, in the samples that the run compared. From the isoform
 expression, such as TPM, and not the counts: a long transcript has more reads than a short one at the same number of
 molecules. Also of the transcripts that the run left out for low counts, so that the shares add up to 1. */
 async function getShares(run: DERequest, gene: string, genomes: any): Promise<GeneIsoformShares> {
@@ -148,7 +149,8 @@ async function getShares(run: DERequest, gene: string, genomes: any): Promise<Ge
 	return { view: 'gene', gene, isoforms: computeShares(values, groups.group1names, groups.group2names) }
 }
 
-/** values: of each transcript of one gene, its expression by sample name. Highest share in either group first */
+/** The shares and medians of each group. values: of each transcript of one gene, its expression by sample name. Highest
+ * share in either group first */
 export function computeShares(
 	values: Map<string, { [sample: string]: number }>,
 	group1: string[],
@@ -165,9 +167,16 @@ export function computeShares(
 		const total = [...sums.values()].reduce((a, b) => a + b, 0)
 		return (id: string) => (total > 0 ? sums.get(id)! / total : null)
 	})
+	const medianOf = (id: string, names: string[]) => median(names, n => values.get(id)![n]) ?? null
 	const top = r => Math.max(r.share1 ?? 0, r.share2 ?? 0)
 	return [...values.keys()]
-		.map(isoform => ({ isoform, share1: share1(isoform), share2: share2(isoform) }))
+		.map(isoform => ({
+			isoform,
+			share1: share1(isoform),
+			share2: share2(isoform),
+			median1: medianOf(isoform, group1),
+			median2: medianOf(isoform, group2)
+		}))
 		.sort((a, b) => top(b) - top(a))
 }
 

@@ -10,7 +10,7 @@ export type GeneIsoformDERequest =
 			view: 'scatter'
 	  })
 	| (RunRequest & {
-			/** the transcripts of one gene, with their shares of its expression in each group */
+			/** the transcripts of one gene, with their expression and shares of its expression in each group */
 			view: 'gene'
 			gene: string
 	  })
@@ -55,5 +55,8 @@ export type GeneIsoformShares = {
 		/** its share of the gene's mean expression in group1 and group2, 0 to 1; null when the group has none */
 		share1: number | null
 		share2: number | null
+		/** its median expression in group1 and group2; null when no sample of the group has a value */
+		median1: number | null
+		median2: number | null
 	}[]
 }

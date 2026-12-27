@@ -2,7 +2,7 @@ import tape from 'tape'
 import { select } from 'd3-selection'
 import { Menu } from '#dom'
 import { axisLimit, classify, drawScatter, fmtFc, getRadiusScale, getStandouts, type ScatterOpts } from '../view'
-import { getGeneIsoformsTerm, getTsv, renderShares, renderStandoutTable } from '../GeneIsoformScatter'
+import { getTsv, renderStandoutTable } from '../GeneIsoformScatter'
 import type { GeneIsoformScatter } from '#types'
 
 /*
@@ -15,12 +15,10 @@ Tests:
 	- drawScatter: an isoform that follows its gene is on the diagonal
 	- axisLimit: leaves out an extreme isoform that does not stand out, and drawScatter counts it
 	- getRadiusScale: the area by −log10 of the FDR, the lowest FDRs at one size, and drawScatter has its key
-	- drawScatter: the hover gives the gene, and a click picks the isoform and offers its actions
-	- renderShares: tested, untested and minor isoforms, and the picked one
-	- getGeneIsoformsTerm: every isoform in the order given, the picked one in color, and the most shown of a large gene
+	- drawScatter: the hover gives the gene, and a click picks the isoform and renders its menu
 	- renderStandoutTable: the rows, and the isoform of a clicked row after a sort
 	- getTsv: a line for each point, and for each isoform without a gene
-The settings of the plot are tested in ../../volcano/test/settings.unit.spec.ts, and its button and marks in the volcano in
+The settings of the plot are tested in ../../volcano/test/settings.unit.spec.ts, and its marks in the volcano in
 ../../volcano/test/VolcanoPlotView.unit.spec.ts
 */
 
@@ -49,10 +47,10 @@ function getOpts(opts: Partial<ScatterOpts> = {}): ScatterOpts {
 	return {
 		cutoffs,
 		groups: names,
-		size: 400,
+		size: 350,
 		top: 40,
 		tip: new Menu(),
-		getActions: () => [],
+		renderPicked: () => undefined,
 		onHover: () => undefined,
 		onPick: () => undefined,
 		...opts
@@ -228,14 +226,11 @@ tape('getRadiusScale', test => {
 
 tape('drawScatter: hover and click', test => {
 	const holder = getHolder()
-	const asked: number[] = []
+	const menus: any[] = []
 	const picked: number[] = []
 	const hovered: string[][] = []
 	const opts = getOpts({
-		getActions: i => {
-			asked.push(i)
-			return [{ label: 'Violin', onClick: () => undefined }]
-		},
+		renderPicked: (i, holder) => menus.push([i, holder.append('div').text('isoforms')]),
 		onHover: genes => hovered.push(genes),
 		onPick: i => picked.push(i)
 	})
@@ -249,64 +244,22 @@ tape('drawScatter: hover and click', test => {
 	test.deepEqual(hovered, [['G1']], 'should give the gene under the cursor')
 	cover.dispatchEvent(new MouseEvent('click', at))
 	test.deepEqual(picked, [1], 'should pick the clicked isoform')
-	test.ok(asked.length && asked.every(i => i == 1), 'should ask for the actions of the clicked isoform')
+	test.deepEqual(
+		menus.map(m => m[0]),
+		[1],
+		'should render the menu of the clicked isoform'
+	)
+	const isShown = () => menus[0][1].node().getClientRects().length > 0
+	test.ok(isShown(), 'should show the menu')
+	drawn.placeMenu()
+	test.ok(isShown(), 'should keep the menu when it is placed again')
+	document.body.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }))
+	drawn.placeMenu()
+	test.notOk(isShown(), 'should not open a closed menu again')
 	drawn.destroy()
 	test.deepEqual(hovered[hovered.length - 1], [], 'should end the hover')
 	opts.tip.destroy()
 	if ((test as any)._ok) holder.remove()
-	test.end()
-})
-
-tape('renderShares', test => {
-	const holder = getHolder()
-	const isoforms = [
-		{ isoform: 'ENST_A', share1: 0.9, share2: 0.4 },
-		{ isoform: 'ENST_X', share1: 0.1, share2: null },
-		{ isoform: 'ENST_B', share1: 0.001, share2: 0.002 },
-		{ isoform: 'ENST_Y', share1: 0.001, share2: 0.002 }
-	]
-	renderShares(holder, { view: 'gene', gene: 'G1', isoforms }, getData(), names, 'ENST_B')
-	const rows = [...holder.node().querySelectorAll('tbody tr')].map((tr: any) =>
-		[...tr.querySelectorAll('td')].map((td: any) => td.textContent).filter(t => t !== '')
-	)
-	test.deepEqual(
-		rows,
-		[
-			['ENST_A', '90.0%', '40.0%', '+2.00', '0.0010', '0.00'],
-			['ENST_X', '10.0%', '—', 'not tested'],
-			['ENST_B', '0.1%', '0.2%', '+4.00', '0.0010', '+2.00']
-		],
-		'should list the tested isoforms, and the untested ones with a share of 1% or more'
-	)
-	test.deepEqual(
-		[...holder.node().querySelectorAll('tbody tr')].map((tr: any) => tr.style.fontWeight),
-		['', '', 'bold'],
-		'should show the picked isoform in bold'
-	)
-	test.ok(holder.text().includes('1 more isoforms'), 'should count the isoforms that are not listed')
-	if ((test as any)._ok) holder.remove()
-	test.end()
-})
-
-tape('getGeneIsoformsTerm', test => {
-	const getShares = (n: number) => ({
-		view: 'gene' as const,
-		gene: 'G1',
-		isoforms: Array.from({ length: n }, (_, i) => ({ isoform: `ENST_${i}`, share1: 1 / n, share2: 1 / n }))
-	})
-	const term = getGeneIsoformsTerm(getShares(3), 'ENST_1', 'TPM')
-	test.equal(term.name, 'G1 isoforms (TPM)', 'should name the gene and the unit')
-	test.deepEqual(
-		term.termlst.map(t => t.isoform),
-		['ENST_0', 'ENST_1', 'ENST_2'],
-		'should have every isoform, in the order given'
-	)
-	const { ENST_0, ENST_1, ENST_2 } = term.propsByTermId
-	test.ok(ENST_0.color == ENST_2.color && ENST_1.color != ENST_0.color, 'should color only the picked isoform')
-
-	const large = getGeneIsoformsTerm(getShares(60), 'ENST_55', 'TPM')
-	test.equal(large.name, 'G1 51 of 60 isoforms (TPM)', 'should tell how many of a large gene are shown')
-	test.equal(large.termlst[50]?.isoform, 'ENST_55', 'should keep the picked isoform')
 	test.end()
 })
 

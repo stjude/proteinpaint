@@ -3,7 +3,6 @@ import { axisBottom, axisLeft } from 'd3-axis'
 import { table2col } from '#dom/table2col'
 import { DataPointInteractions } from '#dom/dataPointInteractions'
 import { axisstyle } from '#dom/axisstyle'
-import type { ActionMenuItem } from '#dom/dataPointClickMenu'
 import type { GeneIsoformScatter } from '#types'
 import { axisTitleLines } from '../methylationStarburst/view'
 import { drawGeneName, LINKED_COLOR } from '../volcano/geneLink'
@@ -65,7 +64,8 @@ export type ScatterOpts = {
 	size: number
 	top: number
 	tip: any
-	getActions: (i: number) => ActionMenuItem[]
+	/** renders the menu of a picked point */
+	renderPicked: (i: number, holder: any) => void
 	/** the genes under the cursor, none when it leaves them */
 	onHover: (genes: string[]) => void
 	/** a clicked point */
@@ -141,6 +141,11 @@ export function drawScatter(holder: any, data: GeneIsoformScatter, opts: Scatter
 			pinLayer.selectAll('*').remove()
 			const of = gene && pointsOf.get(gene)
 			if (of) drawRings(pinLayer, gene, of, p => data.isoforms[p.i] == isoform)
+		},
+		/** fits the menu of a click in the window again, after its content has changed */
+		placeMenu: () => {
+			const menu = interactions.clickMenu
+			if (menu.d.style('display') != 'none') menu.show2(menu.prevX, menu.prevY)
 		},
 		destroy: () => interactions.destroy()
 	}
@@ -343,8 +348,8 @@ function attachInteractions(g: any, data: GeneIsoformScatter, points: Point[], o
 				)
 			)
 		}),
-		getActions: p => opts.getActions(p.i),
-		renderSingleHitInfo: info,
+		getActions: () => [],
+		renderSingleHitInfo: (p, holder) => opts.renderPicked(p.i, holder),
 		getRowKey: p => String(p.i)
 	})
 	interactions.attach()
