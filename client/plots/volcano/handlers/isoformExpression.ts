@@ -41,8 +41,9 @@ export const isoformExpressionHandler: VolcanoHandler = {
 			// the volcano's plot-local sample filter, which its DE run applies
 			filter: ctx.config.filter,
 			term: { q: { mode: 'continuous' }, term: getIsoformTerm(d, ctx.termdbConfig) },
+			// the server maps the groups, such as of patients, to the samples of the expression
 			term2: {
-				q: { groups: sampleLevelGroups(ctx.config.tw.q.groups, ctx.termdbConfig), type: 'custom-samplelst' },
+				q: { groups: ctx.config.tw.q.groups, type: 'custom-samplelst' },
 				term: ctx.config.tw.term
 			}
 		})
@@ -76,13 +77,4 @@ export function getIsoformTerm(d: any, termdbConfig: RowActionContext['termdbCon
 		name: `${d.gene_name} ${unit}`,
 		unit
 	}
-}
-
-/* The groups for a plot of a sample-level value, such as isoform expression. A group defined by a filter (the Groups
-tab) resolves to what its filter selects, which on a dataset with sample ancestry is the patients, whose samples carry the
-expression: such a group then plotted no value ("no visible violin plot data"). The analyses map patients to their
-samples on the server; a summary plot does that only for a group that asks for it, so each filter group asks. */
-export function sampleLevelGroups(groups: any[], termdbConfig: any) {
-	if (!termdbConfig?.hasSampleAncestry) return groups
-	return groups.map(g => (g.filter && !Array.isArray(g.values) ? { ...g, sampleMapping: 'parentToChildren' } : g))
 }

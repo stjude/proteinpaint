@@ -563,9 +563,9 @@ tape('the cell-cell communication handler', test => {
 		'should plot the term of the row, of the feature type of the run'
 	)
 	test.deepEqual(
-		launched[0].term2.q.groups.map((g: any) => g.sampleMapping),
-		['parentToChildren', undefined],
-		'should ask a group defined by a filter for the samples of its patients'
+		launched[0].term2.q.groups,
+		filterGroups,
+		'should plot the groups of the volcano as they are, which the server maps to the samples of the value'
 	)
 
 	const s = { ...defaults, senderGroup: 'T' }
@@ -786,9 +786,9 @@ tape('the numeric dictionary term handler', test => {
 		'should plot the values of the term of the row'
 	)
 	test.deepEqual(
-		launched[0].term2.q.groups.map((g: any) => g.sampleMapping),
-		['parentToChildren', undefined],
-		'should ask a group defined by a filter for the samples of its patients'
+		launched[0].term2.q.groups,
+		filterGroups,
+		'should plot the groups of the volcano as they are, which the server maps to the samples of the value'
 	)
 
 	test.deepEqual(

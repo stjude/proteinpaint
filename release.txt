@@ -1,1 +1,2 @@
-
+Fixes:
+- Differential analysis: the violin and box plots of a row have all samples of groups that are defined by a filter, in a dataset with more than two levels of samples
