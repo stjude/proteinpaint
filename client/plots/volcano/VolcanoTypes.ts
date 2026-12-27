@@ -15,6 +15,7 @@ import type {
 } from '#types'
 import type { ValidatedVolcanoSettings } from './settings/Settings'
 import type { VolcanoAction } from './handlers'
+import type { VolcanoHost } from './host'
 import type { DrawnVolcano } from './view/drawVolcano'
 
 /** The response of an analysis as VolcanoModel returns it: that of a run whose every row the server returned
@@ -126,6 +127,8 @@ export type VolcanoOpts = {
 	/** from the differential analysis plot: shows or hides its tabs, which the volcano hides when its
 	 * analysis fails since the other tabs are run off that analysis */
 	showTabs?: (show: boolean) => void
+	/** from a plot that shows the volcano among others */
+	host?: VolcanoHost
 }
 
 /** Main dom elements created on init() */

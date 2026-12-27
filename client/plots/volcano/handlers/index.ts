@@ -63,6 +63,11 @@ export function getAnalysisLabel(termType: string, termdbConfig: any, tw?: any):
 	return findVolcanoHandler(termType)?.getLabel?.(termdbConfig, tw) || termType2label(termType)
 }
 
+/** The plot that shows a differential analysis of this data type */
+export function getAnalysisChartType(termType: string): string {
+	return findVolcanoHandler(termType)?.chartType || 'differentialAnalysis'
+}
+
 /** The samples that a run compares, for the sample limit: those of the groups of a data type that
  * compares groups. Any other data type is not limited, and reports the limit itself */
 export function getSampleNum(config: any): number {

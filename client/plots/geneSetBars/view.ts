@@ -3,6 +3,7 @@ import { axisBottom } from 'd3-axis'
 import { axisstyle } from '#dom/axisstyle'
 import { table2col } from '#dom/table2col'
 import { roundValueAuto } from '#shared/roundValue.js'
+import { flushLeft } from '../plotPanel/flushLeft'
 
 export type EnrichedSet = {
 	name: string
@@ -75,6 +76,7 @@ export function drawBars(holder: any, sets: EnrichedSet[], opts: BarsOpts) {
 	const labels = drawLabels(svg, sets, top, row)
 	const left = labels.width + PAD * 2
 	svg.attr('width', left + BAR_AREA + PAD * 2)
+	flushLeft(svg, PAD)
 	svg
 		.append('text')
 		.attr('x', PAD)

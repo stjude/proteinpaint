@@ -2,17 +2,18 @@ import tape from 'tape'
 import { select } from 'd3-selection'
 import { Menu } from '#dom'
 import { drawBars, getLabels, getTopSets, selectBar, type BarsOpts, type EnrichedSet } from '../view'
-import { toSets } from '../GeneSetBars'
+import { getTsv, toSets } from '../GeneSetBars'
 
 /*
 Tests:
 	- toSets: infinite scores and the leading edge of the response, and no set without a score
+	- getTsv: every set, the lowest FDR first
 	- getTopSets: those with the lowest FDR, ordered by score
 	- getLabels: without the shared prefix, and a long name is cut
 	- drawBars: the side, color and length of the bars
 	- drawBars: the hover gives the leading edge genes and a tooltip, and a click or Enter the set
 	- selectBar: the set whose enrichment plot is shown stays shaded after a hover
-The settings of the plot are tested in ../../volcano/test/settings.unit.spec.ts, and its button in the volcano in
+The settings of the plot are tested in ../../diffExpression/test/DiffExpression.unit.spec.ts, and its marks in the volcano in
 ../../volcano/test/VolcanoPlotView.unit.spec.ts
 */
 
@@ -67,6 +68,19 @@ tape('toSets()', test => {
 			['Y', 2.5, []]
 		],
 		'should have the scored sets, with numbers and the genes of the leading edge'
+	)
+	test.end()
+})
+
+tape('getTsv()', test => {
+	const lines = getTsv([set('B', -1, 0.5), set('A', 2, 0.01, ['G1', 'G2'])]).split('\n')
+	test.deepEqual(
+		lines.slice(1).map(l => l.split('\t')),
+		[
+			['A', '2', '0.01', '0.001', '50', 'G1,G2'],
+			['B', '-1', '0.5', '0.05', '50', 'G1']
+		],
+		'should have a line for each set, the lowest FDR first'
 	)
 	test.end()
 })

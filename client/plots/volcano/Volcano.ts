@@ -4,18 +4,18 @@ import { PlotBase } from '../PlotBase'
 import { fillTermWrapper } from '#termsetting'
 import { Menu, sayerror, startElapsedTimer } from '#dom'
 import { controlsInit } from '../controls'
-import { getDefaultVolcanoSettings, validateVolcanoSettings, getEmbeddedPlotSettings } from './settings/defaults'
+import { getDefaultVolcanoSettings, validateVolcanoSettings, getEmbeddedStarburstSettings } from './settings/defaults'
 import type { VolcanoOpts, VolcanoDom } from './VolcanoTypes'
 import { VolcanoModel } from './model/VolcanoModel'
 import { VolcanoViewModel } from './viewModel/VolcanoViewModel'
 import { VolcanoInteractions } from './interactions/VolcanoInteractions'
 import { VolcanoPlotView } from './view/VolcanoPlotView'
 import { hasIsoformStarburst } from './handlers/dnaMethylation'
-import { comparesIsoforms, hasGeneSetBars } from './handlers/geneExpression'
 import { VolcanoControlInputs } from './VolcanoControlInputs'
 import { getCombinedTermFilter } from '#filter'
-import { DMR_SCAN_ELEMENT_TYPE, DNA_METHYLATION, GENE_EXPRESSION } from '#types'
+import { DMR_SCAN_ELEMENT_TYPE, DNA_METHYLATION } from '#types'
 import { findVolcanoHandler } from './handlers'
+import type { VolcanoHost } from './host'
 import { uiLabel } from '#shared'
 
 /* Below this many samples in the smaller group, the wilcoxon p-values are worth a caveat.
@@ -32,22 +32,20 @@ const MIN_WILCOXON_GROUP_SIZE = 20
 export class Volcano extends PlotBase implements RxComponent {
 	static type = 'volcano'
 	type: string
-	components: { controls: any; starburst?: any; geneIsoformScatter?: any; geneSetBars?: any }
+	components: { controls?: any; starburst?: any; followers?: VolcanoHost['followers'] }
 	dom: VolcanoDom
 	interactions?: VolcanoInteractions
 	model!: VolcanoModel
 	view!: VolcanoPlotView
 	termType: string
-	/** the analysis that is shown, for the plots beside it; none until it has succeeded */
-	run?: { cacheId: string; daRequest: any; sampleSizes: [number, number] }
+	host?: VolcanoHost
 
 	constructor(opts: VolcanoOpts, api: ComponentApi) {
 		super(opts, api)
 		if (this.opts.parentId) this.parentId = this.opts.parentId
 		this.type = Volcano.type
-		this.components = {
-			controls: {}
-		}
+		this.host = opts.host
+		this.components = this.host ? { followers: this.host.followers } : { controls: {} }
 
 		this.termType = opts.termType
 		const holder = opts.holder
@@ -125,8 +123,8 @@ export class Volcano extends PlotBase implements RxComponent {
 	async init() {
 		this.interactions = new VolcanoInteractions(this.app, this.id, this.dom)
 		this.model = new VolcanoModel(this, this.termType)
-		this.view = new VolcanoPlotView(this.dom, this.interactions, this.termType)
-		await this.setControls()
+		this.view = new VolcanoPlotView(this.dom, this.interactions, this.termType, this.host)
+		if (!this.host) await this.setControls()
 		/* A DMR scan's volcano has the isoform starburst of the same groups beside it, as a child sharing this plot's
 		config: rx updates it after this volcano's main(), and it shows itself only on the scan, once its button is clicked.
 		Imported on demand, since the starburst imports from the volcano. */
@@ -147,35 +145,6 @@ export class Volcano extends PlotBase implements RxComponent {
 								dmrFile: this.view.viewData.scan?.bedjFile
 						  }
 						: null
-			})
-		}
-		/* As the starburst: a gene volcano has the gene against isoform scatter beside it, shown at once. Not of
-		pseudobulk counts, which have no isoforms */
-		if (
-			this.termType == GENE_EXPRESSION &&
-			comparesIsoforms(this.app.vocabApi.termdbConfig, this.app.getState().plots.find((p: any) => p.id === this.id)?.tw)
-		) {
-			const { componentInit } = await import('../geneIsoformScatter/GeneIsoformScatter.ts')
-			this.components.geneIsoformScatter = await componentInit({
-				app: this.app,
-				id: this.id,
-				holder: this.view.scatterDiv,
-				getSampleSizes: () => this.run?.sampleSizes,
-				link: this.view.geneLink,
-				getPlotArea: () => this.view.viewData.plotDim.plot
-			})
-		}
-		/* And the gene sets that are enriched in its analysis, shown at once, and updated without holding up the volcano */
-		if (this.termType == GENE_EXPRESSION && hasGeneSetBars(this.app.vocabApi.termdbConfig)) {
-			const { componentInit } = await import('../geneSetBars/GeneSetBars.ts')
-			this.components.geneSetBars = await componentInit({
-				app: this.app,
-				id: this.id,
-				holder: this.view.geneSetsDiv,
-				enrichmentHolder: this.view.enrichmentDiv,
-				link: this.view.geneLink,
-				getRun: () => this.run,
-				getPlotArea: () => this.view.viewData.plotDim.plot
 			})
 		}
 	}
@@ -209,7 +178,6 @@ export class Volcano extends PlotBase implements RxComponent {
 			if (findVolcanoHandler(this.termType)?.showsElapsedTime) stopTimer = startElapsedTimer(this.dom.wait, waitText)
 
 			/** Fetch data */
-			this.run = undefined
 			const response = await this.model.getData(config, settings)
 			this.dom.error.text('')
 			if (!response || response.error || !response.data || !response.data.volcanoPng || !response.data.totalRows) {
@@ -220,6 +188,7 @@ export class Volcano extends PlotBase implements RxComponent {
 					// ComponentApi.update() hides dom.error before main(), so it is shown again here
 					sayerror(this.dom.error.style('display', ''), msg)
 					this.opts.showTabs?.(false)
+					this.host?.setRun(undefined)
 				}
 				return
 			}
@@ -253,11 +222,15 @@ export class Volcano extends PlotBase implements RxComponent {
 
 			/** Render formatted data */
 			this.view.render(settings, viewModel.viewData)
-			this.run = {
+			this.host?.setRun({
 				cacheId: response.data.cacheId,
 				daRequest: response.daRequest,
-				sampleSizes: [response.sample_size1, response.sample_size2]
-			}
+				sampleSizes: [response.sample_size1, response.sample_size2],
+				plotArea: viewModel.viewData.plotDim.plot,
+				caption: this.view.getCaption(),
+				actions: this.view.getHostedActions(),
+				download: anchor => this.interactions!.download(this.termType, anchor)
+			})
 
 			/* Non-fatal notes on how to read the result. Both can apply at once, so they are collected
 			and shown together rather than one overwriting the other. */
@@ -280,6 +253,8 @@ export class Volcano extends PlotBase implements RxComponent {
 		} catch (e: any) {
 			if (e instanceof Error) console.error(e.message || e)
 			else if (e.stack) console.log(e.stack)
+			// of an update that another one replaces, the previous run is still shown
+			if (!this.app.isAbortError(e)) this.host?.setRun(undefined)
 			throw e
 		} finally {
 			clearTimeout(showWait)
@@ -304,9 +279,9 @@ export async function getPlotConfig(opts: any, app: AppApi) {
 		highlightedData: opts.highlightedData || [],
 		termType: opts.termType
 	}
-	/* of the plot embedded beside the volcano: its controls read them from this config from their first update, before it
-	is opened */
-	Object.assign(config.settings, getEmbeddedPlotSettings(opts.termType, app.vocabApi.termdbConfig))
+	/* the cutoffs of the starburst embedded beside a DMR scan: its controls read them from this config from their first
+	update, before it is opened */
+	Object.assign(config.settings, getEmbeddedStarburstSettings(opts.termType, app.vocabApi.termdbConfig))
 
 	const handler = findVolcanoHandler(opts.termType)
 	//A data type that adjusts for confounders runs a two-group analysis off a samplelst, so its

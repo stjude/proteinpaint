@@ -5,6 +5,7 @@ import { DataPointInteractions } from '#dom/dataPointInteractions'
 import { axisstyle } from '#dom/axisstyle'
 import type { GeneIsoformScatter } from '#types'
 import { axisTitleLines } from '../methylationStarburst/view'
+import { AXIS_TITLE_HEIGHT, flushLeft } from '../plotPanel/flushLeft'
 import { drawGeneName, LINKED_COLOR } from '../volcano/geneLink'
 
 /** minShareChange: |log2 fold change of the isoform − that of its gene|. maxQ: of the adjusted p-values */
@@ -111,7 +112,7 @@ export function drawScatter(holder: any, data: GeneIsoformScatter, opts: Scatter
 	drawDots(g, points, relation, size)
 	const pinLayer = g.append('g').attr('data-testid', 'sjpp-geneIsoformScatter-rings')
 	const linkLayer = g.append('g').attr('data-testid', 'sjpp-geneIsoformScatter-linked')
-	drawAxes(g, x, y, groups, size)
+	flushLeft(svg, MARGIN.left + drawAxes(g, x, y, groups, size))
 	const legend = svg.append('g').attr('transform', `translate(${MARGIN.left},${top + size + MARGIN.bottom})`)
 	drawLegend(legend.append('g'), relation)
 	drawSizeKey(legend.append('g').attr('transform', `translate(0,${LINE * relations.length + SIZE_KEY / 2})`), radius)
@@ -252,16 +253,18 @@ function drawLinked(g: any, points: Point[]) {
 			.attr('stroke', '#000')
 }
 
-function drawAxes(g: any, x: any, y: any, groups: [string, string], size: number) {
+/** returns the left edge of the title of the y axis */
+function drawAxes(g: any, x: any, y: any, groups: [string, string], size: number): number {
 	for (const [axis, at] of [
 		[axisBottom(x).ticks(7), `translate(0,${size + AXIS_OFFSET})`],
 		[axisLeft(y).ticks(7), `translate(${-AXIS_OFFSET},0)`]
 	] as const)
 		axisstyle({ axis: g.append('g').attr('transform', at).call(axis), color: 'black', showline: true })
-	const title = (what: string, at: (lines: number) => string) => {
+	const title = (what: string, at: (extraLines: number) => string) => {
 		const text = g.append('text').attr('text-anchor', 'middle')
 		const lines = axisTitleLines(text, `${what} log2(fold-change, ${groups[1]} / ${groups[0]})`, size)
-		text.attr('transform', at(lines.length))
+		const extraLines = (lines.length - 1) * TITLE_LINE
+		text.attr('transform', at(extraLines))
 		lines.forEach((line, i) =>
 			text
 				.append('tspan')
@@ -269,10 +272,13 @@ function drawAxes(g: any, x: any, y: any, groups: [string, string], size: number
 				.attr('dy', i ? TITLE_LINE : 0)
 				.text(line)
 		)
+		return extraLines
 	}
 	title('Gene', () => `translate(${size / 2},${size + AXIS_OFFSET + 42})`)
 	// rotated, a second line is nearer the axis, so the first is moved out by it
-	title('Isoform', n => `translate(${-AXIS_OFFSET - 40 - (n - 1) * TITLE_LINE},${size / 2}) rotate(-90)`)
+	const yTitle = -AXIS_OFFSET - 40
+	const extraLines = title('Isoform', extra => `translate(${yTitle - extra},${size / 2}) rotate(-90)`)
+	return yTitle - extraLines - AXIS_TITLE_HEIGHT
 }
 
 /** each relation with its number of isoforms */

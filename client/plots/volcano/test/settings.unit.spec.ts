@@ -397,34 +397,5 @@ tape('getPlotConfig() by data type', async test => {
 	const without: any = await getPlotConfig({ termType: tt.DNA_METHYLATION, samplelst }, app)
 	test.equal(without.settings.methylationStarburst, undefined, 'none without the starburst')
 
-	// so does the gene against isoform scatter beside a gene volcano
-	const withScatter: any = {
-		vocabApi: { termdbConfig: { queries: { isoformExpressionCount: { sumsToGeneCounts: true } } } }
-	}
-	const scatter = { minShareChange: 1, maxQ: 0.05, gene: '', isoform: '', showTable: false }
-	const ofGenes: any = await getPlotConfig({ termType: tt.GENE_EXPRESSION, samplelst }, withScatter)
-	const daOfGenes: any = getDaPlotConfig(
-		{ termType: tt.GENE_EXPRESSION, samplelst, settings: { geneIsoformScatter: { gene: 'G1' } } },
-		withScatter
-	)
-	test.deepEqual(
-		ofGenes.settings.geneIsoformScatter,
-		scatter,
-		'a gene config of a dataset with the scatter has its settings'
-	)
-	test.deepEqual(daOfGenes.settings.geneIsoformScatter, { ...scatter, gene: 'G1' }, 'a saved scatter keeps its gene')
-	const ofIsoforms: any = await getPlotConfig({ termType: tt.ISOFORM_EXPRESSION, samplelst }, withScatter)
-	test.equal(ofIsoforms.settings.geneIsoformScatter, undefined, 'none beside an isoform volcano')
-	test.equal(ofGenes.settings.geneSetBars, undefined, 'no gene sets for a dataset without a collection')
-
-	const withSets: any = { vocabApi: { termdbConfig: { queries: { geneSetCollection: 'H' } } } }
-	const sets = async (termType: string) =>
-		((await getPlotConfig({ termType, samplelst }, withSets)) as any).settings.geneSetBars
-	test.deepEqual(
-		await sets(tt.GENE_EXPRESSION),
-		{ geneSet: '', showTable: false },
-		'the gene sets are beside a gene volcano'
-	)
-	test.equal(await sets(tt.ISOFORM_EXPRESSION), undefined, 'and not beside an isoform volcano')
 	test.end()
 })

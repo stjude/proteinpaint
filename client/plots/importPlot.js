@@ -47,6 +47,9 @@ export async function importPlot(chartType, notFoundMessage = '') {
 		case 'differentialAnalysis':
 			return await import(`./diffAnalysis/DifferentialAnalysis.ts`)
 
+		case 'diffExpression':
+			return await import(`./diffExpression/DiffExpression.ts`)
+
 		case 'Disco':
 			return await import('./disco/Disco.ts')
 

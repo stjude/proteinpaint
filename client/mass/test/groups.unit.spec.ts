@@ -696,17 +696,18 @@ tape('groups renderPreAnalysisData()', test => {
 	test.end()
 })
 
-tape('groups renderPreAnalysisData() by data type', test => {
+tape('groups renderPreAnalysisData() by data type', async test => {
 	const holder: any = d3s.select('body').append('div')
 	const samplelstTW: any = {
 		q: { groups: [{ name: 'g1' }, { name: 'g2' }] },
 		term: { values: { g1: { color: 'red' }, g2: { color: 'blue' } } }
 	}
 	/** renders the panel, and returns its method radios, its selects, and the config that the run button dispatches */
-	const render = (termType: string, data: any, more: any = {}, queries: any = {}) => {
+	const render = (termType: string, data: any, more: any = {}, queries: any = {}, hostType?: string) => {
 		holder.selectAll('*').remove()
 		const dispatched: any[] = []
 		const self = {
+			type: hostType,
 			state: {},
 			app: {
 				dispatch: (a: any) => dispatched.push(a),
@@ -745,6 +746,7 @@ tape('groups renderPreAnalysisData() by data type', test => {
 			note: note.empty() ? null : note.text(),
 			checkbox: !holder.select('[data-testid=sjpp-da-background-checkbox]').empty(),
 			runText: run.empty() ? null : run.text(),
+			dispatched,
 			config: dispatched[0]?.config,
 			// what the starburst button dispatches, after the run button's
 			starburst: sb.empty() ? null : dispatched[dispatched.length - 1]?.config
@@ -770,8 +772,23 @@ tape('groups renderPreAnalysisData() by data type', test => {
 	test.equal(ge.starburst, null, 'expression offers no starburst')
 	test.deepEqual(
 		[ge.config?.chartType, ge.config?.termType, ge.config?.settings],
-		['differentialAnalysis', TermTypes.GENE_EXPRESSION, { volcano: { method: 'edgeR' } }],
+		['diffExpression', TermTypes.GENE_EXPRESSION, { volcano: { method: 'edgeR' } }],
 		'expression launches with the checked method'
+	)
+	const inTab = render(TermTypes.GENE_EXPRESSION, { g1: 5, g2: 5 }, {}, {}, 'groups')
+	await new Promise(resolve => setTimeout(resolve, 0))
+	test.deepEqual(
+		inTab.dispatched.map(a => [a.type, a.activeTab]),
+		[
+			['tab_set', -1],
+			['plot_create', undefined]
+		],
+		'a run from the groups tab closes the tab, then shows the plot'
+	)
+	test.deepEqual(
+		ge.dispatched.map((a: any) => a.type),
+		['plot_create'],
+		'and a run from elsewhere leaves the tabs as they are'
 	)
 	const preferred = render(
 		TermTypes.GENE_EXPRESSION,

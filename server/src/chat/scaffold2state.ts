@@ -114,8 +114,7 @@ export async function resolveToPlotState(
 		settings: resolve them the same way, and keep the counts. */
 		const [g1, g2] = await resolveGroups([{ filter: input.filter1 }, { filter: input.filter2 }], { __protected__ }, ds)
 
-		plotState.plot.chartType = 'differentialAnalysis'
-		plotState.plot.childType = 'volcano'
+		plotState.plot.chartType = 'diffExpression'
 		plotState.plot.termType = TermTypes.GENE_EXPRESSION // placeholder(can this be something else as well?)
 		const groups = [
 			{ name: name1, in: true, filter: input.filter1, sampleCount: g1.values.length },

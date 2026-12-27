@@ -1,8 +1,39 @@
 import type { GSEA } from '../GSEA'
+import type { ControlInputEntry } from '#mass/types/mass'
 import { controlsInit } from '#plots/controls.js'
 
 export async function setControls(controlsDiv, gsea: GSEA) {
-	const inputs: any = [
+	gsea.components.controls = await controlsInit({
+		app: gsea.app,
+		id: gsea.id,
+		holder: controlsDiv,
+		inputs: getGseaInputs(gsea.testEnabled)
+	})
+
+	gsea.components.controls.on('downloadClick.gsea', () => {
+		if (!gsea.imageUrl) return alert('No image to download')
+		const dataUrl = gsea.imageUrl
+		const downloadImgName = `${gsea.state.config.gsea_params.geneset_name || ''}_GSEA_IMG`
+		const a = document.createElement('a')
+		document.body.appendChild(a)
+
+		a.addEventListener(
+			'click',
+			() => {
+				// Download the image
+				a.download = downloadImgName + '.png'
+				a.href = dataUrl
+				document.body.removeChild(a)
+			},
+			false
+		)
+		a.click()
+	})
+}
+
+/** offersMethods: the choice of the method */
+export function getGseaInputs(offersMethods = false): ControlInputEntry[] {
+	return [
 		{
 			label: 'Minimum Gene Set Size Filter Cutoff',
 			type: 'number',
@@ -49,7 +80,7 @@ export async function setControls(controlsDiv, gsea: GSEA) {
 				{ label: 'CERNO', value: 'cerno' }
 			],
 			getDisplayStyle: () => {
-				return gsea.testEnabled ? '' : 'none'
+				return offersMethods ? '' : 'none'
 			}
 		},
 
@@ -92,32 +123,5 @@ export async function setControls(controlsDiv, gsea: GSEA) {
 				return settings.fdr_or_top == 'top' ? '' : 'none'
 			}
 		}
-	]
-
-	gsea.components.controls = await controlsInit({
-		app: gsea.app,
-		id: gsea.id,
-		holder: controlsDiv,
-		inputs: inputs
-	})
-
-	gsea.components.controls.on('downloadClick.gsea', () => {
-		if (!gsea.imageUrl) return alert('No image to download')
-		const dataUrl = gsea.imageUrl
-		const downloadImgName = `${gsea.state.config.gsea_params.geneset_name || ''}_GSEA_IMG`
-		const a = document.createElement('a')
-		document.body.appendChild(a)
-
-		a.addEventListener(
-			'click',
-			() => {
-				// Download the image
-				a.download = downloadImgName + '.png'
-				a.href = dataUrl
-				document.body.removeChild(a)
-			},
-			false
-		)
-		a.click()
-	})
+	] as ControlInputEntry[]
 }

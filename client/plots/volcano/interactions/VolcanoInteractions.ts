@@ -15,9 +15,6 @@ import { sendsConfounders } from '../handlers/dnaMethylation'
 import { HYPER_COLOR, HYPO_COLOR } from '#shared/dmrColors.js'
 import { launchMethylationBrowser } from '../../../dnameth/launch'
 
-/** a plot that opens beside the volcano, as the key of its settings */
-export type EmbeddedPlot = 'methylationStarburst' | 'geneIsoformScatter' | 'geneSetBars'
-
 export class VolcanoInteractions {
 	app: MassAppApi
 	dom: VolcanoDom
@@ -93,20 +90,17 @@ export class VolcanoInteractions {
 		await ui.renderUI()
 	}
 
-	download(termType: string) {
-		this.dom.actionsTip.clear().showunder(this.dom.controls.select('div').node())
+	/** anchor: what the menu opens under */
+	download(termType: string, anchor: Element = this.dom.controls.select('div').node() as Element) {
+		this.dom.actionsTip.clear().showunder(anchor)
 		/* a DMR scan draws the isoform starburst beside the volcano, an svg per panel; each saves on its own, only while
 		shown: a closed one keeps its svgs but no longer follows the groups */
 		const starbursts = this.dom.holder
 			.selectAll('[data-testid="sjpp-volcano-starburst"]:not([hidden]) [data-testid="sjpp-methylationStarburst-svg"]')
 			.nodes() as SVGSVGElement[]
-		// likewise the enriched gene sets beside a gene volcano
-		const geneSets = this.dom.holder
-			.selectAll('[data-testid="sjpp-volcano-geneSets"]:not([hidden]) [data-testid="sjpp-geneSetBars-svg"]')
-			.nodes() as SVGSVGElement[]
 		const opts = [
 			{
-				text: starbursts.length || geneSets.length ? 'Download volcano plot' : 'Download plot',
+				text: starbursts.length ? 'Download volcano plot' : 'Download plot',
 				callback: () => {
 					const svg = this.dom.holder.select('#sjpp-volcano-svg').node() as Node
 					to_svg(svg, `Differential ${termType} analysis volcano`, { apply_dom_styles: true })
@@ -120,10 +114,6 @@ export class VolcanoInteractions {
 					callback: () => to_svg(svg, name, { apply_dom_styles: true })
 				}
 			}),
-			...geneSets.map(svg => ({
-				text: 'Download enriched gene sets',
-				callback: () => to_svg(svg, 'Enriched gene sets', { apply_dom_styles: true })
-			})),
 			{
 				// DAP volcanoes report a single FDR rather than a p-value.
 				text: findVolcanoHandler(termType)?.fdrOnly ? 'Download FDR table' : 'Download p-value table',
@@ -293,14 +283,14 @@ export class VolcanoInteractions {
 		})
 	}
 
-	/** The settings of a plot beside the volcano, in the volcano's plot config: read from the app state, as the volcano's
-	 * own state leaves them out, so that a change of them does not re-run it */
-	getEmbeddedSettings(plot: EmbeddedPlot): any {
-		return this.app.getState().plots.find((p: any) => p.id === this.id)?.settings?.[plot]
-	}
-
-	editEmbeddedSettings(plot: EmbeddedPlot, settings: { [key: string]: any }) {
-		return this.app.dispatch({ type: 'plot_edit', id: this.id, config: { settings: { [plot]: settings } } })
+	/** show or hide the starburst beside a DMR scan's volcano: its own setting, which the volcano's state leaves out, so
+	 * the volcano does not re-run */
+	openEmbeddedStarburst(open: boolean) {
+		return this.app.dispatch({
+			type: 'plot_edit',
+			id: this.id,
+			config: { settings: { methylationStarburst: { open } } }
+		})
 	}
 
 	launchGeneSetEdit() {
