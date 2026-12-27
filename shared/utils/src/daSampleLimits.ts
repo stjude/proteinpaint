@@ -11,6 +11,13 @@ export const maxSampleCutoff = 4000
 // DE analysis in MMRF
 export const maxDESampleCutoff = 1000
 
+/** The groups are too small for the Wilcoxon test: a differential expression run of them is by edgeR or limma, also when
+ * Wilcoxon is asked for */
+export function isTooSmallForWilcoxon(numControl: number, numCase: number): boolean {
+	return numControl <= maxSmallGroup && numCase <= maxSmallGroup
+}
+export const maxSmallGroup = 8
+
 /** The alert for a run of `total` samples over `limit`, or '' when it is within it. `limit` is maxSampleCutoff, or
  * the limit of the analysis or the dataset; `noun` is the dataset's label for samples, e.g. 'cases'. */
 export function sampleLimitAlert(total: number, noun = 'samples', limit = maxSampleCutoff): string {

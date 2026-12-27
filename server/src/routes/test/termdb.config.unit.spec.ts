@@ -1026,3 +1026,21 @@ tape('addNonDictionaryQueries() - singleSampleMutation sampleTrack', function (t
 	test.notOk('sampleTrack' in get({ queries }), 'Should not be set on a ds without a termdb')
 	test.end()
 })
+
+tape('addNonDictionaryQueries() - the gene sets beside a gene volcano', test => {
+	const hallmark = 'H: hallmark gene sets'
+	const genome = { termdbs: { msigdb: { analysisGenesetGroups: [{ label: hallmark, value: hallmark }] } } }
+	const collection = (queries: any, _genome: any = genome) => {
+		const c: any = {}
+		addNonDictionaryQueries(c, { queries, cohort: { termdb: {} } } as any, _genome)
+		return c.queries.geneSetCollection
+	}
+	test.equal(collection({ rnaseqGeneCount: { file: 'a.h5' } }), hallmark, 'should be sent with gene counts')
+	test.equal(collection({}), undefined, 'should not be sent without gene counts')
+	test.equal(
+		collection({ rnaseqGeneCount: { file: 'a.h5' } }, {}),
+		undefined,
+		'should not be sent without a gene set db'
+	)
+	test.end()
+})

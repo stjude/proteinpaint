@@ -5,6 +5,7 @@ import { protectedRoutes } from '#src/auth/protectedRoutes.ts'
 import { mayCheckSampleAccess } from '#src/termdb.sampleAccess.ts'
 import { getFilterSampleIdSet } from '#src/termdb.sql.js'
 import { samplesOfRequest } from '#src/utils/sampleGroups.ts'
+import { getGeneSetCollection } from '#src/utils/geneSetCollection.ts'
 import { genomes } from '#src/initGenomesDs.js'
 import { validGenomeDs } from '#routes/common.ts'
 import {
@@ -86,8 +87,6 @@ const kinds = new Set<SampleOutliersKind>(['ssGSEA', 'geneExpression'])
 const MIN_GROUP_SIZE = 20
 /** default of SampleViewOutliers.geneExpression.minValue */
 const MIN_EXPRESSION = 5
-/** default of SampleViewOutliers.ssGSEA.geneSetCollection */
-const GENE_SET_COLLECTION = 'H: hallmark gene sets'
 /** gene sets below this sd in the reference group have no z-score */
 const MIN_SD = 1e-6
 /** least sd of a gene in the reference group, on the log2(value+1) scale: a gene that hardly varies in the group,
@@ -250,7 +249,7 @@ async function getSampleOutliers(q: any, ds: any, genome: any): Promise<TermdbSa
 	if (reference.unavailable) throw `reference group unavailable: ${reference.unavailable}`
 	// a custom group may not contain the sample; the other groups always do
 	const isMember = members.includes(sampleId)
-	const collection = q.kind == 'ssGSEA' ? so.ssGSEA?.geneSetCollection || GENE_SET_COLLECTION : undefined
+	const collection = q.kind == 'ssGSEA' ? getGeneSetCollection(ds.cohort.termdb) : undefined
 	const items = collection ? getGeneSets(collection, genome, q) : undefined
 	// meanwhile, the sample's closeness to each group of the reference term
 	const groupFit =

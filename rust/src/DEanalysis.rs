@@ -6,13 +6,6 @@ use hdf5::File as HDF5File;
 use hdf5::types::VarLenAscii;
 use hdf5::types::VarLenUnicode;
 use json;
-use nalgebra::DMatrix;
-use nalgebra::ViewStorage;
-use nalgebra::base::Matrix;
-use nalgebra::base::VecStorage;
-use nalgebra::base::dimension::Const;
-use nalgebra::base::dimension::Dyn;
-//use ndarray::Array1;
 use ndarray::Array2;
 use ndarray::Dim;
 use ndarray::s;
@@ -22,7 +15,7 @@ use statrs::statistics::Data;
 use statrs::statistics::Distribution;
 use statrs::statistics::Median;
 use std::cmp::Ordering;
-use std::sync::{Arc, Mutex}; // Multithreading library
+use std::ops::Range;
 use std::thread;
 //use std::time::Instant;
 //use std::cmp::Ordering;
@@ -30,114 +23,155 @@ use std::thread;
 use std::io;
 mod stats_functions; // Importing Wilcoxon function from stats_functions.rs
 const PAR_CUTOFF: usize = 100000; // Cutoff for triggering multithreading processing of data
+const READ_BLOCK_BYTES: usize = 32 * 1024 * 1024; // Most bytes of the counts file to hold at once, unless one row of its chunks is larger
+const COLUMN_BLOCK: usize = 8; // Columns that a thread copies out of the row-major matrix at a time, for fewer cache misses
 
 //const PAR_CUTOFF: usize = 1000000000000000;
 #[allow(non_upper_case_globals)]
 const max_threads: usize = 6; // Max number of threads in case the parallel processing of reads is invoked
+const TOL: f64 = 1e-14; // Value of constant from the R implementation of filterByExpr
 
-fn input_data_from_HDF5(
+/// The counts of the selected samples, one row per gene, with the cases in the first columns and the controls after them.
+/// This is the only copy of the counts: f32, as in the file, and every later step works on it in place or on a few rows or
+/// columns at a time, so that the peak memory of a run is about 4 bytes per gene and sample. DE_MEMORY of
+/// server/src/routes/termdb.DE.ts has the measured cost.
+struct Counts {
+    values: Vec<f32>, // row-major
+    gene_names: Vec<String>,
+    num_cases: usize,
+    num_controls: usize,
+}
+
+impl Counts {
+    fn num_samples(&self) -> usize {
+        self.num_cases + self.num_controls
+    }
+
+    fn num_genes(&self) -> usize {
+        self.gene_names.len()
+    }
+
+    fn row(&self, gene: usize) -> &[f32] {
+        &self.values[gene * self.num_samples()..(gene + 1) * self.num_samples()]
+    }
+
+    /// The columns of the range as f64
+    fn columns(&self, range: Range<usize>) -> Vec<Vec<f64>> {
+        let mut columns: Vec<Vec<f64>> = range.clone().map(|_| Vec::with_capacity(self.num_genes())).collect();
+        for gene in 0..self.num_genes() {
+            for (column, &value) in columns.iter_mut().zip(&self.row(gene)[range.clone()]) {
+                column.push(value as f64);
+            }
+        }
+        columns
+    }
+
+    /// The sum of each column
+    fn lib_sizes(&self) -> Vec<f64> {
+        let mut sums = vec![0.0; self.num_samples()];
+        for gene in 0..self.num_genes() {
+            add_to_sums(&mut sums, self.row(gene));
+        }
+        sums
+    }
+
+    /// Drops the genes for which `keep` is false, in place
+    fn retain_genes(&mut self, keep: impl Fn(&[f32]) -> bool) {
+        let num_samples = self.num_samples();
+        let mut num_kept = 0;
+        for gene in 0..self.num_genes() {
+            if !keep(self.row(gene)) {
+                continue;
+            }
+            let start = gene * num_samples;
+            self.values
+                .copy_within(start..start + num_samples, num_kept * num_samples);
+            self.gene_names.swap(num_kept, gene);
+            num_kept += 1;
+        }
+        self.values.truncate(num_kept * num_samples);
+        self.gene_names.truncate(num_kept);
+    }
+}
+
+fn add_to_sums(sums: &mut [f64], row: &[f32]) {
+    for (sum, &value) in sums.iter_mut().zip(row) {
+        *sum += value as f64;
+    }
+}
+
+/// Reads the counts of the genes whose total over the selected samples is at least min_total_count, and the library size
+/// of each sample, which is of all genes
+fn read_counts(
     hdf5_filename: &String,
     case_list: &Vec<&str>,
     control_list: &Vec<&str>,
-) -> (
-    Matrix<f64, Dyn, Dyn, VecStorage<f64, Dyn, Dyn>>,
-    Vec<usize>,
-    Vec<usize>,
-    Vec<String>,
-) {
+    min_total_count: f64,
+) -> (Counts, Vec<f64>) {
     let file = HDF5File::open(&hdf5_filename).unwrap(); // open for reading
-
-    //let ds_dim = file.dataset("dims").unwrap(); // open the dataset
-    let mut case_indexes: Vec<usize> = Vec::with_capacity(case_list.len());
-    let mut control_indexes: Vec<usize> = Vec::with_capacity(control_list.len());
-    // Check the data type and read the dataset accordingly
-    //let data_dim: Array1<_> = ds_dim.read::<usize, Dim<[usize; 1]>>().unwrap();
-    //let num_samples = data_dim[0]; // Number of total columns in the dataset
-    //let num_genes = data_dim[1]; // Number of total rows in the dataset
-
-    //println!("num_samples bulk:{}", num_samples);
-    //println!("num_genes bulk:{}", num_genes);
-
-    // Read the item dataset
-    let ds_item = file.dataset("item").unwrap();
-    let item = ds_item.read_1d::<VarLenUnicode>().unwrap();
-    let gene_names: Vec<String> = item.iter().map(|x| x.to_string()).collect();
-
-    // Read the samples dataset
-    let ds_samples = file.dataset("samples").unwrap();
-    let samples = ds_samples.read_1d::<VarLenUnicode>().unwrap();
-
-    // Read the matrix dataset
+    let item = file.dataset("item").unwrap().read_1d::<VarLenUnicode>().unwrap();
+    let samples = file.dataset("samples").unwrap().read_1d::<VarLenUnicode>().unwrap();
     let ds_matrix = file.dataset("matrix").unwrap();
+    let num_genes = ds_matrix.shape()[0];
 
-    // Get dimensions from the matrix dataset
-    let matrix_shape = ds_matrix.shape();
-    let num_genes = matrix_shape[0];
-
-    /* Resolve every requested sample name to its column in one pass.
-    Previously this was `samples.iter().position(|x| x.to_string() == ...)` inside the per-sample
-    loop below: O(n_samples^2) comparisons, each allocating two Strings. */
     let column_of: std::collections::HashMap<String, usize> = samples
         .iter()
         .enumerate()
         .map(|(index, name)| (name.to_string(), index))
         .collect();
-
-    let mut selected_columns: Vec<usize> = Vec::with_capacity(case_list.len() + control_list.len());
-    let mut global_sample_index = 0;
-    for sample_name in case_list {
-        if let Some(&sample_index) = column_of.get(*sample_name) {
-            selected_columns.push(sample_index);
-            case_indexes.push(global_sample_index);
-            global_sample_index += 1;
-        }
-        // Skip sample if not found
-    }
-    for sample_name in control_list {
-        if let Some(&sample_index) = column_of.get(*sample_name) {
-            selected_columns.push(sample_index);
-            control_indexes.push(global_sample_index);
-            global_sample_index += 1;
-        }
-        // Skip sample if not found
-    }
-
-    /* Read the matrix in one bounded call, spanning only the columns actually selected.
-    It is stored (genes x samples) and contiguous, so the previous one-hyperslab-per-sample approach
-    made each read stride across the whole dataset -- ~59k scattered reads per sample. Measured on a
-    1370-sample GDC cohort: 28.8s of system time for the per-column reads vs 0.03s to read it whole.
-    But reading it whole is unbounded: the GDC counts file contains exactly the compared samples,
-    while every other ds routes this engine through a full static h5, where a 10-vs-10 comparison
-    against 3000 samples x 60660 genes would pull ~730MB to use 5MB of it. Clamping to
-    min..=max selected column keeps the single-hyperslab win with an allocation the selection bounds.
-    ponytail: the span, not the exact columns. Two samples at opposite ends of a wide file still read
-    everything between them; switch to a chunked scan if a real cohort turns out to be that sparse.
-    Read as f32 to match the on-disk type -- an f64-stored counts file is silently narrowed by HDF5's
-    soft conversion, which is exact for counts below 2^24 and is what the writer emits anyway.
-    Widening to f64 happens per cell below, so no full-size f64 copy of the source ever exists. */
+    // a sample that is not in the file is skipped
+    let columns_of =
+        |names: &Vec<&str>| -> Vec<usize> { names.iter().filter_map(|name| column_of.get(*name).copied()).collect() };
+    let mut selected_columns = columns_of(case_list);
+    let num_cases = selected_columns.len();
+    selected_columns.extend(columns_of(control_list));
     let num_selected = selected_columns.len();
-    let mut dm = DMatrix::<f64>::zeros(num_genes, num_selected);
-    if num_selected == 0 {
-        // no requested sample matched a column; main() reports the empty matrix
-        return (dm, case_indexes, control_indexes, gene_names);
+    let num_controls = num_selected - num_cases;
+    if num_cases == 0 || num_controls == 0 {
+        panic!("Only one condition present in groups");
     }
+
+    let mut lib_sizes = vec![0.0; num_selected];
+    let mut counts = Counts {
+        // memory is only used for the rows that are added
+        values: Vec::with_capacity(num_genes * num_selected),
+        gene_names: Vec::with_capacity(num_genes),
+        num_cases,
+        num_controls,
+    };
+    let mut row: Vec<f32> = Vec::with_capacity(num_selected);
+    /* The matrix is stored (genes x samples), so it is read in blocks of rows, each of the columns from the first
+    selected to the last. One read per sample would instead stride across the whole file: 28.8s for a 1370-sample
+    cohort, against 0.03s for the whole matrix.
+    Read as f32 to match the on-disk type -- an f64-stored counts file is silently narrowed by HDF5's soft conversion,
+    which is exact for counts below 2^24 and is what the writer emits anyway. */
     let first_column = *selected_columns.iter().min().unwrap();
     let last_column = *selected_columns.iter().max().unwrap();
-    let matrix: Array2<f32> = ds_matrix
-        .read_slice_2d(s![0..num_genes, first_column..last_column + 1])
-        .unwrap();
-
-    /* Build the (genes x selected samples) matrix directly, in the orientation the caller wants.
-    The old code assembled the transpose and then called .transpose(), which copied the whole thing a
-    second time. DMatrix is column-major, so the inner loop below writes down a column while reading
-    along a source row. */
-    for gene in 0..num_genes {
-        for (out_column, &src_column) in selected_columns.iter().enumerate() {
-            dm[(gene, out_column)] = matrix[[gene, src_column - first_column]] as f64;
+    let block_rows = rows_per_read(last_column + 1 - first_column, ds_matrix.chunk());
+    for first_row in (0..num_genes).step_by(block_rows) {
+        let last_row = (first_row + block_rows).min(num_genes);
+        let block: Array2<f32> = ds_matrix
+            .read_slice_2d(s![first_row..last_row, first_column..last_column + 1])
+            .unwrap();
+        for (i, block_row) in block.outer_iter().enumerate() {
+            row.clear();
+            row.extend(selected_columns.iter().map(|column| block_row[column - first_column]));
+            add_to_sums(&mut lib_sizes, &row);
+            if row.iter().map(|&v| v as f64).sum::<f64>() >= min_total_count - TOL {
+                counts.values.extend_from_slice(&row);
+                counts.gene_names.push(item[first_row + i].to_string());
+            }
         }
     }
+    (counts, lib_sizes)
+}
 
-    (dm, case_indexes, control_indexes, gene_names)
+/// The rows of one read of num_columns columns: as many as fit in READ_BLOCK_BYTES, and whole chunks of a chunked file,
+/// so that no chunk is decompressed twice
+fn rows_per_read(num_columns: usize, chunk: Option<Vec<usize>>) -> usize {
+    let chunk_rows = chunk.map_or(1, |c| c[0]);
+    let rows = READ_BLOCK_BYTES / (4 * num_columns);
+    (rows / chunk_rows).max(1) * chunk_rows
 }
 
 #[allow(dead_code)]
@@ -244,207 +278,26 @@ fn main() {
                                 let control_string = &json_string["control"].to_owned().as_str().unwrap().to_string();
                                 let case_list: Vec<&str> = case_string.split(",").collect();
                                 let control_list: Vec<&str> = control_string.split(",").collect();
-                                let (input_matrix, case_indexes, control_indexes, gene_names) =
-                                    input_data_from_HDF5(file_name, &case_list, &control_list);
-                                //let filtering_time = Instant::now();
-                                let (filtered_matrix, lib_sizes, filtered_gene_names) = filter_by_expr(
-                                    min_count,
-                                    min_total_count,
-                                    &input_matrix,
-                                    case_indexes.len(),
-                                    control_indexes.len(),
-                                    gene_names,
-                                );
-                                //println!("filtering time:{:?}", filtering_time.elapsed());
-                                //println!("filtered_matrix_rows:{:?}", filtered_matrix.nrows());
-                                //println!("filtered_matrix_cols:{:?}", filtered_matrix.ncols());
-                                if filtered_matrix.nrows() == 0 {
+                                let (mut counts, lib_sizes) =
+                                    read_counts(file_name, &case_list, &control_list, min_total_count);
+                                filter_by_expr(min_count, &mut counts, &lib_sizes);
+                                if counts.num_genes() == 0 {
                                     // Its possible after filtering there might not be any genes left in the matrix, in such a case the rust code must exit gracefully with an error.
                                     panic!("Number of genes after filtering = 0, cannot proceed any further")
                                 }
-                                if filtered_matrix.ncols() == 0 {
-                                    // Its possible after filtering there might not be any samples left in the matrix, in such a case the rust code must exit gracefully with an error.
-                                    panic!("Number of samples after filtering = 0, cannot proceed any further")
-                                }
-                                //let cpm_normalization_time = Instant::now();
-                                let normalized_matrix = cpm(&filtered_matrix);
-                                //println!(
-                                //    "cpm normalization time:{:?}",
-                                //    cpm_normalization_time.elapsed()
-                                //);
-                                //let tmm_normalization_time = Instant::now();
-                                let norm_factors = tmm_normalization(filtered_matrix, &lib_sizes);
+                                // Modifying lib sizes with only those rows that have been retained
+                                let lib_sizes = counts.lib_sizes();
+                                let norm_factors = tmm_normalization(&counts, &lib_sizes);
                                 // after the normalization factors, which use every gene that filterByExpr kept, as in the edgeR path
-                                let (mut normalized_matrix, filtered_gene_names) = match cpm_cutoff {
-                                    Some(cutoff) => filter_by_cpm(
-                                        normalized_matrix,
-                                        filtered_gene_names,
-                                        cutoff,
-                                        case_indexes.len().min(control_indexes.len()),
-                                    ),
-                                    None => (normalized_matrix, filtered_gene_names),
-                                };
-                                if normalized_matrix.nrows() == 0 {
+                                if let Some(cutoff) = cpm_cutoff {
+                                    filter_by_cpm(&mut counts, &lib_sizes, cutoff);
+                                }
+                                if counts.num_genes() == 0 {
                                     panic!("Number of genes after the CPM cutoff = 0, cannot proceed any further")
                                 }
-                                //println!(
-                                //    "tmm normalization time:{:?}",
-                                //    tmm_normalization_time.elapsed()
-                                //);
-                                //println!("norm_factors:{:?}", norm_factors);
-
-                                for col in 0..normalized_matrix.ncols() {
-                                    let norm_factor = norm_factors[col];
-                                    for row in 0..normalized_matrix.nrows() {
-                                        normalized_matrix[(row, col)] = normalized_matrix[(row, col)] / norm_factor;
-                                    }
-                                }
-                                //println!("normalized_matrix:{:?}", normalized_matrix);
-                                //println!("Number of cases:{}", case_list.len());
-                                //println!("Number of controls:{}", control_list.len());
-                                //println!("Time for pre-processing:{:?}", now.elapsed());
-                                // Using Wilcoxon test for differential gene expression
-
-                                //let now2 = Instant::now();
-                                let mut p_values: Vec<PValueIndexes> = Vec::with_capacity(normalized_matrix.nrows());
-                                const THRESHOLD: usize = 50; // This determines whether the Wilcoxon exact test or the normal test will be used based on sample size.
-
-                                //println!("case_indexes:{:?}", case_indexes);
-                                //println!("control_indexes:{:?}", control_indexes);
-                                //let num_normalized_rows = normalized_matrix.nrows();
-                                if normalized_matrix.nrows() * normalized_matrix.ncols() < PAR_CUTOFF {
-                                    for i in 0..normalized_matrix.nrows() {
-                                        let row = normalized_matrix.row(i);
-                                        //println!("row:{:?}", row);
-                                        let mut treated = Vec::<f64>::new();
-                                        let mut control = Vec::<f64>::new();
-                                        //println!("conditions:{:?}", conditions);
-                                        for j in 0..(case_indexes.len() + control_indexes.len()) {
-                                            //println!("row[(0, j)]:{}", row[(0, j)]);
-                                            if case_indexes.contains(&j) {
-                                                treated.push(row[(0, j)]);
-                                                //println!("{},{}", input_data_vec.0[i][j], "Diseased");
-                                            } else if control_indexes.contains(&j) {
-                                                // + 1 was added because in the input file the first column of thw first row is blank as the first column consists of gene names
-                                                control.push(row[(0, j)]);
-                                                //println!("{},{}", input_data_vec.0[i][j], "Control");
-                                            } else {
-                                                panic!("Column {} could not be classified into case/control", j);
-                                            }
-                                        }
-                                        //println!("treated{:?}", treated);
-                                        //println!("control{:?}", control);
-                                        let p_value = stats_functions::wilcoxon_rank_sum_test(
-                                            treated.clone(),
-                                            control.clone(),
-                                            THRESHOLD,
-                                            't',
-                                            true,
-                                        ); // Setting continuity correction to true in case of normal approximation
-                                        let treated_mean = Data::new(treated).mean();
-                                        let control_mean = Data::new(control).mean();
-                                        if (treated_mean.unwrap() / control_mean.unwrap()).log2().is_nan() == false
-                                            && (treated_mean.unwrap() / control_mean.unwrap()).log2().is_infinite()
-                                                == false
-                                        {
-                                            p_values.push(PValueIndexes {
-                                                index: i,
-                                                gene_name: filtered_gene_names[i].to_owned(),
-                                                fold_change: (treated_mean.unwrap() / control_mean.unwrap()).log2(),
-                                                p_value: p_value,
-                                            });
-                                        }
-                                    }
-                                } else {
-                                    // Multithreaded implementation of calculating wilcoxon p-values
-                                    let normalized_matrix_temp = Arc::new(normalized_matrix);
-                                    let filtered_gene_names_temp = Arc::new(filtered_gene_names);
-                                    let case_indexes_temp = Arc::new(case_indexes);
-                                    let control_indexes_temp = Arc::new(control_indexes);
-                                    let p_values_temp = Arc::new(Mutex::new(Vec::<PValueIndexes>::new()));
-                                    let mut handles = vec![]; // Vector to store handle which is used to prevent one thread going ahead of another
-                                    for thread_num in 0..max_threads {
-                                        let normalized_matrix_temp = Arc::clone(&normalized_matrix_temp);
-                                        let case_indexes_temp = Arc::clone(&case_indexes_temp);
-                                        let control_indexes_temp = Arc::clone(&control_indexes_temp);
-                                        let p_values_temp = Arc::clone(&p_values_temp);
-                                        let filtered_gene_names_temp = Arc::clone(&filtered_gene_names_temp);
-                                        let handle = thread::spawn(move || {
-                                            let mut p_values_thread: Vec<PValueIndexes> =
-                                                Vec::with_capacity(normalized_matrix_temp.nrows() / max_threads);
-                                            for i in 0..normalized_matrix_temp.nrows() {
-                                                let remainder: usize = i % max_threads; // Calculate remainder of iteration number divided by max_threads to decide which thread parses the row
-                                                if remainder == thread_num {
-                                                    let row = normalized_matrix_temp.row(i);
-                                                    //println!("row:{:?}", row);
-                                                    let mut treated = Vec::<f64>::new();
-                                                    let mut control = Vec::<f64>::new();
-                                                    //println!("conditions:{:?}", conditions);
-                                                    for j in 0..(case_indexes_temp.len() + control_indexes_temp.len()) {
-                                                        //println!("row[(0, j)]:{}", row[(0, j)]);
-                                                        if case_indexes_temp.contains(&j) {
-                                                            treated.push(row[(0, j)]);
-                                                            //println!("{},{}", input_data_vec.0[i][j], "Diseased");
-                                                        } else if control_indexes_temp.contains(&j) {
-                                                            // + 1 was added because in the input file the first column of thw first row is blank as the first column consists of gene names
-                                                            control.push(row[(0, j)]);
-                                                            //println!("{},{}", input_data_vec.0[i][j], "Control");
-                                                        } else {
-                                                            panic!(
-                                                                "Column {} could not be classified into case/control",
-                                                                j
-                                                            );
-                                                        }
-                                                    }
-                                                    //println!("treated{:?}", treated);
-                                                    //println!("control{:?}", control);
-                                                    let p_value = stats_functions::wilcoxon_rank_sum_test(
-                                                        treated.clone(),
-                                                        control.clone(),
-                                                        THRESHOLD,
-                                                        't',
-                                                        true,
-                                                    ); // Setting continuity correction to true in case of normal approximation
-                                                    let treated_mean = Data::new(treated).mean();
-                                                    let control_mean = Data::new(control).mean();
-                                                    if (treated_mean.unwrap() / control_mean.unwrap()).log2().is_nan()
-                                                        == false
-                                                        && (treated_mean.unwrap() / control_mean.unwrap())
-                                                            .log2()
-                                                            .is_infinite()
-                                                            == false
-                                                    {
-                                                        p_values_thread.push(PValueIndexes {
-                                                            index: i,
-                                                            gene_name: filtered_gene_names_temp[i].to_owned(),
-                                                            fold_change: (treated_mean.unwrap()
-                                                                / control_mean.unwrap())
-                                                            .log2(),
-                                                            p_value: p_value,
-                                                        });
-                                                    }
-                                                }
-                                            }
-                                            p_values_temp.lock().unwrap().append(&mut p_values_thread);
-                                        });
-                                        handles.push(handle);
-                                    }
-                                    for handle in handles {
-                                        // Wait for all threads to finish before proceeding further
-                                        handle.join().unwrap();
-                                    }
-                                    p_values.append(&mut *p_values_temp.lock().unwrap());
-                                }
-                                //println!("p_values:{:?}", p_values);
-                                //println!(
-                                //    "Time for running {} wilcoxon tests:{:?}",
-                                //    num_normalized_rows,
-                                //    now2.elapsed()
-                                //);
+                                let p_values = wilcoxon_tests(&counts, &lib_sizes, &norm_factors);
                                 let adjusted_p_values = adjust_p_values(p_values);
                                 println!("{}", adjusted_p_values);
-                                //let fold_changes =
-                                //    calculate_fold_change(normalized_matrix, case_indexes, control_indexes);
                             }
                         }
                         None => {
@@ -457,6 +310,69 @@ fn main() {
         }
         Err(error) => panic!("Piping error: {}", error),
     }
+}
+
+/// The Wilcoxon test and the fold change of each gene, of its normalized CPM. A gene without a finite fold change is left out.
+fn wilcoxon_tests(counts: &Counts, lib_sizes: &[f64], norm_factors: &[f64]) -> Vec<PValueIndexes> {
+    const THRESHOLD: usize = 50; // This determines whether the Wilcoxon exact test or the normal test will be used based on sample size.
+    in_threads(counts, counts.num_genes(), |genes| {
+        genes
+            .filter_map(|gene| {
+                let mut treated: Vec<f64> = counts
+                    .row(gene)
+                    .iter()
+                    .enumerate()
+                    .map(|(sample, &v)| cpm(v, lib_sizes[sample]) / norm_factors[sample])
+                    .collect();
+                let control = treated.split_off(counts.num_cases);
+                let p_value =
+                    stats_functions::wilcoxon_rank_sum_test(treated.clone(), control.clone(), THRESHOLD, 't', true); // Setting continuity correction to true in case of normal approximation
+                let treated_mean = Data::new(treated).mean().unwrap();
+                let control_mean = Data::new(control).mean().unwrap();
+                let fold_change = (treated_mean / control_mean).log2();
+                fold_change.is_finite().then(|| PValueIndexes {
+                    index: gene,
+                    gene_name: counts.gene_names[gene].to_owned(),
+                    fold_change,
+                    p_value,
+                })
+            })
+            .collect()
+    })
+}
+
+/// Splits 0..len into a range per thread, or one range for a small matrix, and returns the results of all in order
+fn in_threads<T: Send>(counts: &Counts, len: usize, run: impl Fn(Range<usize>) -> Vec<T> + Sync) -> Vec<T> {
+    if counts.values.len() < PAR_CUTOFF {
+        return run(0..len);
+    }
+    let size = len.div_ceil(max_threads);
+    thread::scope(|scope| {
+        let run = &run;
+        let handles: Vec<_> = (0..len)
+            .step_by(size)
+            .map(|start| scope.spawn(move || run(start..(start + size).min(len))))
+            .collect();
+        handles.into_iter().flat_map(|handle| handle.join().unwrap()).collect()
+    })
+}
+
+/// Runs `run` on each column of the matrix, with its index
+fn map_columns(counts: &Counts, run: impl Fn(usize, Vec<f64>) -> f64 + Sync) -> Vec<f64> {
+    in_threads(counts, counts.num_samples(), |range| {
+        let end = range.end;
+        range
+            .step_by(COLUMN_BLOCK)
+            .flat_map(|start| {
+                let columns = counts.columns(start..(start + COLUMN_BLOCK).min(end));
+                columns
+                    .into_iter()
+                    .enumerate()
+                    .map(move |(i, column)| (start + i, column))
+            })
+            .map(|(index, column)| run(index, column))
+            .collect()
+    })
 }
 
 fn adjust_p_values(mut original_p_values: Vec<PValueIndexes>) -> String {
@@ -530,20 +446,16 @@ fn adjust_p_values_bonferroni(original_p_values: Vec<PValueIndexes>) -> Vec<Adju
 }
 
 // Original TMM normalization source code in edgeR: https://rdrr.io/bioc/edgeR/src/R/calcNormFactors.R
-fn tmm_normalization(input_matrix: Matrix<f64, Dyn, Dyn, VecStorage<f64, Dyn, Dyn>>, lib_sizes: &Vec<f64>) -> Vec<f64> {
-    //println!("Unnormalized matrix:{:?}", input_matrix);
-    let f75 = calc_factor_quantile(&input_matrix, lib_sizes);
-    //println!("f75:{:?}", f75);
+fn tmm_normalization(counts: &Counts, lib_sizes: &[f64]) -> Vec<f64> {
+    const P: f64 = 0.75; // Value of constant from R implementation
+    let f75 = map_columns(counts, |col, column| calc_quantile(column, P) / lib_sizes[col]);
     let mut ref_column = 0;
     if Data::new(f75.clone()).median() < 1e-20 {
         let mut max = 0.0;
-        for col in 0..input_matrix.ncols() {
-            let mut col_sum = 0.0;
-            for row in 0..input_matrix.nrows() {
-                col_sum += (input_matrix[(row, col)] as f64).sqrt();
-            }
-            if col_sum > max {
-                max = col_sum;
+        let sqrt_sums = map_columns(counts, |_, column| column.iter().fold(0.0, |sum, v| sum + v.sqrt()));
+        for (col, &sum) in sqrt_sums.iter().enumerate() {
+            if sum > max {
+                max = sum;
                 ref_column = col;
             }
         }
@@ -558,85 +470,26 @@ fn tmm_normalization(input_matrix: Matrix<f64, Dyn, Dyn, VecStorage<f64, Dyn, Dy
             }
         }
     }
-    //println!("ref_column:{}", ref_column);
-    let num_cols = input_matrix.ncols();
-    let mut f: Vec<f64> = Vec::with_capacity(input_matrix.ncols());
-    if input_matrix.nrows() * input_matrix.ncols() < PAR_CUTOFF {
-        let ref_data = input_matrix.column(ref_column);
-        let ref_lib_size = lib_sizes[ref_column];
-        for col in 0..input_matrix.ncols() {
-            let obs_data = input_matrix.column(col);
-            let obs_lib_size = lib_sizes[col];
-            f.push(calc_factor_tmm(obs_data, &ref_data, ref_lib_size, obs_lib_size));
-        }
-    } else {
-        // Multithreaded implementation of TMM normalization
-        let f_temp = Arc::new(Mutex::new(Vec::<f_index>::new()));
-        let lib_sizes_temp = Arc::new(lib_sizes.to_owned());
-        let input_matrix_temp = Arc::new(input_matrix);
-        let mut handles = vec![]; // Vector to store handle which is used to prevent one thread going ahead of another
-        for thread_num in 0..max_threads {
-            let f_temp = Arc::clone(&f_temp);
-            let lib_sizes_temp = Arc::clone(&lib_sizes_temp);
-            let input_matrix_temp = Arc::clone(&input_matrix_temp);
-            let handle = thread::spawn(move || {
-                let mut f_thread: Vec<f_index> = Vec::with_capacity(input_matrix_temp.ncols() / max_threads);
-                let ref_data = input_matrix_temp.column(ref_column);
-                let ref_lib_size = lib_sizes_temp[ref_column];
-                for col in 0..input_matrix_temp.ncols() {
-                    let remainder: usize = col % max_threads; // Calculate remainder of column number divided by max_threads to decide which thread parses this column
-                    if remainder == thread_num {
-                        let obs_data = input_matrix_temp.column(col);
-                        let obs_lib_size = lib_sizes_temp[col];
-                        f_thread.push(f_index {
-                            f: calc_factor_tmm(obs_data, &ref_data, ref_lib_size, obs_lib_size),
-                            ind: col,
-                        })
-                    }
-                }
-                f_temp.lock().unwrap().append(&mut f_thread);
-            });
-            handles.push(handle);
-        }
-        for handle in handles {
-            // Wait for all threads to finish before proceeding further
-            handle.join().unwrap();
-        }
-        let mut f_orig: Vec<f_index> = Vec::with_capacity(num_cols);
-        f_orig.append(&mut *f_temp.lock().unwrap());
-        // Need to sort vector because the vector will not be ordered accord to ind because of multithreading
-        f_orig
-            .as_mut_slice()
-            .sort_by(|a, b| (a.ind).partial_cmp(&b.ind).unwrap_or(Ordering::Equal));
-        f = f_orig.into_iter().map(|x| x.f).collect::<Vec<f64>>();
-    }
+    let ref_data = counts.columns(ref_column..ref_column + 1).remove(0);
+    let f = map_columns(counts, |col, column| {
+        calc_factor_tmm(&column, &ref_data, lib_sizes[ref_column], lib_sizes[col])
+    });
     const NATURAL_E: f64 = 2.718281828459;
     let log_f: Vec<f64> = f.clone().into_iter().map(|x| x.log(NATURAL_E)).collect();
     let exp_mean_log_f = Data::new(log_f).mean().unwrap().exp();
     let final_f: Vec<f64> = f.into_iter().map(|x| x / exp_mean_log_f).collect();
     final_f
 }
-#[allow(non_camel_case_types)]
-struct f_index {
-    f: f64,
-    ind: usize,
-}
-
-fn calc_factor_tmm(
-    obs_data: Matrix<f64, Dyn, Const<1>, ViewStorage<'_, f64, Dyn, Const<1>, Const<1>, Dyn>>,
-    ref_data: &Matrix<f64, Dyn, Const<1>, ViewStorage<'_, f64, Dyn, Const<1>, Const<1>, Dyn>>,
-    n_r: f64,
-    n_o: f64,
-) -> f64 {
-    let mut log_r: Vec<f64> = Vec::with_capacity(obs_data.nrows());
-    let mut abs_e: Vec<f64> = Vec::with_capacity(obs_data.nrows());
-    let mut v: Vec<f64> = Vec::with_capacity(obs_data.nrows());
+fn calc_factor_tmm(obs_data: &[f64], ref_data: &[f64], n_r: f64, n_o: f64) -> f64 {
+    let mut log_r: Vec<f64> = Vec::with_capacity(obs_data.len());
+    let mut abs_e: Vec<f64> = Vec::with_capacity(obs_data.len());
+    let mut v: Vec<f64> = Vec::with_capacity(obs_data.len());
     const A_CUTOFF: f64 = -1e10; // Value of constant from R implementation
 
     let mut max_log_r: f64 = 0.0;
-    for i in 0..obs_data.nrows() {
-        let obs_f = obs_data[(i, 0)] as f64;
-        let ref_f = ref_data[(i, 0)] as f64;
+    for i in 0..obs_data.len() {
+        let obs_f = obs_data[i];
+        let ref_f = ref_data[i];
         let obs_n_o = obs_f / n_o;
         let ref_n_r = ref_f / n_r;
         let logr = (obs_n_o / ref_n_r).log2();
@@ -758,29 +611,6 @@ fn rank_vector(input_vector: &Vec<f64>) -> Vec<f64> {
     output_vec
 }
 
-fn calc_factor_quantile(
-    input_matrix: &Matrix<f64, Dyn, Dyn, VecStorage<f64, Dyn, Dyn>>,
-    lib_sizes: &Vec<f64>,
-) -> Vec<f64> {
-    let mut f = Vec::with_capacity(input_matrix.ncols());
-    const P: f64 = 0.75; // Value of constant from R implementation
-    for j in 0..input_matrix.ncols() {
-        let mut row_vec = Vec::with_capacity(input_matrix.nrows());
-        for i in 0..input_matrix.nrows() {
-            row_vec.push(input_matrix[(i, j)] as f64);
-        }
-        let quan = calc_quantile(row_vec, P);
-        //println!("quan:{}", quan);
-        let num = quan / lib_sizes[j];
-        f.push(num);
-        //if num == 0.0 {
-        //    println!("One or more quantiles are zero");
-        //}
-    }
-    //println!("quantiles:{:?}", f);
-    f
-}
-
 fn calc_quantile(mut input: Vec<f64>, p: f64) -> f64 {
     let index: f64 = 1.0 + ((input.len() - 1) as f64) * p;
     let lo: f64 = index.floor();
@@ -793,180 +623,91 @@ fn calc_quantile(mut input: Vec<f64>, p: f64) -> f64 {
 }
 
 // Original filterByExpr source code in edgeR: https://rdrr.io/bioc/edgeR/src/R/filterByExpr.R
-fn filter_by_expr(
-    min_count: f64,
-    min_total_count: f64,
-    raw_data: &Matrix<f64, Dyn, Dyn, VecStorage<f64, Dyn, Dyn>>,
-    num_diseased: usize,
-    num_control: usize,
-    gene_names: Vec<String>,
-) -> (Matrix<f64, Dyn, Dyn, VecStorage<f64, Dyn, Dyn>>, Vec<f64>, Vec<String>) {
-    // Matrix<f64, Dyn, Dyn, VecStorage<f64, Dyn, Dyn>>
-    //const min_count: f64 = 10.0; // Value of constant from R implementation
-    //const min_total_count: f64 = 15.0; // Value of constant from R implementation
+// Its other condition, of the total count, is applied by read_counts(). lib_sizes: of all genes of the file
+fn filter_by_expr(min_count: f64, counts: &mut Counts, lib_sizes: &[f64]) {
     const LARGE_N: f64 = 10.0; // Value of constant from R implementation
     const MIN_PROP: f64 = 0.7; // Value of constant from R implementation
 
-    let mut min_sample_size;
-    if num_control < num_diseased {
-        min_sample_size = num_control as f64
-    } else {
-        min_sample_size = num_diseased as f64
-    }
-    if min_sample_size == 0.0 {
-        panic!("Only one condition present in groups");
-    }
-
+    let mut min_sample_size = counts.num_cases.min(counts.num_controls) as f64;
     if min_sample_size > LARGE_N {
         min_sample_size = LARGE_N + (min_sample_size - LARGE_N) * MIN_PROP;
     }
-
-    let mut lib_sizes = Vec::<f64>::new();
-    let lib_sizes_vector = raw_data.row_sum();
-    //println!("lib_sizes_vector:{:?}", lib_sizes_vector);
-    for i in 0..lib_sizes_vector.ncols() {
-        lib_sizes.push(lib_sizes_vector[(0, i)].into());
-    }
-    //println!("lib_sizes:{:?}", lib_sizes);
-    //println!("min_sample_size:{}", min_sample_size);
-    let median_lib_size = Data::new(lib_sizes.clone()).median();
+    let median_lib_size = Data::new(lib_sizes.to_vec()).median();
     let cpm_cutoff = (min_count / median_lib_size) * 1000000.0;
-    //println!("cpm_cutoff:{}", cpm_cutoff);
-    let cpm_matrix = cpm(&raw_data);
-    const TOL: f64 = 1e-14; // Value of constant from R implementation
-
-    //let mut keep_cpm = Vec::<bool>::new();
-    //let mut keep_total = Vec::<bool>::new();
-    //let mut positive_cpm: usize = 0;
-    //let mut positive_total: usize = 0;
-    let mut positives = Vec::<usize>::new();
-    let row_sums = raw_data.column_sum();
-    for row in 0..cpm_matrix.nrows() {
-        let mut trues = 0.0;
-        for col in 0..cpm_matrix.ncols() {
-            if cpm_matrix[(row, col)] >= cpm_cutoff {
-                trues += 1.0;
-            }
-        }
-        let mut keep_cpm_bool = false;
-        if trues >= min_sample_size - TOL {
-            keep_cpm_bool = true;
-            //keep_cpm.push(keep_cpm_bool);
-            //positive_cpm += 1;
-        }
-        //else {
-        //    keep_cpm.push(false)
-        //}
-
-        let mut keep_total_bool = false;
-        if row_sums[(row, 0)] as f64 >= min_total_count - TOL {
-            keep_total_bool = true;
-            //keep_total.push(keep_total_bool);
-            //positive_total += 1;
-        }
-        //else {
-        //    keep_total.push(false)
-        //}
-
-        if keep_cpm_bool == true && keep_total_bool == true {
-            positives.push(row);
-        }
-    }
-    //println!("positives length:{}", positives.len());
-    //println!("row_sums:{:?}", row_sums);
-    //println!("keep_cpm:{:?}", keep_cpm);
-    //println!("positive_cpm:{}", positive_cpm);
-    //println!("negative_cpm:{}", keep_cpm.len() - positive_cpm);
-    //println!("keep_total:{:?}", keep_total);
-    //println!("positive_total:{}", positive_total);
-    //println!("negative_total:{}", keep_total.len() - positive_total);
-    let mut blank = Vec::with_capacity(positives.len() * (num_diseased + num_control));
-    for _i in 0..positives.len() * (num_diseased + num_control) {
-        blank.push(0.0);
-    }
-    let mut filtered_matrix = DMatrix::from_vec(positives.len(), num_diseased + num_control, blank);
-    let mut filtered_gene_names: Vec<String> = Vec::with_capacity(positives.len());
-    let mut i = 0;
-    //println!("filtered_matrix rows:{}", filtered_matrix.nrows());
-    //println!("filtered_matrix cols:{}", filtered_matrix.ncols());
-    for index in positives {
-        let row = raw_data.row(index);
-        filtered_gene_names.push(gene_names[index].to_owned());
-        let mut j = 0;
-        for item in &row {
-            //println!("index:{}", index);
-            //println!("i:{}", i);
-            //println!("j:{}", j);
-            filtered_matrix[(i, j)] = *item;
-            j += 1;
-        }
-        i += 1
-    }
-
-    // Modifying lib sizes with only those rows that have been retained
-    let modified_lib_sizes_vector = filtered_matrix.row_sum();
-    let mut modified_lib_sizes: Vec<f64> = Vec::with_capacity(modified_lib_sizes_vector.ncols());
-    //println!("lib_sizes_vector:{:?}", lib_sizes_vector);
-    for i in 0..modified_lib_sizes_vector.ncols() {
-        modified_lib_sizes.push(modified_lib_sizes_vector[(0, i)].into());
-    }
-    //println!("filtered_matrix:{:?}", filtered_matrix);
-    (filtered_matrix, modified_lib_sizes, filtered_gene_names)
+    counts.retain_genes(|row| count_samples(row, lib_sizes, |v| v >= cpm_cutoff) as f64 >= min_sample_size - TOL);
 }
 
 // The second filter of the edgeR path (R/src/edge_newh5.R, after filterByExpr): a gene stays when its CPM is above the
-// cutoff in at least as many samples as the smaller group has. Takes the CPM matrix of the genes that filterByExpr kept.
-fn filter_by_cpm(
-    cpm_matrix: Matrix<f64, Dyn, Dyn, VecStorage<f64, Dyn, Dyn>>,
-    gene_names: Vec<String>,
-    cpm_cutoff: f64,
-    min_samples: usize,
-) -> (Matrix<f64, Dyn, Dyn, VecStorage<f64, Dyn, Dyn>>, Vec<String>) {
-    let rows: Vec<usize> = (0..cpm_matrix.nrows())
-        .filter(|&row| cpm_matrix.row(row).iter().filter(|&&v| v > cpm_cutoff).count() >= min_samples)
-        .collect();
-    let names = rows.iter().map(|&row| gene_names[row].to_owned()).collect();
-    (cpm_matrix.select_rows(&rows), names)
+// cutoff in at least as many samples as the smaller group has
+fn filter_by_cpm(counts: &mut Counts, lib_sizes: &[f64], cpm_cutoff: f64) {
+    let min_samples = counts.num_cases.min(counts.num_controls);
+    counts.retain_genes(|row| count_samples(row, lib_sizes, |v| v > cpm_cutoff) >= min_samples);
 }
 
-fn cpm(
-    input_matrix: &Matrix<f64, Dyn, Dyn, VecStorage<f64, Dyn, Dyn>>,
-) -> Matrix<f64, Dyn, Dyn, VecStorage<f64, Dyn, Dyn>> {
-    //let mut blank = Vec::<f64>::new();
-    let mut blank = Vec::with_capacity(input_matrix.nrows() * input_matrix.ncols());
-    for _i in 0..input_matrix.nrows() * input_matrix.ncols() {
-        blank.push(0.0);
-    }
-    let mut output_matrix = DMatrix::from_vec(input_matrix.nrows(), input_matrix.ncols(), blank);
-    let column_sums = input_matrix.row_sum();
-    for col in 0..input_matrix.ncols() {
-        let norm_factor = column_sums[(0, col)];
-        for row in 0..input_matrix.nrows() {
-            output_matrix[(row, col)] = (input_matrix[(row, col)] as f64 * 1000000.0) / norm_factor as f64;
-        }
-    }
-    //println!("output_matrix:{:?}", output_matrix);
-    output_matrix
+/// The number of samples whose CPM passes the test
+fn count_samples(row: &[f32], lib_sizes: &[f64], passes: impl Fn(f64) -> bool) -> usize {
+    row.iter()
+        .zip(lib_sizes)
+        .filter(|&(&v, &size)| passes(cpm(v, size)))
+        .count()
+}
+
+fn cpm(count: f32, lib_size: f64) -> f64 {
+    (count as f64 * 1000000.0) / lib_size
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
+    /// Counts of two cases and two controls
+    fn get_counts(rows: &[(&str, [f32; 4])]) -> Counts {
+        Counts {
+            values: rows.iter().flat_map(|(_, row)| *row).collect(),
+            gene_names: rows.iter().map(|(name, _)| name.to_string()).collect(),
+            num_cases: 2,
+            num_controls: 2,
+        }
+    }
+
     #[test]
     fn a_gene_stays_when_its_cpm_is_above_the_cutoff_in_enough_samples() {
-        // 3 genes x 4 samples (two groups of 2), row-major
-        let m = DMatrix::from_row_slice(3, 4, &[5.0, 5.0, 0.5, 0.5, 5.0, 0.5, 0.5, 0.5, 1.0, 1.0, 1.0, 1.0]);
-        let names = vec![
-            "two_above".to_string(),
-            "one_above".to_string(),
-            "at_cutoff".to_string(),
-        ];
-        let (kept, kept_names) = filter_by_cpm(m, names, 1.0, 2);
-        assert_eq!(kept_names, vec!["two_above"]);
+        let mut counts = get_counts(&[
+            ("one_above", [5.0, 0.5, 0.5, 0.5]),
+            ("two_above", [5.0, 5.0, 0.5, 0.5]),
+            ("at_cutoff", [1.0, 1.0, 1.0, 1.0]),
+            ("all_above", [2.0, 3.0, 4.0, 5.0]),
+        ]);
+        // a library size of 1e6, so that the CPM is the count
+        filter_by_cpm(&mut counts, &[1e6; 4], 1.0);
+        assert_eq!(counts.gene_names, vec!["two_above", "all_above"]);
+        assert_eq!(counts.values, vec![5.0, 5.0, 0.5, 0.5, 2.0, 3.0, 4.0, 5.0]);
+    }
+
+    #[test]
+    fn columns_and_library_sizes_are_of_the_samples() {
+        let counts = get_counts(&[("a", [1.0, 2.0, 3.0, 4.0]), ("b", [10.0, 20.0, 30.0, 40.0])]);
+        assert_eq!(counts.columns(1..3), vec![vec![2.0, 20.0], vec![3.0, 30.0]]);
+        assert_eq!(counts.lib_sizes(), vec![11.0, 22.0, 33.0, 44.0]);
+    }
+
+    #[test]
+    fn a_read_has_whole_chunks_and_at_least_one() {
         assert_eq!(
-            kept.row(0).iter().copied().collect::<Vec<f64>>(),
-            vec![5.0, 5.0, 0.5, 0.5]
+            rows_per_read(1024, None),
+            8192,
+            "a file without chunks: the rows that fit in the block"
         );
+        assert_eq!(
+            rows_per_read(1024, Some(vec![1000, 10])),
+            8000,
+            "rounded down to whole chunks"
+        );
+        assert_eq!(
+            rows_per_read(1024, Some(vec![9000, 10])),
+            9000,
+            "a chunk larger than the block"
+        );
+        assert_eq!(rows_per_read(READ_BLOCK_BYTES, None), 1, "a row larger than the block");
     }
 }

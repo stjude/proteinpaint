@@ -4357,5 +4357,12 @@ async function validate_query_isoformExpressionCount(ds) {
 	if (q.buildCountsFile || q.previewCountsFiles) throw 'isoformExpressionCount takes a file, not buildCountsFile'
 	await setFile(q, 'isoformExpressionCount')
 	q.allSampleSet = new Set(await getH5samples(q.file))
+	if (q.sumsToGeneCounts) {
+		// set by the time this runs, after validate_query_rnaseqGeneCount()
+		const geneSamples = ds.queries.rnaseqGeneCount?.file && ds.queries.rnaseqGeneCount.allSampleSet
+		if (!geneSamples) throw 'isoformExpressionCount.sumsToGeneCounts requires rnaseqGeneCount.file'
+		if (geneSamples.size != q.allSampleSet.size || [...geneSamples].some(s => !q.allSampleSet.has(s)))
+			throw 'isoformExpressionCount.sumsToGeneCounts requires the samples of rnaseqGeneCount'
+	}
 	console.log(q.allSampleSet.size, `isoformExpressionCount samples from ${ds.label}`)
 }

@@ -2032,10 +2032,17 @@ type Mds3Queries = {
 		scanOnly?: boolean
 	}
 	rnaseqGeneCount?: RnaseqGeneCount
-	/** Read counts of transcripts, for differential isoform expression. The layout of rnaseqGeneCount's file, with
+	/** Read counts of transcripts, for the isoforms of a differential expression analysis: of their own only when the dataset
+	 * has no rnaseqGeneCount, else beside the genes, see sumsToGeneCounts. The layout of rnaseqGeneCount's file, with
 	 * transcript ids such as ENST00000269305 as the items. Takes a static file only: buildCountsFile and
 	 * previewCountsFiles are not supported for it. */
-	isoformExpressionCount?: RnaseqGeneCount
+	isoformExpressionCount?: RnaseqGeneCount & {
+		/** The counts of rnaseqGeneCount are the sums of these transcript counts, for the same samples, as when one
+		 * quantification gave both files. Differential expression is then of genes and isoforms, by the Wilcoxon test by
+		 * default, and offers the plot of gene against isoform fold changes (termdb/geneIsoformDE), where
+		 * counts of two tools would show their differences as changes of isoform usage. Set it only after comparing the files. */
+		sumsToGeneCounts?: true
+	}
 	/** Used to create the top mutated genes UI in the gene
 	 * set edit ui and data requests. */
 	topMutatedGenes?: TopMutatedGenes
@@ -2898,7 +2905,8 @@ export type SampleViewOutliers = {
 	/** least number of other samples in a reference group; a smaller group is not offered. Default 20 */
 	minGroupSize?: number
 	/** the ssGSEA tile, or false for none. .geneSetCollection: the gene sets of the ssGSEA file to score, the
-	children of this term of the genome gene set db. Default 'H: hallmark gene sets' of msigdb */
+	children of this term of the genome gene set db. Default 'H: hallmark gene sets' of msigdb. The gene sets beside
+	the volcano of differential gene expression are of this collection too */
 	ssGSEA?: false | { geneSetCollection?: string }
 	/** the gene expression tile, or false for none. .minValue: a gene is ranked when its value in the sample
 	or the reference group's mean (of log2(value+1), back in the file's unit, e.g. FPKM) is at least this, so

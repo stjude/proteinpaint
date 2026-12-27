@@ -88,6 +88,9 @@ export interface DataPointInteractionsOpts<T> {
 
 	/** Cap on rows shown in the multi-hit hover tooltip. Default 5. */
 	maxTooltipRows?: number
+	/** Cap on rows of the default multi-hit click menu, which then lists the dots nearest to the click and tells
+	 * how many it leaves out. For a plot where thousands of dots can be under the cursor. Default: no cap. */
+	maxMenuRows?: number
 	/** Used in the default header / "and N more X..." footer. Default "item". */
 	itemNoun?: string
 	/** Renders the body of the tooltip when a single dot is hit. */
@@ -117,6 +120,9 @@ export interface DataPointInteractionsOpts<T> {
 	/** Called with the dots under the cursor on every hover, and with [] when the cursor leaves
 	 * them, so a caller can mirror the hover onto other plots showing the same items. */
 	onHover?: (dots: T[]) => void
+	/** Called with the dot that the user picks for the default action menu: by a click on it alone, or by its row in
+	 * the multi-hit click menu */
+	onPick?: (d: T) => void
 }
 
 /** Passed to override callbacks. Before the override fires the module has
@@ -147,6 +153,8 @@ export class DataPointInteractions<T> {
 			onHide: () => {
 				this.clickMenuIsShown = false
 				drawHoverShapes(this.opts.hoverLayer, [])
+				// the hover before the click, which the open menu kept
+				this.opts.onHover?.([])
 			}
 		})
 	}
@@ -291,9 +299,11 @@ export class DataPointInteractions<T> {
 
 		this.opts.hoverTip.hide()
 		this.clickMenuIsShown = true
+		// an override is given every dot, and the default menu lists those that have a ring
+		const listed = this.opts.onMultiClick ? dots : dots.slice(0, this.opts.maxMenuRows)
 		drawHoverShapes(
 			this.opts.hoverLayer,
-			dots.map(d => this.opts.toHoverSpec(d))
+			listed.map(d => this.opts.toHoverSpec(d))
 		)
 
 		const ctx: ClickContext = {
@@ -311,10 +321,11 @@ export class DataPointInteractions<T> {
 		}
 
 		if (this.opts.onMultiClick) this.opts.onMultiClick(dots, event, ctx)
-		else this.openDefaultMultiHitMenu(dots, event)
+		else this.openDefaultMultiHitMenu(listed, dots.length, event)
 	}
 
 	private openDefaultActionMenu(d: T, event: MouseEvent): void {
+		this.opts.onPick?.(d)
 		if (!this.opts.getActions) return
 		openActionMenu({
 			menu: this.clickMenu,
@@ -324,7 +335,8 @@ export class DataPointInteractions<T> {
 		})
 	}
 
-	private openDefaultMultiHitMenu(dots: T[], event: MouseEvent): void {
+	/** dots: those to list, of the numHits under the cursor */
+	private openDefaultMultiHitMenu(dots: T[], numHits: number, event: MouseEvent): void {
 		if (!this.opts.getRowKey) return
 		const { columns, rows } = this.opts.buildMultiHitTableData(dots)
 		openMultiHitClickMenu<T>({
@@ -333,6 +345,12 @@ export class DataPointInteractions<T> {
 			items: dots,
 			columns,
 			rows,
+			header:
+				numHits > dots.length
+					? `The nearest ${dots.length.toLocaleString()} of ${numHits.toLocaleString()} ${
+							this.opts.itemNoun ?? 'item'
+					  }s here`
+					: undefined,
 			getRowKey: this.opts.getRowKey,
 			onRowClick: (d, e) => this.openDefaultActionMenu(d, e as MouseEvent)
 		})

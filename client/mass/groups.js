@@ -18,7 +18,7 @@ import { uiLabel } from '#shared'
 import { TermTypes, DMR_SCAN_ELEMENT_TYPE, NUMERIC_TERM_DA } from '#types'
 import { dofetch2, dofetch3 } from '#common/dofetch'
 import { getBrainImagingSampleSet } from '#plots/getBrainImagingSampleSet.ts'
-import { findVolcanoHandler } from '../plots/volcano/handlers/index.ts'
+import { findVolcanoHandler, getAnalysisLabel } from '../plots/volcano/handlers/index.ts'
 import { getStarburstDeSettings } from '../plots/volcano/settings/defaults.ts'
 import { getDefaultLRFeatureType } from '#tw/ligandReceptor'
 import { getGEunit } from '#tw/geneExpression'
@@ -535,18 +535,21 @@ label
 show(self, samplelstTW, anchor): opens its pre-analysis panel, the samples with data and the run button, in self.tip2
 	under the anchor */
 export function getDiffAnalyses(self) {
-	const queries = self.app.vocabApi.termdbConfig.queries || {}
+	const { termdbConfig } = self.app.vocabApi
+	const queries = termdbConfig.queries || {}
 	const lst = []
-	/* differential expression of genes and of isoforms: the same analysis, on the gene counts or the transcript
-	counts of the dataset. The term type of the run selects the counts */
-	for (const { query, termType } of [
-		{ query: 'rnaseqGeneCount', termType: TermTypes.GENE_EXPRESSION },
-		{ query: 'isoformExpressionCount', termType: TermTypes.ISOFORM_EXPRESSION }
-	]) {
-		if (!queries[query]) continue
+	/* differential expression, one analysis: of genes, with the isoforms beside their volcano when the dataset can compare
+	them. Of isoforms alone only for a dataset without gene counts */
+	const expression = queries.rnaseqGeneCount
+		? { dataType: 'rnaseqGeneCount', termType: TermTypes.GENE_EXPRESSION }
+		: queries.isoformExpressionCount
+		? { dataType: 'isoformExpressionCount', termType: TermTypes.ISOFORM_EXPRESSION }
+		: undefined
+	if (expression) {
+		const { dataType, termType } = expression
 		lst.push({
-			dataType: query,
-			label: `Differential ${termType2label(termType)} Analysis`,
+			dataType,
+			label: `Differential ${getAnalysisLabel(termType, termdbConfig)} Analysis`,
 			show: (self, samplelstTW, anchor) => showExpressionPreAnalysis(self, samplelstTW, termType, anchor)
 		})
 	}
@@ -946,10 +949,10 @@ export function renderPreAnalysisData(arg) {
 	const { preAnalysisData, samplelstTW, groups, holder, tip, self } = arg
 	const termType = arg.termType || TermTypes.GENE_EXPRESSION
 	// what the panel calls the data: by the data type, unless the caller names it, such as a term set
-	const dataLabel = arg.dataLabel || termType2label(termType)
+	const termdbConfig = self?.app?.vocabApi?.termdbConfig
+	const dataLabel = arg.dataLabel || getAnalysisLabel(termType, termdbConfig, samplelstTW)
 	// the parts of the panel that differ by data type
 	const pre = findVolcanoHandler(termType)?.preAnalysis || {}
-	const termdbConfig = self?.app?.vocabApi?.termdbConfig
 
 	if (!preAnalysisData?.data) return
 
@@ -1077,7 +1080,7 @@ export function renderPreAnalysisData(arg) {
 	on a 1370-case cohort). this only moves the preferred method to the front -- it is preselected as the
 	first method that is not grayed out -- so every method stays available and nothing changes for other
 	datasets. */
-	const preferredMethod = pre.getPreferredMethod?.(termdbConfig)
+	const preferredMethod = pre.getPreferredMethod?.(termdbConfig, samplelstTW)
 	if (preferredMethod) {
 		const i = options.findIndex(o => o.value == preferredMethod)
 		if (i > 0) options.unshift(options.splice(i, 1)[0])
@@ -1113,6 +1116,14 @@ export function renderPreAnalysisData(arg) {
 		})
 		// why a grayed-out method cannot run
 		radios.divs.attr('title', o => o.reason || null)
+		const methodNote = pre.getMethodNote?.({ termdbConfig, tw: samplelstTW, numControl, numCase })
+		if (methodNote)
+			cell
+				.append('div')
+				.attr('data-testid', 'sjpp-da-note-method')
+				.style('font-size', '.85em')
+				.style('opacity', 0.65)
+				.text(methodNote)
 	}
 
 	// option to launch the analysis

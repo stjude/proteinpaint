@@ -46,6 +46,36 @@ export function filterByGenesetName<T extends { genesetName: string }>(rowItems:
 	})
 }
 
+/** The request of an enrichment. Shared with the gene sets beside a volcano, so that the same enrichment has the same
+ * request, whose response dofetch3 keeps */
+export function getEnrichmentRequest(p: any, settings: any, genome: any, geneset_name?: string) {
+	const body: any = {
+		genome: p.genome,
+		geneSetGroup: settings.pathway,
+		filter_non_coding_genes: settings.filter_non_coding_genes,
+		method: settings.gsea_method,
+		// the MSigDB release of the gene sets, so the request records which one was used
+		msigdbRelease: genome.termdbs.msigdb.release
+	}
+	if (p.cacheId) {
+		body.cacheId = p.cacheId
+		if (p.daRequest) body.daRequest = p.daRequest
+		if (p.dslabel) body.dslabel = p.dslabel
+	} else if (p.dapParams) {
+		body.dapParams = p.dapParams
+		body.dslabel = p.dslabel
+	} else {
+		body.genes = p.genes
+		body.fold_change = p.fold_change
+	}
+
+	if (settings.gsea_method == 'blitzgsea') {
+		body.num_permutations = settings.num_permutations
+	}
+	if (geneset_name) body.geneset_name = geneset_name
+	return body
+}
+
 export class GSEAViewModel {
 	gsea: GSEA
 	//Initial pathway opts from ds. Do not mutate this directly
@@ -146,32 +176,7 @@ export class GSEAViewModel {
 	}
 
 	getRequestBody(settings, geneset_name?: string) {
-		const p = this.gsea.gsea_params
-		const body: any = {
-			genome: p.genome,
-			geneSetGroup: settings.pathway,
-			filter_non_coding_genes: settings.filter_non_coding_genes,
-			method: settings.gsea_method,
-			// the MSigDB release of the gene sets, so the request records which one was used
-			msigdbRelease: this.gsea.app.opts.genome.termdbs.msigdb.release
-		}
-		if (p.cacheId) {
-			body.cacheId = p.cacheId
-			if (p.daRequest) body.daRequest = p.daRequest
-			if (p.dslabel) body.dslabel = p.dslabel
-		} else if (p.dapParams) {
-			body.dapParams = p.dapParams
-			body.dslabel = p.dslabel
-		} else {
-			body.genes = p.genes
-			body.fold_change = p.fold_change
-		}
-
-		if (settings.gsea_method == 'blitzgsea') {
-			body.num_permutations = settings.num_permutations
-		}
-		if (geneset_name) body.geneset_name = geneset_name
-		return body
+		return getEnrichmentRequest(this.gsea.gsea_params, settings, this.gsea.app.opts.genome, geneset_name)
 	}
 
 	getOutputMap(output: any, method: string): Record<string, GseaResultEntry> {

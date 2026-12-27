@@ -4,10 +4,10 @@ import {
 	admitDeRun,
 	deMethodsOverMemory,
 	deSampleLimitAlert,
-	selectedColumnSpan,
 	isIsoformDE,
 	addIsoformGenes,
-	flagUnknownGenes,
+	getDETable,
+	getUnknownGenes,
 	resolveDE
 } from '#src/routes/termdb.DE.ts'
 
@@ -17,12 +17,11 @@ import {
  * - admitDeRun() refusal and the wilcoxon suggestion
  * - deMethodsOverMemory()
  * - deSampleLimitAlert()
- * - admitDeRun() counts the columns wilcoxon reads
- * - selectedColumnSpan()
  * - isIsoformDE()
  * - resolveDE() picks the counts of the term type
  * - addIsoformGenes()
- * - flagUnknownGenes()
+ * - getDETable()
+ * - getUnknownGenes()
  */
 
 /**************
@@ -106,7 +105,7 @@ tape('admitDeRun', function (test) {
 	const smaller = 'Select a smaller cohort.'
 	const orWilcoxon = 'Select a smaller cohort, or use the Wilcoxon method, which needs less memory.'
 
-	// on ASH, 500 samples cost ≈ 1850 MB with edgeR, ≈ 2150 with limma and ≈ 509 with wilcoxon
+	// on ASH, 500 samples cost ≈ 1850 MB with edgeR, ≈ 2150 with limma and ≈ 184 with wilcoxon
 	test.equal(check('edgeR', 250, 250, 16000), '', 'edgeR on 500 samples fits in 16 GB (the 3,072 MB default maxMB)')
 	test.ok(
 		check('edgeR', 250, 250, 1600).endsWith(orWilcoxon),
@@ -121,7 +120,7 @@ tape('admitDeRun', function (test) {
 		check('edgeR', 250, 250, 1600, { runDE_methods: ['edgeR', 'Limma'] }).endsWith(smaller),
 		'wilcoxon not offered by this server => only a smaller cohort'
 	)
-	test.ok(check('limma', 250, 250, 400).endsWith(smaller), 'wilcoxon would not fit either => only a smaller cohort')
+	test.ok(check('limma', 250, 250, 150).endsWith(smaller), 'wilcoxon would not fit either => only a smaller cohort')
 	test.ok(
 		check('edgeR', 250, 250, 1600, { confounded: true }).endsWith(smaller),
 		'a run with confounders => no wilcoxon, which would drop the adjustment'
@@ -130,7 +129,7 @@ tape('admitDeRun', function (test) {
 		check('edgeR', 6, 6, 400).endsWith(smaller),
 		'groups of 8 or fewer => no wilcoxon, which would fall back to edgeR'
 	)
-	test.ok(check('wilcoxon', 250, 250, 400).endsWith(smaller), 'wilcoxon itself too big => only a smaller cohort')
+	test.ok(check('wilcoxon', 250, 250, 150).endsWith(smaller), 'wilcoxon itself too big => only a smaller cohort')
 	test.ok(
 		check('limma', 250, 250, 100000, { genes: 59400 }).endsWith(orWilcoxon),
 		'limma on 500 samples of a 59,400-gene file (~4,579 MB) on a 100 GB host => over DE maxMB, suggests wilcoxon'
@@ -140,17 +139,22 @@ tape('admitDeRun', function (test) {
 
 tape('deMethodsOverMemory', function (test) {
 	const genes = 17928
-	test.deepEqual(deMethodsOverMemory(500, genes, 500, 16000), [], '500 samples in 16 GB => every method fits')
+	test.deepEqual(deMethodsOverMemory(500, genes, 16000), [], '500 samples in 16 GB => every method fits')
 	test.deepEqual(
-		deMethodsOverMemory(500, genes, 500, 2000),
+		deMethodsOverMemory(500, genes, 2000),
 		['limma'],
 		'500 samples with 2,000 MB free => limma (~2,150 MB) does not fit'
 	)
-	test.deepEqual(deMethodsOverMemory(500, genes, 500, 2000, true), [], 'report mode => none refused')
+	test.deepEqual(deMethodsOverMemory(500, genes, 2000, true), [], 'report mode => none refused')
 	test.deepEqual(
-		deMethodsOverMemory(500, 59400, 500, 100000),
+		deMethodsOverMemory(500, 59400, 100000),
 		['edgeR', 'limma'],
 		'500 samples of a 59,400-gene file on a 100 GB host => DE maxMB refuses edgeR and limma, wilcoxon fits'
+	)
+	test.deepEqual(
+		deMethodsOverMemory(500, 227887, 100000),
+		['edgeR', 'limma'],
+		'500 samples of a file of 227,887 transcripts => wilcoxon (~815 MB) fits'
 	)
 	test.end()
 })
@@ -177,27 +181,6 @@ tape('deSampleLimitAlert', function (test) {
 		/exceeds the limit of 1000 per run/,
 		'a ds limit above 1000 => still 1000'
 	)
-	test.end()
-})
-
-tape('admitDeRun counts the columns wilcoxon reads', function (test) {
-	// 20 samples spread over 10,000 columns of a 60,660-gene file: rust reads the whole span, ~2.3 GB as f32
-	const run = { method: 'wilcoxon' as const, n1: 10, n2: 10, genes: 60660, availableMB: 1000 }
-	test.doesNotThrow(() => admitDeRun(run)(), 'adjacent samples at 1 GB => fits')
-	test.throws(
-		() => admitDeRun({ ...run, spanSamples: 10000 }),
-		/too low/,
-		'the same samples over 10,000 columns => refused'
-	)
-	test.end()
-})
-
-tape('selectedColumnSpan', function (test) {
-	const file = ['a', 'b', 'c', 'd', 'e', 'f']
-	test.equal(selectedColumnSpan(file, ['b', 'c']), 2, 'adjacent => 2')
-	test.equal(selectedColumnSpan(file, ['e', 'a']), 5, 'a to e, in any order => 5')
-	test.equal(selectedColumnSpan(file, ['b', 'x', 'd']), 3, 'a sample not in the file is skipped')
-	test.equal(selectedColumnSpan(file, ['x', 'y']), 2, 'none in the file => the number selected')
 	test.end()
 })
 
@@ -276,7 +259,28 @@ tape('addIsoformGenes', function (test) {
 	test.end()
 })
 
-tape('flagUnknownGenes', function (test) {
+tape('getDETable', function (test) {
+	const p = { original_p_value: 0.01, adjusted_p_value: 0.02 }
+	const rows = [
+		{ gene_name: 'ENST1', gene: 'TP53', fold_change: 1, ...p },
+		{ gene_name: 'ENST2', fold_change: -2, original_p_value: 0.5 }
+	]
+	const columns = {
+		gene_name: ['ENST1', 'ENST2'],
+		fold_change: [1, -2],
+		original_p_value: [0.01, 0.5],
+		adjusted_p_value: [0.02, null]
+	}
+	test.deepEqual(getDETable(rows, false), columns, 'has every row of a gene run by column')
+	test.deepEqual(
+		getDETable(rows, true),
+		{ ...columns, gene: ['TP53', null] },
+		'also has the gene of each transcript of an isoform run, or null'
+	)
+	test.end()
+})
+
+tape('getUnknownGenes', function (test) {
 	const genome = {
 		genomicNameRegexp: /[^a-zA-Z0-9.:_-]/,
 		genedb: {
@@ -285,26 +289,18 @@ tape('flagUnknownGenes', function (test) {
 			mapByAlias: new Map([['P53', ['TP53']]])
 		}
 	}
-	const getRows = (): any[] => [{ gene_name: 'TP53' }, { gene_name: 'p53' }, { gene_name: 'AC011767.1' }]
-
-	const rows = getRows()
-	flagUnknownGenes(rows, genome, {})
-	test.notOk('unknownGene' in rows[0], 'does not flag a gene that the gene db has')
-	test.notOk('unknownGene' in rows[1], 'does not flag an alias that the gene db has')
-	test.equal(rows[2].unknownGene, true, 'flags a gene that the gene db does not have')
-
-	const skipped = getRows()
-	flagUnknownGenes(skipped, genome, { cohort: { termdb: { skipGeneNameValidation: ['geneExpression'] } } })
-	test.notOk(
-		skipped.some(r => r.unknownGene),
-		'flags no gene for a dataset whose gene expression names are not checked'
+	const rows: any[] = [{ gene_name: 'TP53' }, { gene_name: 'p53' }, { gene_name: 'AC011767.1' }]
+	test.deepEqual(
+		getUnknownGenes(rows, genome, {}),
+		{ unknownGenes: [2] },
+		'has the index of a gene that the gene db does not have, by name or alias'
 	)
-
-	const noGenedb = getRows()
-	flagUnknownGenes(noGenedb, {}, {})
-	test.notOk(
-		noGenedb.some(r => r.unknownGene),
-		'flags no gene on a genome without gene db lookups'
+	test.deepEqual(getUnknownGenes(rows.slice(0, 2), genome, {}), {}, 'is left out when the gene db has every gene')
+	test.deepEqual(
+		getUnknownGenes(rows, genome, { cohort: { termdb: { skipGeneNameValidation: ['geneExpression'] } } }),
+		{},
+		'is left out for a dataset whose gene expression names are not checked'
 	)
+	test.deepEqual(getUnknownGenes(rows, {}, {}), {}, 'is left out on a genome without gene db lookups')
 	test.end()
 })

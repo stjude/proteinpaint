@@ -698,7 +698,7 @@ tape('groups renderPreAnalysisData()', test => {
 
 tape('groups renderPreAnalysisData() by data type', test => {
 	const holder: any = d3s.select('body').append('div')
-	const samplelstTW = {
+	const samplelstTW: any = {
 		q: { groups: [{ name: 'g1' }, { name: 'g2' }] },
 		term: { values: { g1: { color: 'red' }, g2: { color: 'blue' } } }
 	}
@@ -787,6 +787,49 @@ tape('groups renderPreAnalysisData() by data type', test => {
 			['limma', false]
 		],
 		'expression leads with the method that the dataset prefers'
+	)
+
+	// a dataset whose isoforms are compared with their genes
+	const both = { rnaseqGeneCount: true, isoformExpressionCount: { sumsToGeneCounts: true } }
+	const methodNote = () => {
+		const n = holder.select('[data-testid=sjpp-da-note-method]')
+		return n.empty() ? null : n.text()
+	}
+	const merged = render(TermTypes.GENE_EXPRESSION, { g1: 9, g2: 5 }, {}, both)
+	test.equal(merged.runText, 'Differential Gene and Isoform Expression Analysis', 'one analysis of genes and isoforms')
+	test.deepEqual(
+		[merged.config?.termType, merged.config?.settings.volcano.method],
+		[TermTypes.GENE_EXPRESSION, 'wilcoxon'],
+		'which starts on Wilcoxon, on the gene counts'
+	)
+	test.ok(
+		methodNote()?.includes('Isoforms are compared with Wilcoxon only'),
+		'and says what the other methods leave out'
+	)
+	const small = render(TermTypes.GENE_EXPRESSION, { g1: 8, g2: 5 }, {}, both)
+	test.deepEqual(
+		[small.config?.settings.volcano.method, methodNote()],
+		['edgeR', null],
+		'groups too small for Wilcoxon start on edgeR, which then compares the isoforms too'
+	)
+	samplelstTW.pseudobulk = { assay: 'a' }
+	const pb = render(TermTypes.GENE_EXPRESSION, { g1: 100, g2: 100 }, {}, both)
+	test.deepEqual(
+		[pb.runText, pb.config?.settings.volcano.method, methodNote()],
+		['Differential Gene Expression Analysis', 'edgeR', null],
+		'pseudobulk counts are of genes only, and start on edgeR'
+	)
+	delete samplelstTW.pseudobulk
+	const geneOnly = render(
+		TermTypes.GENE_EXPRESSION,
+		{ g1: 100, g2: 100 },
+		{},
+		{ rnaseqGeneCount: true, isoformExpressionCount: true }
+	)
+	test.deepEqual(
+		[geneOnly.runText, geneOnly.config?.settings.volcano.method, methodNote()],
+		['Differential Gene Expression Analysis', 'edgeR', null],
+		'isoform counts that the gene counts are not sums of change nothing'
 	)
 
 	const dmQueries = {
@@ -916,8 +959,23 @@ tape('groups getDiffAnalyses()', test => {
 			junction: { cluster: {} },
 			singleCell: { LR: { featureTypes: ['pathway'] } }
 		}),
-		['rnaseqGeneCount', 'isoformExpressionCount', 'dnaMethylation', 'junction', 'ligandReceptor'],
-		'the analyses of the data that the dataset has, each with the data type of its counts'
+		['rnaseqGeneCount', 'dnaMethylation', 'junction', 'ligandReceptor'],
+		'the analyses of the data that the dataset has, each with the data type of its counts, and none of isoforms alone'
+	)
+	const expressionLabels = (queries: any) =>
+		getDiffAnalyses({ app: { vocabApi: { termdbConfig: { queries } } } }).map((a: any) => a.label)
+	test.deepEqual(
+		[
+			expressionLabels({ rnaseqGeneCount: true, isoformExpressionCount: { sumsToGeneCounts: true } }),
+			expressionLabels({ rnaseqGeneCount: true, isoformExpressionCount: true }),
+			expressionLabels({ isoformExpressionCount: true })
+		],
+		[
+			['Differential Gene and Isoform Expression Analysis'],
+			['Differential Gene Expression Analysis'],
+			['Differential Isoform Expression Analysis']
+		],
+		'one expression analysis, of both when they can be compared, and of isoforms without gene counts'
 	)
 	test.deepEqual(
 		analyses({ singleCell: { LR: { featureTypes: [] } } }),

@@ -6,8 +6,7 @@ import {
 	resolveSampleGroups,
 	deSampleLimitAlert,
 	deMethodsOverMemory,
-	pickDeEngine,
-	selectedColumnSpan
+	pickDeEngine
 } from '#src/routes/termdb.DE.ts'
 import { getIsoformDeltas, readIsoformDeltas, isoformLoci, isoformRows } from '#src/routes/termdb.geneBodyMeth.ts'
 import { getH5samples, getH5shape } from '#src/utils/h5samples.ts'
@@ -181,7 +180,7 @@ async function preAnalysis(deReq: any, groupArgs: any, genomes: any): Promise<Me
 	].filter(Boolean)
 	const file = ds.queries.isoformExpressionCount.file
 	const de = await readDeCacheResult(deReq, genomes)
-	if (!de && !alerts.length && (await deOverMemory(deReq, groups, allSampleSet, file)))
+	if (!de && !alerts.length && (await deOverMemory(deReq, groups, file)))
 		alerts.push(
 			'Server memory is too low to run the expression analysis of these samples now. Select a smaller cohort.'
 		)
@@ -199,14 +198,12 @@ async function preAnalysis(deReq: any, groupArgs: any, genomes: any): Promise<Me
 
 /* Whether the DE run of these groups would be refused now for memory, by the engine that would run, as termdb/DE's
 pre-analysis checks it. A failed read says no: the run checks again. */
-async function deOverMemory(deReq: any, groups: any, allSampleSet: Set<string>, file: string) {
+async function deOverMemory(deReq: any, groups: any, file: string) {
 	try {
-		const selected = [...groups.group1names, ...groups.group2names]
 		const { DE_method } = pickDeEngine(deReq.method, groups.group1names.length, groups.group2names.length)
 		return deMethodsOverMemory(
-			selected.length,
+			groups.group1names.length + groups.group2names.length,
 			(await getH5shape(file, 'item'))[0],
-			selectedColumnSpan([...allSampleSet], selected),
 			await getAvailableMemoryMB()
 		).includes(DE_method)
 	} catch (e: any) {

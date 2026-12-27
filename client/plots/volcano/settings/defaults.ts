@@ -3,7 +3,8 @@ import { roundValue } from '#shared/roundValue.js'
 import { sampleLimitAlert } from '#shared'
 import { findVolcanoHandler, getSampleNum } from '../handlers'
 import { hasIsoformStarburst } from '../handlers/dnaMethylation'
-import { DNA_METHYLATION } from '#types'
+import { hasGeneIsoformScatter, hasGeneSetBars } from '../handlers/geneExpression'
+import { DNA_METHYLATION, GENE_EXPRESSION } from '#types'
 import type { ValidatedVolcanoSettings, DefaultVolcanoSettings } from '../settings/Settings'
 
 /* The settings of a data type live in its handler (../handlers/). These are exported here too, for
@@ -59,12 +60,32 @@ export function validateVolcanoSettings(config: any, opts: any) {
  * a methylation volcano's config, whose embedded starburst's controls read them from settings.methylationStarburst */
 export const starburstCutoffDefaults = { minDeltaBeta: 0.05, maxQ: 0.05 }
 
-/** The settings that a plot config embedding the starburst starts with, else none: for a methylation volcano of a
- * dataset with the starburst, whether built by the volcano or by the differential analysis that the groups menu opens */
-export function getEmbeddedStarburstSettings(termType: string, termdbConfig: any) {
-	return termType == DNA_METHYLATION && hasIsoformStarburst(termdbConfig)
-		? { methylationStarburst: { ...starburstCutoffDefaults } }
-		: {}
+/** The settings of the plot of gene against isoform fold changes, beside a gene volcano */
+export const geneIsoformDefaults = {
+	open: true,
+	minShareChange: 1,
+	maxQ: 0.05,
+	gene: '',
+	isoform: '',
+	showTable: false
+}
+
+/** The settings of the enriched gene sets beside a gene volcano */
+export const geneSetBarsDefaults = { open: true, geneSet: '', showTable: false }
+
+/** The settings of the plots that open beside a volcano, by the key of each: for a methylation volcano of a dataset with
+ * the starburst, and a gene volcano of one with the gene against isoform scatter, or with a gene set collection, whether
+ * built by the volcano or by the differential analysis that the groups menu opens. The controls of a plot read them
+ * before it opens. */
+export function getEmbeddedPlotSettings(termType: string, termdbConfig: any) {
+	if (termType == DNA_METHYLATION && hasIsoformStarburst(termdbConfig))
+		return { methylationStarburst: { ...starburstCutoffDefaults } }
+	if (termType == GENE_EXPRESSION)
+		return {
+			...(hasGeneIsoformScatter(termdbConfig) ? { geneIsoformScatter: { ...geneIsoformDefaults } } : {}),
+			...(hasGeneSetBars(termdbConfig) ? { geneSetBars: { ...geneSetBarsDefaults } } : {})
+		}
+	return {}
 }
 
 /** The isoform DE settings of the methylation starburst, as its request names them: the isoform volcano's count filters,

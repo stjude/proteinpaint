@@ -176,8 +176,7 @@ class ViolinPlot extends PlotBase implements RxComponent {
 				// it will create a separate violin-overlay group per unique float or integer value
 				// and there will nonsensical tens/hundreds of these charts based on the cohort size
 				numericEditMenuVersion: this.opts.numericEditMenuVersion || ['discrete'],
-				defaultQ4fillTW: getT0T2defaultQ(),
-				getDisplayStyle: plot => (plot.config?.term?.term?.type === 'termCollection' ? 'none' : '')
+				defaultQ4fillTW: getT0T2defaultQ()
 			},
 			{
 				label: 'Orientation',
@@ -457,7 +456,7 @@ class ViolinPlot extends PlotBase implements RxComponent {
 			// a scaled or transformed term, such as from regression analysis, is scaled by server getData() from term.q
 		} else if (isNumericTermCollection) {
 			// numeric termCollection: server-side expandNumericTermCollection creates a
-			// synthetic overlay from member terms, so don't send term2/term0
+			// synthetic overlay from member terms, so don't send term2
 			arg.tw = term
 		} else if (isNumericTw(term) && term.q.mode === 'continuous') {
 			arg.tw = term
@@ -469,7 +468,7 @@ class ViolinPlot extends PlotBase implements RxComponent {
 			throw 'both term1 and term2 are not numeric/continuous'
 		}
 
-		if (term0 && !isNumericTermCollection) arg.divideTw = term0
+		if (term0) arg.divideTw = term0
 		return (arg satisfies ViolinRequest) ? arg : (arg as any)
 	}
 }

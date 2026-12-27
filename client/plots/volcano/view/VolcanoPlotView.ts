@@ -2,7 +2,8 @@ import { axisstyle, table2col, renderTable, DataPointInteractions, type ActionMe
 import { axisBottom, axisLeft, rgb, select, selectAll } from 'd3'
 import type { DataPointEntry, VolcanoDom, VolcanoPlotDimensions, VolcanoViewData } from '../VolcanoTypes'
 import type { VolcanoPlotDom } from './VolcanoPlotDom'
-import type { VolcanoInteractions } from '../interactions/VolcanoInteractions'
+import type { EmbeddedPlot, VolcanoInteractions } from '../interactions/VolcanoInteractions'
+import { drawGeneName, LINKED_COLOR, type GeneLink } from '../geneLink'
 import { roundValueAuto } from '#shared/roundValue.js'
 import type { ValidatedVolcanoSettings } from '../settings/Settings'
 import {
@@ -14,6 +15,7 @@ import {
 	type VolcanoHandler
 } from '../handlers'
 import { hasIsoformStarburst } from '../handlers/dnaMethylation'
+import { hasGeneIsoformScatter, hasGeneSetBars } from '../handlers/geneExpression'
 
 export class VolcanoPlotView {
 	dom: VolcanoDom
@@ -22,10 +24,17 @@ export class VolcanoPlotView {
 	termType: string
 	volcanoDom: VolcanoPlotDom
 	viewData!: VolcanoViewData
-	/** volcano and, for a DMR scan, the isoform starburst side by side; the p-value table follows them */
+	/** the volcano and the plots embedded beside it, side by side; the p-value table follows them */
 	row: any
-	/** the holder of the starburst embedded beside a DMR scan's volcano, see Volcano.ts */
+	/** the holders of the plots embedded beside a volcano, see Volcano.ts: the starburst of a DMR scan, and the gene
+	 * against isoform scatter and the enriched gene sets of a gene volcano */
 	starburstDiv: any
+	scatterDiv: any
+	geneSetsDiv: any
+	/** the enrichment plot of a gene set that is clicked */
+	enrichmentDiv: any
+	/** marks the same genes in the volcano and the scatter */
+	geneLink: GeneLink = {}
 
 	constructor(dom: VolcanoDom, interactions: VolcanoInteractions, termType: string) {
 		this.dom = dom
@@ -46,15 +55,20 @@ export class VolcanoPlotView {
 			.style('align-items', 'flex-start')
 		const svg = this.row.append('svg').style('display', 'block').attr('id', 'sjpp-volcano-svg')
 		// before the p-value table, which each render appends; hidden, so that the row's gap is not spent on it, until the
-		// starburst shows itself there
-		this.starburstDiv = this.row
-			.append('div')
-			.attr('data-testid', 'sjpp-volcano-starburst')
-			.property('hidden', true)
-			/* as wide as its plots: its caption and controls wrap under them instead of pushing it below the volcano. The
-			plot holder sets nowrap, which would make min-content the caption's whole line */
-			.style('inline-size', 'min-content')
-			.style('white-space', 'normal')
+		// embedded plot shows itself there
+		const addSlot = (testid: string) =>
+			this.row
+				.append('div')
+				.attr('data-testid', testid)
+				.property('hidden', true)
+				/* as wide as its plots: its caption and controls wrap under them instead of pushing it below the volcano. The
+				plot holder sets nowrap, which would make min-content the caption's whole line */
+				.style('inline-size', 'min-content')
+				.style('white-space', 'normal')
+		this.starburstDiv = addSlot('sjpp-volcano-starburst')
+		this.scatterDiv = addSlot('sjpp-volcano-geneIsoform')
+		this.geneSetsDiv = addSlot('sjpp-volcano-geneSets')
+		this.enrichmentDiv = addSlot('sjpp-volcano-enrichment')
 		this.volcanoDom = {
 			actions,
 			svg,
@@ -86,6 +100,7 @@ export class VolcanoPlotView {
 		renderDataPoints(this)
 		this.renderFoldChangeLine(plotDim)
 		this.attachInteractions(plotDim)
+		this.linkGenes()
 		if (this.settings.showPValueTable) this.renderPValueTable()
 	}
 
@@ -136,23 +151,12 @@ export class VolcanoPlotView {
 		if (hasIsoformStarburst(this.interactions.app.vocabApi.termdbConfig)) {
 			const label = 'Isoform starburst plot'
 			if (!this.viewData.scan) this.addActionButton(label, 'starburst', () => this.interactions.launchStarburst())
-			else {
-				/* A toggle, as the p-value table's button. The open state is the starburst's own setting, which the
-				volcano's state leaves out so that opening it does not re-run the volcano: read from the app state here,
-				and the button relabeled on click, since the volcano does not redraw for it. */
-				const isOpen = () =>
-					!!this.interactions.app.getState().plots.find((p: any) => p.id == this.interactions.id)?.settings
-						?.methylationStarburst?.open
-				const text = (open: boolean) => (open ? `Hide ${label.toLowerCase()}` : label)
-				this.addActionButton(text(isOpen()), 'starburst', async (button: any) => {
-					// nothing to show in the action menu that every button opens
-					this.dom.actionsTip.hide()
-					const open = !isOpen()
-					button.text(text(open))
-					await this.interactions.openEmbeddedStarburst(open)
-				})
-			}
+			else this.addEmbeddedToggle(label, 'starburst', 'methylationStarburst')
 		}
+		if (hasGeneIsoformScatter(this.interactions.app.vocabApi.termdbConfig))
+			this.addEmbeddedToggle('Gene vs isoform', 'geneIsoform', 'geneIsoformScatter')
+		if (hasGeneSetBars(this.interactions.app.vocabApi.termdbConfig))
+			this.addEmbeddedToggle('Enriched gene sets', 'geneSets', 'geneSetBars')
 		/* The view model builds exactly one "Number of significant <noun>" row, the noun following the
 		term type. Matching a hardcoded "genes" missed proteomics ("proteins") entirely, so its caption
 		and direction split never rendered. */
@@ -209,6 +213,21 @@ export class VolcanoPlotView {
 				}
 			)
 		}
+	}
+
+	/** The button that shows or hides a plot beside the volcano, as that of the p-value table. The open state is a setting
+	 * of that plot, which the volcano's state leaves out so that opening it does not re-run the volcano: read from the app
+	 * state here, and the button relabeled on click, since the volcano does not redraw for it. */
+	addEmbeddedToggle(label: string, action: VolcanoAction, plot: EmbeddedPlot) {
+		const isOpen = () => !!this.interactions.getEmbeddedSettings(plot)?.open
+		const text = (open: boolean) => (open ? `Hide ${label[0].toLowerCase()}${label.slice(1)}` : label)
+		this.addActionButton(text(isOpen()), action, async (button: any) => {
+			// nothing to show in the action menu that every button opens
+			this.dom.actionsTip.hide()
+			const open = !isOpen()
+			button.text(text(open))
+			await this.interactions.editEmbeddedSettings(plot, { open })
+		})
 	}
 
 	/** Renders the button of an action that the handler of the data type offers and this run does not
@@ -328,10 +347,9 @@ export class VolcanoPlotView {
 		this.renderScale(plotDim.xScale)
 		this.renderScale(plotDim.yScale, true)
 
-		// Server-rendered PNG of the full scatter (every dot, non-interactive).
-		// Drawn first so overlay circles + the border rect sit on top. The volcano
-		// binary emits a borderless image whose data extent matches the client's
-		// scales, so placing it over the plot rect aligns dot-for-dot.
+		// Image of every dot, or of those that are not drawn as circles (viewData.imagePoints).
+		// Drawn first so the circles sit on top. It has no border, and its data extent matches
+		// the scales, so placing it over the plot rect aligns dot-for-dot.
 		if (this.viewData.volcanoPng) {
 			this.volcanoDom.plot
 				.append('image')
@@ -455,6 +473,17 @@ export class VolcanoPlotView {
 					})`
 				)
 		}
+		// by the key of its data point; looked up for each row of the table, which can have thousands
+		const circles = this.volcanoDom.plot
+			.selectAll('circle')
+			// not the rings of linkGenes(), which have no data
+			.filter((d: any) => d)
+			.nodes()
+		const key2circle = new Map<string, any>()
+		for (const c of circles as any[]) {
+			const key = this.handler.getRowKey(c.__data__)
+			if (!key2circle.has(key)) key2circle.set(key, c)
+		}
 		renderTable({
 			columns: this.viewData.pValueTableData.columns,
 			rows,
@@ -478,9 +507,8 @@ export class VolcanoPlotView {
 				// if (this.termType != GENE_EXPRESSION) return
 				//Highlight the data point when hovering over the table row
 				//Previously highlighted data points are not affected
-				const circles = this.volcanoDom.plot.selectAll('circle').nodes()
 				const key = this.viewData.pValueTableData.rowKeys.get(row)
-				const circle = circles.find((d: any) => this.handler.getRowKey(d.__data__) == key) as any
+				const circle = key == undefined ? undefined : key2circle.get(key)
 				if (!circle || circle.__data__.highlighted) return
 
 				/** Circles may render behind several other circles, making it hard
@@ -502,7 +530,7 @@ export class VolcanoPlotView {
 					selectAll(circles).attr('stroke-opacity', 0.075)
 				})
 				this.volcanoDom.pValueTable.on('mouseleave', () => {
-					selectAll(circles).attr('stroke-opacity', (d: any) => (d.significant ? 0.35 : 0.2))
+					selectAll(circles).attr('stroke-opacity', (d: any) => getStrokeOpacity(this.viewData, d))
 				})
 			}
 		})
@@ -516,8 +544,8 @@ export class VolcanoPlotView {
 	}
 
 	private attachInteractions(plotDim: VolcanoPlotDimensions) {
-		const points = this.viewData.pointData as DataPointEntry[]
-		if (!points || points.length === 0) return
+		const points = [...this.viewData.pointData, ...(this.viewData.imagePoints || [])]
+		if (points.length === 0) return
 
 		const dotRadiusPx = this.viewData.plotExtent.dotRadiusPx
 		const hitRadius = dotRadiusPx + 3
@@ -565,6 +593,8 @@ export class VolcanoPlotView {
 				stroke: 'none'
 			}),
 			maxTooltipRows: this.settings.maxTooltipGenes,
+			// thousands of genes without a change overlap at the base of a volcano
+			maxMenuRows: 100,
 			itemNoun: 'gene',
 			renderSingleHoverTooltip: (d, container) => {
 				const table = table2col({ holder: container.append('table') })
@@ -577,8 +607,55 @@ export class VolcanoPlotView {
 				this.addTooltipRows(d, tbl)
 			},
 			// a methylation hit is known by its element or region: it may name no gene, or share one with other hits
-			getRowKey: d => this.handler.getRowKey(d)
+			getRowKey: d => this.handler.getRowKey(d),
+			onHover: dots => this.geneLink.scatter?.hover(dots.map(d => this.handler.getRowKey(d))),
+			onPick: d => {
+				// the plot beside this one lists the isoforms of the gene
+				if (this.geneLink.scatter)
+					void this.interactions.editEmbeddedSettings('geneIsoformScatter', {
+						gene: this.handler.getRowKey(d),
+						isoform: ''
+					})
+			}
 		}).attach()
+	}
+
+	/** Lets the scatter beside the volcano mark genes in it, and marks the gene that was pinned before this render */
+	private linkGenes() {
+		const points = [...this.viewData.pointData, ...(this.viewData.imagePoints || [])]
+		const pointOf = new Map(points.map(d => [this.handler.getRowKey(d), d]))
+		const addLayer = (testid: string) =>
+			this.volcanoDom.plot
+				.insert('g', '#sjpp-volcano-cover')
+				.attr('data-testid', testid)
+				.style('pointer-events', 'none')
+		const pinLayer = addLayer('sjpp-volcano-pinned')
+		const hoverLayer = addLayer('sjpp-volcano-linked')
+		const addCircle = (g: any, d: DataPointEntry, r: number) =>
+			g.append('circle').attr('cx', d.x).attr('cy', d.y).attr('r', r).attr('stroke', '#000')
+
+		this.geneLink.volcano = {
+			hover: genes => {
+				hoverLayer.selectAll('*').remove()
+				for (const gene of genes) {
+					const d = pointOf.get(gene)
+					if (d) addCircle(hoverLayer, d, d.radius).attr('fill', LINKED_COLOR)
+				}
+			},
+			pin: gene => {
+				pinLayer.selectAll('*').remove()
+				const d = gene && pointOf.get(gene)
+				if (!d) return
+				addCircle(pinLayer, d, d.radius + 2)
+					.attr('fill', 'none')
+					.attr('stroke-width', 2)
+				// under a dot at the top, as the names of the groups are above the plot
+				const isAtTop = d.y - this.viewData.plotDim.plot.y < 25
+				drawGeneName(pinLayer, gene, d.x, isAtTop ? d.y + d.radius + 16 : d.y - d.radius - 6)
+			}
+		}
+		const scatter = this.interactions.getEmbeddedSettings('geneIsoformScatter')
+		if (scatter?.open) this.geneLink.volcano.pin(scatter.gene || undefined)
 	}
 
 	/** The hover table of several dots: the columns that name a row, the plotted effect size, and the
@@ -654,6 +731,13 @@ function addTooltipRow(table: any, text: string, value: number | string) {
 	td2.text(value)
 }
 
+/** An image that the server drew has the ring of every dot, and that of a circle is drawn over it. Otherwise the circle is
+ * the only ring of its dot. */
+function getStrokeOpacity(viewData: VolcanoViewData, d: DataPointEntry): number {
+	if (viewData.imagePoints) return 1
+	return d.significant ? 0.35 : 0.2
+}
+
 function renderDataPoints(self: any) {
 	// Visual-only circles. The cover rect added in setupOverlayInteractions
 	// drives all hover/click — we strip pointer-events here so events fall
@@ -665,7 +749,7 @@ function renderDataPoints(self: any) {
 		.enter()
 		.append('circle')
 		.attr('stroke', (d: DataPointEntry) => rgb(d.color).formatHex())
-		.attr('stroke-opacity', (d: DataPointEntry) => (d.significant ? 0.35 : 0.2))
+		.attr('stroke-opacity', (d: DataPointEntry) => getStrokeOpacity(self.viewData, d))
 		// Match the rust PNG's stroke-width (1) so the overlay ring sits
 		// exactly on top of the rasterized dot.
 		.attr('stroke-width', 1)

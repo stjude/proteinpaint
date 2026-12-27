@@ -27,6 +27,7 @@
  *   click with single hit invokes default openActionMenu (getActions called)
  *   click with single hit honours onSingleClick override
  *   click with multiple hits invokes onMultiClick override
+ *   click menu lists the nearest maxMenuRows hits and tells how many are left out
  *   override can call ctx.dismiss() to release hover-suppression after no-menu click
  *   click menu onHide clears clickMenuIsShown flag and hover rings
  */
@@ -441,6 +442,40 @@ tape('click with multiple hits invokes onMultiClick override', t => {
 	t.equal((dotsSeen as TestPoint[] | null)?.length, 2, 'override received both hits')
 
 	holder.remove()
+	t.end()
+})
+
+tape('click menu lists the nearest maxMenuRows hits and tells how many are left out', t => {
+	const { holder, cover, hoverLayer, hoverTip } = setupHarness()
+	// d0 is the farthest from the click, d5 is at it
+	const points: TestPoint[] = [0, 1, 2, 3, 4, 5].map(i => ({ id: `d${i}`, x: 95 + i, y: 100 }))
+	const rect = (cover.node() as Element).getBoundingClientRect()
+	const click = (maxMenuRows?: number) => {
+		const dpi = new DataPointInteractions<TestPoint>(defaultOpts(cover, hoverLayer, hoverTip, points, { maxMenuRows }))
+		dpi.attach()
+		dispatchMouseEvent(cover.node(), 'click', rect.left + 100, rect.top + 100)
+		const text = dpi.clickMenu.d.text()
+		const listed = points.map(p => p.id).filter(id => text.includes(id))
+		const rings = hoverLayer.selectAll('path').size()
+		dpi.destroy()
+		return { text, listed, rings }
+	}
+
+	const capped = click(2)
+	t.deepEqual(capped.listed, ['d4', 'd5'], 'lists the nearest dots')
+	t.equal(capped.rings, 2, 'only the listed dots have a ring')
+	t.ok(capped.text.includes('The nearest 2 of 6 genes here'), 'tells how many dots are under the cursor')
+
+	for (const max of [6, undefined]) {
+		const all = click(max)
+		t.equal(all.listed.length, 6, `lists every dot with maxMenuRows ${max}`)
+		t.notOk(all.text.includes('nearest'), 'has no header when nothing is left out')
+	}
+
+	if ((t as any)._ok) {
+		hoverTip.destroy()
+		holder.remove()
+	}
 	t.end()
 })
 

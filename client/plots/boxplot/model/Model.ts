@@ -47,12 +47,10 @@ export class Model {
 			maxPairwiseTestGroups: this.settings.maxPairwiseTestGroups
 		}
 		// Server creates a synthetic overlay for numeric termCollection,
-		// so don't send term2/term0 — they would be overwritten
-		if (!isNumericTC) {
-			if (this.config.term2)
-				opts.overlayTw = this.getContinousTerm() == this.config.term ? this.config.term2 : this.config.term
-			if (this.config.term0) opts.divideTw = this.config.term0
-		}
+		// so don't send term2, it would be overwritten
+		if (!isNumericTC && this.config.term2)
+			opts.overlayTw = this.getContinousTerm() == this.config.term ? this.config.term2 : this.config.term
+		if (this.config.term0) opts.divideTw = this.config.term0
 
 		return opts
 	}

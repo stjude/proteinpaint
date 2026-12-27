@@ -1,5 +1,11 @@
 import tape from 'tape'
-import { api, getImagingSamples, getLongitudinalLanes, getTermSets } from '../termdb.dataAvailability.ts'
+import {
+	api,
+	getDataTypeLabel,
+	getImagingSamples,
+	getLongitudinalLanes,
+	getTermSets
+} from '../termdb.dataAvailability.ts'
 import { mayReadDsQuery } from '#src/tpFiles/dsQueryRoute.ts'
 import { tpFileOf, makeReq, makeRes, send, bearer, termdbCred, burdenCred } from '#src/tpFiles/test/dsQueryRequests.ts'
 
@@ -7,6 +13,7 @@ import { tpFileOf, makeReq, makeRes, send, bearer, termdbCred, burdenCred } from
 Tests:
 	the imaging and the longitudinal data are left out for a request that may not read the query
 	the term sets of numeric dictionary terms, each with its samples
+	the label of the gene counts, by whether the isoforms are compared with the genes
 	the route leaves out the data of a query without an access rule, without a session of the dataset
 */
 
@@ -172,3 +179,16 @@ tape(
 		test.end()
 	}
 )
+
+tape('getDataTypeLabel()', test => {
+	const label = (isoformExpressionCount?: any) =>
+		getDataTypeLabel('rnaseqGeneCount', { queries: { rnaseqGeneCount: {}, isoformExpressionCount } })
+	test.equal(label(), 'Differential Gene Expression', 'should be of genes')
+	test.equal(label({ file: 'a.h5' }), 'Differential Gene Expression', 'also with isoforms that cannot be compared')
+	test.equal(
+		label({ file: 'a.h5', sumsToGeneCounts: true }),
+		'Differential Gene and Isoform Expression',
+		'should be of both when the gene counts are the sums of the isoform counts'
+	)
+	test.end()
+})
