@@ -149,7 +149,7 @@ export class Volcano extends PlotBase implements RxComponent {
 						: null
 			})
 		}
-		/* As the starburst: a gene volcano has the gene against isoform scatter beside it, once its button is clicked. Not of
+		/* As the starburst: a gene volcano has the gene against isoform scatter beside it, shown at once. Not of
 		pseudobulk counts, which have no isoforms */
 		if (
 			this.termType == GENE_EXPRESSION &&

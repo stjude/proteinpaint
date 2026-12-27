@@ -62,7 +62,7 @@ export const starburstCutoffDefaults = { minDeltaBeta: 0.05, maxQ: 0.05 }
 
 /** The settings of the plot of gene against isoform fold changes, beside a gene volcano */
 export const geneIsoformDefaults = {
-	open: false,
+	open: true,
 	minShareChange: 1,
 	maxQ: 0.05,
 	gene: '',

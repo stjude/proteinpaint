@@ -18,7 +18,7 @@ import { classify, drawScatter, fmtFc, fmtQ, getStandouts, relations, shareChang
 
 /** settings.geneIsoformScatter of the plot config of the volcano. Its defaults are in ../volcano/settings/defaults.ts */
 type Settings = Cutoffs & {
-	/** toggled by a button of the volcano */
+	/** true at first, and toggled by a button of the volcano */
 	open: boolean
 	/** its isoforms are ringed and listed; '' for none */
 	gene: string
@@ -46,7 +46,8 @@ const MAX_TABLE_ROWS = 1000
 const MAX_CLUSTERED = 100
 
 /* The fold change of each isoform against that of its gene, beside the gene volcano of the same two groups, with its
-method and count filters. By edgeR or limma, which need too much memory for the isoforms, it offers Wilcoxon instead. An isoform off the diagonal changes its share of the gene's expression.
+method and count filters. By edgeR or limma, which need too much memory
+for the isoforms, it offers Wilcoxon instead. An isoform off the diagonal changes its share of the gene's expression.
 
 It is a child of the volcano and shares its plot config, as the isoform starburst of a DMR scan: rx updates it after the
 volcano, and an error of it shows in its own panel. A gene that is hovered in one plot is marked in the other. One that is
@@ -120,9 +121,11 @@ class GeneIsoformScatter extends PlotBase implements RxComponent {
 	getState(appState: any) {
 		const config = appState.plots.find(p => p.id === this.id)
 		if (!config) throw new Error(`No plot with id='${this.id}' found`)
-		const { tw, samplelst, confounderTws, filter } = config
+		const { tw, samplelst, confounderTws, filter, chartType, childType } = config
 		return {
 			settings: config.settings.geneIsoformScatter as Settings,
+			// not the GSEA tab, where the volcano is hidden
+			isVolcanoShown: (childType || chartType) == 'volcano',
 			config: { tw, samplelst, confounderTws, filter, settings: { volcano: config.settings.volcano } },
 			// a change of the app's filter runs the comparison again
 			termfilter: getCombinedTermFilter(appState, filter)
@@ -130,7 +133,8 @@ class GeneIsoformScatter extends PlotBase implements RxComponent {
 	}
 
 	async main() {
-		const { settings } = this.state
+		const { settings, isVolcanoShown } = this.state
+		if (!isVolcanoShown) return
 		for (const holder of [this.opts.holder, this.opts.details]) holder.property('hidden', !settings.open)
 		if (!settings.open) return this.unlink()
 

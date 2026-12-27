@@ -401,21 +401,21 @@ tape('getPlotConfig() by data type', async test => {
 	const withScatter: any = {
 		vocabApi: { termdbConfig: { queries: { isoformExpressionCount: { sumsToGeneCounts: true } } } }
 	}
-	const scatter = { open: false, minShareChange: 1, maxQ: 0.05, gene: '', isoform: '', showTable: false }
+	const scatter = { open: true, minShareChange: 1, maxQ: 0.05, gene: '', isoform: '', showTable: false }
 	const ofGenes: any = await getPlotConfig({ termType: tt.GENE_EXPRESSION, samplelst }, withScatter)
 	const daOfGenes: any = getDaPlotConfig(
-		{ termType: tt.GENE_EXPRESSION, samplelst, settings: { geneIsoformScatter: { open: true, gene: 'G1' } } },
+		{ termType: tt.GENE_EXPRESSION, samplelst, settings: { geneIsoformScatter: { open: false, gene: 'G1' } } },
 		withScatter
 	)
 	test.deepEqual(
 		ofGenes.settings.geneIsoformScatter,
 		scatter,
-		'a gene config of a dataset with the scatter has its settings'
+		'a gene config of a dataset with the scatter shows it at first'
 	)
 	test.deepEqual(
 		daOfGenes.settings.geneIsoformScatter,
-		{ ...scatter, open: true, gene: 'G1' },
-		'a saved scatter opens again with its gene'
+		{ ...scatter, open: false, gene: 'G1' },
+		'a saved scatter that was hidden stays hidden, and keeps its gene'
 	)
 	const ofIsoforms: any = await getPlotConfig({ termType: tt.ISOFORM_EXPRESSION, samplelst }, withScatter)
 	test.equal(ofIsoforms.settings.geneIsoformScatter, undefined, 'none beside an isoform volcano')
