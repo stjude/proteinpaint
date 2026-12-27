@@ -6,13 +6,20 @@ import type {
 	DiffMethEntry,
 	SingleCellDEEntry,
 	DapEntry,
+	DEFullResponse,
 	DEImage,
 	DmrScanSummary,
 	PlotExtent,
-	TermWrapper
+	TermWrapper,
+	VolcanoData
 } from '#types'
 import type { ValidatedVolcanoSettings } from './settings/Settings'
 import type { VolcanoAction } from './handlers'
+import type { DrawnVolcano } from './view/drawVolcano'
+
+/** The response of an analysis as VolcanoModel returns it: that of a run whose every row the server returned
+ * has the volcano that the client drew */
+export type VolcanoResponse = Omit<DEFullResponse, 'data'> & { data: VolcanoData<GeneDEEntry> | DrawnVolcano }
 
 /** Attributes are added in the view model
  * to the response data for rendering. */
@@ -165,7 +172,12 @@ export type VolcanoViewData = {
 	images: DEImage[]
 	termInfo: { y: number; first: TermInfoEntry; second: TermInfoEntry } | undefined
 	plotDim: VolcanoPlotDimensions
+	/** The dots that are drawn as circles: the significant ones, up to settings.maxInteractiveDots, and any other that is
+	 * highlighted */
 	pointData: DataPointEntry[]
+	/** The dots that are only in the image. Set when every row is in the browser, and undefined when the server drew the
+	 * image, which then also has the dots of pointData. */
+	imagePoints?: DataPointEntry[]
 	pValueTableData: VolcanoPValueTableData
 	statsData: { label: string; value: number | string }[]
 	/** DMR scan only: what the scan did and found, for the Statistics panel, the genome map and the
@@ -205,9 +217,9 @@ export type VolcanoViewData = {
 	deltaPsiAxisLabel?: string
 	/** Cohen's d axis label naming the two groups, like deltaBetaAxisLabel. Numeric dictionary terms only. */
 	cohensDAxisLabel?: string
-	/** Base64-encoded PNG of the full scatter, rendered by the `da` Rust binary. */
+	/** Base64-encoded PNG of the full scatter, or of the dots of imagePoints when that is set */
 	volcanoPng: string
-	/** Coordinate extents used by the server-drawn PNG. The view's scales and
+	/** Coordinate extents of the PNG. The view's scales and
 	 * overlay circles are derived from these so the interactive dots land exactly
 	 * on their PNG counterparts. */
 	plotExtent: PlotExtent

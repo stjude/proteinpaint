@@ -4,16 +4,17 @@ import { PlotBase } from '../PlotBase'
 import { fillTermWrapper } from '#termsetting'
 import { Menu, sayerror, startElapsedTimer } from '#dom'
 import { controlsInit } from '../controls'
-import { getDefaultVolcanoSettings, validateVolcanoSettings, getEmbeddedStarburstSettings } from './settings/defaults'
+import { getDefaultVolcanoSettings, validateVolcanoSettings, getEmbeddedPlotSettings } from './settings/defaults'
 import type { VolcanoOpts, VolcanoDom } from './VolcanoTypes'
 import { VolcanoModel } from './model/VolcanoModel'
 import { VolcanoViewModel } from './viewModel/VolcanoViewModel'
 import { VolcanoInteractions } from './interactions/VolcanoInteractions'
 import { VolcanoPlotView } from './view/VolcanoPlotView'
 import { hasIsoformStarburst } from './handlers/dnaMethylation'
+import { comparesIsoforms, hasGeneSetBars } from './handlers/geneExpression'
 import { VolcanoControlInputs } from './VolcanoControlInputs'
 import { getCombinedTermFilter } from '#filter'
-import { DMR_SCAN_ELEMENT_TYPE, DNA_METHYLATION } from '#types'
+import { DMR_SCAN_ELEMENT_TYPE, DNA_METHYLATION, GENE_EXPRESSION } from '#types'
 import { findVolcanoHandler } from './handlers'
 import { uiLabel } from '#shared'
 
@@ -31,12 +32,14 @@ const MIN_WILCOXON_GROUP_SIZE = 20
 export class Volcano extends PlotBase implements RxComponent {
 	static type = 'volcano'
 	type: string
-	components: { controls: any; starburst?: any }
+	components: { controls: any; starburst?: any; geneIsoformScatter?: any; geneSetBars?: any }
 	dom: VolcanoDom
 	interactions?: VolcanoInteractions
 	model!: VolcanoModel
 	view!: VolcanoPlotView
 	termType: string
+	/** the analysis that is shown, for the plots beside it; none until it has succeeded */
+	run?: { cacheId: string; daRequest: any; sampleSizes: [number, number] }
 
 	constructor(opts: VolcanoOpts, api: ComponentApi) {
 		super(opts, api)
@@ -146,6 +149,35 @@ export class Volcano extends PlotBase implements RxComponent {
 						: null
 			})
 		}
+		/* As the starburst: a gene volcano has the gene against isoform scatter beside it, shown at once. Not of
+		pseudobulk counts, which have no isoforms */
+		if (
+			this.termType == GENE_EXPRESSION &&
+			comparesIsoforms(this.app.vocabApi.termdbConfig, this.app.getState().plots.find((p: any) => p.id === this.id)?.tw)
+		) {
+			const { componentInit } = await import('../geneIsoformScatter/GeneIsoformScatter.ts')
+			this.components.geneIsoformScatter = await componentInit({
+				app: this.app,
+				id: this.id,
+				holder: this.view.scatterDiv,
+				getSampleSizes: () => this.run?.sampleSizes,
+				link: this.view.geneLink,
+				getPlotArea: () => this.view.viewData.plotDim.plot
+			})
+		}
+		/* And the gene sets that are enriched in its analysis, shown at once, and updated without holding up the volcano */
+		if (this.termType == GENE_EXPRESSION && hasGeneSetBars(this.app.vocabApi.termdbConfig)) {
+			const { componentInit } = await import('../geneSetBars/GeneSetBars.ts')
+			this.components.geneSetBars = await componentInit({
+				app: this.app,
+				id: this.id,
+				holder: this.view.geneSetsDiv,
+				enrichmentHolder: this.view.enrichmentDiv,
+				link: this.view.geneLink,
+				getRun: () => this.run,
+				getPlotArea: () => this.view.viewData.plotDim.plot
+			})
+		}
 	}
 
 	async main() {
@@ -177,6 +209,7 @@ export class Volcano extends PlotBase implements RxComponent {
 			if (findVolcanoHandler(this.termType)?.showsElapsedTime) stopTimer = startElapsedTimer(this.dom.wait, waitText)
 
 			/** Fetch data */
+			this.run = undefined
 			const response = await this.model.getData(config, settings)
 			this.dom.error.text('')
 			if (!response || response.error || !response.data || !response.data.volcanoPng || !response.data.totalRows) {
@@ -197,6 +230,7 @@ export class Volcano extends PlotBase implements RxComponent {
 			//Pass table data for downloading
 			this.interactions.pValueTableData = viewModel.viewData.pValueTableData
 			this.interactions.data = response.data.dots
+			this.interactions.otherRows = response.data.others || []
 			//the analysis request, which the junction tracks of the groups re-send for the introns in view
 			this.interactions.daRequest = response.daRequest
 			//pre-cap count, so the download knows whether the on-screen rows are a subset
@@ -205,8 +239,8 @@ export class Volcano extends PlotBase implements RxComponent {
 			this.interactions.provenance = viewModel.viewData.provenance
 			/* Lets the download write every significant row while the interactive table keeps only
 			the most-significant maxInteractiveDots (the dot overlay does not scale past that).
-			maxInteractiveDots null tells renderVolcano to keep them all; it is not part of the DA
-			cache key, so this re-uses the cached analysis and only re-renders. Rebuilt on each
+			maxInteractiveDots null keeps them all; it is not part of the DA cache key, so this re-uses
+			the cached analysis and only re-renders, in the browser when it has every row. Rebuilt on each
 			response so it closes over the current config/settings rather than a stale pair. */
 			this.interactions.fetchAllRows = async () => {
 				const full = await new VolcanoModel(this, this.termType).getData(config, {
@@ -219,6 +253,11 @@ export class Volcano extends PlotBase implements RxComponent {
 
 			/** Render formatted data */
 			this.view.render(settings, viewModel.viewData)
+			this.run = {
+				cacheId: response.data.cacheId,
+				daRequest: response.daRequest,
+				sampleSizes: [response.sample_size1, response.sample_size2]
+			}
 
 			/* Non-fatal notes on how to read the result. Both can apply at once, so they are collected
 			and shown together rather than one overwriting the other. */
@@ -265,9 +304,9 @@ export async function getPlotConfig(opts: any, app: AppApi) {
 		highlightedData: opts.highlightedData || [],
 		termType: opts.termType
 	}
-	/* the cutoffs of the starburst embedded beside a DMR scan: its controls read them from this config from their first
-	update, before the starburst is opened */
-	Object.assign(config.settings, getEmbeddedStarburstSettings(opts.termType, app.vocabApi.termdbConfig))
+	/* of the plot embedded beside the volcano: its controls read them from this config from their first update, before it
+	is opened */
+	Object.assign(config.settings, getEmbeddedPlotSettings(opts.termType, app.vocabApi.termdbConfig))
 
 	const handler = findVolcanoHandler(opts.termType)
 	//A data type that adjusts for confounders runs a two-group analysis off a samplelst, so its

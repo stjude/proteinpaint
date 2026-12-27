@@ -75,6 +75,13 @@ const dataTypeLabels: { [dataType in DataAvailabilityType]: string } = {
 	longitudinal: 'Longitudinal data'
 }
 
+/** the gene counts of a dataset whose isoforms can be compared with their genes are read by one analysis of both */
+export function getDataTypeLabel(type: DataAvailabilityType, ds: any): string {
+	if (type == 'rnaseqGeneCount' && ds.queries.isoformExpressionCount?.sumsToGeneCounts)
+		return 'Differential Gene and Isoform Expression'
+	return dataTypeLabels[type]
+}
+
 export const payload: RoutePayload = {
 	// not set up when disabled by serverconfig.features.disableFeature_termdbDataAvailability
 	get init() {
@@ -129,7 +136,7 @@ async function getDataAvailability(
 	const lanes = await getLongitudinalLanes(q, ds, mayRead)
 	const dataTypes: DataAvailabilityDataType[] = [...eligible.keys()].map(type => ({
 		type,
-		label: dataTypeLabels[type]
+		label: getDataTypeLabel(type, ds)
 	}))
 	if (lanes) {
 		// a lane is of a patient
@@ -358,7 +365,11 @@ async function getEligibleSampleSets(
 		['geneExpression', () => sampleNames(ds, ds.queries?.geneExpression?.samples)],
 		// allSampleSet may be a getter on api-backed datasets, so it is read here
 		['rnaseqGeneCount', () => ds.queries?.rnaseqGeneCount?.allSampleSet],
-		['isoformExpressionCount', () => ds.queries?.isoformExpressionCount?.allSampleSet],
+		// with gene counts, no analysis of isoforms alone is offered
+		[
+			'isoformExpressionCount',
+			() => (ds.queries?.rnaseqGeneCount ? undefined : ds.queries?.isoformExpressionCount?.allSampleSet)
+		],
 		['dnaMethylation', () => methylationSamples(ds)],
 		['methylationLinks', () => ds.queries?.dnaMethylation?.expressionLinks?.scan?.samples],
 		['junction', () => ds.queries?.junction?.cluster?.allSampleSet],

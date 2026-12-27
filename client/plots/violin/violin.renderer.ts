@@ -120,7 +120,10 @@ export default function setViolinRenderer(self: any) {
 			const chartWrapper = chartDiv.append('div').style('display', 'inline-block')
 			// render chart title
 			if (chart.chartId) {
-				const totalCount = chart.plots.reduce((acc, plot) => acc + plot.plotValueCount, 0)
+				// not for a termCollection, where each sample is in the violin of every member
+				const totalCount = isExpandedTermCollection(t1)
+					? undefined
+					: chart.plots.reduce((acc, plot) => acc + plot.plotValueCount, 0)
 				chartWrapper
 					.append('div')
 					.attr('class', 'pp-chart-title')

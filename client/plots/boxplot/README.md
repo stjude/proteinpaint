@@ -18,7 +18,8 @@ When the primary term is a **numeric termCollection**, the box plot will render 
 **Key behaviors:**
 - Each member term in the collection gets its own box plot
 - Colors can be specified per member term via `propsByTermId`
-- The term2 (overlay) and term0 (divide-by) controls are hidden for termCollections
+- The term2 (overlay) control is hidden for termCollections
+- With a divide-by term (term0), each chart has the box plots of all members
 - A legend is displayed showing all member terms
 
 **Example use case:** 

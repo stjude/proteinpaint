@@ -2,12 +2,15 @@ import { ISOFORM_EXPRESSION } from '#types'
 import type { ClusterTerms, RowActionContext, TooltipRow, VolcanoHandler } from './types'
 import { geneExpressionHandler } from './geneExpression'
 
-/** Differential isoform expression on bulk RNA-seq transcript counts, from ds.queries.isoformExpressionCount. The
+/** Differential isoform expression on bulk RNA-seq transcript counts, from ds.queries.isoformExpressionCount. Offered for
+ * new groups only by a dataset without gene counts: with them, the analysis is of genes, with the isoforms beside it when
+ * the dataset can (comparesIsoforms()). The volcano of isoforms still opens from a saved session. The
  * analysis is gene expression's, on transcripts: the same route, methods, filters and confounders. A row keeps the
  * transcript id as gene_name, the item that the DE engines report, and the server names its gene as row.gene. */
 export const isoformExpressionHandler: VolcanoHandler = {
 	...geneExpressionHandler,
 	termType: ISOFORM_EXPRESSION,
+	getLabel: undefined,
 
 	async getRequestBody(ctx) {
 		const body = await geneExpressionHandler.getRequestBody(ctx)
@@ -63,7 +66,8 @@ export const isoformExpressionHandler: VolcanoHandler = {
 
 	preAnalysis: {
 		...geneExpressionHandler.preAnalysis,
-		getPreferredMethod: termdbConfig => termdbConfig?.queries?.isoformExpressionCount?.defaultMethod
+		getPreferredMethod: termdbConfig => termdbConfig?.queries?.isoformExpressionCount?.defaultMethod,
+		getMethodNote: undefined
 	}
 }
 

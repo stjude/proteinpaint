@@ -1,8 +1,7 @@
 import { Canvas } from 'skia-canvas'
-import { scaleLinear } from 'd3-scale'
 import type { VolcanoData, VolcanoRenderRequest, VolcanoRow } from '#types'
 import { mayLog } from './helpers.ts'
-import { formatElapsedTime } from '#shared'
+import { drawVolcanoRings, formatElapsedTime, getDotRadiusPx, layoutVolcano } from '#shared'
 import { createConcurrencyLimiter } from './utils/concurrencyLimiter.ts'
 
 /**
@@ -74,15 +73,6 @@ function clampedFloat(value: number, min: number, max: number, name: string): nu
 	return value
 }
 
-// For thresholds with no meaningful upper bound (a huge cutoff just classifies
-// everything as non-significant, which is valid). `Number.isFinite` rejects
-// non-numbers (string/undefined/NaN) without coercion, so malformed requests
-// throw rather than silently making every row non-significant.
-function finiteAtLeast(value: number, min: number, name: string): number {
-	if (!Number.isFinite(value) || value < min) throw new Error(`${name} must be a finite number >= ${min}`)
-	return value
-}
-
 export async function renderVolcano<T extends VolcanoRow>(
 	rows: T[],
 	req: VolcanoRenderRequest = DEFAULT_REQ
@@ -103,21 +93,6 @@ export async function renderVolcano<T extends VolcanoRow>(
 	// blow up bitmap memory quadratically.
 	const devicePixelRatio = clampedFloat(req.devicePixelRatio ?? 1.0, 1.0, 6.0, 'devicePixelRatio')
 
-	// Validate pValueType explicitly — don't let an unexpected value silently
-	// fall through to 'original_p_value' (a regression vs the Rust renderer,
-	// which rejected invalid values).
-	const pValueType = req.significanceThresholds.pValueType
-	if (pValueType !== 'adjusted' && pValueType !== 'original')
-		throw new Error(`pValueType must be 'adjusted' or 'original' (got ${JSON.stringify(pValueType)})`)
-	const pField: 'adjusted_p_value' | 'original_p_value' =
-		pValueType === 'adjusted' ? 'adjusted_p_value' : 'original_p_value'
-	// Validate the numeric thresholds so a non-numeric value can't quietly
-	// classify every row as non-significant. Both are >= 0 (pValueCutoff is on
-	// the -log10 scale, foldChangeCutoff is a magnitude); neither has a
-	// meaningful upper bound.
-	const pValueCutoff = finiteAtLeast(req.significanceThresholds.pValueCutoff, 0, 'pValueCutoff')
-	const foldChangeCutoff = finiteAtLeast(req.significanceThresholds.foldChangeCutoff, 0, 'foldChangeCutoff')
-
 	const colorSignificant = req.colorSignificant ?? '#d62728'
 	const colorSignificantUp = req.colorSignificantUp ?? colorSignificant
 	const colorSignificantDown = req.colorSignificantDown ?? colorSignificant
@@ -125,109 +100,22 @@ export async function renderVolcano<T extends VolcanoRow>(
 
 	const t0 = Date.now()
 
-	// One pass: extract fc, p, find the smallest non-zero p so rows with p == 0
-	// can be drawn at a finite height; see zeroY below.
-	type Pt = { fc: number; p: number; y: number; significant: boolean }
-	const points: Pt[] = new Array(rows.length)
-	let minNonZeroP = Infinity
-	/* Which field is the x coordinate. Defaults to fold_change so every existing caller is
-	unchanged; differential methylation may ask for delta_beta instead. foldChangeCutoff above is
-	already in this field's units -- the client sends the cutoff that matches the axis. */
-	const xField = req.xField ?? 'fold_change'
-	for (let i = 0; i < rows.length; i++) {
-		const row = rows[i] as any
-		const fc = row[xField]
-		if (typeof fc !== 'number' || !Number.isFinite(fc)) throw new Error(`row ${i} ${xField} is not finite (${fc})`)
-		const p = row[pField]
-		if (typeof p !== 'number' || !Number.isFinite(p) || p < 0)
-			throw new Error(`row ${i} ${pField} must be a finite value >= 0 (got ${p})`)
-		if (p > 0 && p < minNonZeroP) minNonZeroP = p
-		points[i] = { fc, p, y: 0, significant: false }
-	}
-	if (!Number.isFinite(minNonZeroP)) minNonZeroP = 1e-300
-
-	/* Optionally recentre x on the median effect size across ALL tested rows, so the origin is
-	the typical row rather than zero.
-
-	Why it matters for the direction counts: a contrast can carry a baseline offset affecting
-	every row -- on MMRF NSD2-high the median delta-beta over 202,499 distal enhancers is +0.0125,
-	not 0. Counting "up vs down" at a symmetric +/-cutoff around ZERO then asks a row with no
-	locus-specific effect to travel 0.0875 to be called up but 0.1125 to be called down, and with
-	200k tests that alone skews the ratio (9.3:1 raw vs 3.5:1 centred, on that contrast).
-
-	This is a sensitivity check, NOT a correction to leave on: if the shift is real biology (a
-	genuine genome-wide gain), centring subtracts the effect being measured. Hence a toggle that
-	reports both, rather than a silent adjustment.
-
-	The MEDIAN, not the mean, so a heavy tail on one side does not drag the origin toward it.
-	Only the plotted/classified value moves -- p-values are untouched, and the returned rows keep
-	their raw effect sizes, so the p-value table and its download stay the raw source of truth. */
-	let xOffset = 0
-	if (req.centerX && points.length) {
-		const xs = points.map(pt => pt.fc).sort((a, b) => a - b)
-		const m = xs.length
-		xOffset = m % 2 ? xs[(m - 1) / 2] : (xs[m / 2 - 1] + xs[m / 2]) / 2
-		if (xOffset !== 0) for (const pt of points) pt.fc -= xOffset
-	}
-
-	/* p = 0 (an underflow, e.g. DMRcate's region statistics) is as significant as a p can be, so it passes any p cutoff
-	and is drawn at the top of the data: the smallest non-zero p's height, or the cutoff's when that is higher, so a dot
-	called significant never sits under the cutoff it passed. The client places dots by the pixel_y returned here. */
-	const zeroY = Math.max(-Math.log10(minNonZeroP), pValueCutoff)
-
-	// Classify + compute y; track axis extents in the same pass.
-	let xAbsMax = 0
-	let yMaxData = 0
-	for (const pt of points) {
-		pt.y = pt.p <= 0 ? zeroY : -Math.log10(pt.p)
-		pt.significant = (pt.p <= 0 || pt.y > pValueCutoff) && Math.abs(pt.fc) > foldChangeCutoff
-		if (Math.abs(pt.fc) > xAbsMax) xAbsMax = Math.abs(pt.fc)
-		if (pt.y > yMaxData) yMaxData = pt.y
-	}
-
-	// Unpadded axis extents — symmetric on x, raw data bounds on y. Fallback
-	// to 1.0 when the data has zero spread to keep the scale valid.
-	const xSpan = xAbsMax > 0 ? xAbsMax : 1
-	const xMinUnpadded = -xSpan
-	const xMaxUnpadded = xSpan
-	const yMinUnpadded = 0
-	const yMaxUnpadded = yMaxData > 0 ? yMaxData : 1
-
-	// Normalize the dot radius into the integer pixel count we'll draw, with a
-	// min of 1 so sub-pixel inputs don't collapse to a zero-radius dot. This
-	// single value drives both PNG padding and circle rendering.
-	const radiusPx = Math.max(1, Math.floor(dotRadius))
-	// Pad the PNG by 2*radiusPx so dots at the data edges stay fully visible.
-	const padPx = 2 * radiusPx
-	const w = pixelWidth + padPx
-	const h = pixelHeight + padPx
+	const radiusPx = getDotRadiusPx(dotRadius)
+	// the image is padded so that dots at the data edges stay fully visible, see layoutVolcano()
+	const w = pixelWidth + 2 * radiusPx
+	const h = pixelHeight + 2 * radiusPx
 	if (w > MAX_PIXEL_DIM || h > MAX_PIXEL_DIM)
 		throw new Error(`pixel dimensions ${w}x${h} out of range (1–${MAX_PIXEL_DIM})`)
 
-	// Convert pixel padding to data units against the unpadded pixel range so
-	// the data/pixel ratio stays identical between padded and unpadded space.
-	const xDataPerPx = (xMaxUnpadded - xMinUnpadded) / pixelWidth
-	const yDataPerPx = (yMaxUnpadded - yMinUnpadded) / pixelHeight
-	const xPadData = radiusPx * xDataPerPx
-	const yPadData = radiusPx * yDataPerPx
-	const xMin = xMinUnpadded - xPadData
-	const xMax = xMaxUnpadded + xPadData
-	const yMin = yMinUnpadded - yPadData
-	const yMax = yMaxUnpadded + yPadData
-
-	// Scales map the padded data domain to the FULL canvas rect in CSS space.
-	// The PNG has no axis offset or margin — that's drawn by the SVG overlay
-	// on the client.
-	const xScale = scaleLinear().domain([xMin, xMax]).range([0, w])
-	const yScale = scaleLinear().domain([yMin, yMax]).range([h, 0])
-
-	// Precompute pixel coords once — used for both the PNG draw loop and
-	// the returned `dots` overlay positions. Done before the concurrency
-	// gate so the cheap JS work doesn't sit behind the queue.
-	const pxCss: Array<[number, number]> = new Array(points.length)
-	for (let i = 0; i < points.length; i++) {
-		pxCss[i] = [xScale(points[i].fc), yScale(points[i].y)]
-	}
+	// Done before the concurrency gate so the cheap JS work doesn't sit behind the queue.
+	const { points, significant, plotExtent, totalSignificantUp, totalSignificantDown, xOffset } = layoutVolcano(rows, {
+		significanceThresholds: req.significanceThresholds,
+		xField: req.xField,
+		centerX: req.centerX,
+		pixelWidth,
+		pixelHeight,
+		radiusPx
+	})
 
 	// Clamp DPR downward when the resulting device-pixel canvas would
 	// exceed MAX_DEVICE_PIXELS_PER_SIDE on either axis. CSS-space outputs
@@ -248,66 +136,40 @@ export async function renderVolcano<T extends VolcanoRow>(
 		ctx.scale(effectiveDpr, effectiveDpr)
 		ctx.fillStyle = '#ffffff'
 		ctx.fillRect(0, 0, w, h)
-		// 1 CSS px stroke → effectiveDpr device px (≈ 1 CSS px visible).
-		ctx.lineWidth = 1
-
-		// Non-significant first so significant rings sit on top. Each batch
-		// accumulates every ring as a subpath in one path, then strokes once
-		// — collapses JS↔native overhead from O(N) calls to O(1) per batch.
-		// `moveTo(cx + r, cy)` before each `arc(cx, cy, r, 0, 2π)` breaks the
-		// implicit straight line from the previous subpath's endpoint to the
-		// next arc's start point (angle 0 = +x direction = cx + r, cy).
-		ctx.strokeStyle = colorNonsignificant
-		ctx.beginPath()
-		for (let i = 0; i < points.length; i++) {
-			if (points[i].significant) continue
-			const [px, py] = pxCss[i]
-			ctx.moveTo(px + radiusPx, py)
-			ctx.arc(px, py, radiusPx, 0, Math.PI * 2)
-		}
-		ctx.stroke()
-		// Significant on top, batched by down/up so we only set strokeStyle twice.
-		for (const dir of ['down', 'up'] as const) {
-			ctx.strokeStyle = dir === 'up' ? colorSignificantUp : colorSignificantDown
-			ctx.beginPath()
-			for (let i = 0; i < points.length; i++) {
-				const p = points[i]
-				if (!p.significant) continue
-				if (p.fc > 0 !== (dir === 'up')) continue
-				const [px, py] = pxCss[i]
-				ctx.moveTo(px + radiusPx, py)
-				ctx.arc(px, py, radiusPx, 0, Math.PI * 2)
-			}
-			ctx.stroke()
-		}
+		// Non-significant first so significant rings sit on top. A line of 1 CSS px is effectiveDpr device px.
+		const significantPoints = significant.map(i => points[i])
+		drawVolcanoRings(
+			ctx,
+			points.filter(p => !p.significant),
+			radiusPx,
+			colorNonsignificant
+		)
+		drawVolcanoRings(
+			ctx,
+			significantPoints.filter(p => p.fc <= 0),
+			radiusPx,
+			colorSignificantDown
+		)
+		drawVolcanoRings(
+			ctx,
+			significantPoints.filter(p => p.fc > 0),
+			radiusPx,
+			colorSignificantUp
+		)
 
 		// Async rasterize+encode on skia's thread pool. Base64 here to preserve
 		// the `volcanoPng` string contract on the route response.
 		return (await canvas.toBuffer('png')).toString('base64')
 	})
 
-	// Build the interactive `dots` list: threshold-passers sorted asc by the
-	// chosen p-value column, optionally capped at maxInteractiveDots.
-	const sigIdx: number[] = []
-	for (let i = 0; i < points.length; i++) if (points[i].significant) sigIdx.push(i)
-	sigIdx.sort((a, b) => points[a].p - points[b].p)
-	const totalSignificantRows = sigIdx.length
-	/* Split by direction, using the same sign rule that colours the PNG above (fc == 0 falls in
-	with 'down' there, so it does here too) — the two must agree or the caption contradicts the
-	picture. Counted over every significant row rather than over `dots`, because
-	maxInteractiveDots truncates that to the most significant rows, and the strongest hits skew
-	hard to one direction: on MMRF NSD2-high distal enhancers the full set runs 90% up while the
-	top of the ranking is near 100%, so counting the capped list would overstate the imbalance. */
-	let totalSignificantUp = 0
-	for (const i of sigIdx) if (points[i].fc > 0) totalSignificantUp++
-	const totalSignificantDown = totalSignificantRows - totalSignificantUp
-	const keep = maxInteractiveDots == null ? sigIdx : sigIdx.slice(0, maxInteractiveDots)
+	/* The interactive `dots` list: threshold-passers sorted asc by the chosen p-value column, optionally capped at
+	maxInteractiveDots. The totals are over every significant row rather than over `dots`, as the strongest hits skew
+	hard to one direction: on MMRF NSD2-high distal enhancers the full set runs 90% up while the top of the ranking is
+	near 100%, so counting the capped list would overstate the imbalance. */
+	const keep = maxInteractiveDots == null ? significant : significant.slice(0, maxInteractiveDots)
 	const dots = keep.map(i => {
-		const row = { ...(rows[i] as any) }
-		const [px, py] = pxCss[i]
-		row.pixel_x = px
-		row.pixel_y = py
-		return row as T
+		const { pixel_x, pixel_y } = points[i]
+		return { ...(rows[i] as any), pixel_x, pixel_y } as T
 	})
 
 	mayLog(`Time taken to render volcano PNG (${rows.length.toLocaleString()} rows):`, formatElapsedTime(Date.now() - t0))
@@ -315,26 +177,9 @@ export async function renderVolcano<T extends VolcanoRow>(
 	return {
 		dots,
 		volcanoPng: png,
-		plotExtent: {
-			xMin,
-			xMax,
-			yMin,
-			yMax,
-			xMinUnpadded,
-			xMaxUnpadded,
-			yMinUnpadded,
-			yMaxUnpadded,
-			dotRadiusPx: radiusPx,
-			pixelWidth: w,
-			pixelHeight: h,
-			plotLeft: 0,
-			plotTop: 0,
-			plotRight: w,
-			plotBottom: h,
-			minNonZeroPValue: minNonZeroP
-		},
+		plotExtent,
 		totalRows: rows.length,
-		totalSignificantRows,
+		totalSignificantRows: significant.length,
 		totalSignificantUp,
 		totalSignificantDown,
 		xOffset,

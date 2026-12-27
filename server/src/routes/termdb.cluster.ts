@@ -315,7 +315,7 @@ export async function validate_query_geneExpression(ds: any, _genome: any) {
  * @param {string[]} query - Array of item names (genes or gene sets) to query
  * @returns {Promise<Object>} Promise resolving to the queried data
  */
-async function queryHDF5(hdf5_file, query) {
+export async function queryHDF5(hdf5_file, query) {
 	// Create the input params as a JSON object
 	const input: any = {
 		hdf5_file: hdf5_file,
@@ -520,7 +520,8 @@ async function validateNativeIsoform(q: IsoformExpressionQuery, ds: any) {
 
 		const time1 = Date.now()
 
-		const isoformData = JSON.parse(await queryHDF5(q.file, isoformIds))
+		// each once: the reader returns nothing when a name is repeated, as by two terms of one isoform
+		const isoformData = JSON.parse(await queryHDF5(q.file, [...new Set(isoformIds)]))
 
 		console.log('Time taken to run isoform query:', formatElapsedTime(Date.now() - time1))
 

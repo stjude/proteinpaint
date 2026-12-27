@@ -7,7 +7,7 @@ export type VolcanoRequestContext = {
 	app: MassAppApi
 	config: any
 	settings: any
-	/** the volcanoRender{} that every request carries */
+	/** the volcanoRender{} of a request to a route that draws the volcano, see VolcanoHandler.returnsAllRows */
 	getVolcanoRender(): VolcanoRenderRequest
 	/** replaces the {in: false} "others" placeholder in samplelst.groups[] with the group it stands for */
 	setOthersGroup(samplelst: any): void
@@ -35,6 +35,10 @@ export type VolcanoAction =
 	| 'clustering'
 	/** methylation against expression change by isoform, when the dataset has transcript counts and per-CpG data */
 	| 'starburst'
+	/** gene against isoform fold change, when the dataset's gene counts are sums of its isoform counts */
+	| 'geneIsoform'
+	/** the gene sets that are enriched in the analysis, when the server names a collection */
+	| 'geneSets'
 
 /** What decides whether an offered action applies to this run */
 export type VolcanoRunContext = {
@@ -84,8 +88,14 @@ export type SharedTooltipRows = {
  * volcano can ask the handler instead of testing the term type. */
 export type VolcanoHandler = {
 	termType: string
+	/** what the analysis is of, when that is not the label of the term type. tw: the samplelst tw of its groups */
+	getLabel?(termdbConfig: any, tw?: any): string | undefined
 	/** server route of the analysis */
 	route: string
+	/** The route returns every tested row (DETable), and the client applies the thresholds and draws the volcano, so that
+	 * every dot can be hovered. Left out, the request carries volcanoRender{}, and the route returns the image of all
+	 * rows with the significant ones. */
+	returnsAllRows?: boolean
 	/** The analysis compares config.samplelst.groups[]. Its response then keeps the request as
 	 * response.daRequest, which GSEA snapshots to ask the server to recompute a missing cache, and
 	 * gives a group defined by a filter its sample count. */
@@ -211,7 +221,9 @@ export type PreAnalysisHandler = {
 		pairAlert?: string
 	}): MethodOption[]
 	/** the method that the dataset prefers, listed first */
-	getPreferredMethod?(termdbConfig: any): string | undefined
+	getPreferredMethod?(termdbConfig: any, tw?: any): string | undefined
+	/** what to know of the methods before choosing one, below them */
+	getMethodNote?(ctx: { termdbConfig: any; tw?: any; numControl: number; numCase: number }): string | undefined
 	/** volcano settings of the launch that follow from the number of samples with data */
 	getLaunchSettings?(numSamples: number): object
 	/** the element classes to choose from, and the class that the panel starts on */

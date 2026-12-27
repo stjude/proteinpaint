@@ -49,10 +49,7 @@ export function setBoxPlotControlInputs(state: any, app: any, opts: any, getChar
 			// it will create a separate violin-overlay group per unique float or integer value
 			// and there will nonsensical tens/hundreds of these charts based on the cohort size
 			numericEditMenuVersion: opts.numericEditMenuVersion || ['discrete'],
-			defaultQ4fillTW: getT0T2defaultQ(),
-			// Hide term0 control when numeric termCollection is detected
-			// and take into account state changes.
-			getDisplayStyle: plot => (isNumTermCollection(plot.config.term?.term) ? 'none' : '')
+			defaultQ4fillTW: getT0T2defaultQ()
 		},
 		{
 			label: 'Order by',

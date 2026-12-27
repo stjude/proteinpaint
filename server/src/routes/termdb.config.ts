@@ -6,6 +6,7 @@ import { get_ds_tdb } from '#src/termdb.js'
 import { filterTerms } from '#src/termdb.server.init.ts'
 import { typeGroup } from '#shared/terms.js'
 import { getUnavailableAnalysesOnce } from '#src/utils/unavailableAnalyses.ts'
+import { getEnrichmentCollection } from '#src/utils/geneSetCollection.ts'
 import { getDriverKb } from '#src/driverRank/kb.ts'
 import { isAllowedByDsHook } from '#routes/termdb.listSamples.ts'
 import { getGvQueryMethods } from '#src/mds3.gvQueryMethods.ts'
@@ -693,11 +694,18 @@ export function addNonDictionaryQueries(c, ds: Mds3, genome): void {
 		for the boolean form. */
 		q2.rnaseqGeneCount = q.rnaseqGeneCount.defaultMethod ? { defaultMethod: q.rnaseqGeneCount.defaultMethod } : true
 	}
+	if (q.rnaseqGeneCount || q.singleCell?.pseudobulk) {
+		// the gene sets that are shown beside the volcano of a differential gene expression analysis
+		const collection = getEnrichmentCollection(ds.cohort?.termdb, genome)
+		if (collection) q2.geneSetCollection = collection
+	}
 	if (q.isoformExpressionCount) {
 		// differential isoform expression, in the form of rnaseqGeneCount above
-		q2.isoformExpressionCount = q.isoformExpressionCount.defaultMethod
-			? { defaultMethod: q.isoformExpressionCount.defaultMethod }
-			: true
+		const { defaultMethod, sumsToGeneCounts } = q.isoformExpressionCount
+		q2.isoformExpressionCount =
+			defaultMethod || sumsToGeneCounts
+				? { ...(defaultMethod ? { defaultMethod } : {}), ...(sumsToGeneCounts ? { sumsToGeneCounts } : {}) }
+				: true
 	}
 	if (q.w2) {
 		/* presence-only capability marker: the ds has whole-slide/spatial images.

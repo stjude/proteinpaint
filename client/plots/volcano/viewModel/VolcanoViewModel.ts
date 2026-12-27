@@ -2,11 +2,12 @@ import type {
 	VolcanoPlotDimensions,
 	VolcanoPlotConfig,
 	VolcanoPValueTableData,
+	VolcanoResponse,
 	VolcanoViewData,
 	DataPointEntry
 } from '../VolcanoTypes'
 import type { ValidatedVolcanoSettings } from '../settings/Settings'
-import type { DEFullResponse, DmrScanSummary } from '#types'
+import type { DmrScanSummary } from '#types'
 import { DNA_METHYLATION } from '#types'
 import { bplen } from '#shared/common.js'
 import { scaleLinear } from 'd3-scale'
@@ -41,7 +42,7 @@ export class VolcanoViewModel {
 	/** the columns of the p-value table, each with its cell */
 	tableColumns: VolcanoColumn[]
 	dataType: string
-	response: DEFullResponse
+	response: VolcanoResponse
 	pValueTable: VolcanoPValueTableData
 	settings: any
 	termType: string
@@ -87,7 +88,7 @@ export class VolcanoViewModel {
 
 	constructor(
 		config: VolcanoPlotConfig,
-		response: DEFullResponse,
+		response: VolcanoResponse,
 		settings: ValidatedVolcanoSettings,
 		termdbConfig?: any
 	) {
@@ -131,13 +132,14 @@ export class VolcanoViewModel {
 		this.setMinMaxValues()
 
 		const plotDim = this.setPlotDimensions()
-		const pointData = this.setPointData(plotDim, controlColor, caseColor)
+		const { pointData, imagePoints } = this.setPointData(plotDim, controlColor, caseColor)
 
 		this.viewData = {
 			images: response.images || [],
 			termInfo: this.setTermInfo(plotDim),
 			plotDim,
 			pointData,
+			...(imagePoints ? { imagePoints } : {}),
 			pValueTableData: this.pValueTable,
 			statsData: this.setStatsData(),
 			scan: this.scan,
@@ -335,12 +337,20 @@ export class VolcanoViewModel {
 		// each table row with the object its cells were read from, which the sort may compare
 		const entries: { source: any; row: any[] }[] = []
 		const dataCopy: any = structuredClone(this.dataRows)
+		const setPoint = (d: any, significant: boolean) => {
+			d.highlighted = !!this.config?.highlightedData?.includes(this.handler.getRowKey(d))
+			d.significant = significant
+			this.getGenesColor(d, significant, controlColor, caseColor)
+			// The pixel coords of the dot in the image. Translating by plotX / topPad shifts from inner-plot pixel
+			// space to SVG-absolute coords, so the circle of a dot lands on where the image has it.
+			d.x = d.pixel_x + this.plotX
+			d.y = d.pixel_y + this.topPad
+			d.radius = radius
+		}
 		for (const d of dataCopy) {
 			const highlightKey = this.handler.getRowKey(d)
-			d.highlighted = this.config?.highlightedData?.includes(highlightKey)
-			// Every row in response.data passed the server's thresholds by definition.
-			d.significant = true
-			this.getGenesColor(d, d.significant, controlColor, caseColor)
+			// Every row in response.data.dots passed the thresholds by definition.
+			setPoint(d, true)
 			if (d.significant) {
 				this.numSignificant++
 				// one row per dot, unless the handler splits a dot into several rows
@@ -361,14 +371,6 @@ export class VolcanoViewModel {
 			} else {
 				this.numNonSignificant++
 			}
-			// Use the exact pixel coords plotters used to rasterize this dot in
-			// the PNG (echoed back from rust per-point). Translating by plotX /
-			// topPad shifts from inner-plot pixel space to SVG-absolute coords.
-			// This is the manhattan trick — guarantees the SVG overlay ring lands
-			// on the rasterized PNG dot regardless of float-vs-int conventions.
-			d.x = d.pixel_x + this.plotX
-			d.y = d.pixel_y + this.topPad
-			d.radius = radius
 		}
 		// Use the server's pre-truncation count so stats are correct even when
 		// dots was capped by maxInteractiveDots.
@@ -377,9 +379,20 @@ export class VolcanoViewModel {
 		this.numSignificantUp = this.response.data.totalSignificantUp ?? 0
 		this.numSignificantDown = this.response.data.totalSignificantDown ?? 0
 		this.pValueTable.rows = this.sortTableRows(entries)
+		let imagePoints: any[] | undefined
+		if ('others' in this.response.data) {
+			imagePoints = []
+			for (const other of this.response.data.others) {
+				const d: any = { ...other }
+				setPoint(d, other.significant)
+				// a highlighted dot is filled, which takes a circle
+				if (d.highlighted) dataCopy.push(d)
+				else imagePoints.push(d)
+			}
+		}
 		//Sort so the highlighted points appear on top
 		dataCopy.sort((a: any, b: any) => a.highlighted - b.highlighted)
-		return dataCopy
+		return { pointData: dataCopy, imagePoints }
 	}
 
 	/** The p-value table's rows in their default order, for the rendered table and the downloaded

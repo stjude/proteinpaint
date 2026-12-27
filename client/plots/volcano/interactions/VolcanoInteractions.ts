@@ -15,12 +15,17 @@ import { sendsConfounders } from '../handlers/dnaMethylation'
 import { HYPER_COLOR, HYPO_COLOR } from '#shared/dmrColors.js'
 import { launchMethylationBrowser } from '../../../dnameth/launch'
 
+/** a plot that opens beside the volcano, as the key of its settings */
+export type EmbeddedPlot = 'methylationStarburst' | 'geneIsoformScatter' | 'geneSetBars'
+
 export class VolcanoInteractions {
 	app: MassAppApi
 	dom: VolcanoDom
 	id: string
 	pValueTableData: any
 	data: any
+	/** the rows that are not in data, when every row of the analysis is in the browser */
+	otherRows: any[]
 	/** Significant rows before maxInteractiveDots capped them. When this exceeds the rows on
 	 * screen, the download re-fetches the uncapped set via fetchAllRows(). */
 	totalSignificantRows: number
@@ -39,6 +44,7 @@ export class VolcanoInteractions {
 		this.id = id
 		this.pValueTableData = []
 		this.data = []
+		this.otherRows = []
 		this.totalSignificantRows = 0
 		this.provenance = ''
 	}
@@ -94,9 +100,13 @@ export class VolcanoInteractions {
 		const starbursts = this.dom.holder
 			.selectAll('[data-testid="sjpp-volcano-starburst"]:not([hidden]) [data-testid="sjpp-methylationStarburst-svg"]')
 			.nodes() as SVGSVGElement[]
+		// likewise the enriched gene sets beside a gene volcano
+		const geneSets = this.dom.holder
+			.selectAll('[data-testid="sjpp-volcano-geneSets"]:not([hidden]) [data-testid="sjpp-geneSetBars-svg"]')
+			.nodes() as SVGSVGElement[]
 		const opts = [
 			{
-				text: starbursts.length ? 'Download volcano plot' : 'Download plot',
+				text: starbursts.length || geneSets.length ? 'Download volcano plot' : 'Download plot',
 				callback: () => {
 					const svg = this.dom.holder.select('#sjpp-volcano-svg').node() as Node
 					to_svg(svg, `Differential ${termType} analysis volcano`, { apply_dom_styles: true })
@@ -110,6 +120,10 @@ export class VolcanoInteractions {
 					callback: () => to_svg(svg, name, { apply_dom_styles: true })
 				}
 			}),
+			...geneSets.map(svg => ({
+				text: 'Download enriched gene sets',
+				callback: () => to_svg(svg, 'Enriched gene sets', { apply_dom_styles: true })
+			})),
 			{
 				// DAP volcanoes report a single FDR rather than a p-value.
 				text: findVolcanoHandler(termType)?.fdrOnly ? 'Download FDR table' : 'Download p-value table',
@@ -129,7 +143,7 @@ export class VolcanoInteractions {
 
 	That second request is cheap. volcanoRender is deliberately not part of the DA cache key (see
 	dmKeyInputs in server/src/diffMeth/dmCache.ts), so lifting the cap re-uses the cached R result
-	and pays only for a re-render.
+	and pays only for a re-render. An analysis whose every row is in the browser needs no request.
 
 	If the re-request fails the download still happens, with the capped rows and a note saying so --
 	losing the file entirely would be a worse outcome than a disclosed subset. */
@@ -279,14 +293,14 @@ export class VolcanoInteractions {
 		})
 	}
 
-	/** show or hide the starburst beside a DMR scan's volcano: its own setting, which the volcano's state leaves out, so
-	 * the volcano does not re-run */
-	openEmbeddedStarburst(open: boolean) {
-		return this.app.dispatch({
-			type: 'plot_edit',
-			id: this.id,
-			config: { settings: { methylationStarburst: { open } } }
-		})
+	/** The settings of a plot beside the volcano, in the volcano's plot config: read from the app state, as the volcano's
+	 * own state leaves them out, so that a change of them does not re-run it */
+	getEmbeddedSettings(plot: EmbeddedPlot): any {
+		return this.app.getState().plots.find((p: any) => p.id === this.id)?.settings?.[plot]
+	}
+
+	editEmbeddedSettings(plot: EmbeddedPlot, settings: { [key: string]: any }) {
+		return this.app.dispatch({ type: 'plot_edit', id: this.id, config: { settings: { [plot]: settings } } })
 	}
 
 	launchGeneSetEdit() {
@@ -294,7 +308,7 @@ export class VolcanoInteractions {
 		const holder = this.dom.actionsTip.d.append('div').style('padding', '5px') as any
 		// the keys that config.highlightedData holds
 		const rowKey = getVolcanoHandler(plotConfig.termType).getRowKey
-		const limitedGenesList = this.data.map(d => rowKey(d))
+		const limitedGenesList = [...this.data, ...this.otherRows].map(d => rowKey(d))
 		new GeneSetEditUI({
 			holder,
 			genome: this.app.opts.genome,
@@ -556,20 +570,21 @@ export class VolcanoInteractions {
 			.slice(0, 100)
 			.map(term => ({ term, q: {} }))
 
-		const group = { lst: tws, type: 'hierCluster' }
-		const customVariable = volcanoConfig.tw
-		const annotationGroup = { lst: [customVariable] }
-		const config = {
-			chartType: 'hierCluster',
-			termgroups: [group, annotationGroup],
-			dataType: cluster.dataType,
-			filter: getGroupsFilter(customVariable)
-		}
 		await this.app.dispatch({
 			type: 'plot_create',
-			config: structuredClone(config)
+			config: getClusterPlotConfig(tws, cluster.dataType, volcanoConfig.tw)
 		})
 	}
+}
+
+/** The hierarchical clustering of these terms in the samples of the groups of a samplelst tw */
+export function getClusterPlotConfig(tws: { term: any; q: any }[], dataType: string, groupsTw: any) {
+	return structuredClone({
+		chartType: 'hierCluster',
+		termgroups: [{ lst: tws, type: 'hierCluster' }, { lst: [groupsTw] }],
+		dataType,
+		filter: getGroupsFilter(groupsTw)
+	})
 }
 
 /** The filter of the samples of the groups of a samplelst tw. A tvs of the term needs the samples that each

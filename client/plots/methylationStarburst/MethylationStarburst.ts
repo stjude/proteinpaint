@@ -8,7 +8,7 @@ import { withOthersGroup } from '#mass/groups'
 import { getCombinedTermFilter } from '#filter'
 import { getStarburstDeSettings, starburstCutoffDefaults } from '../volcano/settings/defaults'
 import type { MethylationStarburstResponse } from '#types'
-import { stripAccessionVersion } from '#shared'
+import { takeTranscriptIds } from '../transcriptSearch'
 import { getIsoformTerm } from '../volcano/handlers/isoformExpression'
 import { sendsConfounders } from '../volcano/handlers/dnaMethylation'
 import { DMR_SCAN_ELEMENT_TYPE } from '#types'
@@ -325,26 +325,11 @@ class MethylationStarburst extends PlotBase implements RxComponent {
 				if (!pinned.includes(gene)) edit([...pinned, gene])
 			}
 		})
-		/* A transcript id pins that one transcript. The gene search knows genes only and would answer "not
-		found", so an id of the plot is taken on the way down to its input (capture on the row), before the search's own
-		keyup; any other text goes on to the search. Matched without version and case, pinned as the plot names it. */
-		const isoformOf = new Map((this.data?.isoforms || []).map(id => [stripAccessionVersion(id).toUpperCase(), id]))
-		row.node().addEventListener(
-			'keyup',
-			(event: KeyboardEvent) => {
-				if (event.key != 'Enter' || event.isComposing) return
-				const typed = String((event.target as HTMLInputElement).value || '').trim()
-				const id = isoformOf.get(stripAccessionVersion(typed).toUpperCase())
-				if (!id) return
-				event.stopPropagation()
-				// the gene search's pending lookup sees an empty input and does not reopen its menu
-				;(event.target as HTMLInputElement).value = ''
-				this.searchTip.hide()
-				msg.text('')
-				if (!pinned.includes(id)) edit([...pinned, id])
-			},
-			true
-		)
+		// a transcript id pins that one transcript
+		takeTranscriptIds(row, this.data?.isoforms || [], this.searchTip, id => {
+			msg.text('')
+			if (!pinned.includes(id)) edit([...pinned, id])
+		})
 		if (pinned.length) chips.style('margin-block-start', '4px')
 		for (const gene of pinned)
 			chips

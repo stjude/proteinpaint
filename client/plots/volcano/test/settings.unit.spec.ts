@@ -120,6 +120,14 @@ tape('getDefaultVolcanoSettings() by data type', test => {
 			'gene expression starts on wilcoxon when the server offers it'
 		)
 	})
+	withFeatures({}, () => {
+		const queries = { isoformExpressionCount: { sumsToGeneCounts: true } }
+		const app = { vocabApi: { termdbConfig: { queries } } }
+		const method = (opts: any) =>
+			(getDefaultVolcanoSettings({}, { termType: tt.GENE_EXPRESSION, ...opts }) as any).method
+		test.equal(method({ app }), 'wilcoxon', 'and when the isoforms are compared with their genes')
+		test.equal(method({ app, tw: { pseudobulk: {} } }), 'edgeR', 'but not of pseudobulk counts')
+	})
 	test.end()
 })
 
@@ -388,5 +396,44 @@ tape('getPlotConfig() by data type', async test => {
 	test.deepEqual(saved.settings.methylationStarburst, { ...cutoffs, maxQ: 0.01 }, 'a saved cutoff wins')
 	const without: any = await getPlotConfig({ termType: tt.DNA_METHYLATION, samplelst }, app)
 	test.equal(without.settings.methylationStarburst, undefined, 'none without the starburst')
+
+	// so does the gene against isoform scatter beside a gene volcano
+	const withScatter: any = {
+		vocabApi: { termdbConfig: { queries: { isoformExpressionCount: { sumsToGeneCounts: true } } } }
+	}
+	const scatter = { open: true, minShareChange: 1, maxQ: 0.05, gene: '', isoform: '', showTable: false }
+	const ofGenes: any = await getPlotConfig({ termType: tt.GENE_EXPRESSION, samplelst }, withScatter)
+	const daOfGenes: any = getDaPlotConfig(
+		{ termType: tt.GENE_EXPRESSION, samplelst, settings: { geneIsoformScatter: { open: false, gene: 'G1' } } },
+		withScatter
+	)
+	test.deepEqual(
+		ofGenes.settings.geneIsoformScatter,
+		scatter,
+		'a gene config of a dataset with the scatter shows it at first'
+	)
+	test.deepEqual(
+		daOfGenes.settings.geneIsoformScatter,
+		{ ...scatter, open: false, gene: 'G1' },
+		'a saved scatter that was hidden stays hidden, and keeps its gene'
+	)
+	const ofIsoforms: any = await getPlotConfig({ termType: tt.ISOFORM_EXPRESSION, samplelst }, withScatter)
+	test.equal(ofIsoforms.settings.geneIsoformScatter, undefined, 'none beside an isoform volcano')
+	test.equal(ofGenes.settings.geneSetBars, undefined, 'no gene sets for a dataset without a collection')
+
+	const withSets: any = { vocabApi: { termdbConfig: { queries: { geneSetCollection: 'H' } } } }
+	const sets = async (termType: string) =>
+		((await getPlotConfig({ termType, samplelst }, withSets)) as any).settings.geneSetBars
+	test.deepEqual(
+		await sets(tt.GENE_EXPRESSION),
+		{ open: true, geneSet: '', showTable: false },
+		'the gene sets are shown beside a gene volcano at first'
+	)
+	test.equal(await sets(tt.ISOFORM_EXPRESSION), undefined, 'and not beside an isoform volcano')
+	const closed: any = getDaPlotConfig(
+		{ termType: tt.GENE_EXPRESSION, samplelst, settings: { geneSetBars: { open: false } } },
+		withSets
+	)
+	test.equal(closed.settings.geneSetBars.open, false, 'gene sets that were hidden stay hidden')
 	test.end()
 })

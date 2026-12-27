@@ -111,23 +111,12 @@ export class SearchHandler {
 	}
 
 	selectCollection(gms: GeneModel[], gene: string) {
-		const unit = this.getUnit()
-		const termlst = gms.map(gm => ({
-			id: gm.isoform,
-			name: gm.isoform,
-			type: ISOFORM_EXPRESSION as 'isoformExpression',
-			isoform: gm.isoform
-		}))
-		const colorScale = getColors(termlst.length)
-		const term: IsoformCollectionTerm = {
-			type: 'termCollection',
-			isCustom: true,
-			memberType: 'numeric',
-			name: `${gene} Isoforms (${unit})`,
-			termlst,
-			propsByTermId: Object.fromEntries(termlst.map(term => [term.id, { color: colorScale(term.id) }])),
-			isleaf: true
-		}
+		const isoforms = gms.map(gm => gm.isoform)
+		const term = getIsoformCollectionTerm(
+			`${gene} Isoforms (${this.getUnit()})`,
+			isoforms,
+			getColors(isoforms.length) as (isoform: string) => string
+		)
 		if (this.termCollectionSelectionMode === 'fraction') {
 			if (!this.dom?.isoformDiv) throw new Error('isoform result holder is missing')
 			this.dom.fractionDiv?.remove()
@@ -140,6 +129,23 @@ export class SearchHandler {
 			return
 		}
 		this.callback({ term, q: {} })
+	}
+}
+
+/** a custom numeric termCollection with an isoform expression term for each isoform */
+export function getIsoformCollectionTerm(
+	name: string,
+	isoforms: string[],
+	getColor: (isoform: string) => string
+): IsoformCollectionTerm {
+	return {
+		type: 'termCollection',
+		isCustom: true,
+		memberType: 'numeric',
+		name,
+		termlst: isoforms.map(isoform => ({ id: isoform, name: isoform, type: ISOFORM_EXPRESSION, isoform })),
+		propsByTermId: Object.fromEntries(isoforms.map(isoform => [isoform, { color: getColor(isoform) }])),
+		isleaf: true
 	}
 }
 

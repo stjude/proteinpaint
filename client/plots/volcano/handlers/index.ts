@@ -1,5 +1,6 @@
 import type { VolcanoHandler } from './types'
 import { maxSampleCutoff } from '#shared'
+import { termType2label } from '#shared/terms.js'
 import { countGroupSamples } from './shared'
 import { geneExpressionHandler } from './geneExpression'
 import { dnaMethylationHandler } from './dnaMethylation'
@@ -54,6 +55,12 @@ export function getVolcanoHandler(termType: string): VolcanoHandler {
 	const handler = handlers.get(termType)
 	if (!handler) throw new Error(`Volcano plot does not support route for termType='${termType}'`)
 	return handler
+}
+
+/** What a differential analysis of this data type is of, as in "Differential Gene Expression Analysis". tw: the samplelst
+ * tw of its groups, which may have the counts that it reads (tw.pseudobulk) */
+export function getAnalysisLabel(termType: string, termdbConfig: any, tw?: any): string {
+	return findVolcanoHandler(termType)?.getLabel?.(termdbConfig, tw) || termType2label(termType)
 }
 
 /** The samples that a run compares, for the sample limit: those of the groups of a data type that

@@ -3,6 +3,7 @@ import { dofetch3 } from '#common/dofetch'
 import type { VolcanoRenderRequest } from '#types'
 import { getGroupColors, toHex } from '../colors'
 import { withOthersGroup } from '#mass/groups'
+import { drawVolcano } from '../view/drawVolcano'
 import { getVolcanoHandler, type EffectAxis, type VolcanoHandler, type VolcanoRequestContext } from '../handlers'
 
 /** Fetches the analysis of config.termType. The request differs by data type and is built by the
@@ -42,11 +43,17 @@ export class VolcanoModel implements VolcanoRequestContext {
 			response.daRequest = body
 			this.setGroupSizes(response)
 		}
-		return response
+		if (!handler.returnsAllRows || !response?.data || response.error) return response
+		try {
+			return { ...response, data: drawVolcano(response.data, this.getVolcanoRender()) }
+		} catch (e: any) {
+			// such as a cutoff below 0; shown as an error of the server is
+			return { error: e.message || String(e) }
+		}
 	}
 
-	/** Parameters telling the server to run the `volcano` Rust renderer and return a
-	 * volcano PNG + top-significant rows instead of the full dot list. */
+	/** How the volcano is drawn: the thresholds, size and colors. For the server, which returns the image and the most
+	 * significant rows, or for drawVolcano() when the server returns every row. */
 	getVolcanoRender(): VolcanoRenderRequest {
 		// Match the client overlay's radius (see VolcanoViewModel.setPointData)
 		// so the PNG rings and the interactive overlay rings line up; otherwise

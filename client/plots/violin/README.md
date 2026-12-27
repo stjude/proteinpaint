@@ -15,7 +15,7 @@ Violin plot component for visualizing the distribution of a numeric term in the 
 
 ## Numeric Term Collections
 
-For a numeric termCollection, the server expands sample values into one virtual sample per member term and creates a synthetic categorical overlay. This lets member terms render as separate violins using the normal overlay pipeline. The term2 and term0 controls are not sent for this mode.
+For a numeric termCollection, the server expands sample values into one virtual sample per member term and creates a synthetic categorical overlay. This lets member terms render as separate violins using the normal overlay pipeline. The term2 control is not used in this mode. With a divide-by term (term0), each chart has the violins of all members.
 
 ## Architecture
 
