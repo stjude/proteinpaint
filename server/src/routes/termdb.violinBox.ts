@@ -101,13 +101,13 @@ export function init({ genomes }) {
 /** For a numeric termCollection tw, expand the JSON-grouped sample data
  *  (where each sample has {memberTermId: numericValue, ...}) into virtual
  *  per-member-term samples with plain numeric values, and create a synthetic
- *  categorical overlay so parseValues/setPlotData group plots by member term name. */
+ *  categorical overlay so parseValues/setPlotData group plots by member term name.
+ *  A virtual sample keeps the divideTw value of its sample, so that every chart has the members. */
 export function expandNumericTermCollection(q: ViolinBoxRequest & ReqQueryAddons, data: ValidGetDataResponse): void {
 	const term = q.tw.term as any
 	if (term.memberType !== 'numeric') throw new Error('only numeric termCollection is supported for violinBox')
 	if (q.overlayTw)
 		throw new Error('overlayTw is not supported with numeric termCollection; member terms are used as the overlay')
-	if (q.divideTw) throw new Error('divideTw is not supported with numeric termCollection')
 
 	// q.lst is the member selection from the termCollection edit menu, which is not applied
 	// by the sql query: every member of the collection is returned for a sample. A missing
@@ -820,7 +820,7 @@ export function getDescrStatsByTerm(
 	)
 }
 
-type ParseValuesTw = { $id?: string; term: { values?: Record<string, any>; [key: string]: any } }
+type ParseValuesTw = { $id?: string; q?: any; term: { values?: Record<string, any>; [key: string]: any } }
 
 export function parseValues(
 	q: { tw: ParseValuesTw },
@@ -895,7 +895,14 @@ export function parseValues(
 		if (value.value > absMax) absMax = value.value
 	}
 
-	return { absMax, absMin, chart2plot2values, uncomputableValues }
+	return { absMax, absMin, chart2plot2values: sortCharts(chart2plot2values, divideTw), uncomputableValues }
+}
+
+/** the charts of the groups of a samplelst term in the order of its groups, and not in that of the samples */
+function sortCharts<T>(charts: Map<string | number, T>, divideTw?: ParseValuesTw): Map<string | number, T> {
+	if (divideTw?.term.type != 'samplelst' || !Array.isArray(divideTw.q?.groups)) return charts
+	const names = divideTw.q.groups.map(g => g.name)
+	return new Map([...charts].sort(([a], [b]) => names.indexOf(a) - names.indexOf(b)))
 }
 
 /** Return bins for filtering and list sample label menu options */

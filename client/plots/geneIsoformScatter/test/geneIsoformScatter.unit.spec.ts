@@ -2,7 +2,7 @@ import tape from 'tape'
 import { select } from 'd3-selection'
 import { Menu } from '#dom'
 import { axisLimit, classify, drawScatter, fmtFc, getStandouts, type ScatterOpts } from '../view'
-import { getTsv, renderShares, renderStandoutTable } from '../GeneIsoformScatter'
+import { getGeneIsoformsTerm, getTsv, renderShares, renderStandoutTable } from '../GeneIsoformScatter'
 import type { GeneIsoformScatter } from '#types'
 
 /*
@@ -16,6 +16,7 @@ Tests:
 	- axisLimit: leaves out an extreme isoform that does not stand out, and drawScatter counts it
 	- drawScatter: the hover gives the gene, and a click picks the isoform and offers its actions
 	- renderShares: tested, untested and minor isoforms, and the picked one
+	- getGeneIsoformsTerm: every isoform in the order given, the picked one in color, and the most shown of a large gene
 	- renderStandoutTable: the rows, and the isoform of a clicked row after a sort
 	- getTsv: a line for each point, and for each isoform without a gene
 The settings of the plot are tested in ../../volcano/test/settings.unit.spec.ts, and its button and marks in the volcano in
@@ -254,6 +255,28 @@ tape('renderShares', test => {
 	)
 	test.ok(holder.text().includes('1 more isoforms'), 'should count the isoforms that are not listed')
 	if ((test as any)._ok) holder.remove()
+	test.end()
+})
+
+tape('getGeneIsoformsTerm', test => {
+	const getShares = (n: number) => ({
+		view: 'gene' as const,
+		gene: 'G1',
+		isoforms: Array.from({ length: n }, (_, i) => ({ isoform: `ENST_${i}`, share1: 1 / n, share2: 1 / n }))
+	})
+	const term = getGeneIsoformsTerm(getShares(3), 'ENST_1', 'TPM')
+	test.equal(term.name, 'G1 isoforms (TPM)', 'should name the gene and the unit')
+	test.deepEqual(
+		term.termlst.map(t => t.isoform),
+		['ENST_0', 'ENST_1', 'ENST_2'],
+		'should have every isoform, in the order given'
+	)
+	const { ENST_0, ENST_1, ENST_2 } = term.propsByTermId
+	test.ok(ENST_0.color == ENST_2.color && ENST_1.color != ENST_0.color, 'should color only the picked isoform')
+
+	const large = getGeneIsoformsTerm(getShares(60), 'ENST_55', 'TPM')
+	test.equal(large.name, 'G1 51 of 60 isoforms (TPM)', 'should tell how many of a large gene are shown')
+	test.equal(large.termlst[50]?.isoform, 'ENST_55', 'should keep the picked isoform')
 	test.end()
 })
 

@@ -5,6 +5,7 @@ import type { BoxPlotChartEntry } from '#types'
 import type { BoxPlotSettings } from '../Settings'
 import type { BoxPlotConfig } from '../BoxPlotTypes'
 import { getChartTitle } from '#dom'
+import { isNumTermCollection } from '#shared/terms.js'
 
 /** Formats the .charts{} response data for rendering
  * in the View -> ChartRender. */
@@ -121,7 +122,8 @@ export class ChartsDataMapper {
 				settings,
 				svg.height,
 				chart.chartId,
-				chart.sampleCount,
+				// each sample is in the box plot of every member of a termCollection, which this would count
+				isExpandedCollection(config.term) ? undefined : chart.sampleCount,
 				plotCenter,
 				incrPad
 			),
@@ -175,7 +177,7 @@ export class ChartsDataMapper {
 		settings: BoxPlotSettings,
 		height: number,
 		chartId: string,
-		sampleCount: number,
+		sampleCount: number | undefined,
 		plotCenter: number,
 		incrPad: number
 	): { x: number | null; y: number | null; text: string | null } {
@@ -267,4 +269,9 @@ export class ChartsDataMapper {
 		}
 		return plots
 	}
+}
+
+/** a termCollection whose members each have a box plot, unlike a fraction, which has one value per sample */
+function isExpandedCollection(tw: any): boolean {
+	return isNumTermCollection(tw?.term) && tw.type !== 'TermCollectionTWFraction'
 }

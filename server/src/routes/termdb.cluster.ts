@@ -520,7 +520,8 @@ async function validateNativeIsoform(q: IsoformExpressionQuery, ds: any) {
 
 		const time1 = Date.now()
 
-		const isoformData = JSON.parse(await queryHDF5(q.file, isoformIds))
+		// each once: the reader returns nothing when a name is repeated, as by two terms of one isoform
+		const isoformData = JSON.parse(await queryHDF5(q.file, [...new Set(isoformIds)]))
 
 		console.log('Time taken to run isoform query:', formatElapsedTime(Date.now() - time1))
 

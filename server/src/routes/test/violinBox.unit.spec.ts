@@ -1041,15 +1041,35 @@ tape('expandNumericTermCollection: throws when overlayTw is present', function (
 	test.end()
 })
 
-tape('expandNumericTermCollection: throws when divideTw is present', function (test) {
-	const q = { ...getMockTermCollectionQ(), divideTw: { $id: 'dv', term: { type: 'categorical' }, q: {} } }
+tape('expandNumericTermCollection: with divideTw, every chart has the members', function (test) {
+	const divideTw = { $id: 'dv', term: { type: 'categorical' }, q: {} } as any
+	const q = { ...getMockTermCollectionQ(), divideTw }
 	const data = getMockTermCollectionData()
+	Object.assign(data.samples.s1, { dv: { key: 'Group 1', value: 'Group 1' } })
+	Object.assign(data.samples.s2, { dv: { key: 'Group 2', value: 'Group 2' } })
 
-	test.throws(
-		() => expandNumericTermCollection(q, data),
-		/divideTw is not supported/,
-		'Should throw when divideTw is already set'
+	expandNumericTermCollection(q, data)
+	const { chart2plot2values } = parseValues({ tw: q.tw }, data, mockSampleType, false, q.overlayTw, divideTw)
+
+	const values = Object.fromEntries([...chart2plot2values].map(([k, plots]) => [k, Object.fromEntries(plots)]))
+	test.deepEqual(
+		values,
+		{
+			'Group 1': { 'Drug A': [1.5], 'Drug B': [2.5], 'Drug C': [3.5] },
+			'Group 2': { 'Drug A': [4.0], 'Drug B': [5.0], 'Drug C': [6.0] }
+		},
+		'should give each group its samples, in a plot for each member'
 	)
+	test.end()
+})
+
+tape('parseValues: the charts of a samplelst divideTw are in the order of its groups', function (test) {
+	const divideTw = { $id: 'dv', term: { type: 'samplelst' }, q: { groups: [{ name: 'B' }, { name: 'A' }] } } as any
+	const tw = { $id: 'x', term: {} }
+	const cell = (key: any) => ({ key, value: key })
+	const data = { samples: { s1: { x: cell(1), dv: cell('A') }, s2: { x: cell(2), dv: cell('B') } } } as any
+	const { chart2plot2values } = parseValues({ tw }, data, mockSampleType, false, undefined, divideTw)
+	test.deepEqual([...chart2plot2values.keys()], ['B', 'A'], 'should not depend on the order of the samples')
 	test.end()
 })
 

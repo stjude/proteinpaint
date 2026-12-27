@@ -10,9 +10,10 @@ import type { ControlInputEntry } from '#mass/types/mass'
 import { VolcanoModel } from '../volcano/model/VolcanoModel'
 import { getVolcanoHandler } from '../volcano/handlers'
 import { canTestIsoforms } from '../volcano/handlers/geneExpression'
-import { getIsoformTerm, sampleLevelGroups } from '../volcano/handlers/isoformExpression'
+import { getIsoformTerm } from '../volcano/handlers/isoformExpression'
 import { getClusterPlotConfig } from '../volcano/interactions/VolcanoInteractions'
-import type { GeneLink } from '../volcano/geneLink'
+import { LINKED_COLOR, type GeneLink } from '../volcano/geneLink'
+import { getIsoformCollectionTerm } from '../../termdb/handlers/isoformExpression'
 import { takeTranscriptIds } from '../transcriptSearch'
 import { classify, drawScatter, fmtFc, fmtQ, getStandouts, relations, shareChange, type Cutoffs } from './view'
 
@@ -42,6 +43,9 @@ type EmbedOpts = {
 const MIN_LISTED_SHARE = 0.01
 const MAX_TABLE_ROWS = 1000
 const MAX_CLUSTERED = 100
+/** of the 19,903 genes of MMRF, 0.4% have more isoforms */
+const MAX_VIOLINS = 50
+const OTHER_ISOFORM_COLOR = '#b5b5b5'
 
 /* The fold change of each isoform against that of its gene, beside the gene volcano of the same two groups, with its
 method and count filters. By edgeR or limma, which need too much memory
@@ -371,35 +375,47 @@ class GeneIsoformScatter extends PlotBase implements RxComponent {
 		return this.app.dispatch({ type: 'plot_edit', id: this.id, config: { settings: { geneIsoformScatter: s } } })
 	}
 
-	getActions(i: number, config: any): { label: string; onClick: () => void }[] {
-		const gene = this.data!.genes[i]
-		const termdbConfig = this.app.vocabApi.termdbConfig
-		const summary = (childType: 'violin' | 'boxplot', term: any) =>
-			void this.app.dispatch({
-				type: 'plot_create',
-				config: {
-					chartType: 'summary',
-					childType,
-					filter: config.filter,
-					term: { q: { mode: 'continuous' }, term },
-					term2: {
-						q: { groups: sampleLevelGroups(config.tw.q.groups, termdbConfig), type: 'custom-samplelst' },
-						term: config.tw.term
-					}
-				}
-			})
-		const actions: { label: string; onClick: () => void }[] = []
-		if (termdbConfig?.queries?.isoformExpression) {
-			const term = getIsoformTerm({ gene_name: this.data!.isoforms[i], gene }, termdbConfig)
-			actions.push({ label: 'Isoform expression: violin', onClick: () => summary('violin', term) })
-			actions.push({ label: 'Isoform expression: box plot', onClick: () => summary('boxplot', term) })
+	getActions(i: number, config: any): { label: string; onClick: () => Promise<void> }[] {
+		const { isoforms, genes } = this.data!
+		if (!this.app.vocabApi.termdbConfig?.queries?.isoformExpression) return []
+		return [
+			{
+				label: `Expression of all ${genes[i]} isoforms`,
+				onClick: () => this.launchIsoformViolins(genes[i], isoforms[i], config)
+			}
+		]
+	}
+
+	/** The expression of every isoform of the gene, in one chart for each group on the same axis, by share, highest first.
+	 * The picked one is in color */
+	async launchIsoformViolins(gene: string, picked: string, config: any) {
+		let shares: GeneIsoformShares
+		try {
+			const run = await this.getRun(structuredClone(config))
+			shares = await this.fetchView<GeneIsoformShares>({ ...run, view: 'gene', gene })
+		} catch (e: any) {
+			if (!this.app.isAbortError(e)) this.printError(e)
+			return
 		}
-		if (termdbConfig?.queries?.geneExpression)
-			actions.push({
-				label: `${gene} expression: violin`,
-				onClick: () => summary('violin', { gene, name: gene, type: GENE_EXPRESSION })
-			})
-		return actions
+		const { termdbConfig } = this.app.vocabApi
+		await this.app.dispatch({
+			type: 'plot_create',
+			config: {
+				chartType: 'summary',
+				childType: 'violin',
+				filter: config.filter,
+				term: {
+					term: getGeneIsoformsTerm(shares, picked, termdbConfig.queries.isoformExpression.unit || 'TPM'),
+					q: {}
+				},
+				// the server maps the groups to the samples of the isoform expression
+				term0: { q: { groups: config.tw.q.groups, type: 'custom-samplelst' }, term: config.tw.term },
+				// the tests would compare the isoforms with each other, and the statistics would be of all of them together
+				settings: {
+					violin: { showAssociationTests: false, showStats: false, svgw: 400, plotThickness: 30, rowSpace: 4 }
+				}
+			}
+		})
 	}
 
 	download(event: MouseEvent) {
@@ -455,6 +471,17 @@ function getControlInputs(): ControlInputEntry[] {
 			step: 0.01
 		}
 	] as ControlInputEntry[]
+}
+
+/** The isoforms of a gene as one term, in the order given. Of a gene with more than can be shown, those with the largest
+ * share, and always the picked one */
+export function getGeneIsoformsTerm({ gene, isoforms }: GeneIsoformShares, picked: string, unit: string) {
+	const ids = isoforms.map(d => d.isoform)
+	const shown = ids.filter((id, i) => i < MAX_VIOLINS || id == picked)
+	const count = shown.length < ids.length ? `${shown.length} of ${ids.length} isoforms` : 'isoforms'
+	return getIsoformCollectionTerm(`${gene} ${count} (${unit})`, shown, id =>
+		id == picked ? LINKED_COLOR : OTHER_ISOFORM_COLOR
+	)
 }
 
 function renderGeneHeading(holder: any, gene: string, data: ScatterData, unpin: () => void) {

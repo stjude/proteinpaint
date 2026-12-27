@@ -399,7 +399,9 @@ async function getSampleData(q, ds) {
 	let processedSingleCellTerm = false
 	// for each non dictionary term type
 	// query sample data with its own method and append results to "samples"
+	const isoformTws = nonDictTerms.filter(isUnbinnedIsoform)
 	for (const tw of nonDictTerms) {
+		if (isoformTws.includes(tw) && tw !== isoformTws[0]) continue // was queried with the first one
 		if (tw.term?.type == 'snp') {
 			if (ds.cohort.termdb?.hasSampleAncestry)
 				throw new Error(`sample hierarchy mapping not supported for '${tw.term.type}' term`)
@@ -470,7 +472,8 @@ async function getSampleData(q, ds) {
 			const args = {
 				genome: q.ds.genomename,
 				dslabel: q.ds.label,
-				terms: [tw],
+				// one read of the file for all isoforms, such as those of a gene
+				terms: tw === isoformTws[0] ? isoformTws : [tw],
 				filter: q.filter,
 				filter0: q.filter0,
 				dataTypeDetails: tw.term.dataTypeDetails,
@@ -538,6 +541,11 @@ async function getSampleData(q, ds) {
 	const sampleType = getSampleTypeName(q, ds, samples, processedSingleCellTerm)
 
 	return { samples, refs: { byTermId, bySampleId }, sampleType }
+}
+
+/** an isoform term whose values are used as they are: its getter takes any number of them */
+function isUnbinnedIsoform(tw): boolean {
+	return tw.term?.type == ISOFORM_EXPRESSION && tw.q?.mode != 'discrete' && tw.q?.mode != 'binary'
 }
 
 export function getSampleTypeName(q, ds, samples, processedSingleCellTerm = false) {
