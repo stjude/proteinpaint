@@ -547,6 +547,35 @@ mod tests {
         );
     }
 
+    /// the exact p-values of R's wilcox.test(1:40, 1:45 + shift), from several threads at once
+    #[test]
+    fn test_wilcoxon_exact_in_threads() {
+        use crate::stats_functions::wilcoxon_rank_sum_test;
+        let expected: [(f64, f64); 7] = [
+            (-30.5, 2.0072733355035553e-15),
+            (-20.5, 2.5379636352728219e-08),
+            (-10.5, 0.0068923786789824954),
+            (-5.5, 0.29438055255561452),
+            (0.5, 0.29438055255561452),
+            (8.5, 0.0002954242404565173),
+            (25.5, 2.0072733355035553e-15),
+        ];
+        std::thread::scope(|scope| {
+            for thread in 0..8 {
+                scope.spawn(move || {
+                    for i in 0..expected.len() {
+                        // each thread in another order
+                        let (shift, p) = expected[(i + thread) % expected.len()];
+                        let x = (1..=40).map(|v| v as f64).collect();
+                        let y = (1..=45).map(|v| v as f64 + shift).collect();
+                        let got = wilcoxon_rank_sum_test(x, y, 50, 't', true);
+                        assert!((got - p).abs() <= 1e-9 * p, "shift {}: {} is not {}", shift, got, p);
+                    }
+                });
+            }
+        });
+    }
+
     /// against the p-values of R's wilcox.test(x, y, paired = TRUE)
     #[test]
     fn test_wilcoxon_signed_rank() {
