@@ -1,7 +1,7 @@
 import tape from 'tape'
 import { select } from 'd3-selection'
 import { Menu } from '#dom'
-import { drawBars, getLabels, getTopSets, type BarsOpts, type EnrichedSet } from '../view'
+import { drawBars, getLabels, getTopSets, selectBar, type BarsOpts, type EnrichedSet } from '../view'
 import { toSets } from '../GeneSetBars'
 
 /*
@@ -11,6 +11,7 @@ Tests:
 	- getLabels: without the shared prefix, and a long name is cut
 	- drawBars: the side, color and length of the bars
 	- drawBars: the hover gives the leading edge genes and a tooltip, and a click or Enter the set
+	- selectBar: the set whose enrichment plot is shown stays shaded after a hover
 The settings of the plot are tested in ../../volcano/test/settings.unit.spec.ts, and its button in the volcano in
 ../../volcano/test/VolcanoPlotView.unit.spec.ts
 */
@@ -92,6 +93,11 @@ tape('getLabels()', test => {
 	test.deepEqual(labels('HALLMARK_A', 'KEGG_C'), ['HALLMARK A', 'KEGG C'], 'should keep prefixes that differ')
 	const [long] = labels('GO_' + 'X'.repeat(80))
 	test.ok(long.length == 42 && long.endsWith('…'), 'should cut a long name')
+	test.equal(
+		getLabels([set('GO_' + 'X'.repeat(80), 1, 1)], Infinity)[0].length,
+		80,
+		'should not cut it without a limit'
+	)
 	test.end()
 })
 
@@ -140,6 +146,27 @@ tape('drawBars(): hover and click', test => {
 	hits[0].dispatchEvent(new KeyboardEvent('keydown', { key: 'a' }))
 	test.deepEqual(clicked, ['B', 'A'], 'should give the set of a click and of Enter, and not of another key')
 	tip.destroy()
+	if ((test as any)._ok) holder.remove()
+	test.end()
+})
+
+tape('selectBar()', test => {
+	const { holder, hits } = draw([set('A', 2, 0.01), set('B', 1, 0.4)])
+	const state = () => hits.map(h => [h.getAttribute('aria-pressed'), Number(h.getAttribute('fill-opacity')) > 0])
+	selectBar(holder, 'B')
+	const selected = [
+		['false', false],
+		['true', true]
+	]
+	test.deepEqual(state(), selected, 'should mark the given set only')
+	for (const hit of hits) for (const type of ['mouseenter', 'mouseleave']) hit.dispatchEvent(new MouseEvent(type))
+	test.deepEqual(state(), selected, 'should stay marked after a hover')
+	selectBar(holder)
+	test.deepEqual(
+		state().map(s => s[0]),
+		['false', 'false'],
+		'should mark none without a name'
+	)
 	if ((test as any)._ok) holder.remove()
 	test.end()
 })

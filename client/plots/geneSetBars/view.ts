@@ -30,7 +30,7 @@ export type BarsOpts = {
 	tip: any
 	/** the leading edge genes of the set under the cursor, none when it leaves */
 	onHover: (genes: string[]) => void
-	onClick: (set: EnrichedSet, elem: Element) => void
+	onClick: (set: EnrichedSet) => void
 }
 
 const BAR_AREA = 200
@@ -39,6 +39,8 @@ const MAX_LABEL = 42
 const PAD = 10
 const LINE = 16
 const GRAY = '#b5b5b5'
+/** of the shade over a set that is hovered, or whose enrichment plot is shown */
+const SELECTED_OPACITY = 0.08
 
 /** The sets with the lowest FDR, and of the same FDR those with the largest score, ordered by score, the highest first */
 export function getTopSets(sets: EnrichedSet[], max: number): EnrichedSet[] {
@@ -51,12 +53,12 @@ export function getTopSets(sets: EnrichedSet[], max: number): EnrichedSet[] {
 }
 
 /** The names without the prefix that all have, such as HALLMARK_, and with spaces */
-export function getLabels(sets: EnrichedSet[]): string[] {
+export function getLabels(sets: EnrichedSet[], maxLength = MAX_LABEL): string[] {
 	const prefix = sets[0]?.name.match(/^[^_]+_/)?.[0]
 	const isShared = !!prefix && sets.every(s => s.name.startsWith(prefix))
 	return sets.map(s => {
 		const label = s.name.slice(isShared ? prefix!.length : 0).replace(/_/g, ' ')
-		return label.length > MAX_LABEL ? `${label.slice(0, MAX_LABEL - 1)}…` : label
+		return label.length > maxLength ? `${label.slice(0, maxLength - 1)}…` : label
 	})
 }
 
@@ -157,7 +159,16 @@ function drawAxis(g: any, x: any, y: number, [control, group2]: [string, string]
 	)
 }
 
-/** over the label and the bar of each set: its tooltip, and its menu by click or keyboard */
+/** Marks the bar of the set whose enrichment plot is shown, or none */
+export function selectBar(holder: any, name?: string) {
+	holder.selectAll('[data-testid="sjpp-geneSetBars-hit"]').each(function (this: SVGRectElement) {
+		const isSelected = this.getAttribute('aria-label') === name
+		this.setAttribute('aria-pressed', String(isSelected))
+		this.setAttribute('fill-opacity', String(isSelected ? SELECTED_OPACITY : 0))
+	})
+}
+
+/** over the label and the bar of each set: its tooltip, and its enrichment plot by click or keyboard */
 function drawHits(svg: any, sets: EnrichedSet[], left: number, top: number, row: number, opts: BarsOpts) {
 	sets.forEach((s, i) => {
 		const hit = svg
@@ -172,13 +183,14 @@ function drawHits(svg: any, sets: EnrichedSet[], left: number, top: number, row:
 			.attr('role', 'button')
 			.attr('tabindex', 0)
 			.attr('aria-label', s.name)
+			.attr('aria-pressed', 'false')
 			.style('cursor', 'pointer')
 		const enter = () => {
-			hit.attr('fill-opacity', 0.06)
+			hit.attr('fill-opacity', SELECTED_OPACITY)
 			opts.onHover(s.genes)
 		}
 		const leave = () => {
-			hit.attr('fill-opacity', 0)
+			hit.attr('fill-opacity', hit.attr('aria-pressed') == 'true' ? SELECTED_OPACITY : 0)
 			opts.tip.hide()
 			opts.onHover([])
 		}
@@ -193,11 +205,11 @@ function drawHits(svg: any, sets: EnrichedSet[], left: number, top: number, row:
 			.on('mouseleave', leave)
 			.on('focus', enter)
 			.on('blur', leave)
-			.on('click', () => opts.onClick(s, hit.node()))
+			.on('click', () => opts.onClick(s))
 			.on('keydown', (event: KeyboardEvent) => {
 				if (event.key != 'Enter' && event.key != ' ') return
 				event.preventDefault()
-				opts.onClick(s, hit.node())
+				opts.onClick(s)
 			})
 	})
 }

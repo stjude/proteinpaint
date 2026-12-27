@@ -31,8 +31,8 @@ export class VolcanoPlotView {
 	starburstDiv: any
 	scatterDiv: any
 	geneSetsDiv: any
-	/** under the row, what the scatter lists */
-	scatterDetailsDiv: any
+	/** the enrichment plot of a gene set that is clicked */
+	enrichmentDiv: any
 	/** marks the same genes in the volcano and the scatter */
 	geneLink: GeneLink = {}
 
@@ -68,7 +68,7 @@ export class VolcanoPlotView {
 		this.starburstDiv = addSlot('sjpp-volcano-starburst')
 		this.scatterDiv = addSlot('sjpp-volcano-geneIsoform')
 		this.geneSetsDiv = addSlot('sjpp-volcano-geneSets')
-		this.scatterDetailsDiv = this.dom.holder.append('div').property('hidden', true)
+		this.enrichmentDiv = addSlot('sjpp-volcano-enrichment')
 		this.volcanoDom = {
 			actions,
 			svg,

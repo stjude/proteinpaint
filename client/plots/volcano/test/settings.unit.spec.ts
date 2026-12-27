@@ -426,7 +426,7 @@ tape('getPlotConfig() by data type', async test => {
 		((await getPlotConfig({ termType, samplelst }, withSets)) as any).settings.geneSetBars
 	test.deepEqual(
 		await sets(tt.GENE_EXPRESSION),
-		{ open: true },
+		{ open: true, geneSet: '', showTable: false },
 		'the gene sets are shown beside a gene volcano at first'
 	)
 	test.equal(await sets(tt.ISOFORM_EXPRESSION), undefined, 'and not beside an isoform volcano')
@@ -434,6 +434,6 @@ tape('getPlotConfig() by data type', async test => {
 		{ termType: tt.GENE_EXPRESSION, samplelst, settings: { geneSetBars: { open: false } } },
 		withSets
 	)
-	test.deepEqual(closed.settings.geneSetBars, { open: false }, 'gene sets that were hidden stay hidden')
+	test.equal(closed.settings.geneSetBars.open, false, 'gene sets that were hidden stay hidden')
 	test.end()
 })

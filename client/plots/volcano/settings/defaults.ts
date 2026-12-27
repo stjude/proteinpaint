@@ -71,7 +71,7 @@ export const geneIsoformDefaults = {
 }
 
 /** The settings of the enriched gene sets beside a gene volcano */
-export const geneSetBarsDefaults = { open: true }
+export const geneSetBarsDefaults = { open: true, geneSet: '', showTable: false }
 
 /** The settings of the plots that open beside a volcano, by the key of each: for a methylation volcano of a dataset with
  * the starburst, and a gene volcano of one with the gene against isoform scatter, or with a gene set collection, whether

@@ -4,7 +4,7 @@ The app is designed to launch plots as components. To share data between compone
 The differential analysis plot is heavily dependent on the volcano plot data.
 
 ## Supported Term Types
-- **Gene Expression**: Uses edgeR, limma, or Wilcoxon for differential gene expression. Launches volcano plot and gene set enrichment analysis. Clicking a data point in the volcano plot opens a box plot for that gene.
+- **Gene Expression**: Uses edgeR, limma, or Wilcoxon for differential gene expression. Launches volcano plot, with the enriched gene sets beside it (#plots/geneSetBars) instead of a tab for them when the dataset has `queries.geneSetCollection`. No tabs show when there is only one. Clicking a data point in the volcano plot opens a box plot for that gene.
 - **DNA Methylation**: Uses limma on promoter-level M-values for differential methylation. Launches volcano plot. Results are at the promoter level (ENCODE cCRE regions), not individual CpG probes. The R script is `R/src/diffMeth.R`. Box plot on click is not supported.
 
 ## Adding a term type

@@ -31,8 +31,6 @@ type Settings = Cutoffs & {
 type EmbedOpts = {
 	/** beside the volcano */
 	holder: any
-	/** under both plots: the isoforms that stand out, and those of a gene */
-	details: any
 	link: GeneLink
 	/** control, case: of the run of the volcano, undefined while it has none */
 	getSampleSizes: () => [number, number] | undefined
@@ -51,7 +49,7 @@ for the isoforms, it offers Wilcoxon instead. An isoform off the diagonal change
 
 It is a child of the volcano and shares its plot config, as the isoform starburst of a DMR scan: rx updates it after the
 volcano, and an error of it shows in its own panel. A gene that is hovered in one plot is marked in the other. One that is
-clicked is ringed in both, and its isoforms are listed under them, with their shares in each group. See
+clicked is ringed in both, and its isoforms are listed under this one, with their shares in each group. See
 server/src/routes/termdb.geneIsoformDE.ts for the data. */
 class GeneIsoformScatter extends PlotBase implements RxComponent {
 	static type = 'geneIsoformScatter'
@@ -77,10 +75,6 @@ class GeneIsoformScatter extends PlotBase implements RxComponent {
 			.style('align-items', 'flex-start')
 		const controls = root.append('div').style('flex', 'none')
 		const right = root.append('div')
-		const details = opts.details
-			.append('div')
-			.attr('data-testid', 'sjpp-geneIsoformScatter-details')
-			.style('margin', '10px 20px')
 		this.dom = {
 			controls,
 			// readable in a slot that is otherwise as narrow as its content
@@ -89,18 +83,22 @@ class GeneIsoformScatter extends PlotBase implements RxComponent {
 				.attr('class', 'sja_errorbar')
 				.style('display', 'none')
 				.style('min-inline-size', '36em'),
-			plot: right.append('div'),
-			details,
-			actions: details.append('div'),
-			lists: details
-				.append('div')
-				.style('display', 'flex')
-				.style('flex-wrap', 'wrap')
-				.style('align-items', 'flex-start')
-				.style('gap', '10px 40px')
+			plot: right.append('div')
 		}
-		this.dom.gene = this.dom.lists.append('div').attr('data-testid', 'sjpp-geneIsoformScatter-gene')
-		this.dom.table = this.dom.lists.append('div').attr('data-testid', 'sjpp-geneIsoformScatter-table')
+		// the isoforms that stand out, and those of a gene: as wide as the plot, so that a table does not widen it
+		const details = right
+			.append('div')
+			.attr('data-testid', 'sjpp-geneIsoformScatter-details')
+			.style('margin-top', '10px')
+			.style('inline-size', 0)
+			.style('min-inline-size', '100%')
+			.style('overflow-x', 'auto')
+		this.dom.actions = details.append('div')
+		this.dom.gene = details.append('div').attr('data-testid', 'sjpp-geneIsoformScatter-gene')
+		this.dom.table = details
+			.append('div')
+			.style('font-size', '0.8em')
+			.attr('data-testid', 'sjpp-geneIsoformScatter-table')
 	}
 
 	async init() {
@@ -135,7 +133,7 @@ class GeneIsoformScatter extends PlotBase implements RxComponent {
 	async main() {
 		const { settings, isVolcanoShown } = this.state
 		if (!isVolcanoShown) return
-		for (const holder of [this.opts.holder, this.opts.details]) holder.property('hidden', !settings.open)
+		this.opts.holder.property('hidden', !settings.open)
 		if (!settings.open) return this.unlink()
 
 		const config = structuredClone(this.state.config)
@@ -316,7 +314,7 @@ class GeneIsoformScatter extends PlotBase implements RxComponent {
 				} isoforms`,
 				() => this.launchClustering(standouts, config)
 			)
-		this.renderSearch(row.append('span').style('margin-left', '20px'))
+		this.renderSearch(row.append('div').style('margin', '5px 0'))
 	}
 
 	renderSearch(holder: any) {
@@ -575,6 +573,8 @@ export function renderStandoutTable(
 		noRadioBtn: true,
 		noButtonCallback: (i: number) => on.onClick(indexOf.get(rows[i])!),
 		hoverEffects: (tr, row) => {
+			// scrolls to the side instead of wrapping its last column into tall rows
+			tr.style('white-space', 'nowrap')
 			tr.on('mouseenter', () => on.onHover([data.genes[indexOf.get(row)!]]))
 			tr.on('mouseleave', () => on.onHover([]))
 		},

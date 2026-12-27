@@ -114,7 +114,7 @@ class DifferentialAnalysis extends PlotBase implements RxComponent {
 			termType: config.termType,
 			/* the volcano hides the tabs when its analysis fails: the other tabs (GSEA) are run off
 			that analysis, and there is nothing to switch to */
-			showTabs: (show: boolean) => this.dom.tabsDiv.style('display', show ? 'inline-block' : 'none')
+			showTabs: (show: boolean) => this.plotTabs?.showTabs(show)
 		}
 		const _ = await importPlot(config.childType, `unsupported childType='${config.childType}'`)
 		this.components.plots[config.childType] = await _.componentInit(opts)

@@ -160,7 +160,6 @@ export class Volcano extends PlotBase implements RxComponent {
 				app: this.app,
 				id: this.id,
 				holder: this.view.scatterDiv,
-				details: this.view.scatterDetailsDiv,
 				getSampleSizes: () => this.run?.sampleSizes,
 				link: this.view.geneLink,
 				getPlotArea: () => this.view.viewData.plotDim.plot
@@ -173,6 +172,7 @@ export class Volcano extends PlotBase implements RxComponent {
 				app: this.app,
 				id: this.id,
 				holder: this.view.geneSetsDiv,
+				enrichmentHolder: this.view.enrichmentDiv,
 				link: this.view.geneLink,
 				getRun: () => this.run,
 				getPlotArea: () => this.view.viewData.plotDim.plot
