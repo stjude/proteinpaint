@@ -4,9 +4,11 @@ import { VolcanoPlotView } from '../view/VolcanoPlotView'
 import { getVolcanoHandler } from '../handlers'
 import { DATermTypes as tt } from '../../diffAnalysis/enabledTermTypes'
 import { DMR_SCAN_ELEMENT_TYPE } from '#types'
+import { Menu } from '#dom'
 
 /* Tests:
 	- renderUserActions() by data type
+	- the marks of genes from the plot beside the volcano
 */
 
 function getView(termType: string, queries: any = {}) {
@@ -14,7 +16,8 @@ function getView(termType: string, queries: any = {}) {
 	const dom: any = { holder, actionsTip: { d: holder.append('div'), hide: () => {} } }
 	const interactions: any = {
 		id: 'test',
-		app: { vocabApi: { termdbConfig: { queries }, vocab: {} }, getState: () => ({ plots: [] }) }
+		app: { vocabApi: { termdbConfig: { queries }, vocab: {} }, getState: () => ({ plots: [] }) },
+		getEmbeddedSettings: () => undefined
 	}
 	return new VolcanoPlotView(dom, interactions, termType)
 }
@@ -92,7 +95,10 @@ tape('renderUserActions(): gene against isoform', test => {
 			{ statsData: sigStats('genes', 0), userActions: { noShow: new Set(noShow) } }
 		).includes('Gene vs isoform')
 	test.ok(offers(tt.GENE_EXPRESSION, sums), 'should be offered in a gene volcano')
-	test.ok(offers(tt.ISOFORM_EXPRESSION, sums), 'should be offered in an isoform volcano')
+	test.notOk(
+		offers(tt.ISOFORM_EXPRESSION, sums),
+		'should not be offered in an isoform volcano, whose rows are not genes'
+	)
 	test.notOk(
 		offers(tt.GENE_EXPRESSION, { rnaseqGeneCount: true, isoformExpressionCount: true }),
 		'should not be offered when the gene counts are not declared to be sums of the isoform counts'
@@ -187,5 +193,72 @@ tape('renderUserActions(): splicing, single-cell cell type and proteome', test =
 		[{ caption: '2 significant proteins (1 up / 1 down):' }],
 		'should offer a proteome no action'
 	)
+	test.end()
+})
+
+tape('marks of genes from the plot beside the volcano', test => {
+	const view: any = getView(tt.GENE_EXPRESSION)
+	const holder = view.dom.holder
+	const edits: any[] = []
+	let scatter: any = { open: true, gene: 'B' }
+	view.interactions.getEmbeddedSettings = () => scatter
+	view.interactions.editEmbeddedSettings = (plot: string, s: any) => edits.push([plot, s])
+	view.dom.tip = new Menu()
+	const dot = (gene_name: string, x: number) => ({
+		...{ gene_name, x, y: 50, radius: 5, fold_change: 1, original_p_value: 0.1, adjusted_p_value: 0.2 },
+		...{ pixel_x: x, pixel_y: 50, color: 'red', highlighted: false, significant: false }
+	})
+	view.settings = { method: 'wilcoxon', pValueType: 'adjusted', defaultHighlightColor: '#ffa200', maxTooltipGenes: 5 }
+	view.viewData = {
+		pointData: [dot('A', 30)],
+		imagePoints: [dot('B', 80)],
+		plotExtent: { dotRadiusPx: 5 },
+		plotDim: { plot: { x: 0, y: 0, width: 120, height: 100 } },
+		pValueLabel: 'adjusted p-value'
+	}
+	view.initDom()
+	view.attachInteractions(view.viewData.plotDim)
+	view.linkGenes()
+	const marks = (name: string) => {
+		const g = holder.select(`[data-testid="sjpp-volcano-${name}"]`)
+		return {
+			x: g
+				.selectAll('circle')
+				.nodes()
+				.map((c: any) => Number(c.getAttribute('cx'))),
+			text: g.text()
+		}
+	}
+	test.deepEqual(
+		marks('pinned'),
+		{ x: [80], text: 'B' },
+		'should ring the pinned gene, also one that is not significant'
+	)
+	view.geneLink.volcano.hover(['A', 'B', 'unknown'])
+	test.deepEqual(marks('linked').x, [30, 80], 'should mark the genes that are hovered in the other plot')
+	view.geneLink.volcano.hover([])
+	view.geneLink.volcano.pin()
+	test.deepEqual([marks('linked').x, marks('pinned').x], [[], []], 'should clear the marks')
+
+	const cover = holder.select('#sjpp-volcano-cover').node()
+	const { left, top } = cover.getBoundingClientRect()
+	const click = () =>
+		cover.dispatchEvent(new MouseEvent('click', { bubbles: true, clientX: left + 30, clientY: top + 50 }))
+	click()
+	test.deepEqual(edits, [], 'should pin no gene while the other plot is not shown')
+	const hovered: string[][] = []
+	view.geneLink.scatter = { hover: (genes: string[]) => hovered.push(genes) }
+	click()
+	test.deepEqual(edits, [['geneIsoformScatter', { gene: 'A', isoform: '' }]], 'should pin the clicked gene')
+	document.body.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }))
+	cover.dispatchEvent(new MouseEvent('mousemove', { bubbles: true, clientX: left + 80, clientY: top + 50 }))
+	test.deepEqual(hovered[hovered.length - 1], ['B'], 'should give the hovered gene to the other plot')
+
+	scatter = { open: false, gene: 'B' }
+	view.initDom()
+	view.linkGenes()
+	test.deepEqual(marks('pinned').x, [], 'should ring no gene when the other plot is closed')
+	view.dom.tip.destroy()
+	if ((test as any)._ok) holder.remove()
 	test.end()
 })

@@ -6,6 +6,7 @@ import { axisstyle } from '#dom/axisstyle'
 import type { ActionMenuItem } from '#dom/dataPointClickMenu'
 import type { GeneIsoformScatter } from '#types'
 import { axisTitleLines } from '../methylationStarburst/view'
+import { drawGeneName, LINKED_COLOR } from '../volcano/geneLink'
 
 /** minShareChange: |log2 fold change of the isoform − that of its gene|. maxQ: of the adjusted p-values */
 export type Cutoffs = { minShareChange: number; maxQ: number }
@@ -45,56 +46,91 @@ export function fmtQ(q: number) {
 	return q < 1e-4 ? q.toExponential(1) : q.toPrecision(2)
 }
 
+/** the points that stand out, the largest change of share first */
+export function getStandouts(data: GeneIsoformScatter, c: Cutoffs): { i: number; relation: Relation }[] {
+	const size = (i: number) => Math.abs(shareChange(data, i))
+	return data.isoforms
+		.map((_, i) => ({ i, relation: classify(data, i, c) }))
+		.filter(d => d.relation != 'follows')
+		.sort((a, b) => size(b.i) - size(a.i))
+}
+
 type Point = { i: number; x: number; y: number; r: number }
 
-const SIZE = 420
-const MARGIN = { top: 30, left: 100, bottom: 100, right: 30 }
+export type ScatterOpts = {
+	cutoffs: Cutoffs
+	/** control, case */
+	groups: [string, string]
+	/** of the plot area, in px: its width and height, and its distance from the top of the svg */
+	size: number
+	top: number
+	tip: any
+	getActions: (i: number) => ActionMenuItem[]
+	/** the genes under the cursor, none when it leaves them */
+	onHover: (genes: string[]) => void
+	/** a clicked point */
+	onPick: (i: number) => void
+}
+
+const MARGIN = { left: 100, bottom: 100, right: 30 }
 const AXIS_OFFSET = 20
 const LINE = 16
 const TITLE_LINE = 20
 
 /** The fold change of each isoform against its gene's, on two axes of the same scale, so that an isoform that follows its
- * gene is on the diagonal. The isoforms of `gene` are ringed. Returns the svg, the number of points beyond the axes, and
- * destroy() for the click menus, to call before drawing again. */
-export function drawScatter(
-	holder: any,
-	data: GeneIsoformScatter,
-	cutoffs: Cutoffs,
-	/** control, case */
-	groups: [string, string],
-	tip: any,
-	getActions: (i: number) => ActionMenuItem[],
-	gene?: string
-) {
+ * gene is on the diagonal. Returns the svg, the number of points beyond the axes, the functions that mark the isoforms of
+ * genes, and destroy() for the click menus, to call before drawing again. */
+export function drawScatter(holder: any, data: GeneIsoformScatter, opts: ScatterOpts) {
+	const { cutoffs, groups, size, top } = opts
 	const relation = data.isoforms.map((_, i) => classify(data, i, cutoffs))
 	const svg = holder
 		.append('svg')
 		.attr('data-testid', 'sjpp-geneIsoformScatter-svg')
-		.attr('width', MARGIN.left + SIZE + MARGIN.right)
-		.attr('height', MARGIN.top + SIZE + MARGIN.bottom + LINE * (relations.length + 1))
-	const g = svg.append('g').attr('transform', `translate(${MARGIN.left},${MARGIN.top})`)
+		.attr('width', MARGIN.left + size + MARGIN.right)
+		.attr('height', top + size + MARGIN.bottom + LINE * (relations.length + 1))
+	const g = svg.append('g').attr('transform', `translate(${MARGIN.left},${top})`)
 
 	const max = axisLimit(data, relation)
-	const x = scaleLinear().domain([-max, max]).range([0, SIZE]).nice().clamp(true)
-	const y = x.copy().range([SIZE, 0])
+	const x = scaleLinear().domain([-max, max]).range([0, size]).nice().clamp(true)
+	const y = x.copy().range([size, 0])
 	const radius = (r: Relation) => (r == 'follows' ? 1.5 : 2.5)
 	const points: Point[] = relation.map((r, i) => ({ i, x: x(data.geneFc[i]), y: y(data.isoformFc[i]), r: radius(r) }))
 
 	drawGuides(g, x, y, cutoffs.minShareChange)
-	drawDots(g, points, relation)
-	if (gene) drawRings(g, data, points, gene)
-	drawAxes(g, x, y, groups)
-	drawLegend(
-		svg.append('g').attr('transform', `translate(${MARGIN.left},${MARGIN.top + SIZE + MARGIN.bottom})`),
-		relation
-	)
+	drawDots(g, points, relation, size)
+	const pinLayer = g.append('g').attr('data-testid', 'sjpp-geneIsoformScatter-rings')
+	const linkLayer = g.append('g').attr('data-testid', 'sjpp-geneIsoformScatter-linked')
+	drawAxes(g, x, y, groups, size)
+	drawLegend(svg.append('g').attr('transform', `translate(${MARGIN.left},${top + size + MARGIN.bottom})`), relation)
 
-	const interactions = attachInteractions(g, data, points, tip, getActions)
+	const interactions = attachInteractions(g, data, points, opts)
+	const pointsOf = new Map<string, Point[]>()
+	for (const p of points) {
+		const of = pointsOf.get(data.genes[p.i])
+		if (of) of.push(p)
+		else pointsOf.set(data.genes[p.i], [p])
+	}
 	const [, edge] = x.domain()
 	const beyond = relation.filter(
 		(_, i) => Math.max(Math.abs(data.geneFc[i]), Math.abs(data.isoformFc[i])) > edge
 	).length
-	return { svg, beyond, destroy: () => interactions.destroy() }
+	return {
+		svg,
+		beyond,
+		/** marks the isoforms of the genes that are hovered in another plot */
+		hover: (genes: string[]) =>
+			drawLinked(
+				linkLayer,
+				genes.flatMap(gene => pointsOf.get(gene) || [])
+			),
+		/** rings and names the isoforms of a gene, one of them thicker, until called again */
+		pin: (gene?: string, isoform?: string) => {
+			pinLayer.selectAll('*').remove()
+			const of = gene && pointsOf.get(gene)
+			if (of) drawRings(pinLayer, gene, of, p => data.isoforms[p.i] == isoform)
+		},
+		destroy: () => interactions.destroy()
+	}
 }
 
 /** The end of both axes: every isoform that stands out is inside, and 99.9% of the others, as a few extreme fold changes
@@ -127,11 +163,11 @@ function drawGuides(g: any, x: any, y: any, minShareChange: number) {
 }
 
 /** tens of thousands of points, so on a canvas that the svg shows as an image */
-function drawDots(g: any, points: Point[], relation: Relation[]) {
+function drawDots(g: any, points: Point[], relation: Relation[], size: number) {
 	const dpr = Math.max(window.devicePixelRatio || 1, 2)
 	const canvas = document.createElement('canvas')
-	canvas.width = SIZE * dpr
-	canvas.height = SIZE * dpr
+	canvas.width = size * dpr
+	canvas.height = size * dpr
 	const ctx = canvas.getContext('2d')!
 	ctx.scale(dpr, dpr)
 	for (const { key } of [...relations].reverse()) {
@@ -144,41 +180,38 @@ function drawDots(g: any, points: Point[], relation: Relation[]) {
 			ctx.fill()
 		}
 	}
-	g.append('image').attr('width', SIZE).attr('height', SIZE).attr('href', canvas.toDataURL())
+	g.append('image').attr('width', size).attr('height', size).attr('href', canvas.toDataURL())
 }
 
 /** a ring on each isoform of the gene, which all have its x position, and its name above the highest */
-function drawRings(g: any, data: GeneIsoformScatter, points: Point[], gene: string) {
-	const of = points.filter(p => data.genes[p.i] == gene)
-	if (!of.length) return
-	const rings = g.append('g').attr('data-testid', 'sjpp-geneIsoformScatter-rings')
-	for (const p of of)
-		rings.append('circle').attr('cx', p.x).attr('cy', p.y).attr('r', 4.5).attr('fill', 'none').attr('stroke', '#000')
-	const top = of.reduce((a, b) => (b.y < a.y ? b : a))
-	rings
-		.append('text')
-		.attr('x', top.x)
-		.attr('y', top.y - 9)
-		.attr('text-anchor', 'middle')
-		.attr('font-size', 12)
-		.attr('font-style', 'italic')
-		// a halo, so the name reads over the dots it sits on
-		.attr('stroke', 'white')
-		.attr('stroke-width', 3)
-		.attr('stroke-linejoin', 'round')
-		.attr('paint-order', 'stroke')
-		.text(gene)
+function drawRings(g: any, gene: string, points: Point[], isThick: (p: Point) => boolean) {
+	for (const p of points)
+		g.append('circle')
+			.attr('cx', p.x)
+			.attr('cy', p.y)
+			.attr('r', 4.5)
+			.attr('fill', 'none')
+			.attr('stroke', '#000')
+			.attr('stroke-width', isThick(p) ? 2.5 : 1)
+	const top = points.reduce((a, b) => (b.y < a.y ? b : a))
+	drawGeneName(g, gene, top.x, top.y - 9)
 }
 
-function drawAxes(g: any, x: any, y: any, groups: [string, string]) {
+function drawLinked(g: any, points: Point[]) {
+	g.selectAll('*').remove()
+	for (const p of points)
+		g.append('circle').attr('cx', p.x).attr('cy', p.y).attr('r', 4).attr('fill', LINKED_COLOR).attr('stroke', '#000')
+}
+
+function drawAxes(g: any, x: any, y: any, groups: [string, string], size: number) {
 	for (const [axis, at] of [
-		[axisBottom(x).ticks(7), `translate(0,${SIZE + AXIS_OFFSET})`],
+		[axisBottom(x).ticks(7), `translate(0,${size + AXIS_OFFSET})`],
 		[axisLeft(y).ticks(7), `translate(${-AXIS_OFFSET},0)`]
 	] as const)
 		axisstyle({ axis: g.append('g').attr('transform', at).call(axis), color: 'black', showline: true })
 	const title = (what: string, at: (lines: number) => string) => {
 		const text = g.append('text').attr('text-anchor', 'middle')
-		const lines = axisTitleLines(text, `${what} log2(fold-change, ${groups[1]} / ${groups[0]})`, SIZE)
+		const lines = axisTitleLines(text, `${what} log2(fold-change, ${groups[1]} / ${groups[0]})`, size)
 		text.attr('transform', at(lines.length))
 		lines.forEach((line, i) =>
 			text
@@ -188,9 +221,9 @@ function drawAxes(g: any, x: any, y: any, groups: [string, string]) {
 				.text(line)
 		)
 	}
-	title('Gene', () => `translate(${SIZE / 2},${SIZE + AXIS_OFFSET + 42})`)
+	title('Gene', () => `translate(${size / 2},${size + AXIS_OFFSET + 42})`)
 	// rotated, a second line is nearer the axis, so the first is moved out by it
-	title('Isoform', n => `translate(${-AXIS_OFFSET - 40 - (n - 1) * TITLE_LINE},${SIZE / 2}) rotate(-90)`)
+	title('Isoform', n => `translate(${-AXIS_OFFSET - 40 - (n - 1) * TITLE_LINE},${size / 2}) rotate(-90)`)
 }
 
 /** each relation with its number of isoforms */
@@ -204,19 +237,13 @@ function drawLegend(g: any, relation: Relation[]) {
 	})
 }
 
-function attachInteractions(
-	g: any,
-	data: GeneIsoformScatter,
-	points: Point[],
-	tip: any,
-	getActions: (i: number) => ActionMenuItem[]
-) {
+function attachInteractions(g: any, data: GeneIsoformScatter, points: Point[], opts: ScatterOpts) {
 	const hoverLayer = g.append('g').style('pointer-events', 'none')
 	const cover = g
 		.append('rect')
 		.attr('data-testid', 'sjpp-geneIsoformScatter-hit')
-		.attr('width', SIZE)
-		.attr('height', SIZE)
+		.attr('width', opts.size)
+		.attr('height', opts.size)
 		.attr('fill', 'transparent')
 		.style('pointer-events', 'all')
 		.style('cursor', 'default')
@@ -231,7 +258,7 @@ function attachInteractions(
 	const interactions = new DataPointInteractions<Point>({
 		cover,
 		hoverLayer,
-		hoverTip: tip,
+		hoverTip: opts.tip,
 		points,
 		getX: p => p.x,
 		getY: p => p.y,
@@ -242,6 +269,10 @@ function attachInteractions(
 			strokeWidth: 1
 		}),
 		itemNoun: 'isoform',
+		// thousands of isoforms without a change are at the center
+		maxMenuRows: 100,
+		onHover: pts => opts.onHover([...new Set(pts.map(p => data.genes[p.i]))]),
+		onPick: p => opts.onPick(p.i),
 		renderSingleHoverTooltip: info,
 		buildMultiHitTableData: pts => ({
 			columns: ['Gene', 'Isoform', 'Isoform log2FC', 'Gene log2FC', 'Isoform FDR'].map(label => ({ label })),
@@ -251,7 +282,7 @@ function attachInteractions(
 				)
 			)
 		}),
-		getActions: p => getActions(p.i),
+		getActions: p => opts.getActions(p.i),
 		renderSingleHitInfo: info,
 		getRowKey: p => String(p.i)
 	})

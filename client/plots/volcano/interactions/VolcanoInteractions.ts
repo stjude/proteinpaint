@@ -15,6 +15,9 @@ import { sendsConfounders } from '../handlers/dnaMethylation'
 import { HYPER_COLOR, HYPO_COLOR } from '#shared/dmrColors.js'
 import { launchMethylationBrowser } from '../../../dnameth/launch'
 
+/** a plot that opens beside the volcano, as the key of its settings */
+export type EmbeddedPlot = 'methylationStarburst' | 'geneIsoformScatter'
+
 export class VolcanoInteractions {
 	app: MassAppApi
 	dom: VolcanoDom
@@ -282,28 +285,14 @@ export class VolcanoInteractions {
 		})
 	}
 
-	/** Each isoform's fold change against its gene's, for this volcano's groups and settings: the run of this volcano is
-	 * one of the two that it needs */
-	launchGeneIsoformScatter() {
-		const config = this.app.getState().plots.find((p: VolcanoPlotConfig) => p.id === this.id)
-		this.launchPlot({
-			chartType: 'geneIsoformScatter',
-			tw: config.tw,
-			samplelst: config.samplelst,
-			confounderTws: config.confounderTws,
-			filter: config.filter,
-			settings: { volcano: config.settings.volcano }
-		})
+	/** The settings of a plot beside the volcano, in the volcano's plot config: read from the app state, as the volcano's
+	 * own state leaves them out, so that a change of them does not re-run it */
+	getEmbeddedSettings(plot: EmbeddedPlot): any {
+		return this.app.getState().plots.find((p: any) => p.id === this.id)?.settings?.[plot]
 	}
 
-	/** show or hide the starburst beside a DMR scan's volcano: its own setting, which the volcano's state leaves out, so
-	 * the volcano does not re-run */
-	openEmbeddedStarburst(open: boolean) {
-		return this.app.dispatch({
-			type: 'plot_edit',
-			id: this.id,
-			config: { settings: { methylationStarburst: { open } } }
-		})
+	editEmbeddedSettings(plot: EmbeddedPlot, settings: { [key: string]: any }) {
+		return this.app.dispatch({ type: 'plot_edit', id: this.id, config: { settings: { [plot]: settings } } })
 	}
 
 	launchGeneSetEdit() {
@@ -573,20 +562,21 @@ export class VolcanoInteractions {
 			.slice(0, 100)
 			.map(term => ({ term, q: {} }))
 
-		const group = { lst: tws, type: 'hierCluster' }
-		const customVariable = volcanoConfig.tw
-		const annotationGroup = { lst: [customVariable] }
-		const config = {
-			chartType: 'hierCluster',
-			termgroups: [group, annotationGroup],
-			dataType: cluster.dataType,
-			filter: getGroupsFilter(customVariable)
-		}
 		await this.app.dispatch({
 			type: 'plot_create',
-			config: structuredClone(config)
+			config: getClusterPlotConfig(tws, cluster.dataType, volcanoConfig.tw)
 		})
 	}
+}
+
+/** The hierarchical clustering of these terms in the samples of the groups of a samplelst tw */
+export function getClusterPlotConfig(tws: { term: any; q: any }[], dataType: string, groupsTw: any) {
+	return structuredClone({
+		chartType: 'hierCluster',
+		termgroups: [{ lst: tws, type: 'hierCluster' }, { lst: [groupsTw] }],
+		dataType,
+		filter: getGroupsFilter(groupsTw)
+	})
 }
 
 /** The filter of the samples of the groups of a samplelst tw. A tvs of the term needs the samples that each

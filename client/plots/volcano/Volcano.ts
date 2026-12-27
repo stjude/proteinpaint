@@ -4,16 +4,17 @@ import { PlotBase } from '../PlotBase'
 import { fillTermWrapper } from '#termsetting'
 import { Menu, sayerror, startElapsedTimer } from '#dom'
 import { controlsInit } from '../controls'
-import { getDefaultVolcanoSettings, validateVolcanoSettings, getEmbeddedStarburstSettings } from './settings/defaults'
+import { getDefaultVolcanoSettings, validateVolcanoSettings, getEmbeddedPlotSettings } from './settings/defaults'
 import type { VolcanoOpts, VolcanoDom } from './VolcanoTypes'
 import { VolcanoModel } from './model/VolcanoModel'
 import { VolcanoViewModel } from './viewModel/VolcanoViewModel'
 import { VolcanoInteractions } from './interactions/VolcanoInteractions'
 import { VolcanoPlotView } from './view/VolcanoPlotView'
 import { hasIsoformStarburst } from './handlers/dnaMethylation'
+import { hasGeneIsoformScatter } from './handlers/isoformExpression'
 import { VolcanoControlInputs } from './VolcanoControlInputs'
 import { getCombinedTermFilter } from '#filter'
-import { DMR_SCAN_ELEMENT_TYPE, DNA_METHYLATION } from '#types'
+import { DMR_SCAN_ELEMENT_TYPE, DNA_METHYLATION, GENE_EXPRESSION } from '#types'
 import { findVolcanoHandler } from './handlers'
 import { uiLabel } from '#shared'
 
@@ -31,7 +32,7 @@ const MIN_WILCOXON_GROUP_SIZE = 20
 export class Volcano extends PlotBase implements RxComponent {
 	static type = 'volcano'
 	type: string
-	components: { controls: any; starburst?: any }
+	components: { controls: any; starburst?: any; geneIsoformScatter?: any }
 	dom: VolcanoDom
 	interactions?: VolcanoInteractions
 	model!: VolcanoModel
@@ -144,6 +145,23 @@ export class Volcano extends PlotBase implements RxComponent {
 								dmrFile: this.view.viewData.scan?.bedjFile
 						  }
 						: null
+			})
+		}
+		/* As the starburst: a gene volcano has the gene against isoform scatter beside it, once its button is clicked. Not of
+		pseudobulk counts, which have no isoforms */
+		if (
+			this.termType == GENE_EXPRESSION &&
+			hasGeneIsoformScatter(this.app.vocabApi.termdbConfig) &&
+			!this.app.getState().plots.find((p: any) => p.id === this.id)?.tw?.pseudobulk
+		) {
+			const { componentInit } = await import('../geneIsoformScatter/GeneIsoformScatter.ts')
+			this.components.geneIsoformScatter = await componentInit({
+				app: this.app,
+				id: this.id,
+				holder: this.view.scatterDiv,
+				details: this.view.scatterDetailsDiv,
+				link: this.view.geneLink,
+				getPlotArea: () => this.view.viewData.plotDim.plot
 			})
 		}
 	}
@@ -266,9 +284,9 @@ export async function getPlotConfig(opts: any, app: AppApi) {
 		highlightedData: opts.highlightedData || [],
 		termType: opts.termType
 	}
-	/* the cutoffs of the starburst embedded beside a DMR scan: its controls read them from this config from their first
-	update, before the starburst is opened */
-	Object.assign(config.settings, getEmbeddedStarburstSettings(opts.termType, app.vocabApi.termdbConfig))
+	/* of the plot embedded beside the volcano: its controls read them from this config from their first update, before it
+	is opened */
+	Object.assign(config.settings, getEmbeddedPlotSettings(opts.termType, app.vocabApi.termdbConfig))
 
 	const handler = findVolcanoHandler(opts.termType)
 	//A data type that adjusts for confounders runs a two-group analysis off a samplelst, so its

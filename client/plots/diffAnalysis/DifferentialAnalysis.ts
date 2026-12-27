@@ -10,7 +10,7 @@ import { DiffAnalysisView } from './view/DiffAnalysisView'
 import {
 	getDefaultVolcanoSettings,
 	validateVolcanoSettings,
-	getEmbeddedStarburstSettings
+	getEmbeddedPlotSettings
 } from '../volcano/settings/defaults.ts'
 import { getDefaultGseaSettings } from '#plots/gsea/settings/defaults.ts'
 import { DATermTypes, enabledTermTypes } from './enabledTermTypes'
@@ -183,8 +183,8 @@ export function getPlotConfig(opts: any, app?: any) {
 		elementType: opts.settings?.volcano?.elementType || config.settings.volcano.elementType
 	})
 
-	// the cutoffs of the starburst beside a DMR scan's volcano, whose controls read them before it opens
-	Object.assign(config.settings, getEmbeddedStarburstSettings(opts.termType, (opts.app || app)?.vocabApi?.termdbConfig))
+	// of the plot beside the volcano, whose controls read them before it opens
+	Object.assign(config.settings, getEmbeddedPlotSettings(opts.termType, (opts.app || app)?.vocabApi?.termdbConfig))
 
 	validateVolcanoSettings(config, opts)
 

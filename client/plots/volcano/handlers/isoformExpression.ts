@@ -17,7 +17,7 @@ export const isoformExpressionHandler: VolcanoHandler = {
 	getRowNoun: () => 'isoforms',
 	getSignificantNoun: () => 'DE isoforms',
 	// no highlight: it highlights a gene set, and a row is a transcript
-	actions: ['confounders', 'statistics', 'pValueTable', 'clustering', 'geneIsoform'],
+	actions: ['confounders', 'statistics', 'pValueTable', 'clustering'],
 	// a gene ranking: several transcripts of a gene would rank it more than once
 	gsea: false,
 
@@ -66,7 +66,7 @@ export const isoformExpressionHandler: VolcanoHandler = {
 	}
 }
 
-/** whether the dataset offers the plot of gene against isoform fold changes */
+/** whether the dataset offers the plot of gene against isoform fold changes, beside a gene volcano */
 export function hasGeneIsoformScatter(termdbConfig: any): boolean {
 	return !!termdbConfig?.queries?.isoformExpressionCount?.sumsToGeneCounts
 }

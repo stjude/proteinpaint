@@ -1,21 +1,25 @@
 import tape from 'tape'
 import { select } from 'd3-selection'
 import { Menu } from '#dom'
-import { axisLimit, classify, drawScatter, fmtFc } from '../view'
-import { getPlotConfig, getTsv, renderShares } from '../GeneIsoformScatter'
+import { axisLimit, classify, drawScatter, fmtFc, getStandouts, type ScatterOpts } from '../view'
+import { getTsv, renderShares, renderStandoutTable } from '../GeneIsoformScatter'
 import type { GeneIsoformScatter } from '#types'
 
 /*
 Tests:
 	- classify: each relation, and both cutoffs
+	- getStandouts: the largest change of share first
 	- fmtFc: the sign, and none for zero
-	- drawScatter: the legend counts, the rings of a gene, the axis titles
+	- drawScatter: the legend counts, the axis titles, and the size and top of the plot area
+	- drawScatter: pin() rings and names the isoforms of a gene, hover() marks those of several
 	- drawScatter: an isoform that follows its gene is on the diagonal
 	- axisLimit: leaves out an extreme isoform that does not stand out, and drawScatter counts it
-	- drawScatter: a click offers the actions of the point
-	- renderShares: tested, untested and minor isoforms
-	- getTsv: a line for each point
-	- getPlotConfig: defaults, saved settings, and missing input
+	- drawScatter: the hover gives the gene, and a click picks the isoform and offers its actions
+	- renderShares: tested, untested and minor isoforms, and the picked one
+	- renderStandoutTable: the rows, and the isoform of a clicked row after a sort
+	- getTsv: a line for each point, and for each isoform without a gene
+The settings of the plot are tested in ../../volcano/test/settings.unit.spec.ts, and its button and marks in the volcano in
+../../volcano/test/VolcanoPlotView.unit.spec.ts
 */
 
 const cutoffs = { minShareChange: 1, maxQ: 0.05 }
@@ -32,10 +36,24 @@ function getData(): GeneIsoformScatter {
 		geneQ: [0.001, 0.001, 0.6, 0.01, 0.01],
 		isoformFc: [2, 4, 2, -1, 5],
 		isoformQ: [0.001, 0.001, 0.001, 0.001, 0.2],
-		withoutGene: 0,
+		withoutGene: { isoforms: ['ENST_F', 'ENST_G'], genes: ['G9', null], isoformFc: [1.5, -1], isoformQ: [0.01, 0.6] },
 		sampleSize1: 20,
 		sampleSize2: 10,
 		method: 'wilcoxon'
+	}
+}
+
+function getOpts(opts: Partial<ScatterOpts> = {}): ScatterOpts {
+	return {
+		cutoffs,
+		groups: names,
+		size: 400,
+		top: 40,
+		tip: new Menu(),
+		getActions: () => [],
+		onHover: () => undefined,
+		onPick: () => undefined,
+		...opts
 	}
 }
 
@@ -70,45 +88,87 @@ tape('classify', test => {
 	test.end()
 })
 
+tape('getStandouts', test => {
+	test.deepEqual(
+		getStandouts(getData(), cutoffs),
+		[
+			{ i: 1, relation: 'shifted' },
+			{ i: 3, relation: 'opposite' },
+			{ i: 2, relation: 'geneFlat' }
+		],
+		'should have the points that stand out, by the size of their difference from the gene'
+	)
+	test.end()
+})
+
 tape('fmtFc', test => {
 	test.deepEqual([1.234, -1.234, 0, -0.001].map(fmtFc), ['+1.23', '−1.23', '0.00', '0.00'], 'should sign only non-zero')
 	test.end()
 })
 
-tape('drawScatter: legend, rings and axis titles', test => {
+tape('drawScatter: legend, axis titles and plot area', test => {
 	const holder = getHolder()
-	const tip = new Menu()
-	const drawn = drawScatter(holder, getData(), cutoffs, names, tip, () => [], 'G1')
+	const opts = getOpts({ size: 300, top: 55 })
+	const drawn = drawScatter(holder, getData(), opts)
 	const legend = [...holder.node().querySelectorAll('[data-testid="sjpp-geneIsoformScatter-legend"] text')]
 	test.deepEqual(
 		legend.map((t: any) => t.textContent.match(/\((\d+)\)$/)[1]),
 		['1', '1', '1', '2'],
 		'should count the isoforms of each relation'
 	)
-	const rings = holder.select('[data-testid="sjpp-geneIsoformScatter-rings"]')
-	test.equal(rings.selectAll('circle').size(), 2, 'should ring each isoform of the gene')
-	test.equal(rings.select('text').text(), 'G1', 'should name the gene')
 	const text = holder.select('svg').text()
 	for (const what of ['Gene', 'Isoform'])
 		test.ok(text.includes(`${what} log2(fold-change, Case / Control)`), `should title the ${what} axis with the groups`)
+	const area = holder.select('[data-testid="sjpp-geneIsoformScatter-hit"]').node().getBoundingClientRect()
+	test.deepEqual(
+		[area.width, area.height, Math.round(area.top - drawn.svg.node().getBoundingClientRect().top)],
+		[300, 300, 55],
+		'should draw the plot area at the given size and distance from the top'
+	)
 	drawn.destroy()
-	tip.destroy()
+	opts.tip.destroy()
+	if ((test as any)._ok) holder.remove()
+	test.end()
+})
+
+tape('drawScatter: pin() and hover()', test => {
+	const holder = getHolder()
+	const opts = getOpts()
+	const drawn = drawScatter(holder, getData(), opts)
+	const pinned = holder.select('[data-testid="sjpp-geneIsoformScatter-rings"]')
+	const linked = holder.select('[data-testid="sjpp-geneIsoformScatter-linked"]')
+	drawn.pin('G1', 'ENST_B')
+	test.equal(pinned.selectAll('circle').size(), 2, 'should ring each isoform of the pinned gene')
+	test.equal(pinned.select('text').text(), 'G1', 'should name the gene')
+	const [a, b] = pinned
+		.selectAll('circle')
+		.nodes()
+		.map((n: any) => Number(n.getAttribute('stroke-width')))
+	test.ok(b > a, 'should ring the picked isoform thicker')
+	drawn.hover(['G1', 'G2', 'unknown'])
+	test.equal(linked.selectAll('circle').size(), 3, 'should mark the isoforms of the hovered genes')
+	test.equal(pinned.selectAll('circle').size(), 2, 'should keep the pinned gene during a hover')
+	drawn.hover([])
+	drawn.pin('unknown')
+	test.equal(linked.selectAll('*').size() + pinned.selectAll('*').size(), 0, 'should mark nothing without an isoform')
+	drawn.destroy()
+	opts.tip.destroy()
 	if ((test as any)._ok) holder.remove()
 	test.end()
 })
 
 tape('drawScatter: an isoform that follows its gene is on the diagonal', test => {
 	const holder = getHolder()
-	const tip = new Menu()
-	const drawn = drawScatter(holder, getData(), cutoffs, names, tip, () => [], 'G1')
+	const opts = getOpts()
+	const drawn = drawScatter(holder, getData(), opts)
+	drawn.pin('G1')
 	const [a, b] = holder.selectAll('[data-testid="sjpp-geneIsoformScatter-rings"] circle').nodes()
-	const size = Number(holder.select('[data-testid="sjpp-geneIsoformScatter-hit"]').attr('width'))
 	const at = (n: any) => [Number(n.getAttribute('cx')), Number(n.getAttribute('cy'))]
-	test.ok(Math.abs(at(a)[0] - (size - at(a)[1])) < 1e-6, 'should draw equal fold changes at equal distances')
+	test.ok(Math.abs(at(a)[0] - (opts.size - at(a)[1])) < 1e-6, 'should draw equal fold changes at equal distances')
 	test.equal(at(a)[0], at(b)[0], 'should draw the isoforms of a gene in one column')
 	test.ok(at(b)[1] < at(a)[1], 'should draw the higher fold change above')
 	drawn.destroy()
-	tip.destroy()
+	opts.tip.destroy()
 	if ((test as any)._ok) holder.remove()
 	test.end()
 })
@@ -126,40 +186,42 @@ tape('axisLimit', test => {
 	const limit = axisLimit(data, relation)
 	test.ok(limit >= 4 && limit < 20, 'should include the isoforms that stand out, and not the extreme gray one')
 	const holder = getHolder()
-	const tip = new Menu()
-	const drawn = drawScatter(holder, data, cutoffs, names, tip, () => [])
+	const opts = getOpts()
+	const drawn = drawScatter(holder, data, opts)
 	test.equal(drawn.beyond, 1, 'should count the point beyond the axes')
 	drawn.destroy()
-	tip.destroy()
+	opts.tip.destroy()
 	if ((test as any)._ok) holder.remove()
 	test.end()
 })
 
-tape('drawScatter: a click offers the actions of the point', test => {
+tape('drawScatter: hover and click', test => {
 	const holder = getHolder()
-	const tip = new Menu()
 	const asked: number[] = []
-	const drawn = drawScatter(
-		holder,
-		getData(),
-		cutoffs,
-		names,
-		tip,
-		i => {
+	const picked: number[] = []
+	const hovered: string[][] = []
+	const opts = getOpts({
+		getActions: i => {
 			asked.push(i)
-			return [{ label: 'Isoforms of G1', onClick: () => undefined }]
+			return [{ label: 'Violin', onClick: () => undefined }]
 		},
-		'G1'
-	)
+		onHover: genes => hovered.push(genes),
+		onPick: i => picked.push(i)
+	})
+	const drawn = drawScatter(holder, getData(), opts)
+	drawn.pin('G1')
 	const ring = holder.selectAll('[data-testid="sjpp-geneIsoformScatter-rings"] circle').nodes()[1]
 	const cover = holder.select('[data-testid="sjpp-geneIsoformScatter-hit"]').node()
 	const box = ring.getBoundingClientRect()
 	const at = { clientX: box.x + box.width / 2, clientY: box.y + box.height / 2, bubbles: true }
 	cover.dispatchEvent(new MouseEvent('mousemove', at))
+	test.deepEqual(hovered, [['G1']], 'should give the gene under the cursor')
 	cover.dispatchEvent(new MouseEvent('click', at))
+	test.deepEqual(picked, [1], 'should pick the clicked isoform')
 	test.ok(asked.length && asked.every(i => i == 1), 'should ask for the actions of the clicked isoform')
 	drawn.destroy()
-	tip.destroy()
+	test.deepEqual(hovered[hovered.length - 1], [], 'should end the hover')
+	opts.tip.destroy()
 	if ((test as any)._ok) holder.remove()
 	test.end()
 })
@@ -172,7 +234,7 @@ tape('renderShares', test => {
 		{ isoform: 'ENST_B', share1: 0.001, share2: 0.002 },
 		{ isoform: 'ENST_Y', share1: 0.001, share2: 0.002 }
 	]
-	renderShares(holder, { view: 'gene', gene: 'G1', isoforms }, getData(), names)
+	renderShares(holder, { view: 'gene', gene: 'G1', isoforms }, getData(), names, 'ENST_B')
 	const rows = [...holder.node().querySelectorAll('tbody tr')].map((tr: any) =>
 		[...tr.querySelectorAll('td')].map((td: any) => td.textContent).filter(t => t !== '')
 	)
@@ -185,42 +247,67 @@ tape('renderShares', test => {
 		],
 		'should list the tested isoforms, and the untested ones with a share of 1% or more'
 	)
-	test.ok(holder.text().includes('G1 log2 fold change +2.00'), 'should give the fold change of the gene')
+	test.deepEqual(
+		[...holder.node().querySelectorAll('tbody tr')].map((tr: any) => tr.style.fontWeight),
+		['', '', 'bold'],
+		'should show the picked isoform in bold'
+	)
 	test.ok(holder.text().includes('1 more isoforms'), 'should count the isoforms that are not listed')
+	if ((test as any)._ok) holder.remove()
+	test.end()
+})
+
+tape('renderStandoutTable', test => {
+	const holder = getHolder()
+	const data = getData()
+	const clicked: number[] = []
+	const hovered: string[][] = []
+	renderStandoutTable(holder, data, getStandouts(data, cutoffs), {
+		onClick: i => clicked.push(i),
+		onHover: genes => hovered.push(genes)
+	})
+	const getRows = () => [...holder.node().querySelectorAll('tbody tr')] as any[]
+	const cells = (tr: any) => [...tr.querySelectorAll('td')].map((td: any) => td.textContent).filter(t => t !== '')
+	test.deepEqual(
+		getRows().map(tr => cells(tr).find(t => t.startsWith('ENST'))),
+		['ENST_B', 'ENST_D', 'ENST_C'],
+		'should list the isoforms that stand out, the largest difference first'
+	)
+	test.ok(
+		cells(getRows()[0]).join(' ').includes('ENST_B G1 2 4 0.001 2 0.001 Share changed, gene significant too'),
+		'should have the values of the isoform and of its gene'
+	)
+	// by gene, then the other way: G1, G2, G3 or the reverse
+	holder
+		.node()
+		.querySelectorAll('.sjpp-table-sort-button')[1]
+		.firstChild.dispatchEvent(new MouseEvent('click', { bubbles: true }))
+	const [first] = getRows()
+	const isoform = cells(first).find(t => t.startsWith('ENST'))!
+	first.dispatchEvent(new MouseEvent('mouseenter'))
+	first.dispatchEvent(new MouseEvent('mouseleave'))
+	test.deepEqual(hovered, [[data.genes[data.isoforms.indexOf(isoform)]], []], 'should give the gene of the hovered row')
+	first.dispatchEvent(new MouseEvent('click', { bubbles: true }))
+	test.deepEqual(clicked, [data.isoforms.indexOf(isoform)], 'should give the isoform of the clicked row, after a sort')
 	if ((test as any)._ok) holder.remove()
 	test.end()
 })
 
 tape('getTsv', test => {
 	const lines = getTsv(getData(), cutoffs).split('\n')
-	test.equal(lines.length, 6, 'should have a header and a line for each point')
+	test.equal(lines.length, 8, 'should have a header, a line for each point, and one for each isoform without a gene')
 	test.deepEqual(
 		lines[2].split('\t').slice(0, 7),
 		['ENST_B', 'G1', '4', '0.001', '2', '0.001', '2'],
 		'should have the values of the point'
 	)
-	test.end()
-})
-
-tape('getPlotConfig', test => {
-	const samplelst = { groups: [{ name: 'Control' }, { name: 'Case' }] }
-	const settings = { volcano: { method: 'edgeR' } }
 	test.deepEqual(
-		getPlotConfig({ samplelst, settings }).settings,
-		{ volcano: { method: 'edgeR' }, geneIsoformScatter: { minShareChange: 1, maxQ: 0.05 } },
-		'should add the default cutoffs to the settings of the volcano'
+		lines.slice(6).map(l => l.split('\t')),
+		[
+			['ENST_F', 'G9', '1.5', '0.01', '', '', '', 'Gene not tested'],
+			['ENST_G', '', '-1', '0.6', '', '', '', 'Gene not tested']
+		],
+		'should have the isoforms whose gene was not tested, without values of the gene'
 	)
-	test.equal(
-		getPlotConfig({ samplelst, settings: { ...settings, geneIsoformScatter: { gene: 'G1' } } }).settings
-			.geneIsoformScatter.gene,
-		'G1',
-		'should keep a saved gene'
-	)
-	test.throws(
-		() => getPlotConfig({ samplelst: { groups: [{}] }, settings }),
-		/two sample groups/,
-		'should need two groups'
-	)
-	test.throws(() => getPlotConfig({ samplelst }), /settings of a volcano/, 'should need the settings of a volcano')
 	test.end()
 })

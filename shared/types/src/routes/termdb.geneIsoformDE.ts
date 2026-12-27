@@ -31,8 +31,14 @@ export type GeneIsoformScatter = {
 	isoformFc: number[]
 	/** adjusted p-value of the transcript's own fold change. It does not test the difference from the gene */
 	isoformQ: number[]
-	/** tested transcripts that are not plotted, as their gene was not tested */
-	withoutGene: number
+	/** the tested transcripts that are not plotted, as their gene was not tested */
+	withoutGene: {
+		isoforms: string[]
+		/** null for one that the annotation gives no gene */
+		genes: (string | null)[]
+		isoformFc: number[]
+		isoformQ: number[]
+	}
 	sampleSize1: number
 	sampleSize2: number
 	method: string

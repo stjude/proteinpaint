@@ -6,7 +6,7 @@ import * as geneIsoformDE from '../termdb.geneIsoformDE.ts'
 /*
 Tests:
 	the route is set up only for a ds whose gene counts are sums of its isoform counts
-	joinRows() pairs each isoform with its gene, and counts the ones without
+	joinRows() pairs each isoform with its gene, and lists the ones without
 	computeShares() gives the shares of each group, highest first
 	computeShares() with a group that has no expression, and samples without a value
 */
@@ -49,7 +49,7 @@ tape('the route is set up only for a ds whose gene counts are sums of its isofor
 	test.end()
 })
 
-tape('joinRows() pairs each isoform with its gene, and counts the ones without', test => {
+tape('joinRows() pairs each isoform with its gene, and lists the ones without', test => {
 	const joined = joinRows(
 		[row('A', 1, 0.01), row('B', -2, 0.5)],
 		[
@@ -70,9 +70,9 @@ tape('joinRows() pairs each isoform with its gene, and counts the ones without',
 			geneQ: [0.01, 0.01, 0.5],
 			isoformFc: [3, -1, -2],
 			isoformQ: [0.02, 0.03, 0.04],
-			withoutGene: 3
+			withoutGene: { isoforms: ['ENST4', 'ENST5'], genes: ['C', null], isoformFc: [1, 1], isoformQ: [0.05, 0.06] }
 		},
-		'should leave out an isoform of an untested gene, of no gene, and without a finite fold change'
+		'should list apart an isoform of an untested gene or of no gene, and leave out one without a finite fold change'
 	)
 	test.end()
 })

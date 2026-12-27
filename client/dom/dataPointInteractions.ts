@@ -120,6 +120,9 @@ export interface DataPointInteractionsOpts<T> {
 	/** Called with the dots under the cursor on every hover, and with [] when the cursor leaves
 	 * them, so a caller can mirror the hover onto other plots showing the same items. */
 	onHover?: (dots: T[]) => void
+	/** Called with the dot that the user picks for the default action menu: by a click on it alone, or by its row in
+	 * the multi-hit click menu */
+	onPick?: (d: T) => void
 }
 
 /** Passed to override callbacks. Before the override fires the module has
@@ -150,6 +153,8 @@ export class DataPointInteractions<T> {
 			onHide: () => {
 				this.clickMenuIsShown = false
 				drawHoverShapes(this.opts.hoverLayer, [])
+				// the hover before the click, which the open menu kept
+				this.opts.onHover?.([])
 			}
 		})
 	}
@@ -320,6 +325,7 @@ export class DataPointInteractions<T> {
 	}
 
 	private openDefaultActionMenu(d: T, event: MouseEvent): void {
+		this.opts.onPick?.(d)
 		if (!this.opts.getActions) return
 		openActionMenu({
 			menu: this.clickMenu,

@@ -92,7 +92,7 @@ async function getScatter(run: DERequest, genomes: any): Promise<GeneIsoformScat
 }
 
 /** Each transcript of an isoform run with its gene of the gene run. A transcript whose gene is not in the gene run, or
- * which the annotation gives no gene, is only counted. */
+ * which the annotation gives no gene, is in withoutGene. */
 export function joinRows(geneRows: GeneDEEntry[], isoformRows: GeneDEEntry[]) {
 	const byName = new Map(geneRows.map(r => [r.gene_name, r]))
 	const out = {
@@ -102,21 +102,30 @@ export function joinRows(geneRows: GeneDEEntry[], isoformRows: GeneDEEntry[]) {
 		geneQ: [] as number[],
 		isoformFc: [] as number[],
 		isoformQ: [] as number[],
-		withoutGene: 0
+		withoutGene: {
+			isoforms: [] as string[],
+			genes: [] as (string | null)[],
+			isoformFc: [] as number[],
+			isoformQ: [] as number[]
+		}
 	}
 	for (const r of isoformRows) {
+		// it has no value to show
+		if (!Number.isFinite(r.fold_change)) continue
 		const g = r.gene ? byName.get(r.gene) : undefined
-		if (!g || !Number.isFinite(g.fold_change) || !Number.isFinite(r.fold_change)) {
-			out.withoutGene++
+		const isPlotted = g && Number.isFinite(g.fold_change)
+		const to = isPlotted ? out : out.withoutGene
+		to.isoforms.push(r.gene_name)
+		to.isoformFc.push(r.fold_change)
+		// every engine gives one; without it a change is not called significant
+		to.isoformQ.push(r.adjusted_p_value ?? 1)
+		if (!isPlotted) {
+			out.withoutGene.genes.push(r.gene ?? null)
 			continue
 		}
-		out.isoforms.push(r.gene_name)
 		out.genes.push(g.gene_name)
 		out.geneFc.push(g.fold_change)
-		// every engine gives one; without it a change is not called significant
 		out.geneQ.push(g.adjusted_p_value ?? 1)
-		out.isoformFc.push(r.fold_change)
-		out.isoformQ.push(r.adjusted_p_value ?? 1)
 	}
 	return out
 }
