@@ -18,7 +18,7 @@ const chatEmbeddingsDir = path.join(serverconfig.cachedir, 'chatEmbeddings')
 if (!disableFileCache && !fs.existsSync(chatEmbeddingsDir)) fs.mkdirSync(chatEmbeddingsDir, { recursive: true })
 
 // Below this size, findBestMatchLLM can send the full dictionary directly — not worth the embedding cost.
-export const EMBEDDING_NARROWING_THRESHOLD = 300
+export const EMBEDDING_NARROWING_THRESHOLD = 10
 // How many candidates to narrow down to before handing them to the classification LLM.
 const NARROWING_TOP_K = 30
 
@@ -271,6 +271,7 @@ export async function narrowCandidatesByEmbedding(
 		const id = dbRows[i].id
 		return id !== undefined && matchedIds.has(id)
 	})
+	mayLog(`TEMP DEBUG: narrowed ${ragDocs.length} rag_docs down to ${narrowed.length} candidates`)
 	return narrowed.length > 0 ? narrowed : null
 }
 
