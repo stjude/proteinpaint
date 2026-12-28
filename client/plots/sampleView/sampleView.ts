@@ -637,6 +637,15 @@ class SampleView extends PlotBase implements RxComponent {
 				const keyRows = getRows(merged, this.state.termdbConfig.sampleView?.dictionary?.coverTermIds || [])
 				const all = keyRows.length ? getRows(merged, Object.keys(merged)) : getRows(data, Object.keys(data))
 				const rows = keyRows.length ? keyRows : all
+				if (!rows.length) {
+					// a sample without a value of any term: say so, in place of a tile that looks as if it did not load
+					face
+						.append('div')
+						.style('margin-top', '1.5em')
+						.style('color', '#6b7280')
+						.text('No dictionary values for this sample')
+					return
+				}
 				const shown = Math.min(rows.length, faceValuesLimit)
 				// one line per row, so the face keeps the card's fixed height; long text is cut with
 				// an ellipsis and shown in full on hover
