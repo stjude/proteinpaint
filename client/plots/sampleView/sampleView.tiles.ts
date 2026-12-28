@@ -512,7 +512,20 @@ function getSingleCellTool(): SampleTool<{ item: { sID: string; eID?: string } }
 			const item = (await getSingleCellItems(ctx)).get(sample.sampleName)
 			if (!item) return null
 			const sc = ctx.termdbConfig.queries.singleCell
-			if ((sc.LR || sc.spatialLR) && (await hasOnlyLRPlot(item, ctx))) return null
+			if ((sc.LR || sc.spatialLR) && (await hasOnlyLRPlot(item, ctx))) {
+				const spatial = ctx.termdbConfig.queries.w2
+					? await dofetch3('termdb/wsiBySample', {
+							body: {
+								genome: ctx.vocab.genome,
+								dslabel: ctx.vocab.dslabel,
+								sample_id: item.sID,
+								imageType: 'spatial'
+							}
+						})
+					: null
+				if (spatial?.error) throw spatial.error
+				if (!(spatial?.images || []).some(i => i.type == 'spatial' && i.spatialData)) return null
+			}
 			return { item }
 		},
 		renderFace: face => renderSingleCellFace(face),
