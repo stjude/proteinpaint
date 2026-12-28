@@ -2,8 +2,10 @@ import { axisstyle, table2col, renderTable, DataPointInteractions, type ActionMe
 import { axisBottom, axisLeft, rgb, select, selectAll } from 'd3'
 import type { DataPointEntry, VolcanoDom, VolcanoPlotDimensions, VolcanoViewData } from '../VolcanoTypes'
 import type { VolcanoPlotDom } from './VolcanoPlotDom'
-import type { EmbeddedPlot, VolcanoInteractions } from '../interactions/VolcanoInteractions'
+import type { VolcanoInteractions } from '../interactions/VolcanoInteractions'
 import { drawGeneName, LINKED_COLOR, type GeneLink } from '../geneLink'
+import type { HostedAction, VolcanoHost } from '../host'
+import { AXIS_TITLE_HEIGHT, flushLeft } from '../../plotPanel/flushLeft'
 import { roundValueAuto } from '#shared/roundValue.js'
 import type { ValidatedVolcanoSettings } from '../settings/Settings'
 import {
@@ -16,6 +18,18 @@ import {
 } from '../handlers'
 import { hasIsoformStarburst } from '../handlers/dnaMethylation'
 
+/** An action of the action bar, or of the menu of the host */
+type UserAction = {
+	action: VolcanoAction
+	label: string
+	/** the label while its content shows in the action menu, which a second click then closes */
+	whenOpen?: string
+	/** it fills the action menu */
+	usesMenu?: boolean
+	/** button: of the action bar, for an action that relabels it. None from the menu of a host */
+	onClick: (button?: any) => void | Promise<void>
+}
+
 export class VolcanoPlotView {
 	dom: VolcanoDom
 	interactions: VolcanoInteractions
@@ -23,20 +37,16 @@ export class VolcanoPlotView {
 	termType: string
 	volcanoDom: VolcanoPlotDom
 	viewData!: VolcanoViewData
-	/** the volcano and the plots embedded beside it, side by side; the p-value table follows them */
+	/** volcano and, for a DMR scan, the isoform starburst side by side; the p-value table follows them */
 	row: any
-	/** the holders of the plots embedded beside a volcano, see Volcano.ts: the starburst of a DMR scan, and the gene
-	 * against isoform scatter and the enriched gene sets of a gene volcano */
+	/** the holder of the starburst embedded beside a DMR scan's volcano, see Volcano.ts */
 	starburstDiv: any
-	scatterDiv: any
-	geneSetsDiv: any
-	/** the enrichment plot of a gene set that is clicked */
-	enrichmentDiv: any
-	/** marks the same genes in the volcano and the scatter */
-	geneLink: GeneLink = {}
+	/** see ../host.ts */
+	host?: VolcanoHost
 
-	constructor(dom: VolcanoDom, interactions: VolcanoInteractions, termType: string) {
+	constructor(dom: VolcanoDom, interactions: VolcanoInteractions, termType: string, host?: VolcanoHost) {
 		this.dom = dom
+		this.host = host
 		this.interactions = interactions
 		this.termType = termType
 		const actions = this.dom.holder
@@ -52,22 +62,19 @@ export class VolcanoPlotView {
 			.style('flex-wrap', 'wrap')
 			.style('gap', '20px')
 			.style('align-items', 'flex-start')
+		// among other plots, which are beside the volcano, the table is under it
+		if (host) this.row.style('flex-direction', 'column')
 		const svg = this.row.append('svg').style('display', 'block').attr('id', 'sjpp-volcano-svg')
 		// before the p-value table, which each render appends; hidden, so that the row's gap is not spent on it, until the
-		// embedded plot shows itself there
-		const addSlot = (testid: string) =>
-			this.row
-				.append('div')
-				.attr('data-testid', testid)
-				.property('hidden', true)
-				/* as wide as its plots: its caption and controls wrap under them instead of pushing it below the volcano. The
-				plot holder sets nowrap, which would make min-content the caption's whole line */
-				.style('inline-size', 'min-content')
-				.style('white-space', 'normal')
-		this.starburstDiv = addSlot('sjpp-volcano-starburst')
-		this.scatterDiv = addSlot('sjpp-volcano-geneIsoform')
-		this.geneSetsDiv = addSlot('sjpp-volcano-geneSets')
-		this.enrichmentDiv = addSlot('sjpp-volcano-enrichment')
+		// starburst shows itself there
+		this.starburstDiv = this.row
+			.append('div')
+			.attr('data-testid', 'sjpp-volcano-starburst')
+			.property('hidden', true)
+			/* as wide as its plots: its caption and controls wrap under them instead of pushing it below the volcano. The
+			plot holder sets nowrap, which would make min-content the caption's whole line */
+			.style('inline-size', 'min-content')
+			.style('white-space', 'normal')
 		this.volcanoDom = {
 			actions,
 			svg,
@@ -94,12 +101,12 @@ export class VolcanoPlotView {
 
 		this.initDom()
 
-		this.renderUserActions()
+		if (!this.host) this.renderUserActions()
 		this.renderPlot(plotDim)
 		renderDataPoints(this)
 		this.renderFoldChangeLine(plotDim)
 		this.attachInteractions(plotDim)
-		this.linkGenes()
+		if (this.host) this.linkGenes(this.host.link)
 		if (this.settings.showPValueTable) this.renderPValueTable()
 	}
 
@@ -128,116 +135,180 @@ export class VolcanoPlotView {
 			.attr('data-testid', 'sjpp-volcano-pValueTable')
 			.style('display', 'inline-block')
 			.style('vertical-align', 'top')
+		// as wide as the volcano over it, and scrolled
+		if (this.host)
+			this.volcanoDom.pValueTable
+				.style('inline-size', 0)
+				.style('min-inline-size', '100%')
+				.style('overflow-x', 'auto')
+				.style('font-size', '0.8em')
 	}
 
 	renderUserActions() {
-		//Images may have a large margin. Hide the overflow.
-		this.dom.actionsTip.d.style('overflow', 'hidden')
 		this.volcanoDom.actions.style('margin-left', '20px').style('padding', '5px')
-		this.addActionButton('Confounding factors', 'confounders', () => this.interactions.confoundersMenu())
-		this.addActionButton('Highlight genes', 'highlight', () => this.interactions.launchGeneSetEdit())
-		this.addActionButton(
-			'Statistics',
-			'statistics',
-			() => {
-				this.renderStatsMenu()
+		for (const a of this.getRunActions()) this.addActionButton(a)
+		const caption = this.getCaption()
+		if (!caption) return
+		this.volcanoDom.actions.append('span').text(`${caption}:`).style('margin-left', '10px').style('font-weight', 'bold')
+		for (const a of this.getResultActions()) this.addActionButton(a)
+	}
+
+	/** The actions of the action bar, for the menu of the host */
+	getHostedActions(): HostedAction[] {
+		return [...this.getRunActions(), ...this.getResultActions()].map(a => ({
+			action: a.action,
+			label: a.label,
+			open: anchor => {
+				const { actionsTip } = this.dom
+				actionsTip.clear()
+				if (a.usesMenu) this.showActionsTip(anchor)
+				return a.onClick()
+			}
+		}))
+	}
+
+	/** what can be done with the run, whatever its result */
+	private getRunActions(): UserAction[] {
+		const actions: UserAction[] = [
+			{
+				action: 'confounders',
+				label: 'Confounding factors',
+				usesMenu: true,
+				onClick: () => this.interactions.confoundersMenu()
 			},
-			{ whenOpen: 'Hide statistics' }
-		)
+			{
+				action: 'highlight',
+				label: 'Highlight genes',
+				usesMenu: true,
+				onClick: () => this.interactions.launchGeneSetEdit()
+			},
+			{
+				action: 'statistics',
+				label: 'Statistics',
+				whenOpen: 'Hide statistics',
+				usesMenu: true,
+				onClick: () => this.renderStatsMenu()
+			}
+		]
 		// every transcript's promoter and body methylation change against its expression change, for these groups;
 		// only where the dataset has transcript counts. A DMR scan opens it beside the volcano (Volcano.ts), on click
 		// because a first run takes up to a minute; any other element type opens it as a plot of its own
-		if (hasIsoformStarburst(this.interactions.app.vocabApi.termdbConfig)) {
-			const label = 'Isoform starburst plot'
-			if (!this.viewData.scan) this.addActionButton(label, 'starburst', () => this.interactions.launchStarburst())
-			else this.addEmbeddedToggle(label, 'starburst', 'methylationStarburst')
-		}
-		/* The view model builds exactly one "Number of significant <noun>" row, the noun following the
-		term type. Matching a hardcoded "genes" missed proteomics ("proteins") entirely, so its caption
-		and direction split never rendered. */
-		const SIG_PREFIX = 'Number of significant '
-		const sigRow = this.viewData.statsData.find(d => d.label.startsWith(SIG_PREFIX))
-		// stats values may be formatted strings now (scan rows); the count row is always a number
-		const numSigGenes = Number(sigRow?.value ?? 0)
-		if (numSigGenes) {
-			// grouped: these run to five and six figures, and "84302" vs "8430" is hard to tell apart at a glance
-			const n = numSigGenes.toLocaleString()
-			/* Direction split next to the total. Both counts are the server's, taken over every
-			significant row rather than the maxInteractiveDots-capped dots list -- the strongest
-			hits are not direction-balanced, so counting what reached the browser would misreport
-			the ratio. Named for the CASE group, matching the x-axis subtraction order, so the
-			label reads the same way round as the plot. */
-			const up = this.viewData.numSignificantUp
-			const down = this.viewData.numSignificantDown
-			const words = this.handler.directions || { up: 'up', down: 'down' }
-			const split =
-				up + down > 0 ? ` (${up.toLocaleString()} ${words.up} / ${down.toLocaleString()} ${words.down})` : ''
-			/* Name the centring in the caption, with the offset it removed. Both counts are then
-			self-describing wherever the line is read or screenshotted, and the raw and centred
-			numbers cannot be confused for each other. */
-			const off = this.viewData.xOffset
-			const centered = this.viewData.centered ? `, centered on median Δβ ${off > 0 ? '+' : ''}${off.toFixed(3)}` : ''
-			// the data type may name the count, as "DE genes"; otherwise it is named for what the stats row counted
-			const noun =
-				this.handler.getSignificantNoun?.(this.settings, this.viewData.scan) ??
-				`significant ${sigRow!.label.slice(SIG_PREFIX.length)}`
-			const sigText = `${n} ${noun}` + split + centered + ':'
-			this.volcanoDom.actions.append('span').text(sigText).style('margin-left', '10px').style('font-weight', 'bold')
+		if (hasIsoformStarburst(this.interactions.app.vocabApi.termdbConfig)) actions.push(this.getStarburstAction())
+		return actions.filter(a => this.isOffered(a.action))
+	}
 
-			const pValueTableButtonText = this.settings.showPValueTable ? 'Hide p-value table' : 'Show p-value table'
-			this.addActionButton(pValueTableButtonText, 'pValueTable', async () => {
-				/** TODO: This is very slow to render. Need to optimize rendering
-				 * and server response to increase performance.*/
-				const showTable = !this.settings.showPValueTable
-				await this.interactions.app.dispatch({
-					type: 'plot_edit',
-					id: this.interactions.id,
-					config: { settings: { volcano: { showPValueTable: showTable } } }
-				})
-			})
+	private getStarburstAction(): UserAction {
+		const action = 'starburst'
+		const label = 'Isoform starburst plot'
+		if (!this.viewData.scan) return { action, label, onClick: () => this.interactions.launchStarburst() }
+		/* A toggle, as the p-value table's button. The open state is the starburst's own setting, which the
+		volcano's state leaves out so that opening it does not re-run the volcano: read from the app state here,
+		and the button relabeled on click, since the volcano does not redraw for it. */
+		const isOpen = () =>
+			!!this.interactions.app.getState().plots.find((p: any) => p.id == this.interactions.id)?.settings
+				?.methylationStarburst?.open
+		const text = (open: boolean) => (open ? `Hide ${label[0].toLowerCase()}${label.slice(1)}` : label)
+		return {
+			action,
+			label: text(isOpen()),
+			onClick: async button => {
+				// nothing to show in the action menu that every button opens
+				this.dom.actionsTip.hide()
+				const open = !isOpen()
+				button?.text(text(open))
+				await this.interactions.openEmbeddedStarburst(open)
+			}
 		}
+	}
+
+	/** what can be done with the significant rows, when there is any */
+	private getResultActions(): UserAction[] {
+		const { count } = this.getSignificant()
+		if (!count) return []
+		const actions: UserAction[] = [
+			{
+				action: 'pValueTable',
+				label: this.settings.showPValueTable ? 'Hide p-value table' : 'Show p-value table',
+				onClick: async () => {
+					/** TODO: This is very slow to render. Need to optimize rendering
+					 * and server response to increase performance.*/
+					const showTable = !this.settings.showPValueTable
+					await this.interactions.app.dispatch({
+						type: 'plot_edit',
+						id: this.interactions.id,
+						config: { settings: { volcano: { showPValueTable: showTable } } }
+					})
+				}
+			}
+		]
 		const termdbConfig = this.interactions.app.vocabApi.termdbConfig
-		if (numSigGenes && numSigGenes >= 3 && (this.handler.clusterTerms?.isAvailable?.(termdbConfig) ?? true)) {
+		if (count >= 3 && (this.handler.clusterTerms?.isAvailable?.(termdbConfig) ?? true)) {
 			// Launch hierCluster for the significant rows between the two groups
 			const noun = this.handler.getSignificantNoun?.(this.settings, this.viewData.scan) ?? 'DE genes'
-			this.addActionButton(
-				`Hierarchical clustering of ${numSigGenes > 100 ? 'top 100' : numSigGenes} ${noun}`,
-				'clustering',
-				async () => {
-					await this.interactions.launchDEGClustering()
-				}
-			)
+			actions.push({
+				action: 'clustering',
+				label: `Hierarchical clustering of ${count > 100 ? 'top 100' : count} ${noun}`,
+				onClick: () => this.interactions.launchDEGClustering()
+			})
 		}
+		return actions.filter(a => this.isOffered(a.action))
 	}
 
-	/** The button that shows or hides a plot beside the volcano, as that of the p-value table. The open state is a setting
-	 * of that plot, which the volcano's state leaves out so that opening it does not re-run the volcano: read from the app
-	 * state here, and the button relabeled on click, since the volcano does not redraw for it. */
-	addEmbeddedToggle(label: string, action: VolcanoAction, plot: EmbeddedPlot) {
-		const isOpen = () => !!this.interactions.getEmbeddedSettings(plot)?.open
-		const text = (open: boolean) => (open ? `Hide ${label[0].toLowerCase()}${label.slice(1)}` : label)
-		this.addActionButton(text(isOpen()), action, async (button: any) => {
-			// nothing to show in the action menu that every button opens
-			this.dom.actionsTip.hide()
-			const open = !isOpen()
-			button.text(text(open))
-			await this.interactions.editEmbeddedSettings(plot, { open })
-		})
+	/** The number of significant rows, with its split by direction. Undefined when there is none */
+	getCaption(): string | undefined {
+		const { count, rowNoun } = this.getSignificant()
+		if (!count) return
+		/* Direction split next to the total. Both counts are the server's, taken over every
+		significant row rather than the maxInteractiveDots-capped dots list -- the strongest
+		hits are not direction-balanced, so counting what reached the browser would misreport
+		the ratio. Named for the CASE group, matching the x-axis subtraction order, so the
+		label reads the same way round as the plot. */
+		const up = this.viewData.numSignificantUp
+		const down = this.viewData.numSignificantDown
+		const words = this.handler.directions || { up: 'up', down: 'down' }
+		const split = up + down > 0 ? ` (${up.toLocaleString()} ${words.up} / ${down.toLocaleString()} ${words.down})` : ''
+		/* Name the centring in the caption, with the offset it removed. Both counts are then
+		self-describing wherever the line is read or screenshotted, and the raw and centred
+		numbers cannot be confused for each other. */
+		const off = this.viewData.xOffset
+		const centered = this.viewData.centered ? `, centered on median Δβ ${off > 0 ? '+' : ''}${off.toFixed(3)}` : ''
+		// the data type may name the count, as "DE genes"; otherwise it is named for what the stats row counted
+		const noun = this.handler.getSignificantNoun?.(this.settings, this.viewData.scan) ?? `significant ${rowNoun}`
+		// grouped: these run to five and six figures, and "84302" vs "8430" is hard to tell apart at a glance
+		return `${count.toLocaleString()} ${noun}${split}${centered}`
 	}
 
-	/** Renders the button of an action that the handler of the data type offers and this run does not
-	 * hide. The buttons keep the order of the calls in renderUserActions().
+	/** The view model builds exactly one "Number of significant <noun>" row, the noun following the
+	 * term type. Matching a hardcoded "genes" missed proteomics ("proteins") entirely, so its caption
+	 * and direction split never rendered. */
+	private getSignificant(): { count: number; rowNoun: string } {
+		const prefix = 'Number of significant '
+		const row = this.viewData.statsData.find(d => d.label.startsWith(prefix))
+		// stats values may be formatted strings now (scan rows); the count row is always a number
+		return { count: Number(row?.value ?? 0), rowNoun: row?.label.slice(prefix.length) ?? '' }
+	}
+
+	/** whether the handler of the data type offers the action, and this run does not hide it */
+	private isOffered(action: VolcanoAction): boolean {
+		return this.handler.actions.includes(action) && !this.viewData.userActions.noShow.has(action)
+	}
+
+	private showActionsTip(anchor: HTMLElement) {
+		//Images may have a large margin. Hide the overflow.
+		this.dom.actionsTip.d.style('overflow', 'hidden')
+		this.dom.actionsTip.showunder(anchor)
+	}
+
+	/** Renders the button of an action.
 	 *
-	 * Pass `opts.whenOpen` to make the button a toggle: clicking once opens
+	 * With `whenOpen` the button is a toggle: clicking once opens
 	 * the actionsTip with the callback's content and swaps the button text
 	 * to `whenOpen` ("Hide statistics", etc.); clicking again hides the tip
 	 * and restores the original text. The text also restores when the tip
 	 * closes via Esc or outside-click (Menu.onHide hook), and when another
 	 * action button hijacks the tip (the loop below resets all toggles
 	 * before showing the new content). */
-	addActionButton(text: string, action: VolcanoAction, callback: any, opts?: { whenOpen?: string }) {
-		if (this.viewData.userActions.noShow.has(action)) return
-		if (!this.handler.actions.includes(action)) return
+	private addActionButton({ label: text, whenOpen, onClick }: UserAction) {
 		const button = this.volcanoDom.actions
 			.append('button')
 			.attr('class', 'sja_menuoption')
@@ -245,7 +316,6 @@ export class VolcanoPlotView {
 			.style('padding', '3px')
 			.text(text)
 			.on('click', async () => {
-				const whenOpen = opts?.whenOpen
 				if (whenOpen && button.text() === whenOpen) {
 					// Toggle close: tip is currently showing this button's
 					// content. Hide it; onHide resets the label and untags
@@ -268,7 +338,8 @@ export class VolcanoPlotView {
 						;(this as any).__volcanoEscHandler = undefined
 					}
 				})
-				this.dom.actionsTip.clear().showunder(button.node())
+				this.dom.actionsTip.clear()
+				this.showActionsTip(button.node()!)
 				if (whenOpen) {
 					button.text(whenOpen).attr('data-volcano-toggle-open', '1').attr('data-volcano-toggle-closed', text)
 					// Tag the button as a "parent_menu" of the tip so Menu's
@@ -305,12 +376,13 @@ export class VolcanoPlotView {
 					this.dom.actionsTip.onHide = undefined
 				}
 				// the button, for a callback that relabels it
-				await callback(button)
+				await onClick(button)
 			})
 	}
 
 	renderPlot(plotDim: VolcanoPlotDimensions) {
 		this.volcanoDom.svg.attr('width', plotDim.svg.width).attr('height', plotDim.svg.height)
+		if (this.host) flushLeft(this.volcanoDom.svg, plotDim.yAxisLabel.x - AXIS_TITLE_HEIGHT)
 
 		this.renderTermInfo(plotDim)
 
@@ -603,20 +675,14 @@ export class VolcanoPlotView {
 			},
 			// a methylation hit is known by its element or region: it may name no gene, or share one with other hits
 			getRowKey: d => this.handler.getRowKey(d),
-			onHover: dots => this.geneLink.scatter?.hover(dots.map(d => this.handler.getRowKey(d))),
-			onPick: d => {
-				// the plot beside this one lists the isoforms of the gene
-				if (this.geneLink.scatter)
-					void this.interactions.editEmbeddedSettings('geneIsoformScatter', {
-						gene: this.handler.getRowKey(d),
-						isoform: ''
-					})
-			}
+			onHover: dots => this.host?.link.scatter?.hover(dots.map(d => this.handler.getRowKey(d))),
+			// the plot beside this one lists the isoforms of the gene
+			onPick: d => this.host?.link.scatter?.pick(this.handler.getRowKey(d))
 		}).attach()
 	}
 
-	/** Lets the scatter beside the volcano mark genes in it, and marks the gene that was pinned before this render */
-	private linkGenes() {
+	/** Lets the plots of the host mark genes in the volcano */
+	private linkGenes(link: GeneLink) {
 		const points = [...this.viewData.pointData, ...(this.viewData.imagePoints || [])]
 		const pointOf = new Map(points.map(d => [this.handler.getRowKey(d), d]))
 		const addLayer = (testid: string) =>
@@ -629,7 +695,7 @@ export class VolcanoPlotView {
 		const addCircle = (g: any, d: DataPointEntry, r: number) =>
 			g.append('circle').attr('cx', d.x).attr('cy', d.y).attr('r', r).attr('stroke', '#000')
 
-		this.geneLink.volcano = {
+		link.volcano = {
 			hover: genes => {
 				hoverLayer.selectAll('*').remove()
 				for (const gene of genes) {
@@ -649,7 +715,6 @@ export class VolcanoPlotView {
 				drawGeneName(pinLayer, gene, d.x, isAtTop ? d.y + d.radius + 16 : d.y - d.radius - 6)
 			}
 		}
-		this.geneLink.volcano.pin(this.interactions.getEmbeddedSettings('geneIsoformScatter')?.gene || undefined)
 	}
 
 	/** The hover table of several dots: the columns that name a row, the plotted effect size, and the

@@ -1,23 +1,23 @@
 import { getCompInit, type RxComponent, type ComponentApi } from '#rx'
 import { PlotBase } from '../PlotBase'
-import { controlsInit } from '../controls'
 import { Menu, CustomDownloadMenu, addGeneSearchbox, renderTable, startElapsedTimer } from '#dom'
 import { dofetch3 } from '#common/dofetch'
 import { getCombinedTermFilter } from '#filter'
-import { GENE_EXPRESSION, ISOFORM_EXPRESSION } from '#types'
+import { ISOFORM_EXPRESSION } from '#types'
 import type { GeneIsoformDEResponse, GeneIsoformScatter as ScatterData, GeneIsoformShares } from '#types'
 import type { ControlInputEntry } from '#mass/types/mass'
-import { VolcanoModel } from '../volcano/model/VolcanoModel'
-import { getVolcanoHandler } from '../volcano/handlers'
 import { canTestIsoforms } from '../volcano/handlers/geneExpression'
 import { getIsoformTerm } from '../volcano/handlers/isoformExpression'
 import { getClusterPlotConfig } from '../volcano/interactions/VolcanoInteractions'
-import type { GeneLink } from '../volcano/geneLink'
+import type { VolcanoRun } from '../volcano/host'
+import { editSettings, getDownloadItem, type PanelOpts } from '../diffExpression/panelOpts'
+import type { MenuItem, MenuSection } from '../plotPanel/PlotPanel'
+import { getSettingItems } from '../plotPanel/settingItems'
 import { takeTranscriptIds } from '../transcriptSearch'
 import { renderIsoformDots, type DotsOpts } from './isoformDots'
 import { classify, drawScatter, fmtFc, fmtQ, getStandouts, relations, shareChange, type Cutoffs } from './view'
 
-/** settings.geneIsoformScatter of the plot config of the volcano. Its defaults are in ../volcano/settings/defaults.ts */
+/** settings.geneIsoformScatter of the plot config of ../diffExpression. Its defaults are in ../diffExpression/settings.ts */
 type Settings = Cutoffs & {
 	/** its isoforms are ringed and listed; '' for none */
 	gene: string
@@ -25,16 +25,6 @@ type Settings = Cutoffs & {
 	isoform: string
 	/** the table of the isoforms that stand out */
 	showTable: boolean
-}
-
-type EmbedOpts = {
-	/** beside the volcano */
-	holder: any
-	link: GeneLink
-	/** control, case: of the run of the volcano, undefined while it has none */
-	getSampleSizes: () => [number, number] | undefined
-	/** the plot area in the svg of the volcano, to draw this one at the same height */
-	getPlotArea: () => { y: number; height: number }
 }
 
 /** the isoforms of a gene, or why they cannot be listed */
@@ -47,15 +37,16 @@ const MAX_CLUSTERED = 100
 method and count filters. By edgeR or limma, which need too much memory
 for the isoforms, it offers Wilcoxon instead. An isoform off the diagonal changes its share of the gene's expression.
 
-It is a child of the volcano and shares its plot config, as the isoform starburst of a DMR scan: rx updates it after the
-volcano, and an error of it shows in its own panel. A gene that is hovered in one plot is marked in the other. One that is
+It is a panel of ../diffExpression, and shares its plot config: it is updated after the volcano, and an error of it shows in
+its own panel. A gene that is hovered in one plot is marked in the other. One that is
 clicked is ringed in both, and its isoforms are listed under this one, with a dot for their expression in each group. See
 server/src/routes/termdb.geneIsoformDE.ts for the data. */
 class GeneIsoformScatter extends PlotBase implements RxComponent {
 	static type = 'geneIsoformScatter'
 	type = GeneIsoformScatter.type
 	tip = new Menu({ padding: '5px' })
-	searchTip = new Menu({ padding: '0px' })
+	/** opens from the menu of the panel, which stays open under it */
+	searchTip: Menu
 	data?: ScatterData
 	/** the request that gave data */
 	dataKey?: string
@@ -67,92 +58,86 @@ class GeneIsoformScatter extends PlotBase implements RxComponent {
 	/** the isoform whose click menu waits for the isoforms of its gene */
 	clicked?: { gene: string; isoform: string; div: any }
 	downloadMenu?: CustomDownloadMenu
-	declare opts: EmbedOpts & { [key: string]: any }
-	declare components: { controls: any }
+	declare opts: PanelOpts & { [key: string]: any }
 
 	constructor(opts: any, api: ComponentApi) {
 		super(opts, api)
-		const root = opts.holder
-			.append('div')
-			.attr('data-testid', 'sjpp-geneIsoformScatter')
-			.style('display', 'flex')
-			.style('align-items', 'flex-start')
-		const controls = root.append('div').style('flex', 'none')
-		const right = root.append('div')
+		this.searchTip = new Menu({ padding: '0px', parent_menu: opts.panel.menu.dnode })
+		const root = opts.panel.body.append('div').attr('data-testid', 'sjpp-geneIsoformScatter')
 		this.dom = {
-			controls,
-			// readable in a slot that is otherwise as narrow as its content
-			errdiv: right
-				.append('div')
-				.attr('class', 'sja_errorbar')
-				.style('display', 'none')
-				.style('min-inline-size', '36em'),
-			plot: right.append('div')
+			errdiv: root.append('div').attr('class', 'sja_errorbar').style('display', 'none'),
+			plot: root.append('div')
 		}
 		// the isoforms that stand out, and those of a gene: as wide as the plot, so that a table does not widen it
-		const details = right
+		const details = root
 			.append('div')
 			.attr('data-testid', 'sjpp-geneIsoformScatter-details')
 			.style('margin-top', '10px')
 			.style('inline-size', 0)
 			.style('min-inline-size', '100%')
 			.style('overflow-x', 'auto')
-		this.dom.actions = details.append('div')
 		this.dom.gene = details.append('div').attr('data-testid', 'sjpp-geneIsoformScatter-gene')
 		this.dom.table = details
 			.append('div')
 			.style('font-size', '0.8em')
 			.attr('data-testid', 'sjpp-geneIsoformScatter-table')
-	}
-
-	async init() {
-		this.components = {
-			controls: await controlsInit({
-				app: this.app,
-				id: this.id,
-				holder: this.dom.controls,
-				inputs: getControlInputs()
-			})
-		}
-		this.components.controls.on('downloadClick.geneIsoformScatter', (event: MouseEvent) => this.download(event))
-		this.components.controls.on('helpClick.geneIsoformScatter', () =>
-			window.open('https://github.com/stjude/proteinpaint/wiki/Differential-analysis')
-		)
+		opts.panel.setMenu(() => this.getMenu())
 	}
 
 	getState(appState: any) {
 		const config = appState.plots.find(p => p.id === this.id)
 		if (!config) throw new Error(`No plot with id='${this.id}' found`)
-		const { tw, samplelst, confounderTws, filter, chartType, childType } = config
+		const { tw, samplelst, confounderTws, filter } = config
 		return {
 			settings: config.settings.geneIsoformScatter as Settings,
-			// not the GSEA tab, where the volcano is hidden
-			isVolcanoShown: (childType || chartType) == 'volcano',
+			// a change of these runs the comparison again
 			config: { tw, samplelst, confounderTws, filter, settings: { volcano: config.settings.volcano } },
-			// a change of the app's filter runs the comparison again
-			termfilter: getCombinedTermFilter(appState, filter)
+			termfilter: getCombinedTermFilter(appState, filter),
+			// a run that succeeds after one that failed, or the reverse, may come without a change of the above
+			cacheId: this.opts.getRun()?.cacheId
 		}
 	}
 
 	async main() {
-		const { settings, isVolcanoShown } = this.state
-		if (!isVolcanoShown) return
-		this.opts.holder.property('hidden', false)
+		const run = this.opts.getRun()
+		this.opts.panel.show(!!run)
+		if (!run) return this.clear()
+		const { settings, config } = this.state
+		if (canTestIsoforms(config.settings.volcano.method, run.sampleSizes)) await this.compare(settings, run)
+		else this.renderMethodNote()
+		this.opts.panel.update()
+	}
 
-		const config = structuredClone(this.state.config)
-		if (!canTestIsoforms(config.settings.volcano.method, this.opts.getSampleSizes())) return this.renderMethodNote()
-		const run = await this.getRun(config)
-		const key = JSON.stringify(run)
-		if (key != this.dataKey) await this.loadScatter(run, key)
-		this.draw(settings, config, run.samplelst.groups.map(g => g.name) as [string, string])
-		await this.showGene(settings, run)
+	async compare(settings: Settings, { daRequest, plotArea }: VolcanoRun) {
+		// the request of the volcano, so that the server finds its cached run
+		const key = JSON.stringify(daRequest)
+		if (key != this.dataKey) await this.loadScatter(daRequest, key)
+		this.draw(settings, plotArea, daRequest.samplelst.groups.map(g => g.name) as [string, string])
+		await this.showGene(settings, daRequest)
+	}
+
+	getMenu(): MenuSection[] {
+		const { settings } = this.state
+		const inputs = getSettingItems(getControlInputs(), { settings: { geneIsoformScatter: settings } }, (_, s) =>
+			this.editSettings(s)
+		)
+		if (!this.drawn) return [{ items: inputs }]
+		return [
+			{
+				items: [
+					getDownloadItem(anchor => this.download(anchor)),
+					...this.getStandoutActions(getStandouts(this.data!, settings))
+				]
+			},
+			{ items: [...inputs, { kind: 'custom', label: 'Isoforms of', render: holder => this.renderSearch(holder) }] }
+		]
 	}
 
 	/** in place of the plot, when the volcano is by a method that the isoforms are not compared with */
 	renderMethodNote() {
 		this.clear()
 		const div = this.dom.plot.append('div').attr('data-testid', 'sjpp-geneIsoformScatter-method')
-		div.style('padding', '20px').style('min-inline-size', '24em')
+		div.style('padding', '20px 0').style('min-inline-size', '24em')
 		div
 			.append('div')
 			.style('margin-bottom', '10px')
@@ -161,13 +146,7 @@ class GeneIsoformScatter extends PlotBase implements RxComponent {
 			.append('button')
 			.attr('type', 'button')
 			.text('Compare genes and isoforms with Wilcoxon')
-			.on('click', () =>
-				this.app.dispatch({
-					type: 'plot_edit',
-					id: this.id,
-					config: { settings: { volcano: { method: 'wilcoxon' } } }
-				})
-			)
+			.on('click', () => editSettings(this, 'volcano', { method: 'wilcoxon' }))
 	}
 
 	/** nothing to mark in the volcano, or to be marked from it */
@@ -177,19 +156,13 @@ class GeneIsoformScatter extends PlotBase implements RxComponent {
 		this.opts.link.volcano?.pin()
 	}
 
-	/** The request of the volcano, so that the server finds its cached run */
-	async getRun(config: any): Promise<any> {
-		const model = new VolcanoModel(this, GENE_EXPRESSION)
-		model.config = config
-		model.settings = config.settings.volcano
-		return await getVolcanoHandler(GENE_EXPRESSION).getRequestBody(model)
-	}
-
 	async loadScatter(run: any, key: string) {
 		// nothing of the previous comparison to show or download while this one is pending, or after it fails
 		this.dataKey = undefined
 		this.clear()
-		const wait = this.dom.plot.append('div').style('padding', '20px').style('opacity', 0.75)
+		// without what is done with the result
+		this.opts.panel.update()
+		const wait = this.dom.plot.append('div').style('padding', '20px 0').style('opacity', 0.75)
 		wait.style('min-inline-size', '36em')
 		const stopTimer = startElapsedTimer(wait, 'Comparing genes and isoforms. A first run can take up to a minute.')
 		try {
@@ -216,14 +189,14 @@ class GeneIsoformScatter extends PlotBase implements RxComponent {
 		this.drawKey = undefined
 		this.listed = undefined
 		this.clicked = undefined
-		for (const name of ['plot', 'actions', 'gene', 'table']) this.dom[name].selectAll('*').remove()
+		this.opts.panel.setCaption()
+		for (const name of ['plot', 'gene', 'table']) this.dom[name].selectAll('*').remove()
 	}
 
 	/** Everything but the isoforms of the pinned gene. Not drawn again for another gene, which would close the menu of the
 	 * click that pinned it */
-	draw(settings: Settings, config: any, names: [string, string]) {
+	draw(settings: Settings, { y: top, height: size }: VolcanoRun['plotArea'], names: [string, string]) {
 		const { minShareChange, maxQ, showTable } = settings
-		const { y: top, height: size } = this.opts.getPlotArea()
 		const key = JSON.stringify([this.dataKey, minShareChange, maxQ, showTable, top, size, names])
 		if (key != this.drawKey) {
 			this.clear()
@@ -240,11 +213,19 @@ class GeneIsoformScatter extends PlotBase implements RxComponent {
 			})
 			this.renderNote(data, this.drawn.beyond)
 			const standouts = getStandouts(data, settings)
-			this.renderActions(settings, config, standouts)
+			const numGenes = new Set(standouts.map(d => data.genes[d.i])).size
+			this.opts.panel.setCaption(
+				standouts.length
+					? `${standouts.length.toLocaleString()} isoforms of ${numGenes.toLocaleString()} genes stand out`
+					: 'no isoform stands out'
+			)
 			if (showTable && standouts.length) this.renderStandouts(standouts)
 			this.drawKey = key
 		}
-		this.opts.link.scatter = { hover: this.drawn!.hover }
+		this.opts.link.scatter = {
+			hover: this.drawn!.hover,
+			pick: gene => void this.editSettings({ gene, isoform: '' })
+		}
 	}
 
 	/** Rings the gene in both plots and lists its isoforms, under the plot and in the menu of the click that picked it. A
@@ -313,46 +294,35 @@ class GeneIsoformScatter extends PlotBase implements RxComponent {
 		)
 	}
 
-	/** what can be done with the isoforms that stand out, and the search */
-	renderActions(settings: Settings, config: any, standouts: { i: number }[]) {
-		const row = this.dom.actions
-		const button = (text: string, onClick: () => void) =>
-			row
-				.append('button')
-				.attr('class', 'sja_menuoption')
-				.style('margin', '3px')
-				.style('padding', '3px')
-				.text(text)
-				.on('click', onClick)
-		const numGenes = new Set(standouts.map(d => this.data!.genes[d.i])).size
-		row
-			.append('span')
-			.style('font-weight', 'bold')
-			.text(
-				standouts.length
-					? `${standouts.length.toLocaleString()} isoforms of ${numGenes.toLocaleString()} genes stand out:`
-					: 'No isoform stands out'
-			)
-		if (standouts.length)
-			button(
-				settings.showTable ? 'Hide isoform table' : 'Show isoform table',
-				() => void this.editSettings({ showTable: !settings.showTable })
-			)
-		if (standouts.length >= 3 && this.app.vocabApi.termdbConfig?.queries?.isoformExpression)
-			button(
-				`Hierarchical clustering of ${
-					standouts.length > MAX_CLUSTERED ? `top ${MAX_CLUSTERED}` : standouts.length
-				} isoforms`,
-				() => this.launchClustering(standouts, config)
-			)
-		this.renderSearch(row.append('div').style('margin', '5px 0'))
+	/** what can be done with the isoforms that stand out */
+	getStandoutActions(standouts: { i: number }[]): MenuItem[] {
+		const { showTable } = this.state.settings
+		const n = standouts.length
+		const actions: MenuItem[] = []
+		if (n)
+			actions.push({
+				kind: 'action',
+				label: showTable ? 'Hide isoform table' : 'Show isoform table',
+				onClick: () => this.editSettings({ showTable: !showTable })
+			})
+		if (n >= 3 && this.app.vocabApi.termdbConfig?.queries?.isoformExpression)
+			actions.push({
+				kind: 'action',
+				label: `Hierarchical clustering of ${n > MAX_CLUSTERED ? `top ${MAX_CLUSTERED}` : n} isoforms`,
+				onClick: () => this.launchClustering(standouts)
+			})
+		return actions
 	}
 
+	/** in the menu, which closes once a gene is found, as it is over the plot */
 	renderSearch(holder: any) {
 		const data = this.data!
-		holder.append('span').style('margin-right', '5px').text('Isoforms of')
-		const row = holder.append('span')
-		const msg = holder.append('span').style('margin-left', '5px').style('color', '#b00')
+		const row = holder.append('div')
+		const msg = holder.append('div').style('color', '#b00')
+		const pick = (gene: string, isoform = '') => {
+			this.opts.panel.menu.hide()
+			void this.editSettings({ gene, isoform })
+		}
 		const search = addGeneSearchbox({
 			tip: this.searchTip,
 			genome: this.app.opts.genome,
@@ -366,15 +336,13 @@ class GeneIsoformScatter extends PlotBase implements RxComponent {
 				const gene = search.geneSymbol
 				if (!gene) return
 				if (!data.genes.includes(gene)) return msg.text(`${gene} has no isoform in this plot`)
-				msg.text('')
-				void this.editSettings({ gene, isoform: '' })
+				pick(gene)
 			}
 		})
 		takeTranscriptIds(row, [...data.isoforms, ...data.withoutGene.isoforms], this.searchTip, isoform => {
 			const i = data.isoforms.indexOf(isoform)
 			if (i == -1) return msg.text(`${isoform} is not in this plot, as its gene was not tested`)
-			msg.text('')
-			void this.editSettings({ gene: data.genes[i], isoform })
+			pick(data.genes[i], isoform)
 		})
 	}
 
@@ -388,22 +356,25 @@ class GeneIsoformScatter extends PlotBase implements RxComponent {
 		})
 	}
 
-	launchClustering(standouts: { i: number }[], config: any) {
+	launchClustering(standouts: { i: number }[]) {
 		const data = this.data!
 		const { termdbConfig } = this.app.vocabApi
 		const tws = standouts.slice(0, MAX_CLUSTERED).map(({ i }) => ({
 			term: getIsoformTerm({ gene_name: data.isoforms[i], gene: data.genes[i] }, termdbConfig),
 			q: {}
 		}))
-		void this.app.dispatch({ type: 'plot_create', config: getClusterPlotConfig(tws, ISOFORM_EXPRESSION, config.tw) })
+		void this.app.dispatch({
+			type: 'plot_create',
+			config: getClusterPlotConfig(tws, ISOFORM_EXPRESSION, this.state.config.tw)
+		})
 	}
 
 	editSettings(s: Partial<Settings>) {
-		return this.app.dispatch({ type: 'plot_edit', id: this.id, config: { settings: { geneIsoformScatter: s } } })
+		return editSettings(this, 'geneIsoformScatter', s)
 	}
 
-	download(event: MouseEvent) {
-		// none while a comparison is pending or after it failed
+	download(anchor: HTMLElement) {
+		// the menu is not drawn again while a number is typed in it
 		if (!this.drawn) return
 		this.downloadMenu?.menu.destroy()
 		this.downloadMenu = new CustomDownloadMenu({
@@ -418,7 +389,8 @@ class GeneIsoformScatter extends PlotBase implements RxComponent {
 				}
 			]
 		} as any)
-		this.downloadMenu.show(event.clientX, event.clientY, event.target as any)
+		const { left, bottom } = anchor.getBoundingClientRect()
+		this.downloadMenu.show(left, bottom, anchor as any)
 	}
 
 	/** remove the menus that live on <body> */

@@ -34,7 +34,7 @@ The bulk source analyzes ds.queries.rnaseqGeneCount, with the isoforms beside th
 compare them, or ds.queries.isoformExpressionCount when the dataset has no gene counts. Pseudobulk counts are of genes only.
 
 config.filter limits the group picker, sample counts, and analysis to the plot's selected samples.
-The results view is a separate chart, 'differentialAnalysis'; this plot only builds groups
+The results view is a separate chart, 'diffExpression' or 'differentialAnalysis' by the data type; this plot only builds groups
 and hands them over via renderPreAnalysisData(). */
 class DEinputPlot extends PlotBase implements RxComponent {
 	static type = 'DEinput'

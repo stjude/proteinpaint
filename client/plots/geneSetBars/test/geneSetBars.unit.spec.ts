@@ -2,17 +2,22 @@ import tape from 'tape'
 import { select } from 'd3-selection'
 import { Menu } from '#dom'
 import { drawBars, getLabels, getTopSets, selectBar, type BarsOpts, type EnrichedSet } from '../view'
-import { toSets } from '../GeneSetBars'
+import { PlotPanel } from '../../plotPanel/PlotPanel'
+import { componentInit, getTsv, toSets } from '../GeneSetBars'
 
 /*
 Tests:
 	- toSets: infinite scores and the leading edge of the response, and no set without a score
+	- getTsv: every set, the lowest FDR first
 	- getTopSets: those with the lowest FDR, ordered by score
 	- getLabels: without the shared prefix, and a long name is cut
 	- drawBars: the side, color and length of the bars
 	- drawBars: the hover gives the leading edge genes and a tooltip, and a click or Enter the set
 	- selectBar: the set whose enrichment plot is shown stays shaded after a hover
-The settings of the plot are tested in ../../volcano/test/settings.unit.spec.ts, and its button in the volcano in
+	- the panel: another run of the volcano without a change of the plot, and a failed one
+	- the panel: the cutoffs of the size, which may leave as many sets
+	- the panel: no download while the sets are requested
+The settings of the plot are tested in ../../diffExpression/test/DiffExpression.unit.spec.ts, and its marks in the volcano in
 ../../volcano/test/VolcanoPlotView.unit.spec.ts
 */
 
@@ -67,6 +72,19 @@ tape('toSets()', test => {
 			['Y', 2.5, []]
 		],
 		'should have the scored sets, with numbers and the genes of the leading edge'
+	)
+	test.end()
+})
+
+tape('getTsv()', test => {
+	const lines = getTsv([set('B', -1, 0.5), set('A', 2, 0.01, ['G1', 'G2'])]).split('\n')
+	test.deepEqual(
+		lines.slice(1).map(l => l.split('\t')),
+		[
+			['A', '2', '0.01', '0.001', '50', 'G1,G2'],
+			['B', '-1', '0.5', '0.05', '50', 'G1']
+		],
+		'should have a line for each set, the lowest FDR first'
 	)
 	test.end()
 })
@@ -169,4 +187,131 @@ tape('selectBar()', test => {
 	)
 	if ((test as any)._ok) holder.remove()
 	test.end()
+})
+
+/** the plot in a panel, of a run of the volcano that a test replaces, with a server that responds one set of each size */
+async function getPlot() {
+	const holder: any = select(document.body).append('div')
+	const panel = new PlotPanel(holder, { title: 'Sets', testid: 'sjpp-test-geneSets' })
+	const groups = [{ name: 'Control' }, { name: 'Case' }]
+	const config = {
+		id: 'geneSetBarsTest',
+		samplelst: { groups },
+		tw: { term: { values: {} } },
+		termType: 'geneExpression',
+		settings: {
+			volcano: {},
+			geneSetBars: { collection: '', numSets: 20, geneSet: '', showTable: false },
+			gsea: {
+				...{ fdr_cutoff: 0.05, min_gene_set_size_cutoff: 0, max_gene_set_size_cutoff: 20000 },
+				...{ filter_non_coding_genes: true, num_permutations: 1000 }
+			}
+		}
+	}
+	const vocabApi: any = {
+		vocab: { genome: 'g', dslabel: 'd' },
+		termdbConfig: { queries: { geneSetCollection: 'H' } },
+		create: () => vocabApi
+	}
+	const msigdb = { release: '1', analysisGenesetGroups: [{ label: 'Hallmark', value: 'H' }] }
+	const app: any = {
+		vocabApi,
+		opts: { genome: { termdbs: { msigdb } } },
+		isAbortError: () => false,
+		deregister: () => undefined
+	}
+	const getRun = (cacheId: string): any => ({ cacheId, daRequest: {}, plotArea: { y: 40, height: 200 } })
+	const test = { run: getRun(`run${Math.random()}`) as any, requested: [] as string[], delay: 0 }
+	const originalFetch = window.fetch
+	window.fetch = async (input: any, init?: any) => {
+		const url = typeof input == 'string' ? input : input.url
+		if (!url.includes('genesetEnrichment')) return originalFetch(input, init)
+		const request = init?.body || (input instanceof Request && (await input.clone().text())) || decodeURIComponent(url)
+		test.requested.push(request)
+		await new Promise(resolve => setTimeout(resolve, test.delay))
+		const data = Object.fromEntries(
+			[10, 20, 30].map(size => [
+				`H_SIZE${size}`,
+				{ nes: 2, fdr: 0.01, pval: 0.001, geneset_size: size, leading_edge: 'G1' }
+			])
+		)
+		return new Response(JSON.stringify({ data }), { headers: { 'Content-Type': 'application/json' } })
+	}
+	const api = await componentInit({ app, id: config.id, panel, link: {}, getRun: () => test.run })
+	let sequenceId = 0
+	return {
+		test,
+		panel,
+		config,
+		getRun,
+		/** as rx does by an action */
+		update: async (wait = 50) => {
+			await api.update({ action: { type: 'filter_replace', sequenceId: ++sequenceId }, appState: { plots: [config] } })
+			await new Promise(resolve => setTimeout(resolve, wait))
+		},
+		bars: () =>
+			holder
+				.selectAll('[data-testid="sjpp-geneSetBars-hit"]')
+				.nodes()
+				.map((n: Element) => n.getAttribute('aria-label')),
+		openMenu: () => holder.select('[data-testid="sjpp-test-geneSets-button"]').node().click(),
+		getDownload: () => panel.menu.d.select('[title="Download"]').node() as HTMLElement | null,
+		end: (t: any) => {
+			window.fetch = originalFetch
+			if (!t._ok) return
+			api.destroy?.()
+			panel.destroy()
+			holder.remove()
+		}
+	}
+}
+
+tape('panel: another run of the volcano, without a change of the plot', async t => {
+	const p = await getPlot()
+	await p.update()
+	t.equal(p.bars().length, 3, 'should have the sets of the run')
+	await p.update()
+	t.equal(p.test.requested.length, 1, 'should not ask again for the same run')
+	const run = p.getRun(`other${Math.random()}`)
+	p.test.run = run
+	await p.update()
+	t.ok(p.test.requested.length == 2 && p.test.requested[1].includes(run.cacheId), 'should ask for those of another run')
+	p.test.run = undefined
+	await p.update()
+	t.ok(p.panel.root.property('hidden'), 'should hide after a run that failed')
+	p.test.run = run
+	await p.update()
+	t.notOk(p.panel.root.property('hidden'), 'should show again after one that did not')
+	p.end(t)
+	t.end()
+})
+
+tape('panel: cutoffs of the size', async t => {
+	const p = await getPlot()
+	const setSizes = (min: number, max: number) => {
+		const gsea = { ...p.config.settings.gsea, min_gene_set_size_cutoff: min, max_gene_set_size_cutoff: max }
+		p.config.settings = { ...p.config.settings, gsea }
+		return p.update()
+	}
+	await setSizes(5, 25)
+	t.deepEqual(p.bars().sort(), ['H_SIZE10', 'H_SIZE20'], 'should have the sets within the cutoffs')
+	await setSizes(15, 35)
+	t.deepEqual(p.bars().sort(), ['H_SIZE20', 'H_SIZE30'], 'should have others when as many are within them')
+	p.end(t)
+	t.end()
+})
+
+tape('panel: menu while the sets are requested', async t => {
+	const p = await getPlot()
+	await p.update()
+	p.openMenu()
+	t.ok(p.getDownload(), 'should have the download of the result')
+	p.test.run = p.getRun(`slow${Math.random()}`)
+	p.test.delay = 100
+	await p.update(0)
+	t.notOk(p.getDownload(), 'should have none while the menu is open and there is no result')
+	await new Promise(resolve => setTimeout(resolve, 200))
+	t.ok(p.getDownload(), 'should have it again with the result')
+	p.end(t)
+	t.end()
 })

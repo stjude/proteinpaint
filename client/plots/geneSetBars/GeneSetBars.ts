@@ -1,44 +1,45 @@
 import { getCompInit, type RxComponent, type ComponentApi } from '#rx'
 import { PlotBase } from '../PlotBase'
-import { Menu, renderTable, startElapsedTimer } from '#dom'
+import { CustomDownloadMenu, Menu, renderTable, startElapsedTimer } from '#dom'
 import { dofetch2, dofetch3 } from '#common/dofetch'
 import { getDefaultGseaSettings } from '../gsea/settings/defaults'
 import { getEnrichmentRequest } from '../gsea/viewModel/GSEAViewModel'
+import { getGseaInputs } from '../gsea/view/GSEAControls'
 import { getGroupColors } from '../volcano/colors'
-import type { GeneLink } from '../volcano/geneLink'
+import type { VolcanoRun } from '../volcano/host'
+import { editSettings, getDownloadItem, type PanelOpts } from '../diffExpression/panelOpts'
+import type { MenuItem, MenuSection } from '../plotPanel/PlotPanel'
+import { getSettingItems } from '../plotPanel/settingItems'
 import { EnrichmentPlot } from './EnrichmentPlot'
 import { drawBars, getLabels, getTopSets, selectBar, type EnrichedSet } from './view'
 
-/** settings.geneSetBars of the plot config of the volcano. Its defaults are in ../volcano/settings/defaults.ts */
+/** settings.geneSetBars of the plot config of ../diffExpression. Its defaults are in ../diffExpression/settings.ts */
 type Settings = {
+	/** '' for that of the dataset */
+	collection: string
+	/** the most that are drawn */
+	numSets: number
 	/** its enrichment plot is shown; '' for none */
 	geneSet: string
 	/** the table of all gene sets */
 	showTable: boolean
 }
 
-/** The analysis that the volcano shows, as GSEA names it: the server reads its genes from its cache */
-export type VolcanoRun = { cacheId: string; daRequest: any }
-
-type EmbedOpts = {
-	/** beside the volcano */
-	holder: any
-	/** beside holder, for the enrichment plot of a gene set */
-	enrichmentHolder: any
-	link: GeneLink
-	/** undefined while the volcano has none, such as after its analysis failed */
-	getRun: () => VolcanoRun | undefined
-	/** the plot area in the svg of the volcano, to draw this one at the same height */
-	getPlotArea: () => { y: number; height: number }
+/** the settings of the GSEA plot that apply to this one, in the order of the menu, with shorter labels */
+const GSEA_LABELS = {
+	fdr_cutoff: 'FDR cutoff',
+	min_gene_set_size_cutoff: 'Minimum gene set size',
+	max_gene_set_size_cutoff: 'Maximum gene set size',
+	filter_non_coding_genes: 'Filter non-coding genes',
+	num_permutations: 'Number of permutations'
 }
+const MAX_TABLE_ROWS = 1000
 
-const MAX_SETS = 20
+/* The gene sets of one collection that are enriched in the analysis of the gene volcano that it is beside: at first those of
+the sample view of the dataset, else the hallmark ones. A click on one shows its enrichment plot under the bars. The
+requests, and so the cached results, are those of the GSEA plot.
 
-/* The gene sets of one collection that are enriched in the analysis of the gene volcano that it is beside: those of the
-sample view of the dataset, else the hallmark ones. A click on one shows its enrichment plot in another tile. The requests,
-and so the cached results, are those of the GSEA plot.
-
-It is a child of the volcano and shares its plot config, as the gene against isoform scatter. Its first run takes some
+It is a panel of ../diffExpression, and shares its plot config. Its first run takes some
 seconds, so main() does not wait for it: the volcano and what is done with it do not either. A cutoff of the volcano does
 not run it again, as all genes are ranked. */
 class GeneSetBars extends PlotBase implements RxComponent {
@@ -50,47 +51,97 @@ class GeneSetBars extends PlotBase implements RxComponent {
 	requestKey?: string
 	/** what the plot was drawn from */
 	drawKey?: string
+	svg?: any
 	enrichment: EnrichmentPlot
-	declare opts: EmbedOpts & { [key: string]: any }
+	downloadMenu?: CustomDownloadMenu
+	declare opts: PanelOpts & { [key: string]: any }
 
 	constructor(opts: any, api: ComponentApi) {
 		super(opts, api)
-		const root = opts.holder.append('div').attr('data-testid', 'sjpp-geneSetBars')
+		const root = opts.panel.body.append('div').attr('data-testid', 'sjpp-geneSetBars')
+		// as wide as the bars over it, so that the panel stays beside the others
+		const addDetail = () => root.append('div').style('inline-size', 0).style('min-inline-size', '100%')
 		this.dom = {
 			errdiv: root.append('div').attr('class', 'sja_errorbar').style('display', 'none'),
 			plot: root.append('div')
 		}
-		this.enrichment = new EnrichmentPlot(opts.enrichmentHolder, {
+		this.enrichment = new EnrichmentPlot(addDetail().property('hidden', true), {
 			onClose: () => void this.editSettings({ geneSet: '' }),
 			onHighlight: genes =>
 				void this.app.dispatch({ type: 'plot_edit', id: this.id, config: { highlightedData: genes } })
 		})
+		this.dom.table = addDetail()
+		opts.panel.setMenu(() => this.getMenu())
 	}
 
 	getState(appState: any) {
 		const config = appState.plots.find(p => p.id === this.id)
 		if (!config) throw new Error(`No plot with id='${this.id}' found`)
-		const { tw, samplelst, termType, chartType, childType, settings } = config
+		const { tw, samplelst, termType, settings } = config
 		return {
 			settings: settings.geneSetBars as Settings,
 			gsea: settings.gsea,
 			config: { tw, samplelst, termType },
-			// not the GSEA tab, where the volcano is hidden and keeps its last run
-			isVolcanoShown: (childType || chartType) == 'volcano',
+			// a new run, or a failed one, may come without a change of the plot, such as by the filter of the app
+			cacheId: this.opts.getRun()?.cacheId,
 			// the volcano and the plot area beside it change with these
 			volcano: settings.volcano
 		}
 	}
 
 	async main() {
-		if (!this.state.isVolcanoShown) return
 		const run = this.opts.getRun()
-		this.opts.holder.property('hidden', !run)
+		this.opts.panel.show(!!run)
 		if (!run) return this.enrichment.hide()
 		const body = this.getRequest(run)
 		const key = JSON.stringify(body)
 		if (key != this.requestKey) void this.load(body, key)
 		else if (this.sets) this.render(this.sets, run)
+	}
+
+	getMenu(): MenuSection[] {
+		const { settings } = this.state
+		const inputs = getGseaInputs()
+		const gseaInputs = Object.entries(GSEA_LABELS).map(([key, label]) => ({
+			...inputs.find(input => input.settingsKey == key)!,
+			label
+		}))
+		// the GSEA plot has no FDR cutoff when it lists the top gene sets, which is its default
+		const gsea = { ...this.getGseaSettings(), fdr_or_top: 'fdr' }
+		const results: MenuItem[] = [
+			getDownloadItem(anchor => this.download(anchor)),
+			{
+				kind: 'action',
+				label: settings.showTable ? 'Hide gene set table' : 'Show gene set table',
+				onClick: () => this.editSettings({ showTable: !settings.showTable })
+			}
+		]
+		return [
+			{ items: this.svg ? results : [] },
+			{
+				items: [
+					{
+						kind: 'choice',
+						label: 'Gene sets',
+						value: this.getCollection(),
+						options: this.getCollections(),
+						// the set whose enrichment plot is shown is not in another collection
+						onChange: collection => this.editSettings({ collection, geneSet: '' })
+					},
+					{
+						kind: 'number',
+						label: 'Gene sets to show',
+						title: 'The most gene sets in the plot, those with the lowest FDR',
+						value: settings.numSets,
+						min: 1,
+						max: 50,
+						step: 1,
+						onChange: numSets => this.editSettings({ numSets })
+					},
+					...getSettingItems(gseaInputs, { settings: { gsea } }, (key, s) => editSettings(this, key, s))
+				]
+			}
+		]
 	}
 
 	getRequest(run: VolcanoRun, geneSet?: string) {
@@ -109,7 +160,11 @@ class GeneSetBars extends PlotBase implements RxComponent {
 	}
 
 	getCollection(): string {
-		return this.app.vocabApi.termdbConfig.queries.geneSetCollection
+		return this.state.settings.collection || this.app.vocabApi.termdbConfig.queries.geneSetCollection
+	}
+
+	getCollections(): { label: string; value: string }[] {
+		return this.app.opts.genome.termdbs.msigdb.analysisGenesetGroups
 	}
 
 	/** Not awaited by main(), so it shows its own error. isRetry: not from the cache, which keeps an error too */
@@ -117,9 +172,11 @@ class GeneSetBars extends PlotBase implements RxComponent {
 		this.requestKey = key
 		this.sets = undefined
 		this.clear()
+		// without what is done with the result
+		this.opts.panel.update()
 		this.enrichment.hide()
 		const wait = this.dom.plot.append('div').attr('data-testid', 'sjpp-geneSetBars-wait')
-		wait.style('padding', '20px').style('opacity', 0.75).style('min-inline-size', '24em')
+		wait.style('padding', '20px 0').style('opacity', 0.75).style('min-inline-size', '24em')
 		const stopTimer = startElapsedTimer(wait, 'Finding enriched gene sets...')
 		try {
 			const res = await (isRetry ? dofetch2 : dofetch3)('genesetEnrichment', { body })
@@ -143,35 +200,51 @@ class GeneSetBars extends PlotBase implements RxComponent {
 
 	renderError(message: string, retry: () => void) {
 		const div = this.dom.plot.append('div').attr('data-testid', 'sjpp-geneSetBars-error')
-		div.style('padding', '20px').style('min-inline-size', '24em')
+		div.style('padding', '20px 0').style('min-inline-size', '24em')
 		div.append('div').style('margin-bottom', '10px').text(`The enriched gene sets are not available: ${message}`)
 		div.append('button').attr('type', 'button').text('Try again').on('click', retry)
 	}
 
 	/** the bars, and the enrichment plot of the gene set that was clicked, unless this analysis has none of it */
 	render(sets: EnrichedSet[], run: VolcanoRun) {
-		this.draw(sets)
+		this.draw(sets.filter(s => this.isWithinSize(s)))
+		this.opts.panel.update()
 		const set = sets.find(s => s.name == this.state.settings.geneSet)
 		selectBar(this.dom.plot, set?.name)
 		if (set) void this.enrichment.show(set, this.getRequest(run, set.name))
 		else this.enrichment.hide()
 	}
 
+	isWithinSize({ size }: EnrichedSet): boolean {
+		const { min_gene_set_size_cutoff: min, max_gene_set_size_cutoff: max } = this.getGseaSettings()
+		return size >= min && size <= max
+	}
+
 	clear() {
 		this.drawKey = undefined
+		this.svg = undefined
+		this.opts.panel.setCaption()
 		this.tip.hide()
 		this.mark([])
-		this.dom.plot.selectAll('*').remove()
+		for (const name of ['plot', 'table']) this.dom[name].selectAll('*').remove()
 	}
 
 	draw(sets: EnrichedSet[]) {
 		const { config, settings } = this.state
-		const { y: top, height } = this.opts.getPlotArea()
-		const maxFdr = this.getGseaSettings().fdr_cutoff
+		const { y: top, height } = this.opts.getRun()!.plotArea
+		const {
+			fdr_cutoff: maxFdr,
+			min_gene_set_size_cutoff: minSize,
+			max_gene_set_size_cutoff: maxSize
+		} = this.getGseaSettings()
 		const names = config.samplelst.groups.map(g => g.name) as [string, string]
 		const { controlColor, caseColor } = getGroupColors(config)
 		const key = JSON.stringify([
 			this.requestKey,
+			// the cutoffs of the size leave out sets
+			minSize,
+			maxSize,
+			settings.numSets,
 			top,
 			height,
 			maxFdr,
@@ -182,9 +255,9 @@ class GeneSetBars extends PlotBase implements RxComponent {
 		])
 		if (key == this.drawKey) return
 		this.clear()
-		const shown = getTopSets(sets, MAX_SETS)
+		const shown = getTopSets(sets, settings.numSets)
 		if (shown.length) {
-			drawBars(this.dom.plot, shown, {
+			this.svg = drawBars(this.dom.plot, shown, {
 				title: this.getLabel(),
 				groups: names,
 				colors: [controlColor, caseColor],
@@ -195,16 +268,19 @@ class GeneSetBars extends PlotBase implements RxComponent {
 				onHover: genes => this.mark(genes),
 				onClick: set => this.toggleSet(set)
 			})
-			this.renderNote(sets, shown.length, maxFdr)
+			const n = sets.filter(s => s.fdr <= maxFdr).length
+			this.opts.panel.setCaption(
+				`${n.toLocaleString()} of ${sets.length.toLocaleString()} gene sets have an FDR of at most ${maxFdr}`
+			)
+			this.renderNote(sets.length, shown.length)
 			if (settings.showTable) this.renderSets(sets)
-		} else this.dom.plot.append('div').style('padding', '20px').text(`No gene set of ${this.getLabel()} was analyzed`)
+		} else this.dom.plot.append('div').style('padding', '20px 0').text(`No gene set of ${this.getLabel()} was analyzed`)
 		this.drawKey = key
 	}
 
 	/** the collection, as the GSEA plot names it */
 	getLabel(): string {
-		const groups = this.app.opts.genome.termdbs.msigdb.analysisGenesetGroups
-		return groups.find(g => g.value == this.getCollection())?.label || this.getCollection()
+		return this.getCollections().find(g => g.value == this.getCollection())?.label || this.getCollection()
 	}
 
 	/** marks the leading edge genes of a set in the volcano, and in the scatter beside it */
@@ -213,37 +289,17 @@ class GeneSetBars extends PlotBase implements RxComponent {
 		this.opts.link.scatter?.hover(genes)
 	}
 
-	renderNote(sets: EnrichedSet[], numShown: number, maxFdr: number) {
-		const n = sets.filter(s => s.fdr <= maxFdr).length
-		const div = this.dom.plot
-			.append('div')
-			.attr('data-testid', 'sjpp-geneSetBars-note')
-			.style('font-size', '0.8em')
-			.style('margin', '10px 0 0 10px')
-			.style('white-space', 'normal')
-			.style('inline-size', 0)
-			.style('min-inline-size', 'calc(100% - 10px)')
-		div
-			.append('span')
-			.style('opacity', 0.7)
-			.text(
-				`Gene sets with an FDR of at most ${maxFdr}: ${n} of ${sets.length}.` +
-					(numShown < sets.length ? ` The ${numShown} with the lowest FDR are shown.` : '') +
-					' All genes are ranked by fold change. Hover a gene set to mark its leading edge genes, and click it for its enrichment plot. '
-			)
-		const { showTable } = this.state.settings
-		div
-			.append('button')
-			.attr('type', 'button')
-			.attr('class', 'sja_menuoption')
-			.style('padding', '3px')
-			.text(showTable ? 'Hide gene set table' : 'Show gene set table')
-			.on('click', () => void this.editSettings({ showTable: !showTable }))
+	renderNote(numSets: number, numShown: number) {
+		appendNote(
+			this.dom.plot,
+			(numShown < numSets ? `The ${numShown} gene sets with the lowest FDR are shown. ` : '') +
+				'All genes are ranked by fold change. Hover a gene set to mark its leading edge genes, and click it for its enrichment plot.'
+		)
 	}
 
-	/** all sets, the lowest FDR first, in a table as wide as the plot. A click on one is as on its bar */
+	/** the sets, the lowest FDR first, in a table as wide as the plot. A click on one is as on its bar */
 	renderSets(sets: EnrichedSet[]) {
-		const sorted = [...sets].sort((a, b) => a.fdr - b.fdr)
+		const sorted = [...sets].sort((a, b) => a.fdr - b.fdr).slice(0, MAX_TABLE_ROWS)
 		const labels = getLabels(sorted, Infinity)
 		const setOf = new Map<any, EnrichedSet>()
 		// the table sorts these rows in place. Numbers and not their text, which would not sort
@@ -253,13 +309,8 @@ class GeneSetBars extends PlotBase implements RxComponent {
 			setOf.set(row, s)
 			return row
 		})
-		const div = this.dom.plot.append('div')
-		div
-			.style('margin-top', '10px')
-			.style('font-size', '0.8em')
-			.style('inline-size', 0)
-			.style('min-inline-size', '100%')
-			.style('overflow-x', 'auto')
+		const div = this.dom.table.append('div')
+		div.style('margin-top', '10px').style('font-size', '0.8em').style('overflow-x', 'auto')
 		renderTable({
 			div,
 			columns: [
@@ -280,6 +331,11 @@ class GeneSetBars extends PlotBase implements RxComponent {
 			maxHeight: '40vh',
 			dataTestId: 'sjpp-geneSetBars-table'
 		})
+		if (sorted.length < sets.length)
+			appendNote(
+				this.dom.table,
+				`The table has the ${sorted.length.toLocaleString()} gene sets with the lowest FDR. The download has all of them.`
+			)
 	}
 
 	/** shows the enrichment plot of a set, or hides it when it is shown */
@@ -288,13 +344,35 @@ class GeneSetBars extends PlotBase implements RxComponent {
 	}
 
 	editSettings(s: Partial<Settings>) {
-		return this.app.dispatch({ type: 'plot_edit', id: this.id, config: { settings: { geneSetBars: s } } })
+		return editSettings(this, 'geneSetBars', s)
 	}
 
-	/** remove the tooltip, which lives on <body> */
+	download(anchor: HTMLElement) {
+		// the menu is not drawn again while a number is typed in it
+		if (!this.sets) return
+		const sets = this.sets.filter(s => this.isWithinSize(s))
+		this.downloadMenu?.menu.destroy()
+		this.downloadMenu = new CustomDownloadMenu({
+			chartImages: [{ name: `Gene set enrichment, ${this.getLabel()}`, svg: this.svg }],
+			filename: 'gene_set_enrichment',
+			extraOptions: [
+				{
+					label: 'Data (TSV)',
+					testid: 'sjpp-geneSetBars-download-tsv',
+					callback: () => getTsv(sets),
+					ext: 'tsv'
+				}
+			]
+		} as any)
+		const { left, bottom } = anchor.getBoundingClientRect()
+		this.downloadMenu.show(left, bottom, anchor as any)
+	}
+
+	/** remove the menus, which live on <body> */
 	destroy() {
 		this.requestKey = undefined
 		this.tip.destroy()
+		this.downloadMenu?.menu.destroy()
 		this.enrichment.hide()
 	}
 }
@@ -316,4 +394,26 @@ export function toSets(data: { [name: string]: any }): EnrichedSet[] {
 				.map((g: string) => g.trim())
 				.filter(Boolean)
 		}))
+}
+
+/** every gene set, the lowest FDR first, one line each */
+export function getTsv(sets: EnrichedSet[]): string {
+	const header = ['gene_set', 'nes', 'fdr', 'p_value', 'num_genes', 'leading_edge_genes']
+	const lines = [...sets]
+		.sort((a, b) => a.fdr - b.fdr)
+		.map(s => [s.name, s.nes, s.fdr, s.pval, s.size, s.genes.join(',')])
+	return [header, ...lines].map(l => l.join('\t')).join('\n')
+}
+
+function appendNote(holder: any, text: string) {
+	holder
+		.append('div')
+		.attr('data-testid', 'sjpp-geneSetBars-note')
+		.style('font-size', '0.8em')
+		.style('opacity', 0.7)
+		.style('margin-top', '10px')
+		.style('white-space', 'normal')
+		.style('inline-size', 0)
+		.style('min-inline-size', '100%')
+		.text(text)
 }

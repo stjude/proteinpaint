@@ -6,7 +6,11 @@ export type GeneLink = {
 		/** the gene that is ringed and named until another is; none when undefined */
 		pin: (gene?: string) => void
 	}
-	scatter?: { hover: (genes: string[]) => void }
+	scatter?: {
+		hover: (genes: string[]) => void
+		/** the gene that was clicked in the other plot */
+		pick: (gene: string) => void
+	}
 }
 
 /** the fill of a dot whose gene is hovered in the other plot */

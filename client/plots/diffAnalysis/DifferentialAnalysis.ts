@@ -4,15 +4,15 @@ import { getCompInit, copyMerge, type RxComponent, type ComponentApi } from '#rx
 import { PlotBase } from '../PlotBase'
 import { importPlot } from '../importPlot.js'
 import { Menu, formatHeaderText } from '#dom'
+import { termType2label } from '#shared/terms.js'
 import type { DiffAnalysisDom, /*DiffAnalysisOpts,*/ DiffAnalysisPlotConfig } from './DiffAnalysisTypes'
 import { DiffAnalysisView } from './view/DiffAnalysisView'
 import {
 	getDefaultVolcanoSettings,
 	validateVolcanoSettings,
-	getEmbeddedPlotSettings
+	getEmbeddedStarburstSettings
 } from '../volcano/settings/defaults.ts'
 import { getDefaultGseaSettings } from '#plots/gsea/settings/defaults.ts'
-import { getAnalysisLabel } from '../volcano/handlers'
 import { DATermTypes, enabledTermTypes } from './enabledTermTypes'
 
 const { SINGLECELL_CELLTYPE } = DATermTypes
@@ -93,7 +93,7 @@ class DifferentialAnalysis extends PlotBase implements RxComponent {
 
 		if (this.dom.header) {
 			const text = config?.headerText || (config.tw?.term?.name ?? '')
-			const typeStr = getAnalysisLabel(config.termType, this.app.vocabApi.termdbConfig, config.tw).toUpperCase()
+			const typeStr = termType2label(config.termType).toUpperCase()
 			formatHeaderText({
 				header: this.dom.header,
 				chartType: `DIFFERENTIAL ${typeStr} ANALYSIS`,
@@ -114,7 +114,7 @@ class DifferentialAnalysis extends PlotBase implements RxComponent {
 			termType: config.termType,
 			/* the volcano hides the tabs when its analysis fails: the other tabs (GSEA) are run off
 			that analysis, and there is nothing to switch to */
-			showTabs: (show: boolean) => this.plotTabs?.showTabs(show)
+			showTabs: (show: boolean) => this.dom.tabsDiv.style('display', show ? 'inline-block' : 'none')
 		}
 		const _ = await importPlot(config.childType, `unsupported childType='${config.childType}'`)
 		this.components.plots[config.childType] = await _.componentInit(opts)
@@ -183,8 +183,8 @@ export function getPlotConfig(opts: any, app?: any) {
 		elementType: opts.settings?.volcano?.elementType || config.settings.volcano.elementType
 	})
 
-	// of the plot beside the volcano, whose controls read them before it opens
-	Object.assign(config.settings, getEmbeddedPlotSettings(opts.termType, (opts.app || app)?.vocabApi?.termdbConfig))
+	// the cutoffs of the starburst beside a DMR scan's volcano, whose controls read them before it opens
+	Object.assign(config.settings, getEmbeddedStarburstSettings(opts.termType, (opts.app || app)?.vocabApi?.termdbConfig))
 
 	validateVolcanoSettings(config, opts)
 

@@ -18,7 +18,7 @@ Tests:
 	- drawScatter: the hover gives the gene, and a click picks the isoform and renders its menu
 	- renderStandoutTable: the rows, and the isoform of a clicked row after a sort
 	- getTsv: a line for each point, and for each isoform without a gene
-The settings of the plot are tested in ../../volcano/test/settings.unit.spec.ts, and its marks in the volcano in
+The settings of the plot are tested in ../../diffExpression/test/DiffExpression.unit.spec.ts, and its marks in the volcano in
 ../../volcano/test/VolcanoPlotView.unit.spec.ts
 */
 

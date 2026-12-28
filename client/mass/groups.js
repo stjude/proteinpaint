@@ -18,7 +18,7 @@ import { uiLabel } from '#shared'
 import { TermTypes, DMR_SCAN_ELEMENT_TYPE, NUMERIC_TERM_DA } from '#types'
 import { dofetch2, dofetch3 } from '#common/dofetch'
 import { getBrainImagingSampleSet } from '#plots/getBrainImagingSampleSet.ts'
-import { findVolcanoHandler, getAnalysisLabel } from '../plots/volcano/handlers/index.ts'
+import { findVolcanoHandler, getAnalysisChartType, getAnalysisLabel } from '../plots/volcano/handlers/index.ts'
 import { getStarburstDeSettings } from '../plots/volcano/settings/defaults.ts'
 import { getDefaultLRFeatureType } from '#tw/ligandReceptor'
 import { getGEunit } from '#tw/geneExpression'
@@ -1169,7 +1169,7 @@ export function renderPreAnalysisData(arg) {
 					if (scanChromosome) volcano.scanChromosome = scanChromosome
 				}
 				const config = {
-					chartType: 'differentialAnalysis',
+					chartType: getAnalysisChartType(termType),
 					state: self.state,
 					samplelst: { groups },
 					termType,
@@ -1178,6 +1178,8 @@ export function renderPreAnalysisData(arg) {
 				}
 				if (tip) tip.hide()
 				if (self.tip) self.tip.hide()
+				// from the groups tab: closes it, to give its space to the new plot
+				if (self.type == MassGroups.type) await self.app.dispatch({ type: 'tab_set', activeTab: -1 })
 				launchPlot(self, config)
 			})
 	}

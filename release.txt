@@ -1,1 +1,4 @@
-
+Features:
+- Differential expression: the analysis of two groups is a plot of its own. The volcano, the plot of gene against isoform fold changes, and the enriched gene sets each have a header row, with a button that opens a menu of all options of the plot, instead of controls and buttons around it. The settings of the analysis, such as the method, are in the menu of the volcano, and apply to all plots. An analysis of a saved session opens as before, as a volcano with a tab for the gene set enrichment analysis
+- Differential expression: the enriched gene sets beside a gene volcano can be of another collection, limited by size, and downloaded. The enrichment plot of a gene set shows under them
+- Groups: running a differential analysis of a groups variable closes the groups tab, to give its space to the new plot

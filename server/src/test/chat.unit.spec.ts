@@ -85,6 +85,7 @@ tape('scaffold2state - a differential expression plot state gives its groups as 
 	const input = { filter1: filter('Acute lymphoblastic leukemia'), filter2: filter('Non-Hodgkin lymphoma') }
 	const state: any = await resolveToPlotState(input, 'dge', tdb.ds)
 	const groups = state.plot.samplelst.groups
+	t.equal(state.plot.chartType, 'diffExpression', 'should be the plot of differential expression')
 	t.equal(groups.length, 2, 'should have two groups')
 	t.deepEqual(
 		groups.map((g: any) => g.filter),

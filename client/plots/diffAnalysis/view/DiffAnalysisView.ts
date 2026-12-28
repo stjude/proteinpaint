@@ -2,8 +2,6 @@ import type { MassAppApi } from '#mass/types/mass'
 import { Tabs, type RenderedTab } from '#dom'
 import type { DiffAnalysisDom, DiffAnalysisPlotConfig } from '../DiffAnalysisTypes'
 import { findVolcanoHandler } from '../../volcano/handlers'
-import { hasGeneSetBars } from '../../volcano/handlers/geneExpression'
-import { GENE_EXPRESSION } from '#types'
 
 export class DiffAnalysisView {
 	app: MassAppApi
@@ -20,13 +18,6 @@ export class DiffAnalysisView {
 		this.tabsData = this.getTabsOptions(this)
 		this.tabs = new Tabs({ holder: this.dom.tabsDiv, tabs: this.tabsData })
 		this.tabs.main()
-		this.showTabs(true)
-	}
-
-	/** nothing is shown for one tab, as there is nothing to switch to */
-	showTabs(show: boolean) {
-		const isShown = show && this.tabsData.filter((tab: any) => tab.isVisible()).length > 1
-		this.dom.tabsDiv.style('display', isShown ? 'inline-block' : 'none')
 	}
 
 	update(plotConfig) {
@@ -60,10 +51,6 @@ function setRenderers(self) {
 				and is left to fail in the volcano, as it did before handlers. Hidden too when the server
 				cannot run any GSEA method. */
 				isVisible: () => {
-					// of a session that was saved on this tab
-					if (self.config.childType == 'gsea') return true
-					// a gene volcano shows the enriched gene sets beside it instead
-					if (self.config.termType == GENE_EXPRESSION && hasGeneSetBars(self.app.vocabApi?.termdbConfig)) return false
 					const unavailable = self.app.vocabApi?.termdbConfig?.unavailable || []
 					if (['blitzgsea', 'cerno'].every(m => unavailable.includes(m))) return false
 					return findVolcanoHandler(self.config.termType)?.gsea ?? true

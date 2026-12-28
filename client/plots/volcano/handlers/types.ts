@@ -86,6 +86,8 @@ export type VolcanoHandler = {
 	termType: string
 	/** what the analysis is of, when that is not the label of the term type. tw: the samplelst tw of its groups */
 	getLabel?(termdbConfig: any, tw?: any): string | undefined
+	/** The plot of the analysis. differentialAnalysis when left out */
+	chartType?: string
 	/** server route of the analysis */
 	route: string
 	/** The route returns every tested row (DETable), and the client applies the thresholds and draws the volcano, so that

@@ -8,6 +8,7 @@ import { countGroupSamples, geneIdColumns, geneTooltipRows, methylationLocusActi
 export const geneExpressionHandler: VolcanoHandler = {
 	termType: tt.GENE_EXPRESSION,
 	getLabel: (termdbConfig, tw) => (comparesIsoforms(termdbConfig, tw) ? 'Gene and Isoform Expression' : undefined),
+	chartType: 'diffExpression',
 	route: 'termdb/DE',
 	returnsAllRows: true,
 	comparesGroups: true,

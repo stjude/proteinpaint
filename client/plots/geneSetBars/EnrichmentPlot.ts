@@ -11,7 +11,7 @@ type Callbacks = {
 const WIDTH = 540
 const HEIGHT = 360
 
-/** The enrichment plot of one gene set, an image that the server draws, in a tile of its own */
+/** The enrichment plot of one gene set, an image that the server draws, as wide as the holder at most */
 export class EnrichmentPlot {
 	holder: any
 	on: Callbacks
@@ -34,7 +34,7 @@ export class EnrichmentPlot {
 		this.key = key
 		this.holder.property('hidden', false)
 		const div = this.holder.append('div').attr('data-testid', 'sjpp-geneSetBars-enrichment')
-		div.style('inline-size', `${WIDTH}px`).style('padding-top', '15px')
+		div.style('padding-top', '15px')
 		this.renderHeading(div)
 		const plot = div.append('div').style('margin-top', '10px')
 		const stopTimer = startElapsedTimer(plot, 'Drawing the enrichment plot...')
@@ -87,6 +87,8 @@ export class EnrichmentPlot {
 			.attr('src', url)
 			.attr('width', WIDTH)
 			.attr('height', HEIGHT)
+			.style('max-inline-size', '100%')
+			.style('block-size', 'auto')
 		const row = plot.append('div').style('margin-top', '10px')
 		if (set.genes.length)
 			row

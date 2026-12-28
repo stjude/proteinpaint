@@ -9,6 +9,8 @@ import { geneExpressionHandler } from './geneExpression'
  * transcript id as gene_name, the item that the DE engines report, and the server names its gene as row.gene. */
 export const isoformExpressionHandler: VolcanoHandler = {
 	...geneExpressionHandler,
+	// the volcano alone: the plots beside that of genes are of genes
+	chartType: undefined,
 	termType: ISOFORM_EXPRESSION,
 	getLabel: undefined,
 
