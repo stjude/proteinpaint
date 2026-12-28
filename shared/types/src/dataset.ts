@@ -1434,6 +1434,11 @@ export type SingleCellPlot = {
 	 * server requests. If not provided, the file name or the plot name with the
 	 * spaces replaced with '_' is used. */
 	sampleId?: string
+	/** for a meta analysis result plot: the set of ligand-receptor results that the samples of its cells are of,
+	 * when that is not queries.singleCell.LR but the separate set of the spatial samples. Such a plot gets no
+	 * pathway color columns, which are of LR. It says which set the plot is of whether or not the set has a
+	 * summary for the plot */
+	lrSet?: 'spatialLR'
 	/** Col index for the cell id. Default 0. */
 	cellIdx?: number
 }

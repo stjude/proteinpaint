@@ -144,6 +144,16 @@ export function getMedianLabels(
 	return [...name2coords].map(([text, c]) => ({ text, x: median(c.xs), y: median(c.ys) }))
 }
 
+/** whether a meta result plot is of the samples of the separate set of ligand-receptor results
+(queries.singleCell.spatialLR), and not of those of LR. The plot says so (plot.lrSet); that holds whether or not
+the set has a summary for the plot, which is optional. A plot that does not say so is of the set when the set
+has its summary */
+export function isPlotOfSpatialLR(plot: SingleCellPlot, ds: any): boolean {
+	if (plot.lrSet == 'spatialLR') return true
+	const id = plot.sampleId || plot.name.replace(/\s/g, '_')
+	return !!ds.queries?.singleCell?.spatialLR?.sample2groups?.has(id)
+}
+
 /** adds the pathway color columns to the meta result plots. Call after validateLR() and before
 colorColumn2terms() */
 export function addLRPathwayColumns(ds: any): void {
@@ -185,7 +195,7 @@ export function addLRPathwayColumns(ds: any): void {
 		if (!plot.isMetaResult) continue
 		// a meta result of the samples of the separate set (queries.singleCell.spatialLR) has other cells and
 		// other cell groups: the pathways of LR are not of it
-		if (ds.queries.singleCell.spatialLR?.sample2groups?.has(plot.sampleId || plot.name.replace(/\s/g, '_'))) continue
+		if (isPlotOfSpatialLR(plot, ds)) continue
 		const sampleIndex = plot.colorColumns.find(c => c.name === 'Sample')?.index
 		if (sampleIndex === undefined) continue // such a plot is skipped by validateSamples() too
 		for (const pathway of [...pathways].sort()) {

@@ -119,6 +119,15 @@ export async function validate_query_singleCell(ds: any, _genome: any): Promise<
 	if (q.LR) await validateLR(ds)
 	// the separate set of the spatial samples; after LR, which it must not share a sample with
 	if (q.spatialLR) await validateLR(ds, 'spatialLR')
+	// a plot names the separate set only when it is a meta result and the dataset has the set
+	for (const plot of q.data.plots) {
+		if (plot.lrSet === undefined) continue
+		if (plot.lrSet != 'spatialLR') throw new Error(`singleCell.data.plots[]: unknown lrSet of plot ${plot.name}`)
+		if (!plot.isMetaResult)
+			throw new Error(`singleCell.data.plots[]: lrSet of plot ${plot.name}, which is not a meta result`)
+		if (!q.spatialLR)
+			throw new Error(`singleCell.data.plots[]: lrSet of plot ${plot.name} without singleCell.spatialLR`)
+	}
 	// after both sets are validated, as a meta result plot of the spatial samples is left out;
 	// before colorColumn2terms(), so that the pathway columns of the meta result plots become terms
 	if (q.LR) addLRPathwayColumns(ds)
