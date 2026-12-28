@@ -17,6 +17,9 @@ Features:
 - Differential expression: the plot of gene against isoform fold changes, and the enriched gene sets, always show beside a gene volcano, without the buttons that hid them
 - Differential expression: a click on an isoform in the plot of gene against isoform fold changes shows a table of all isoforms of its gene, with a dot for the median expression in each group, dark when the FDR of the isoform is significant. It replaces the violins of the isoforms, and the table of their shares under the plot
 - Differential analysis: the volcano is 350 pixels wide and high by default, instead of 400
+- Differential expression: the analysis of two groups is a plot of its own. The volcano, the plot of gene against isoform fold changes, and the enriched gene sets each have a header row, with a button that opens a menu of all options of the plot, instead of controls and buttons around it. The settings of the analysis, such as the method, are in the menu of the volcano, and apply to all plots. An analysis of a saved session opens as before, as a volcano with a tab for the gene set enrichment analysis
+- Differential expression: the enriched gene sets beside a gene volcano can be of another collection, limited by size, and downloaded. The enrichment plot of a gene set shows under them
+- Groups: running a differential analysis of a groups variable closes the groups tab, to give its space to the new plot
 
 Fixes:
 - Cox regression: the warnings of a model name the variable and category, are also shown with univariate results, and cover a hazard ratio that cannot be estimated. An outcome without events is an error
