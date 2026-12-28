@@ -635,7 +635,7 @@ class SampleView extends PlotBase implements RxComponent {
 				of the patient level, e.g. sex, is filled in from the patient as in the expanded dictionary */
 				const merged = withPatientValues(data, pdata, patient)
 				const keyRows = getRows(merged, this.state.termdbConfig.sampleView?.dictionary?.coverTermIds || [])
-				const all = keyRows.length ? getRows(merged, Object.keys(merged)) : getRows(data, Object.keys(data))
+				const all = getRows(merged, Object.keys(merged))
 				const rows = keyRows.length ? keyRows : all
 				if (!rows.length) {
 					// a sample without a value of any term: say so, in place of a tile that looks as if it did not load
