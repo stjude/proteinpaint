@@ -20,6 +20,8 @@ Features:
 - Differential expression: the analysis of two groups is a plot of its own. The volcano, the plot of gene against isoform fold changes, and the enriched gene sets each have a header row, with a button that opens a menu of all options of the plot, instead of controls and buttons around it. The settings of the analysis, such as the method, are in the menu of the volcano, and apply to all plots. An analysis of a saved session opens as before, as a volcano with a tab for the gene set enrichment analysis
 - Differential expression: the enriched gene sets beside a gene volcano can be of another collection, limited by size, and downloaded. The enrichment plot of a gene set shows under them
 - Groups: running a differential analysis of a groups variable closes the groups tab, to give its space to the new plot
+- mds3 track, one row per sample: columns on the right of the rows show a value per sample. By default it is the expression of a gene in view, protein-coding if there is one, and another gene is used on going to another locus. Any variable can be added as a column from the menu of the variants label: a barplot for a continuous variable, otherwise a colored cell. Click the name of a column to sort samples by it, to choose another gene, or to edit, replace or remove the variable
+- mds3 track with one row per sample shows columns of sample values, and can sort samples by one
 
 Fixes:
 - Cox regression: the warnings of a model name the variable and category, are also shown with univariate results, and cover a hazard ratio that cannot be estimated. An outcome without events is an error
