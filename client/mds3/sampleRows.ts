@@ -5,6 +5,8 @@ import { buildSampleRows, type SampleRow, type SampleRowsData, type SampleValues
 import { drawSvgRows } from './sampleRows.svg'
 import { drawCanvasRows } from './sampleRows.canvas'
 import { testIdPrefix } from './skewer.render.shapes'
+import { drawSampleColumns } from './sampleColumns.render'
+import { sortRowsByColumn, type LoadedColumn } from './sampleColumns.data'
 
 /*
 tk.mode='bySample': one row per sample, with all alterations of the sample in its row. snvindel are crosses,
@@ -13,6 +15,8 @@ in contrast, tk.mode='byDatatype' has a skewer subtrack for snvindel and sv/fusi
 
 termdb/mds3 is still requested in this mode, as it supplies the legend, left labels, and details of a variant. the rows
 are from termdb/matrix, see sampleRows.data.ts
+
+columns on the right of the rows have a value per sample, such as the expression of a gene, see sampleColumns.ts
 
 ********************** EXPORTED
 canShowSampleRows()
@@ -27,8 +31,9 @@ getRowLayout()
 only present when the rows are showing
 .data{}: SampleRowsData
 .layout{}: RowLayout
-.g, .labelg: holders of rows and sample names
+.g, .labelg, .columnsg: holders of rows, sample names and columns
 .labelWidth: width of sample names, 0 when not shown
+.columnsWidth: width of columns, 0 when not shown
 */
 
 /** pitch: height from one row to the next, gap: blank space of a pitch that is between two rows
@@ -63,12 +68,14 @@ export function isBySample(tk): boolean {
 /*
 data{}: from termdb/mds3
 samples[]: from getSampleValues()
+columns[]: from loadSampleColumns()
 */
-export function renderSampleRows(data, samples: SampleValues[], tk, block) {
+export function renderSampleRows(data, samples: SampleValues[], columns: LoadedColumn[], tk, block) {
 	clearSampleRows(tk)
 	clearDatatypeSubtracks(data, tk)
 
 	const rowsData = buildSampleRows(samples, data.skewer || [], tk, block)
+	rowsData.rows = sortRowsByColumn(rowsData.rows, columns)
 	const { rows } = rowsData
 	setCnvOfRows(rows, tk)
 
@@ -76,14 +83,23 @@ export function renderSampleRows(data, samples: SampleValues[], tk, block) {
 		rows.length,
 		rows.reduce((n, r) => n + r.items.length, 0)
 	)
-	// sample names start below the track name
-	const top = layout.hasNames ? block.labelfontsize + 5 : 0
+	const columnsg = tk.gright.append('g')
+	const { width: columnsWidth, headerHeight } = drawSampleColumns(
+		rows.length ? columns : [],
+		rows,
+		layout,
+		columnsg,
+		tk
+	)
+	// sample names start below the track name, and rows below the headers of columns
+	const top = Math.max(layout.hasNames ? block.labelfontsize + 5 : 0, headerHeight)
+	columnsg.attr('transform', `translate(0,${top})`)
 	const g = tk.glider
 		.append('g')
 		.attr('data-testid', testIdPrefix + 'samplerows')
 		.attr('transform', `translate(0,${top})`)
 	const labelg = tk.gleft.append('g').attr('transform', `translate(0,${top})`)
-	tk.sampleRows = { data: rowsData, layout, g, labelg, labelWidth: 0 }
+	tk.sampleRows = { data: rowsData, layout, g, labelg, columnsg, labelWidth: 0, columnsWidth }
 	if (!rows.length) return
 
 	if (layout.kind == 'svg') drawSvgRows(rows, layout, g, tk, block)
@@ -98,6 +114,7 @@ export function clearSampleRows(tk) {
 	if (!tk.sampleRows) return
 	tk.sampleRows.g.remove()
 	tk.sampleRows.labelg.remove()
+	tk.sampleRows.columnsg.remove()
 	delete tk.sampleRows
 }
 

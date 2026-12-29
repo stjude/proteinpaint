@@ -696,7 +696,8 @@ export class Block {
 		init_cursorhlbar(this)
 
 		this.leftheadw = arg.leftheadw || 100
-		this.rightheadw = arg.rightheadw || 100
+		this.defaultRightheadw = arg.rightheadw || 100
+		this.rightheadw = this.defaultRightheadw
 
 		// row - coordinate ruler
 		this.rulerheight = 20
@@ -2354,6 +2355,13 @@ seekrange(chr,start,stop) {
 		this.blocksetw()
 	}
 
+	/* width: what the track needs on the right side, 0 for the default. the block has that of the widest track. it is applied
+	to tracks by setllabel() or blocksetw() */
+	setRightheadw(tk, width) {
+		tk.rightheadw_tk = Math.max(this.defaultRightheadw, width)
+		this.rightheadw = Math.max(...this.tklst.filter(t => !t.hidden).map(t => t.rightheadw_tk), tk.rightheadw_tk)
+	}
+
 	tk_remove(i) {
 		const oldt = this.tklst[i]
 		if (oldt.type == client.tkt.ds && oldt.ds && oldt.ds.iscustom) {
@@ -2380,6 +2388,7 @@ seekrange(chr,start,stop) {
 		}
 		this.tklst[i].g.remove()
 		this.tklst.splice(i, 1)
+		this.rightheadw = Math.max(this.defaultRightheadw, ...this.tklst.map(t => t.rightheadw_tk))
 		this.setllabel()
 		this.block_setheight()
 		if (oldt.type == client.tkt.ds) {
@@ -2471,7 +2480,7 @@ seekrange(chr,start,stop) {
 			axisfontsize: 12,
 			busy: false,
 			leftLabelMaxwidth: 0,
-			rightheadw_tk: this.rightheadw,
+			rightheadw_tk: this.defaultRightheadw,
 			subpanels: [] // to keep in sync with block.subpanels
 		}
 		for (const k in template) {

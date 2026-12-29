@@ -476,10 +476,11 @@ export class View {
 }
 
 /* give a new mds3 track what the user chose for it earlier, as saved in state by Interactions.maySaveTrackUpdatesToState() */
-function applyMds3Choices(tk, { mode, viewMode, axisRanges, mclassHiddenValues }: Mds3Choices) {
+function applyMds3Choices(tk, { mode, viewMode, axisRanges, mclassHiddenValues, sampleColumns }: Mds3Choices) {
 	if (mode) tk.mode = mode
 	if (viewMode) tk.viewMode = viewMode
 	if (axisRanges) tk.axisRanges = structuredClone(axisRanges)
+	if (sampleColumns) tk.sampleColumns = structuredClone(sampleColumns)
 	if (mclassHiddenValues) tk.legend = { mclass: { hiddenvalues: new Set(mclassHiddenValues) } }
 }
 
@@ -489,7 +490,8 @@ function getMainMds3Choices(config): Mds3Choices {
 		mode: config.mds3Mode,
 		viewMode: config.mds3ViewMode,
 		axisRanges: config.mds3AxisRanges,
-		mclassHiddenValues: config.mclassHiddenValues
+		mclassHiddenValues: config.mclassHiddenValues,
+		sampleColumns: config.mds3SampleColumns
 	}
 }
 

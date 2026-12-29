@@ -659,6 +659,108 @@ tape('Official - one row per sample, failed request', test => {
 	}
 })
 
+tape('Official - one row per sample, columns', test => {
+	test.timeoutAfter(60000)
+	const holder = getHolder()
+	runproteinpaint({
+		holder,
+		noheader: true,
+		genome: 'hg38-test',
+		block: 1,
+		nobox: 1,
+		position: 'chr17:7660000-7690000',
+		nativetracks: 'RefGene',
+		tracks: [{ type: 'mds3', dslabel: 'TermdbTest', callbackOnRender }]
+	})
+	async function callbackOnRender(tk, block) {
+		delete tk.callbackOnRender
+		const getLabels = () =>
+			tk.gright
+				.selectAll('[data-testid="sjpp-mds3tk-samplecolumn-label"]')
+				.nodes()
+				.map(n => n.querySelector('title').textContent)
+		const countMarks = () => tk.gright.selectAll('[data-testid="sjpp-mds3tk-samplecolumn-mark"]').size()
+		const click = testid =>
+			tk.menutip.d.select(`[data-testid="sjpp-mds3tk-${testid}"]`).node().dispatchEvent(new Event('click'))
+		try {
+			const width = block.rightheadw
+			await chooseViewMode(tk, 'One row per sample')
+			test.equal(getLabels().length, 1, 'has one column by default')
+			test.ok(getLabels()[0].startsWith('TP53'), 'which is the expression of the gene in view')
+			const rowCount = tk.sampleRows.data.rows.length
+			test.ok(countMarks() > 0 && countMarks() <= rowCount, 'with a bar for samples in the rows')
+			test.equal(tk.sampleColumns, undefined, 'the default is not a choice of the user')
+
+			const term = await tk.mds.termdb.vocabApi.getterm('diaggrp')
+			tk.sampleColumns = [
+				{ kind: 'autoGene' },
+				{ kind: 'term', tw: { id: term.id, q: { type: 'values' } } },
+				{ kind: 'term', tw: { term: { type: 'geneExpression', gene: 'NOTAGENE' }, q: { mode: 'continuous' } } }
+			]
+			await tk.load()
+			test.equal(getLabels().length, 3, 'has a column for each of tk.sampleColumns[]')
+			test.equal(getLabels()[1], term.name, 'named by the term')
+			test.ok(
+				tk.gright.select('[data-testid="sjpp-mds3tk-samplecolumn-message"]').text().startsWith('No data'),
+				'a term without data says so'
+			)
+			test.ok(block.rightheadw > width, 'the block has more space on the right')
+			test.equal(tk.duplicateTk().sampleColumns.length, 3, 'duplicateTk() copies the columns')
+
+			tk.sampleColumns = undefined
+			await tk.load()
+			const getNames = () => tk.sampleRows.data.rows.map(r => r.sampleName)
+			const getWidths = () =>
+				tk.gright
+					.selectAll('[data-testid="sjpp-mds3tk-samplecolumn-mark"]')
+					.nodes()
+					.map(n => Number(n.getAttribute('width')))
+			const names = getNames()
+			for (const [sort, sign] of [
+				['descending', -1],
+				['ascending', 1]
+			]) {
+				tk.gright.select('[data-testid="sjpp-mds3tk-samplecolumn-label"]').node().dispatchEvent(new Event('click'))
+				click('samplecolumn-sort-' + sort)
+				await tk.load()
+				const widths = getWidths()
+				test.deepEqual(
+					widths,
+					[...widths].sort((a, b) => sign * (a - b)),
+					`rows are in ${sort} order of the column`
+				)
+				test.deepEqual([...getNames()].sort(), [...names].sort(), 'and are of the same samples')
+			}
+			test.deepEqual(tk.duplicateTk().sampleColumns, [{ kind: 'autoGene', sort: 'ascending' }], 'sort is copied')
+			tk.gright.select('[data-testid="sjpp-mds3tk-samplecolumn-label"]').node().dispatchEvent(new Event('click'))
+			click('samplecolumn-sort-none')
+			await tk.load()
+			test.deepEqual(getNames(), names, 'rows are in the original order when not sorted')
+
+			tk.gright.select('[data-testid="sjpp-mds3tk-samplecolumn-label"]').node().dispatchEvent(new Event('click'))
+			click('samplecolumn-removecolumn')
+			await tk.load()
+			test.deepEqual([tk.sampleColumns, getLabels()], [[], []], 'the default column can be removed')
+
+			tk.leftlabels.doms.variants.node().dispatchEvent(new Event('click'))
+			click('samplecolumn-addautogene')
+			await tk.load()
+			test.equal(getLabels().length, 1, 'and added back from the menu of the variants label')
+
+			await chooseViewMode(tk, 'As lollipops')
+			test.equal(getLabels().length, 0, 'columns are not shown in another mode')
+			test.equal(block.rightheadw, width, 'and the block has the same width as before')
+			if (test._ok) {
+				holder.remove()
+				for (const menu of [tk.menutip, tk.hovertip]) menu.d.remove()
+			}
+		} catch (e) {
+			test.fail(e?.message || e)
+		}
+		test.end()
+	}
+})
+
 /* choose a mode from the menu of the variants label, and wait for the track to render */
 async function chooseViewMode(tk, label) {
 	tk.leftlabels.doms.variants.node().dispatchEvent(new Event('click'))

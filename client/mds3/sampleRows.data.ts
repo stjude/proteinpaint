@@ -17,7 +17,7 @@ hasInfoFilter()
 */
 
 /** one sample from the server, with all its alterations in the queried regions */
-export type SampleValues = { sampleName: string; values: any[] }
+export type SampleValues = { sampleId: string; sampleName: string; values: any[] }
 
 /** what is drawn for an alteration. m is the alteration, in the shape used by itemtable.js.
  * x, x1 and x2 are on-screen positions in the view range, where x1<=x2 also when the block is reversed */
@@ -30,7 +30,7 @@ export type RowItem =
 	| { shape: 'cross'; x: number; m: any }
 
 /** items are in the order to draw: bars, circles, crosses */
-export type SampleRow = { sampleName: string; items: RowItem[]; laneCount: number }
+export type SampleRow = { sampleId: string; sampleName: string; items: RowItem[]; laneCount: number }
 
 export type SampleRowsData = {
 	rows: SampleRow[]
@@ -59,7 +59,7 @@ export async function getSampleValues(tk, block): Promise<{ samples: SampleValue
 	const samples: SampleValues[] = []
 	for (const s of Object.values(data.samples) as any[]) {
 		const values = s[term$id]?.values
-		if (values?.length) samples.push({ sampleName: s._ref_.label, values })
+		if (values?.length) samples.push({ sampleId: String(s.sample), sampleName: s._ref_.label, values })
 	}
 	return { samples, alerts: data.refs.byTermId[term$id]?.alerts || [] }
 }
@@ -78,7 +78,7 @@ export function buildSampleRows(samples: SampleValues[], skewer: any[], tk, bloc
 	const rows: SampleRow[] = []
 	let sampleCount = 0
 
-	for (const { sampleName, values } of samples) {
+	for (const { sampleId, sampleName, values } of samples) {
 		const items: RowItem[] = []
 		// the same alteration is returned by each region it is in, when the view range has multiple regions
 		const seen = new Set<string>()
@@ -91,7 +91,7 @@ export function buildSampleRows(samples: SampleValues[], skewer: any[], tk, bloc
 			if (item) items.push(item)
 		}
 		if (seen.size) sampleCount++
-		if (items.length) rows.push(makeRow(sampleName, items))
+		if (items.length) rows.push(makeRow(sampleId, sampleName, items))
 	}
 	sortRows(rows)
 	return { rows, ssmIds, dts, sampleCount }
@@ -192,13 +192,13 @@ function getRowItem(m, block): RowItem | undefined {
 	return { shape: m.dt == dtsnvindel ? 'cross' : 'circle', x, m }
 }
 
-function makeRow(sampleName: string, items: RowItem[]): SampleRow {
+function makeRow(sampleId: string, sampleName: string, items: RowItem[]): SampleRow {
 	items.sort((a, b) => drawOrder.indexOf(a.shape) - drawOrder.indexOf(b.shape) || getStart(a) - getStart(b))
 	const bars = items.filter(i => i.shape == 'bar')
 	const stacked: any[] = bars.map(({ x1, x2 }) => ({ x1, x2 }))
 	stackRows(stacked, 0)
 	for (const [i, { y }] of stacked.entries()) bars[i].lane = y
-	return { sampleName, items, laneCount: Math.max(1, ...stacked.map(i => i.y + 1)) }
+	return { sampleId, sampleName, items, laneCount: Math.max(1, ...stacked.map(i => i.y + 1)) }
 }
 
 function getStart(item: RowItem) {

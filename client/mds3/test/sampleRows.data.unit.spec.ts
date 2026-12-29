@@ -26,7 +26,10 @@ tape('\n', test => {
 
 tape('getSampleValues() - request', async test => {
 	const { tk, requests } = getTk({
-		samples: { 1: { _ref_: { label: 'S1' }, sampleRows: { values: [snv(10)] } }, 2: { _ref_: { label: 'S2' } } },
+		samples: {
+			1: { sample: '1', _ref_: { label: 'S1' }, sampleRows: { values: [snv(10)] } },
+			2: { sample: '2', _ref_: { label: 'S2' } }
+		},
 		alerts: ['incomplete']
 	})
 	tk.cnv = { cnvMaxLength: 1000, cnvGainCutoff: 0.1, cnvLossCutoff: 0 }
@@ -35,7 +38,7 @@ tape('getSampleValues() - request', async test => {
 	const result = await getSampleValues(tk, getBlock())
 	test.deepEqual(
 		result,
-		{ samples: [{ sampleName: 'S1', values: [snv(10)] }], alerts: ['incomplete'] },
+		{ samples: [{ sampleId: '1', sampleName: 'S1', values: [snv(10)] }], alerts: ['incomplete'] },
 		'returns samples with values, by name, and the alerts'
 	)
 	const { terms, filter } = requests[0]
@@ -99,9 +102,9 @@ tape('getSampleValues() - not signed in', async test => {
 tape('buildSampleRows() - rows, items and positions', test => {
 	const { tk } = getTk({})
 	const samples = [
-		{ sampleName: 'late', values: [snv(50)] },
-		{ sampleName: 'mixed', values: [snv(40), fusion(30), cnv(20, 60), cnv(20, 60)] },
-		{ sampleName: 'outside', values: [snv(150)] }
+		{ sampleId: 'late', sampleName: 'late', values: [snv(50)] },
+		{ sampleId: 'mixed', sampleName: 'mixed', values: [snv(40), fusion(30), cnv(20, 60), cnv(20, 60)] },
+		{ sampleId: 'outside', sampleName: 'outside', values: [snv(150)] }
 	]
 	// has what is not in the values of a sample
 	const skewer = [{ ...snv(40), ref: 'A', alt: 'T', occurrence: 3 }, snv(50), snv(150), fusion(30)]
@@ -137,10 +140,10 @@ tape('buildSampleRows() - row order at the same position', test => {
 	const { tk } = getTk({})
 	const loss = { ...cnv(-30, 90), class: 'CNV_loss', value: -1 }
 	const samples = [
-		{ sampleName: 'loss', values: [loss] },
-		{ sampleName: 'low', values: [{ ...cnv(-10, 90), value: 0.5 }] },
-		{ sampleName: 'b', values: [cnv(-5, 90)] },
-		{ sampleName: 'a', values: [cnv(0, 90)] }
+		{ sampleId: 'loss', sampleName: 'loss', values: [loss] },
+		{ sampleId: 'low', sampleName: 'low', values: [{ ...cnv(-10, 90), value: 0.5 }] },
+		{ sampleId: 'b', sampleName: 'b', values: [cnv(-5, 90)] },
+		{ sampleId: 'a', sampleName: 'a', values: [cnv(0, 90)] }
 	]
 	test.deepEqual(
 		buildSampleRows(samples, [], tk, getBlock()).rows.map(r => r.sampleName),
@@ -153,14 +156,19 @@ tape('buildSampleRows() - row order at the same position', test => {
 tape('buildSampleRows() - overlapping bars are in lanes', test => {
 	const { tk } = getTk({})
 	const values = [cnv(10, 40), cnv(20, 50), cnv(60, 70)]
-	const [row] = buildSampleRows([{ sampleName: 's', values }], [], tk, getBlock()).rows
+	const [row] = buildSampleRows([{ sampleId: 's', sampleName: 's', values }], [], tk, getBlock()).rows
 	test.deepEqual(
 		row.items.map((i: any) => i.lane),
 		[0, 1, 0],
 		'only an overlapping bar is in another lane'
 	)
 	test.equal(row.laneCount, 2, 'laneCount=2')
-	const [noBar] = buildSampleRows([{ sampleName: 's', values: [snv(10)] }], [snv(10)], tk, getBlock()).rows
+	const [noBar] = buildSampleRows(
+		[{ sampleId: 's', sampleName: 's', values: [snv(10)] }],
+		[snv(10)],
+		tk,
+		getBlock()
+	).rows
 	test.equal(noBar.laneCount, 1, 'laneCount=1 without bars')
 	test.end()
 })
@@ -168,7 +176,7 @@ tape('buildSampleRows() - overlapping bars are in lanes', test => {
 tape('buildSampleRows() - filters of the legend', test => {
 	const values = [snv(10), snv(20), snv(30), cnv(40, 50)]
 	const getStarts = (tk, skewer = [snv(10), snv(20), snv(30)]) =>
-		buildSampleRows([{ sampleName: 's', values }], skewer, tk, getBlock()).rows.flatMap(r =>
+		buildSampleRows([{ sampleId: 's', sampleName: 's', values }], skewer, tk, getBlock()).rows.flatMap(r =>
 			r.items.map((i: any) => i.x ?? i.x1)
 		)
 
@@ -194,7 +202,7 @@ tape('buildSampleRows() - filters of the legend', test => {
 tape('buildSampleRows() - skewer data at the max size', test => {
 	// snv(10) and snv(20) are missing in skewer[], for the filters or for the limit
 	const skewer = Array.from({ length: skewerLstMaxSize }, (_, i) => snv(30 + i))
-	const samples = [{ sampleName: 's', values: [snv(10), snv(20, { class: 'N' }), snv(30)] }]
+	const samples = [{ sampleId: 's', sampleName: 's', values: [snv(10), snv(20, { class: 'N' }), snv(30)] }]
 	const getX = tk => buildSampleRows(samples, skewer, tk, getBlock()).rows[0].items.map((i: any) => i.x)
 
 	const { tk } = getTk({})
@@ -212,7 +220,8 @@ tape('buildSampleRows() - annotation on the isoform in view', test => {
 	const { tk } = getTk({})
 	const values = [snv(10, { class: 'M', mname: 'R273H', isoform: 'default' })]
 	const skewer = [snv(10, { class: 'S', mname: 'R141H', isoform: 'inView' })]
-	const getItem = () => buildSampleRows([{ sampleName: 's', values }], skewer, tk, getBlock()).rows[0]?.items[0].m
+	const getItem = () =>
+		buildSampleRows([{ sampleId: 's', sampleName: 's', values }], skewer, tk, getBlock()).rows[0]?.items[0].m
 	const m = getItem()
 	test.deepEqual([m.class, m.mname, m.isoform], ['S', 'R141H', 'inView'], 'is that of skewer data')
 	tk.legend.mclass.hiddenvalues.add('M')
@@ -226,7 +235,7 @@ tape('buildSampleRows() - out of cds in protein mode', test => {
 	block.gmmode = gmmode.protein
 	block.usegm = { codingstart: 20, codingstop: 80 }
 	const { rows, ssmIds } = buildSampleRows(
-		[{ sampleName: 's', values: [snv(10), snv(30)] }],
+		[{ sampleId: 's', sampleName: 's', values: [snv(10), snv(30)] }],
 		[snv(10), snv(30)],
 		tk,
 		block

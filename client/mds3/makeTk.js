@@ -17,6 +17,7 @@ import {
 } from '#shared/common.js'
 import { ssmIdFieldsSeparator } from '#shared/mds3tk.js'
 import { clearSampleRows } from './sampleRows'
+import { validateSampleColumns, copySampleColumns } from './sampleColumns'
 import { mayApplyViewModeChoices } from './viewMode'
 import { testIdPrefix } from './skewer.render.shapes'
 import { getFilterName } from './filterName'
@@ -148,6 +149,7 @@ export async function makeTk(tk, block) {
 
 	if (!tk.mode) tk.mode = 'byDatatype'
 	if (!modes.includes(tk.mode)) throw new Error('unknown tk.mode')
+	validateSampleColumns(tk)
 
 	/* some tk components will contribute to determination of total tk height
 	declare all these components, default height for each to 0 for not rendered, so the values can be easily assessed
@@ -309,7 +311,8 @@ export async function makeTk(tk, block) {
 			token: tk.token, // for testing
 			// the sample types chosen in the genome browser, which a subtk of a sample category reads too
 			sampleTypes: tk.sampleTypes,
-			mode: tk.mode
+			mode: tk.mode,
+			sampleColumns: copySampleColumns(tk)
 		}
 		if (tk.cnv?.presetMax) tkarg.cnv = { presetMax: tk.cnv.presetMax } // preset value is present, pass to subtk
 		if (tk.legend.mclass?.hiddenvalues?.size) {

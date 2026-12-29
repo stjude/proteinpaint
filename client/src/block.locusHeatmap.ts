@@ -281,6 +281,7 @@ export function renderLocusHeatmap(tk: any, block: any, data: LocusHeatmapData):
 
 	// the block's room on the right of the tracks is fixed: more when the columns need it
 	const rightWidth = Math.max(ax, ...(data.models || []).filter(m => m.rows.length).map(m => m.rightWidth || 0))
+	tk.rightheadw_tk = Math.max(tk.rightheadw_tk || 0, rightWidth + 10)
 	if (rightWidth + 10 > block.rightheadw) {
 		block.rightheadw = rightWidth + 10
 		block.blocksetw()
