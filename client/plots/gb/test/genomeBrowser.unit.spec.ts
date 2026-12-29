@@ -884,6 +884,40 @@ tape('view mode and hidden classes of the mds3 track and its subtracks are kept 
 	test.end()
 })
 
+tape('sample columns of the mds3 track and its subtracks are kept in the plot state', async test => {
+	let plot: any = { id: 'gb', snvindel: { shown: true } }
+	const app: any = {
+		getState: () => ({ plots: [plot], termfilter: {}, vocab: { dslabel: 'ds' } }),
+		save: action => (plot = { ...plot, ...action.config })
+	}
+	const interactions = new Interactions(app, {}, 'gb')
+	const getColumns = async () => {
+		const state = { config: plot, vocab: { dslabel: 'ds' } }
+		const tklst = await new View(state, null, null, {}, { app, vocabApi }, interactions).generateTracks()
+		return tklst.map(t => t.sampleColumns)
+	}
+	const filterObj = { type: 'tvslst', in: true, join: '', lst: [{ type: 'tvs', tvs: {} }] }
+	const tw = { $id: 'age', term: { id: 'age', type: 'float' }, q: { mode: 'continuous' }, isAtomic: true }
+	const term = { kind: 'term', tw }
+
+	interactions.maySaveTrackUpdatesToState({ tklst: [{ type: 'mds3', dslabel: 'ds' }] })
+	test.notOk('mds3SampleColumns' in plot, 'should not save the default columns')
+	test.deepEqual(await getColumns(), [undefined], 'should leave the columns to the default of the track')
+
+	interactions.maySaveTrackUpdatesToState({
+		tklst: [
+			{ type: 'mds3', dslabel: 'ds', sampleColumns: [{ kind: 'autoGene', gene: 'TP53', sort: 'descending' }, term] },
+			{ type: 'mds3', dslabel: 'ds', sampleColumns: [], filterObj, subtk: true }
+		]
+	})
+	test.deepEqual(
+		await getColumns(),
+		[[{ kind: 'autoGene', gene: 'TP53', sort: 'descending' }, term], []],
+		'should keep the columns of the track and of each subtrack apart, and that all are removed'
+	)
+	test.end()
+})
+
 tape('Y axis ranges of the mds3 track and its subtracks are kept in the plot state', async test => {
 	let plot: any = { id: 'gb', snvindel: { shown: true } }
 	const app: any = {

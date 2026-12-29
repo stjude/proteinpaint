@@ -3,12 +3,15 @@ import { getNormalRoot } from '#filter'
 import { sanitizeTrackLstConfig } from '../trackLst.ts'
 import { locusOf } from '../view/View.ts'
 import { getViewModeId, getAxisRanges, type AxisRange } from '../../../mds3/viewMode.ts'
+import { copySampleColumns, type SampleColumn } from '../../../mds3/sampleColumns.ts'
 
 export type Mds3Choices = {
 	mode?: string
 	viewMode?: string
 	axisRanges?: AxisRange[]
 	mclassHiddenValues?: (string | number)[]
+	/** missing for the default columns */
+	sampleColumns?: SampleColumn[]
 }
 
 export class Interactions {
@@ -118,7 +121,7 @@ export class Interactions {
 		for (const t of blockInstance.tklst) {
 			// user can add a mds3 track of another dataset to the block, which is not kept in state
 			if (t.type != 'mds3' || t.dslabel != state.vocab?.dslabel) continue
-			const { mode, viewMode, axisRanges, mclassHiddenValues } = getMds3Choices(t)
+			const { mode, viewMode, axisRanges, mclassHiddenValues, sampleColumns } = getMds3Choices(t)
 			if (!t.subtk) {
 				/* "main" track, store in config root, also when the track has no filter.
 				do not add this track to subMds3Tks[], as it would cause an issue of auto-creating unwanted subtk on global filter change */
@@ -126,6 +129,7 @@ export class Interactions {
 				if (viewMode) config.mds3ViewMode = viewMode
 				if (axisRanges) config.mds3AxisRanges = axisRanges
 				if (mclassHiddenValues) config.mclassHiddenValues = mclassHiddenValues
+				if (sampleColumns) config.mds3SampleColumns = sampleColumns
 			} else if (t.filterObj) {
 				// sub track
 				const subtk: any = { filterObj: t.filterObj }
@@ -133,6 +137,7 @@ export class Interactions {
 				if (viewMode) subtk.viewMode = viewMode
 				if (axisRanges) subtk.axisRanges = axisRanges
 				if (mclassHiddenValues) subtk.mclassHiddenValues = mclassHiddenValues
+				if (sampleColumns) subtk.sampleColumns = sampleColumns
 				config.subMds3Tks.push(subtk)
 				// filter0?
 			}
@@ -290,7 +295,8 @@ function getMds3Choices(tk): Mds3Choices {
 		mode: tk.mode,
 		viewMode: getViewModeId(tk),
 		axisRanges: getAxisRanges(tk),
-		mclassHiddenValues: hidden && [...hidden]
+		mclassHiddenValues: hidden && [...hidden],
+		sampleColumns: copySampleColumns(tk)
 	}
 }
 

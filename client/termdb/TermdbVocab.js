@@ -732,6 +732,9 @@ export class TermdbVocab extends Vocab {
 					 with the same ID are in terms[], such as in matrix plot
 	.termsPerRequest optional, a number greater than 1;
 					 when provided, a request includes the number of terms specified, improving the response times
+	.sampleMapping, .sampleTypes[]
+					 optional, sample types to map the values to, with sampleMapping='toSampleTypes'. by default they are
+					 inferred from the terms and filters
 	Returns 
 	{
 		lst: [{
@@ -840,6 +843,7 @@ export class TermdbVocab extends Vocab {
 			if (opts.filter0) init.body.filter0 = opts.filter0 // avoid adding "undefined" value
 			if (opts.isHierCluster) init.body.isHierCluster = true // special arg from matrix, just pass along
 			if (opts.sampleMapping) init.body.sampleMapping = opts.sampleMapping
+			if (opts.sampleTypes) init.body.sampleTypes = opts.sampleTypes
 			if (
 				this.opts.app?.vocabApi.termdbConfig?.limitDictTermSamplesToMutated &&
 				copies.find(tw => tw.term.id && (!tw.term?.type || isDictionaryType(tw.term.type))) &&

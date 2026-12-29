@@ -96,7 +96,7 @@ tape('getRowLayout()', test => {
 
 tape('renderSampleRows() - svg, and clear', test => {
 	const { tk, block, holder } = getArg()
-	renderSampleRows({ skewer }, getSamples(3), tk, block)
+	renderSampleRows({ skewer }, getSamples(3), [], tk, block)
 
 	test.equal(holder.selectAll('[data-testid="sjpp-mds3tk-samplerow"]').size(), 3, 'has one <g> per sample')
 	test.deepEqual(
@@ -142,7 +142,7 @@ tape('renderSampleRows() - svg, rows of 1px', test => {
 	const { tk, block, holder } = getArg()
 	const samples = getSamples(800)
 	samples[0].values.push({ dt: 2, class: 'Fuserna', mname: 'f', chr: 'chr1', pos: 90, ssm_id: 'fusion' } as any)
-	renderSampleRows({ skewer }, samples, tk, block)
+	renderSampleRows({ skewer }, samples, [], tk, block)
 
 	const getItem = shape => holder.select(`[data-testid="sjpp-mds3tk-samplerow-${shape}"]`).node()
 	test.equal(getItem('bar').getAttribute('height'), '1', 'a bar is 1px high')
@@ -173,7 +173,7 @@ tape('renderSampleRows() - svg, rows of 1px', test => {
 
 tape('renderSampleRows() - canvas', async test => {
 	const { tk, block, holder } = getArg()
-	renderSampleRows({ skewer }, getSamples(1000), tk, block)
+	renderSampleRows({ skewer }, getSamples(1000), [], tk, block)
 
 	const image: any = holder.select('[data-testid="sjpp-mds3tk-samplerows-image"]').node()
 	test.ok(image, 'has one image')
@@ -198,7 +198,7 @@ tape('getShownVariants()', test => {
 	const { tk, block, holder } = getArg()
 	const samples = getSamples(3)
 	samples[0].values.push({ dt: 1, class: 'M', mname: 'm2', chr: 'chr1', pos: 90, ssm_id: 'snv2' } as any)
-	renderSampleRows({ skewer }, samples, tk, block)
+	renderSampleRows({ skewer }, samples, [], tk, block)
 	const get = () => getShownVariants(tk).map(m => [m.ssm_id, m.occurrence])
 
 	tk.skewer.rawmlst = [{ ...skewer[0], occurrence: 5 }]
@@ -234,6 +234,7 @@ const skewer = [
 
 function getSamples(count: number) {
 	return Array.from({ length: count }, (_, i) => ({
+		sampleId: String(i),
 		sampleName: 's' + i,
 		values: [
 			{ dt: 1, class: 'M', mname: 'm', chr: 'chr1', pos: 80, ssm_id: 'snv' },
@@ -249,6 +250,7 @@ function getArg() {
 	const tk: any = {
 		glider,
 		gleft: svg.append('g').attr('transform', 'translate(140,0)'),
+		gright: svg.append('g').attr('transform', 'translate(260,0)'),
 		subtk2height: { skewer: 100, cnv: 100, leftlabels: 0, sampleRows: 0 },
 		skewer: { g: glider.append('g'), viewModes: [{ type: 'skewer' }, { type: 'numeric', inuse: true }] },
 		cnv: { g: glider.append('g'), absoluteValueRenderMax: 5, gainColor: 'red', lossColor: 'blue', cnvInDensity: true },

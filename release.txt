@@ -1,1 +1,3 @@
-
+Features:
+- mds3 track, one row per sample: columns on the right of the rows show a value per sample. By default it is the expression of a gene in view, protein-coding if there is one, and another gene is used on going to another locus. Any variable can be added as a column from the menu of the variants label: a barplot for a continuous variable, otherwise a colored cell. Click the name of a column to sort samples by it, to choose another gene, or to edit, replace or remove the variable
+- mds3 track with one row per sample shows columns of sample values, and can sort samples by one

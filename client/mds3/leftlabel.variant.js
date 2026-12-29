@@ -8,6 +8,7 @@ import { samples2columnsRows, block2source, findMbyId } from './sampletable'
 import { dt2label, mclass, dtsnvindel, dtsv, dtcnv, dtitd, dtfusionrna } from '#shared/common.js'
 import { canShowSampleRows, isBySample, countSampleRows, getShownVariants } from './sampleRows'
 import { testIdPrefix } from './skewer.render.shapes'
+import { addColumnOptions } from './sampleColumns'
 
 /*
 variant label covers any data item rendered in a mds3 tk
@@ -180,6 +181,8 @@ function menu_variants(data, tk, block) {
 		.on('click', () => {
 			listVariantData(tk, block)
 		})
+
+	if (tk.sampleRows) addColumnOptions(tk.menutip.d, tk)
 
 	listDiv.node().focus()
 	setTimeout(() => listDiv.node().blur(), 2000)

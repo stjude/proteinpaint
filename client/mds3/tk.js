@@ -5,6 +5,7 @@ import { may_render_cnv } from './cnv'
 import { make_leftlabels } from './leftlabel'
 import { isBySample, renderSampleRows, clearSampleRows } from './sampleRows'
 import { getSampleValues, hasInfoFilter } from './sampleRows.data'
+import { loadSampleColumns } from './sampleColumns.data'
 import { mclass, dtsnvindel, dtsv, dtfusionrna, dtcnv, dtitd } from '#shared/common.js'
 import { summarize_mclass } from '#shared/mds3tk.js'
 import { unannotatedKey } from './legend'
@@ -70,6 +71,7 @@ async function loadByDatatype(tk, block) {
 	const data = await getTkData(tk, block)
 	mayClearUninitialized(tk)
 	clearSampleRows(tk)
+	block.setRightheadw(tk, 0)
 
 	// render each possible track type. if indeed rendered, return sub track height
 
@@ -82,9 +84,14 @@ async function loadByDatatype(tk, block) {
 
 /* tk.mode=bySample. returns data{} */
 async function loadBySample(tk, block) {
-	const [data, { samples, alerts }] = await Promise.all([getTkData(tk, block), getSampleValues(tk, block)])
+	const [data, { samples, alerts }, columns] = await Promise.all([
+		getTkData(tk, block),
+		getSampleValues(tk, block),
+		loadSampleColumns(tk, block)
+	])
 	mayClearUninitialized(tk)
-	renderSampleRows(data, samples, tk, block)
+	renderSampleRows(data, samples, columns, tk, block)
+	block.setRightheadw(tk, tk.sampleRows.columnsWidth)
 	/* termdb/mds3 limits the number of variants in data.skewer[], and its alerts and sample count are about these. the rows
 	are not limited, except on filtering by info field, which uses data.skewer[] */
 	data.variantAlerts = hasInfoFilter(tk) ? [...data.variantAlerts, ...alerts] : alerts
