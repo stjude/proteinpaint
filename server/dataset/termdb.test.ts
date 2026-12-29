@@ -544,7 +544,7 @@ export default function (name?: unknown): Mds3 {
 				facetTwLst: [{ id: 'diaggrp' }, { id: 'agedx' }],
 				activeTracks: ['bw 1', 'bed 1']
 			}
-		} as any,
+		},
 		// a json file of tracks that a client requests by its path, the folder of the files of those tracks, and
 		// an image file in that folder
 		filesByPath: {
