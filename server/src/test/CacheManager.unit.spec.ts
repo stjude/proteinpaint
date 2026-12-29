@@ -177,6 +177,14 @@ tape('defaults', function (test) {
 							absPath: `${m.cachedir}/snpgt`,
 							skipUntil: 0
 						},
+						chatEmbeddings: {
+							maxAge: 2592000000,
+							maxSize: 5000000000,
+							skipMs: 43200000,
+							fileExtensions: new Set(['']),
+							absPath: `${m.cachedir}/chatEmbeddings`,
+							skipUntil: 0
+						},
 						http: {
 							maxAge: 2592000000,
 							maxSize: 5000000000,
@@ -230,6 +238,7 @@ tape('defaults', function (test) {
 							ds: { deletedCount: 0, totalCount: 0 },
 							extApiResponse: { deletedCount: 0, totalCount: 0 },
 							snpgt: { deletedCount: 0, totalCount: 0 },
+							chatEmbeddings: { deletedCount: 0, totalCount: 0 },
 							http: { deletedCount: 0, totalCount: 0 },
 							https: { deletedCount: 0, totalCount: 0 },
 							ftp: { deletedCount: 0, totalCount: 0 }
