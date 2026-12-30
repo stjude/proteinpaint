@@ -20,6 +20,7 @@ import { CacheManager } from './CacheManager.ts'
 import { freezeRoutes } from './freezeRoutes.ts'
 import { emitDsFileKeys } from './tpFiles/dsFileKeys.ts'
 import { checkWhiteListPaths } from './tpFiles/listEntries.js'
+import { warmUpChatEmbeddings } from './chat/semanticSearch.ts'
 
 // a module-local copy, since serverconfig.cachedir is deleted before the server starts listening
 const cachedir = serverconfig.cachedir
@@ -57,6 +58,12 @@ export async function launch() {
 		// all launch-time writes to serverconfig are done by now, lock it before any route is set
 		lockServerconfig(serverconfig)
 		const { doneLoading, pendingNotification } = processTrackedDs(trackedDatasets)
+		// Runs in the background — must not block startServer() below, since a dataset with a large
+		// dictionary can take a long time to warm up (e.g. retrying through an embedding provider's rate
+		// limit). Chat requests fall back to the full dictionary if they arrive before this finishes.
+		warmUpChatEmbeddings(genomes, serverconfig.llm).catch(e =>
+			console.error('Unexpected error warming up chat embeddings:', e)
+		)
 
 		// no error from server initiation
 		console.log(`\n${new Date()} ${serverconfig.commitHash || ''}`)
@@ -138,7 +145,6 @@ shared/types/src/routes and not when modified.
 			// or, allow async code/computation to finish naturally in the background
 			else return
 		}
-
 		await startServer(app, routeCallbacks)
 		return app
 	} catch (err: any) {

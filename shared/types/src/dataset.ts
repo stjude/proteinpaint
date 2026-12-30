@@ -1847,6 +1847,8 @@ type Mds3Queries = {
 		}
 	}
 	trackLst?: TrackLst
+	/** enables the chat feature of the client's Search tab */
+	chat?: boolean
 	ld?: LdQuery
 	defaultCoord?: string
 	singleSampleMutation?: SingleSampleMutationQuery

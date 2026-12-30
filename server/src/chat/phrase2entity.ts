@@ -28,36 +28,13 @@ import type {
 	MsgToUser,
 	MatrixScaffold,
 	PrebuiltScatterScaffold,
-	FilterTreeResult
+	FilterTreeResult,
+	SummaryPhrase2EntityResult
 } from './scaffoldTypes.ts'
 import { isMsgToUser } from './scaffoldTypes.ts'
 import { mayLog } from '#src/helpers.ts'
 import { TermTypes } from '#types'
 import assert from 'assert'
-
-async function parseFilterTree(
-	filterTree: FilterTreeResult,
-	llm: LlmConfig,
-	genes_list: string[],
-	dataset_json: any,
-	ds: any,
-	genome: any
-): Promise<MsgToUser | Entity[]> {
-	const entities_result: Entity[] = []
-	const leafPhrases = collectLeaves(filterTree.tree)
-	for (const leaf of leafPhrases) {
-		mayLog('Evaluating filter leaf:', leaf.phrase)
-		const filterTw = await phrase2entitytw(leaf.phrase, llm, genes_list, dataset_json, ds, genome)
-		mayLog('filterTw:', filterTw)
-		if ('type' in filterTw && filterTw.type === 'text') {
-			return filterTw // MsgToUser
-		}
-		const filterEntity = filterTw as Entity
-		if (leaf.logicalOperator) filterEntity.logicalOperator = leaf.logicalOperator
-		entities_result.push(filterEntity)
-	}
-	return entities_result
-}
 
 export async function phrase2entity(
 	scaffold: Scaffold,
@@ -71,53 +48,42 @@ export async function phrase2entity(
 ): Promise<MsgToUser | Phrase2EntityResult | { type: 'plot'; plot: any }> {
 	if (plotType === 'summary') {
 		const scaffoldResult = scaffold as SummaryScaffold
-		const tw1 = await phrase2entitytw(scaffoldResult.tw1, llm, genes_list, dataset_json, ds, genome)
-		if ('type' in tw1 && tw1.type === 'text') {
-			return tw1 // MsgToUser
-		} else {
-			mayLog('Validation result for term1:', tw1)
-			const summ_term: Phrase2EntityResult = {
-				tw1: [tw1 as Entity]
-			}
-			if (scaffoldResult.tw2) {
-				const tw2 = await phrase2entitytw(scaffoldResult.tw2, llm, genes_list, dataset_json, ds, genome)
-				if ('type' in tw2 && tw2.type === 'text') {
-					return tw2 // MsgToUser
-				}
-				mayLog('Validation result for term2:', tw2)
-				summ_term.tw2 = [tw2 as Entity]
-			}
-			if (scaffoldResult.tw3) {
-				const tw3 = await phrase2entitytw(scaffoldResult.tw3, llm, genes_list, dataset_json, ds, genome)
-				if ('type' in tw3 && tw3.type === 'text') {
-					return tw3 // MsgToUser
-				}
-				mayLog('Validation result for term3:', tw3)
-				summ_term.tw3 = [tw3 as Entity]
-			}
-			if (scaffoldResult.filter) {
-				const parseFilterResult: FilterTreeResult | MsgToUser = await evaluateFilterTerm(scaffoldResult.filter, llm)
-				mayLog('Parsed filter tree:', JSON.stringify(parseFilterResult, null, 2))
-				if (isMsgToUser(parseFilterResult)) return parseFilterResult
-				// Extract all leaf phrases from the filter tree and resolve each to an entity
-				const leafPhrases = collectLeaves(parseFilterResult.tree)
-				summ_term.filter = []
-				for (const leaf of leafPhrases) {
-					mayLog('Evaluating filter leaf:', leaf.phrase)
-					const filterTw = await phrase2entitytw(leaf.phrase, llm, genes_list, dataset_json, ds, genome)
-					mayLog('filterTw:', filterTw)
+		type TwJob = { key: 'tw1' | 'tw2' | 'tw3'; phrase: string }
+		const twJobs: TwJob[] = [{ key: 'tw1', phrase: scaffoldResult.tw1 }]
+		if (scaffoldResult.tw2) twJobs.push({ key: 'tw2', phrase: scaffoldResult.tw2 })
+		if (scaffoldResult.tw3) twJobs.push({ key: 'tw3', phrase: scaffoldResult.tw3 })
 
-					if ('type' in filterTw && filterTw.type === 'text') {
-						return filterTw // MsgToUser
-					}
-					const filterEntity = filterTw as Entity
-					if (leaf.logicalOperator) filterEntity.logicalOperator = leaf.logicalOperator
-					summ_term.filter.push(filterEntity)
-				}
-				mayLog('Validation result for filter term:', JSON.stringify(summ_term.filter))
-			}
-			return summ_term
+		const [twResults, parseFilterResult] = await Promise.all([
+			Promise.all(twJobs.map(j => phrase2entitytw(j.phrase, llm, genes_list, dataset_json, ds, genome))),
+			scaffoldResult.filter ? evaluateFilterTerm(scaffoldResult.filter, llm) : Promise.resolve(undefined)
+		])
+		const summ_term = {} as SummaryPhrase2EntityResult
+		for (let i = 0; i < twJobs.length; i++) {
+			const result = twResults[i]
+			if ('type' in result && result.type === 'text') return result
+			mayLog(`Validation result for ${twJobs[i].key}: `, result)
+			summ_term[twJobs[i].key] = [result as Entity]
 		}
+
+		if (scaffoldResult.filter) {
+			mayLog(`Parsed filter tree:`, JSON.stringify(parseFilterResult, null, 2))
+			if (isMsgToUser(parseFilterResult)) return parseFilterResult
+			const leafPhrases = collectLeaves((parseFilterResult as FilterTreeResult).tree)
+			const leafResults = await Promise.all(
+				leafPhrases.map(leaf => phrase2entitytw(leaf.phrase, llm, genes_list, dataset_json, ds, genome))
+			)
+			summ_term.filter = []
+			for (let i = 0; i < leafResults.length; i++) {
+				const filterTw = leafResults[i]
+				mayLog('filterTw: ', filterTw)
+				if ('type' in filterTw && filterTw.type === 'text') return filterTw
+				const filterEntity = filterTw as Entity
+				if (leafPhrases[i].logicalOperator) filterEntity.logicalOperator = leafPhrases[i].logicalOperator
+				summ_term.filter.push(filterEntity)
+			}
+			mayLog('Validation result for filter term: ', JSON.stringify(summ_term.filter))
+		}
+		return summ_term
 	} else if (plotType === 'dge') {
 		const scaffoldResult = scaffold as DEScaffold
 		const dge_term: DEPhrase2EntityResult = {
@@ -125,35 +91,44 @@ export async function phrase2entity(
 			filter2: []
 		}
 
-		// filter 1
-		let parseFilterResult: FilterTreeResult | MsgToUser = await evaluateFilterTerm(scaffoldResult.filter1, llm)
-		if (isMsgToUser(parseFilterResult)) return parseFilterResult
-		const dge_term_filter1 = await parseFilterTree(parseFilterResult, llm, genes_list, dataset_json, ds, genome)
-		if ('type' in dge_term_filter1 && dge_term_filter1.type === 'text') {
-			return dge_term_filter1 // MsgToUser
-		}
-		dge_term.filter1 = dge_term_filter1 as Entity[]
-		mayLog('Validation result for filter1 term:', JSON.stringify(dge_term.filter1))
+		type FilterJob = { key: 'filter1' | 'filter2' | 'filter'; phrase: string }
+		const filterJobs: FilterJob[] = [
+			{ key: 'filter1', phrase: scaffoldResult.filter1 },
+			{ key: 'filter2', phrase: scaffoldResult.filter2 }
+		]
+		if (scaffoldResult.filter) filterJobs.push({ key: 'filter', phrase: scaffoldResult.filter })
+		// Wave 1: Prase all filter phrases into trees concurrently
+		const parseResults = await Promise.all(filterJobs.map(j => evaluateFilterTerm(j.phrase, llm)))
 
-		// filter 2
-		parseFilterResult = await evaluateFilterTerm(scaffoldResult.filter2, llm)
-		if (isMsgToUser(parseFilterResult)) return parseFilterResult
-		const dge_term_filter2 = await parseFilterTree(parseFilterResult, llm, genes_list, dataset_json, ds, genome)
-		if ('type' in dge_term_filter2 && dge_term_filter2.type === 'text') {
-			return dge_term_filter2 // MsgToUser
-		}
-		dge_term.filter2 = dge_term_filter2 as Entity[]
-		mayLog('Validation result for filter2 term:', JSON.stringify(dge_term.filter2))
-
-		// filter ?
-		if (scaffoldResult.filter) {
-			parseFilterResult = await evaluateFilterTerm(scaffoldResult.filter, llm)
+		//Wave 2: Flatten every tree's leaves into one combined job list, tagged by which filter they came from
+		type LeafJob = { key: 'filter1' | 'filter2' | 'filter'; phrase: string; logicalOperator?: '&' | '|' }
+		const leafJobs: LeafJob[] = []
+		for (let i = 0; i < filterJobs.length; i++) {
+			const parseFilterResult = parseResults[i]
 			if (isMsgToUser(parseFilterResult)) return parseFilterResult
-			const dge_term_filter = await parseFilterTree(parseFilterResult, llm, genes_list, dataset_json, ds, genome)
-			if ('type' in dge_term_filter && dge_term_filter.type === 'text') {
-				return dge_term_filter // MsgToUser
-			}
-			dge_term.filter = dge_term_filter as Entity[]
+			const leaves = collectLeaves((parseFilterResult as FilterTreeResult).tree)
+			for (const leaf of leaves)
+				leafJobs.push({ key: filterJobs[i].key, phrase: leaf.phrase, logicalOperator: leaf.logicalOperator })
+		}
+
+		const leafResults = await Promise.all(
+			leafJobs.map(j => phrase2entitytw(j.phrase, llm, genes_list, dataset_json, ds, genome))
+		)
+		const byKey: Record<'filter1' | 'filter2' | 'filter', Entity[]> = { filter1: [], filter2: [], filter: [] }
+		for (let i = 0; i < leafResults.length; i++) {
+			const filterTw = leafResults[i]
+			if ('type' in filterTw && filterTw.type === 'text') return filterTw
+			const filterEntity = filterTw as Entity
+			if (leafJobs[i].logicalOperator) filterEntity.logicalOperator = leafJobs[i].logicalOperator
+			byKey[leafJobs[i].key].push(filterEntity)
+		}
+
+		dge_term.filter1 = byKey.filter1
+		mayLog('Validation result for filter1 term:', JSON.stringify(dge_term.filter1))
+		dge_term.filter2 = byKey.filter2
+		mayLog('Validation result for filter2 term:', JSON.stringify(dge_term.filter2))
+		if (scaffoldResult.filter) {
+			dge_term.filter = byKey.filter
 			mayLog('Validation result for optional filter term:', JSON.stringify(dge_term.filter))
 		}
 		if (scaffoldResult.method) {
@@ -166,10 +141,19 @@ export async function phrase2entity(
 	} else if (plotType === 'survival') {
 		const scaffoldResult = scaffold as SurvivalScaffold
 
-		// Resolve term2 (REQUIRED stratification variable) to an Entity
-		const term2Entity = await phrase2entitytw(scaffoldResult.term2, llm, genes_list, dataset_json, ds, genome)
+		const termPromise: Promise<string | DbRows[] | null | MsgToUser> = scaffoldResult.term
+			? find_survival_terms(scaffoldResult.term, llm, db)
+			: parse_survival_terms_from_db(db).then(({ db_rows }) => db_rows)
+
+		const [term2Entity, termResult, parseFilterResult] = await Promise.all([
+			phrase2entitytw(scaffoldResult.term2, llm, genes_list, dataset_json, ds, genome),
+			termPromise,
+			scaffoldResult.filter ? evaluateFilterTerm(scaffoldResult.filter, llm) : Promise.resolve(undefined)
+		])
+
+		//term 2 (Required stratification variable)
 		if ('type' in term2Entity && term2Entity.type === 'text') {
-			return term2Entity // MsgToUser
+			return term2Entity
 		}
 		mayLog('Validation result for survival term2:', term2Entity)
 
@@ -179,7 +163,7 @@ export async function phrase2entity(
 
 		// Resolve term (OPTIONAL survival type)
 		if (scaffoldResult.term) {
-			const resolved = await find_survival_terms(scaffoldResult.term, llm, db)
+			const resolved = termResult
 			if (resolved === null) {
 				return { type: 'text', text: 'No survival terms available in this dataset.' }
 			} else if (typeof resolved === 'object' && 'type' in resolved) {
@@ -189,38 +173,52 @@ export async function phrase2entity(
 			survival_term.term = resolved
 		} else {
 			// term not named in prompt; send full list to client so user can pick
-			const { db_rows } = await parse_survival_terms_from_db(db)
+			const db_rows = termResult as DbRows[]
 			if (db_rows.length === 0) {
 				return { type: 'text', text: 'No survival terms available in this dataset.' }
 			}
 			survival_term.term = db_rows
 		}
 
-		// Resolve filter (OPTIONAL cohort filter) to Entity[]
+		// Resolve filter (OPTIONAL cohort filter)
 		if (scaffoldResult.filter) {
-			const parseFilterResult: FilterTreeResult | MsgToUser = await evaluateFilterTerm(scaffoldResult.filter, llm)
 			if (isMsgToUser(parseFilterResult)) return parseFilterResult
-			const filter_term = await parseFilterTree(parseFilterResult, llm, genes_list, dataset_json, ds, genome)
-			if ('type' in filter_term && filter_term.type === 'text') {
-				return filter_term // MsgToUser
+			const leaves = collectLeaves((parseFilterResult as FilterTreeResult).tree)
+			const leafResults = await Promise.all(
+				leaves.map(leaf => phrase2entitytw(leaf.phrase, llm, genes_list, dataset_json, ds, genome))
+			)
+			const filterValues: Entity[] = []
+			for (let i = 0; i < leafResults.length; i++) {
+				const filterTw = leafResults[i]
+				if ('type' in filterTw && filterTw.type === 'text') return filterTw // MsgToUser
+				const filterEntity = filterTw as Entity
+				if (leaves[i].logicalOperator) filterEntity.logicalOperator = leaves[i].logicalOperator
+				filterValues.push(filterEntity)
 			}
-			survival_term.filter = filter_term as Entity[]
+			survival_term.filter = filterValues
 			mayLog('Validation result for survival filter:', JSON.stringify(survival_term.filter))
 		}
-
 		return survival_term
 	} else if (plotType === 'cox') {
 		const scaffoldResult = scaffold as CoxScaffold
-		const resolvedOutcome = await find_survival_terms(scaffoldResult.outcome, llm, db)
+
+		const [resolvedOutcome, independentResults, filterTree] = await Promise.all([
+			find_survival_terms(scaffoldResult.outcome, llm, db),
+			Promise.all(
+				scaffoldResult.independent.map(phrase => phrase2entitytw(phrase, llm, genes_list, dataset_json, ds, genome))
+			),
+			scaffoldResult.filter ? evaluateFilterTerm(scaffoldResult.filter, llm) : Promise.resolve(undefined)
+		])
 		if (resolvedOutcome === null) {
 			return { type: 'text', text: 'No survival terms available in this dataset.' }
 		}
 		if (isMsgToUser(resolvedOutcome)) return resolvedOutcome
 		if (!Array.isArray(resolvedOutcome) && typeof resolvedOutcome !== 'string')
 			return { type: 'text', text: 'Cox regression requires one unambiguous survival outcome.' }
+
+		// independent (REQUIRED predictor variables)
 		const independentEntities: Entity[] = []
-		for (const phrase of scaffoldResult.independent) {
-			const entity = await phrase2entitytw(phrase, llm, genes_list, dataset_json, ds, genome)
+		for (const entity of independentResults) {
 			if ('type' in entity && entity.type === 'text') return entity
 			independentEntities.push(entity as Entity)
 		}
@@ -228,27 +226,46 @@ export async function phrase2entity(
 			outcome: resolvedOutcome,
 			independent: independentEntities
 		}
+
+		//filter (OPTIONAL cohort filter)
 		if (scaffoldResult.filter) {
-			const filterTree = await evaluateFilterTerm(scaffoldResult.filter, llm)
 			if (isMsgToUser(filterTree)) return filterTree
-			const filterEntities = await parseFilterTree(filterTree, llm, genes_list, dataset_json, ds, genome)
-			if (isMsgToUser(filterEntities)) return filterEntities
-			coxTerm.filter = filterEntities as Entity[]
+			const leaves = collectLeaves((filterTree as FilterTreeResult).tree)
+			const leafResults = await Promise.all(
+				leaves.map(leaf => phrase2entitytw(leaf.phrase, llm, genes_list, dataset_json, ds, genome))
+			)
+			const filterValues: Entity[] = []
+			for (let i = 0; i < leafResults.length; i++) {
+				const filterTw = leafResults[i]
+				if ('type' in filterTw && filterTw.type === 'text') return filterTw // MsgToUser
+				const filterEntity = filterTw as Entity
+				if (leaves[i].logicalOperator) filterEntity.logicalOperator = leaves[i].logicalOperator
+				filterValues.push(filterEntity)
+			}
+			coxTerm.filter = filterValues
+			mayLog('Validation result for cox filter:', JSON.stringify(coxTerm.filter))
 		}
 		return coxTerm
 	} else if (plotType === 'matrix') {
 		const scaffoldResult = scaffold as MatrixScaffold
 		assert(scaffoldResult.twLst.length > 0) // 'At least one term is required for matrix plot'
 
+		const [twLstResults, divideByEntity, parseFilterResult] = await Promise.all([
+			Promise.all(
+				scaffoldResult.twLst.map(phrase => phrase2entitytw(phrase, llm, genes_list, dataset_json, ds, genome))
+			),
+			scaffoldResult.divideBy
+				? phrase2entitytw(scaffoldResult.divideBy, llm, genes_list, dataset_json, ds, genome)
+				: Promise.resolve(undefined),
+			scaffoldResult.filter ? evaluateFilterTerm(scaffoldResult.filter, llm) : Promise.resolve(undefined)
+		])
+
 		// Convert each term in twLst to an entity
 		const twLstEntities: Entity[] = []
-		for (const [index, twPhrase] of scaffoldResult.twLst.entries()) {
-			mayLog(`Processing term${index + 1} in twLst: "${twPhrase}"`)
-			const twEntity = await phrase2entitytw(twPhrase, llm, genes_list, dataset_json, ds, genome)
-			if ('type' in twEntity && twEntity.type === 'text') {
-				return twEntity // MsgToUser
-			}
-			mayLog(`Validation result for term${index + 1} "${twPhrase}":`, twEntity)
+		for (let i = 0; i < twLstResults.length; i++) {
+			const twEntity = twLstResults[i]
+			if ('type' in twEntity && twEntity.type === 'text') return twEntity // MsgToUser
+			mayLog(`Validation result for term${i + 1} "${scaffoldResult.twLst[i]}":`, twEntity)
 			twLstEntities.push(twEntity as Entity)
 		}
 
@@ -256,27 +273,32 @@ export async function phrase2entity(
 			twLst: twLstEntities
 		}
 
-		// if divideBy is present, convert to entity as well
+		// divideBy (OPTIONAL)
 		if (scaffoldResult.divideBy) {
-			const divideByEntity = await phrase2entitytw(scaffoldResult.divideBy, llm, genes_list, dataset_json, ds, genome)
-			if ('type' in divideByEntity && divideByEntity.type === 'text') {
+			if (divideByEntity && 'type' in divideByEntity && divideByEntity.type === 'text') {
 				return divideByEntity // MsgToUser
 			}
 			mayLog(`Validation result for divideBy "${scaffoldResult.divideBy}":`, divideByEntity)
 			matrix_term.divideBy = divideByEntity as Entity
 		}
 
-		// if filter is present, convert to entity as well
+		// filter (OPTIONAL)
 		if (scaffoldResult.filter) {
-			const parseFilterResult: FilterTreeResult | MsgToUser = await evaluateFilterTerm(scaffoldResult.filter, llm)
 			if (isMsgToUser(parseFilterResult)) return parseFilterResult
 			mayLog('Parsed filter tree:', JSON.stringify(parseFilterResult, null, 2))
-			// Extract all leaf phrases from the filter tree and resolve each to an entity
-			const filter_term = await parseFilterTree(parseFilterResult, llm, genes_list, dataset_json, ds, genome)
-			if ('type' in filter_term && filter_term.type === 'text') {
-				return filter_term // MsgToUser
+			const leaves = collectLeaves((parseFilterResult as FilterTreeResult).tree)
+			const leafResults = await Promise.all(
+				leaves.map(leaf => phrase2entitytw(leaf.phrase, llm, genes_list, dataset_json, ds, genome))
+			)
+			const filterValues: Entity[] = []
+			for (let i = 0; i < leafResults.length; i++) {
+				const filterTw = leafResults[i]
+				if ('type' in filterTw && filterTw.type === 'text') return filterTw // MsgToUser
+				const filterEntity = filterTw as Entity
+				if (leaves[i].logicalOperator) filterEntity.logicalOperator = leaves[i].logicalOperator
+				filterValues.push(filterEntity)
 			}
-			matrix_term.filter = filter_term as Entity[]
+			matrix_term.filter = filterValues
 			mayLog('Validation result for filter term:', JSON.stringify(matrix_term.filter))
 		}
 		return matrix_term
@@ -284,52 +306,70 @@ export async function phrase2entity(
 		const scaffoldResult = scaffold as PrebuiltScatterScaffold
 		const scatter_term: PrebuiltScatterPhrase2EntityResult = { name: scaffoldResult.name }
 
-		// ColorBy term
+		const needColorBy = scaffoldResult.colorBy && scaffoldResult.colorBy !== 'null'
+		const needShapeBy = scaffoldResult.shapeBy && scaffoldResult.shapeBy !== 'null'
+
+		const [colorByEntity, shapeByEntity, divideByEntity, parseFilterResult] = await Promise.all([
+			needColorBy
+				? phrase2entitytw(scaffoldResult.colorBy as string, llm, genes_list, dataset_json, ds, genome)
+				: Promise.resolve(undefined),
+			needShapeBy
+				? phrase2entitytw(scaffoldResult.shapeBy as string, llm, genes_list, dataset_json, ds, genome)
+				: Promise.resolve(undefined),
+			scaffoldResult.divideBy
+				? phrase2entitytw(scaffoldResult.divideBy, llm, genes_list, dataset_json, ds, genome)
+				: Promise.resolve(undefined),
+			scaffoldResult.filter ? evaluateFilterTerm(scaffoldResult.filter, llm) : Promise.resolve(undefined)
+		])
+
+		// colorBy
 		if (scaffoldResult.colorBy === 'null') {
 			scatter_term.colorBy = 'null'
-		} else if (scaffoldResult.colorBy) {
-			const colorByEntity = await phrase2entitytw(scaffoldResult.colorBy, llm, genes_list, dataset_json, ds, genome)
-			if ('type' in colorByEntity && colorByEntity.type === 'text') {
+		} else if (needColorBy) {
+			if (colorByEntity && 'type' in colorByEntity && colorByEntity.type === 'text') {
 				return colorByEntity // MsgToUser
 			}
 			mayLog(`Validation result for colorBy "${scaffoldResult.colorBy}":`, colorByEntity)
 			scatter_term.colorBy = colorByEntity as Entity
 		}
 
-		// ShapeBy term
+		// shapeBy
 		if (scaffoldResult.shapeBy === 'null') {
 			scatter_term.shapeBy = 'null'
-		} else if (scaffoldResult.shapeBy) {
-			const shapeByEntity = await phrase2entitytw(scaffoldResult.shapeBy, llm, genes_list, dataset_json, ds, genome)
-			if ('type' in shapeByEntity && shapeByEntity.type === 'text') {
+		} else if (needShapeBy) {
+			if (shapeByEntity && 'type' in shapeByEntity && shapeByEntity.type === 'text') {
 				return shapeByEntity // MsgToUser
 			}
 			mayLog(`Validation result for shapeBy "${scaffoldResult.shapeBy}":`, shapeByEntity)
 			scatter_term.shapeBy = shapeByEntity as Entity
 		}
 
-		// divideBy term
+		// divideBy
 		if (scaffoldResult.divideBy) {
-			const divideByEntity = await phrase2entitytw(scaffoldResult.divideBy, llm, genes_list, dataset_json, ds, genome)
-			if ('type' in divideByEntity && divideByEntity.type === 'text') {
+			if (divideByEntity && 'type' in divideByEntity && divideByEntity.type === 'text') {
 				return divideByEntity // MsgToUser
 			}
 			mayLog(`Validation result for divideBy "${scaffoldResult.divideBy}":`, divideByEntity)
 			scatter_term.divideBy = divideByEntity as Entity
 		}
 
-		// Filter term
+		// filter
 		if (scaffoldResult.filter) {
-			const parseFilterResult: FilterTreeResult | MsgToUser = await evaluateFilterTerm(scaffoldResult.filter, llm)
 			if (isMsgToUser(parseFilterResult)) return parseFilterResult
-			// mayLog('Parsed filter tree:', JSON.stringify(parseFilterResult, null, 2))
-			// Extract all leaf phrases from the filter tree and resolve each to an entity
-			const filter_term = await parseFilterTree(parseFilterResult, llm, genes_list, dataset_json, ds, genome)
-			if ('type' in filter_term && filter_term.type === 'text') {
-				return filter_term // MsgToUser
+			const leaves = collectLeaves((parseFilterResult as FilterTreeResult).tree)
+			const leafResults = await Promise.all(
+				leaves.map(leaf => phrase2entitytw(leaf.phrase, llm, genes_list, dataset_json, ds, genome))
+			)
+			const filterValues: Entity[] = []
+			for (let i = 0; i < leafResults.length; i++) {
+				const filterTw = leafResults[i]
+				if ('type' in filterTw && filterTw.type === 'text') return filterTw // MsgToUser
+				const filterEntity = filterTw as Entity
+				if (leaves[i].logicalOperator) filterEntity.logicalOperator = leaves[i].logicalOperator
+				filterValues.push(filterEntity)
 			}
-			mayLog('Validation result for filter term:', JSON.stringify(filter_term))
-			scatter_term.filter = filter_term as Entity[]
+			mayLog('Validation result for filter term:', JSON.stringify(filterValues))
+			scatter_term.filter = filterValues
 		}
 		return scatter_term
 	} else if (plotType === 'genomeBrowser') {
@@ -482,31 +522,37 @@ export async function phrase2entity(
 	} else if (plotType === 'hiercluster') {
 		const scaffoldResult = scaffold as HierarchicalScaffold
 		const hier_term: HierPhrase2EntityResult = { phrases: [] }
-		for (const phrase of scaffoldResult.hierarchicalPhrases) {
-			const tw1 = await phrase2entitytw(phrase, llm, genes_list, dataset_json, ds, genome)
-			if ('type' in tw1 && tw1.type === 'text') {
-				return tw1 // MsgToUser
-			} else {
-				hier_term.phrases.push(tw1 as Entity)
-			}
+
+		const [phraseResults, parseFilterResult] = await Promise.all([
+			Promise.all(
+				scaffoldResult.hierarchicalPhrases.map(phrase =>
+					phrase2entitytw(phrase, llm, genes_list, dataset_json, ds, genome)
+				)
+			),
+			scaffoldResult.filter ? evaluateFilterTerm(scaffoldResult.filter, llm) : Promise.resolve(undefined)
+		])
+
+		// hierarchicalPhrases (REQUIRED terms)
+		for (const tw1 of phraseResults) {
+			if ('type' in tw1 && tw1.type === 'text') return tw1 // MsgToUser
+			hier_term.phrases.push(tw1 as Entity)
 		}
+
+		// filter (OPTIONAL)
 		if (scaffoldResult.filter) {
-			const parseFilterResult: FilterTreeResult | MsgToUser = await evaluateFilterTerm(scaffoldResult.filter, llm)
 			mayLog('Parsed filter tree:', JSON.stringify(parseFilterResult, null, 2))
 			if (isMsgToUser(parseFilterResult)) return parseFilterResult
-			// Extract all leaf phrases from the filter tree and resolve each to an entity
-			const leafPhrases = collectLeaves(parseFilterResult.tree)
+			const leafPhrases = collectLeaves((parseFilterResult as FilterTreeResult).tree)
+			const leafResults = await Promise.all(
+				leafPhrases.map(leaf => phrase2entitytw(leaf.phrase, llm, genes_list, dataset_json, ds, genome))
+			)
 			hier_term.filter = []
-			for (const leaf of leafPhrases) {
-				mayLog('Evaluating filter leaf:', leaf.phrase)
-				const filterTw = await phrase2entitytw(leaf.phrase, llm, genes_list, dataset_json, ds, genome)
+			for (let i = 0; i < leafResults.length; i++) {
+				const filterTw = leafResults[i]
 				mayLog('filterTw:', filterTw)
-
-				if ('type' in filterTw && filterTw.type === 'text') {
-					return filterTw // MsgToUser
-				}
+				if ('type' in filterTw && filterTw.type === 'text') return filterTw // MsgToUser
 				const filterEntity = filterTw as Entity
-				if (leaf.logicalOperator) filterEntity.logicalOperator = leaf.logicalOperator
+				if (leafPhrases[i].logicalOperator) filterEntity.logicalOperator = leafPhrases[i].logicalOperator
 				hier_term.filter.push(filterEntity)
 			}
 			mayLog('Validation result for filter term:', JSON.stringify(hier_term.filter))

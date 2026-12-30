@@ -1,9 +1,39 @@
+import crypto from 'crypto'
 import type { LlmConfig, ModelConfig } from '#types'
 import { ezFetch } from '#shared'
+import { xfetch } from '#src/xfetch.js'
 import { mayLog } from '#src/helpers.ts'
 import type { MsgToUser } from './scaffoldTypes.ts'
 import { isMsgToUser } from './scaffoldTypes.ts'
 
+// Caps memory growth: a prompt's cache key includes the full prompt (which, for term-resolution
+// calls, embeds the whole dictionary), so an unbounded cache would retain an ever-growing set of
+// large strings for the process lifetime. Evicts the least-recently-used entry past this size.
+const LLM_RESPONSE_CACHE_MAX_SIZE = 500
+
+class LruCache<K, V> {
+	private map = new Map<K, V>()
+	constructor(private maxSize: number) {}
+
+	get(key: K): V | undefined {
+		const value = this.map.get(key)
+		if (value === undefined) return undefined
+		this.map.delete(key)
+		this.map.set(key, value) // move to the end: most recently used
+		return value
+	}
+
+	set(key: K, value: V): void {
+		this.map.delete(key)
+		this.map.set(key, value)
+		if (this.map.size > this.maxSize) {
+			const oldestKey = this.map.keys().next().value
+			if (oldestKey !== undefined) this.map.delete(oldestKey)
+		}
+	}
+}
+
+const llmResponseCache = new LruCache<string, string>(LLM_RESPONSE_CACHE_MAX_SIZE)
 /**
  * Approximate the number of tokens in a prompt and report whether it
  * exceeds the maximum allowed prompt length.
@@ -26,10 +56,25 @@ async function check_prompt_token_length(
 	return { limitExceeded: tokenCount > maxTokens, tokenCount, maxTokens }
 }
 
+// Normalizing the whole prompt risks collapsing distinct embedded literal content (e.g. two
+// datasets whose dictionaries differ only by case) into the same cache key. When the caller passes
+// rawPhrase (the free-typed user phrase embedded in the prompt), only that substring is normalized
+// for the key, using its last occurrence (closest to how prompts embed it near the end, after any
+// literal dictionary content); everything else stays literal. Without rawPhrase, the literal prompt
+// is used as-is.
+function buildCacheKeyPrompt(prompt: string, rawPhrase?: string): string {
+	if (!rawPhrase) return prompt
+	const idx = prompt.lastIndexOf(rawPhrase)
+	if (idx === -1) return prompt
+	const normalized = rawPhrase.toLowerCase().replace(/\s+/g, ' ').trim()
+	return prompt.slice(0, idx) + normalized + prompt.slice(idx + rawPhrase.length)
+}
+
 export async function route_to_appropriate_llm_provider(
 	prompt: string,
 	llm: LlmConfig,
-	modelOverride?: ModelConfig
+	modelOverride?: ModelConfig,
+	rawPhrase?: string
 ): Promise<string | MsgToUser> {
 	const modelCfg = modelOverride ?? llm.model
 	const model = modelCfg?.modelName
@@ -53,6 +98,18 @@ export async function route_to_appropriate_llm_provider(
 			text: `Prompt exceeds maximum token length for the selected model. Token count for the prompt: ${tokenLengthResult.tokenCount}. Max token limit for ${model} is ${tokenLengthResult.maxTokens}.`
 		} as MsgToUser
 	}
+	// Hashed instead of using the literal prompt text as the key: a prompt can embed a whole
+	// dictionary dump for term-resolution calls, and the key is retained for as long as its cache
+	// entry survives — a hash keeps that bounded to a fixed size regardless of prompt length.
+	const cacheKey = `${llm.provider}:${model}:${crypto
+		.createHash('sha256')
+		.update(buildCacheKeyPrompt(prompt, rawPhrase))
+		.digest('hex')}`
+	const cached = llmResponseCache.get(cacheKey)
+	if (cached !== undefined) {
+		mayLog('LLM response cache hit')
+		return cached
+	}
 	let response: string | MsgToUser
 	if (llm.provider === 'SJ') {
 		// Local SJ server
@@ -67,6 +124,7 @@ export async function route_to_appropriate_llm_provider(
 	} else {
 		throw 'Unknown LLM provider'
 	}
+	if (!isMsgToUser(response)) llmResponseCache.set(cacheKey, response)
 	return response
 }
 
@@ -86,6 +144,16 @@ export async function route_to_appropriate_embedding_provider(
 			// HuggingFace Inference API
 			if (!llm.EmbeddingProviderApiToken) throw 'HuggingFace provider requires apiToken in LlmConfig'
 			response = await callHuggingFaceEmbedding(
+				templates,
+				llm.embeddingModelName,
+				llm.EmbeddingProviderApi,
+				llm.EmbeddingProviderApiToken
+			)
+		} else if (llm.EmbeddingProvider == 'azure') {
+			// Azure OpenAI-compatible embeddings endpoint
+			if (!llm.EmbeddingProviderApiToken)
+				throw 'Azure embedding provider requires EmbeddingProviderApiToken in LlmConfig'
+			response = await callAzureEmbedding(
 				templates,
 				llm.embeddingModelName,
 				llm.EmbeddingProviderApi,
@@ -122,11 +190,12 @@ async function call_sj_llm(prompt: string, model_name: string, apilink: string):
 	}
 
 	try {
-		const response = await ezFetch(apilink, {
+		const response = await xfetch(apilink, {
 			method: 'POST',
 			body: payload,
 			headers: { 'Content-Type': 'application/json' },
-			timeout: { request: timeout }
+			timeout,
+			retry: { methods: ['post'] }
 		})
 
 		if (response.outputs && response.outputs[0] && response.outputs[0].generated_text) {
@@ -153,13 +222,14 @@ async function call_sj_llm(prompt: string, model_name: string, apilink: string):
 
 // Commented out for now. May uncomment later if we use any of the logic from embeddingClassifier.ts for downstream individual plot agents for the bottom-k approach
 export async function callSjEmbedding(texts: string[], modelName: string, api: string): Promise<number[][]> {
-	const response = await ezFetch(api, {
+	const response = await xfetch(api, {
 		method: 'POST',
 		body: {
 			inputs: [{ model_name: modelName, inputs: { text: texts } }]
 		},
 		headers: { 'Content-Type': 'application/json' },
-		timeout: { request: 200000 }
+		timeout: 200000,
+		retry: { methods: ['post'] }
 	})
 	if (response.outputs?.[0]?.embeddings) return response.outputs[0].embeddings
 	const apiError = response.outputs?.[0]?.error
@@ -168,11 +238,12 @@ export async function callSjEmbedding(texts: string[], modelName: string, api: s
 }
 
 export async function callOllamaEmbedding(texts: string[], modelName: string, api: string): Promise<number[][]> {
-	const result = await ezFetch(api + '/api/embed', {
+	const result = await xfetch(api + '/api/embed', {
 		method: 'POST',
 		body: { model: modelName, input: texts },
 		headers: { 'Content-Type': 'application/json' },
-		timeout: { request: 200000 }
+		timeout: 200000,
+		retry: { methods: ['post'] }
 	})
 	if (result?.embeddings?.length > 0) {
 		if (result.embeddings.length !== texts.length) throw new Error('Embedding count mismatch')
@@ -190,14 +261,15 @@ export async function callHuggingFaceEmbedding(
 	apiToken: string
 ): Promise<number[][]> {
 	const url = api.replace('modelName', modelName) // Replace "modelName" in the URL with the actual model name
-	const result = await ezFetch(url, {
+	const result = await xfetch(url, {
 		method: 'POST',
 		headers: {
 			Authorization: `Bearer ${apiToken}`,
 			'Content-Type': 'application/json'
 		},
 		body: { inputs: texts },
-		timeout: { request: 200000 }
+		timeout: 200000,
+		retry: { methods: ['post'] }
 	})
 
 	if (result?.error && modelName !== HF_FALLBACK_MODEL) {
@@ -220,6 +292,46 @@ export async function callHuggingFaceEmbedding(
 	})
 }
 
+const AZURE_EMBEDDING_RATE_LIMIT_RETRY_DELAY_MS = 60000
+const AZURE_EMBEDDING_MAX_RETRIES = 3
+
+// Azure's RateLimitReached error includes a "retry after N seconds" hint in its message, usually much
+// shorter than a flat worst-case wait; fall back to the flat default when the message doesn't match.
+function parseAzureRetryDelayMs(message: unknown): number {
+	const match = typeof message === 'string' && message.match(/retry after (\d+) seconds?/i)
+	return match ? Number(match[1]) * 1000 : AZURE_EMBEDDING_RATE_LIMIT_RETRY_DELAY_MS
+}
+
+export async function callAzureEmbedding(
+	texts: string[],
+	modelName: string,
+	apilink: string,
+	apiToken: string
+): Promise<number[][]> {
+	for (let attempt = 0; ; attempt++) {
+		try {
+			const response = await ezFetch(apilink, {
+				method: 'POST',
+				body: { model: modelName, input: texts },
+				headers: { 'Content-Type': 'application/json', 'api-key': apiToken },
+				timeout: { request: 200000 }
+			})
+			if (response?.data?.length === texts.length) return response.data.map((d: any) => d.embedding)
+			throw new Error(`Unexpected response format from Azure embedding API: ${JSON.stringify(response)}`)
+		} catch (error: any) {
+			const isRateLimited = error?.error?.code === 'RateLimitReached'
+			if (!isRateLimited || attempt >= AZURE_EMBEDDING_MAX_RETRIES) throw error
+			const delayMs = parseAzureRetryDelayMs(error.error.message)
+			mayLog(
+				`Azure embedding request rate-limited, retrying in ${delayMs / 1000}s (attempt ${
+					attempt + 1
+				}/${AZURE_EMBEDDING_MAX_RETRIES})`
+			)
+			await new Promise(resolve => setTimeout(resolve, delayMs))
+		}
+	}
+}
+
 async function call_azure_llm(
 	prompt: string,
 	modelName: string,
@@ -239,14 +351,15 @@ async function call_azure_llm(
 		max_completion_tokens
 	}
 	try {
-		const response = await ezFetch(apilink, {
+		const response = await xfetch(apilink, {
 			method: 'POST',
 			body: payload,
 			headers: {
 				'Content-Type': 'application/json',
 				'api-key': apiToken
 			},
-			timeout: { request: timeout }
+			timeout,
+			retry: { methods: ['post'] }
 		})
 		const content = response?.choices?.[0]?.message?.content
 		if (content && content.length > 0) return content
@@ -281,11 +394,12 @@ async function call_ollama_llm(prompt: string, model_name: string, apilink: stri
 	}
 
 	try {
-		const result = await ezFetch(apilink + '/api/chat', {
+		const result = await xfetch(apilink + '/api/chat', {
 			method: 'POST',
 			body: payload,
 			headers: { 'Content-Type': 'application/json' },
-			timeout: { request: timeout }
+			timeout,
+			retry: { methods: ['post'] }
 		})
 		if (result && result.message && result.message.content && result.message.content.length > 0)
 			return result.message.content

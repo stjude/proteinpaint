@@ -113,7 +113,7 @@ export interface OmnisearchResult {
 
 export type LlmConfig = {
 	provider: 'SJ' | 'ollama' | 'huggingface' | 'azure'
-	EmbeddingProvider: 'SJ' | 'ollama' | 'huggingface'
+	EmbeddingProvider: 'SJ' | 'ollama' | 'huggingface' | 'azure'
 	EmbeddingProviderApi: string
 	api: string
 	apiToken?: string
@@ -176,6 +176,8 @@ export type NumericFilterTerm = {
 }
 
 export type DbRows = {
+	/** Id of the term */
+	id?: string
 	/** Name of the term */
 	name: string
 	/** Description of the term in plain language */
@@ -216,10 +218,10 @@ export type none_type = {
 	type: 'none'
 }
 
-/** Top-level classification returned by classifyQuery: plot or notplot (subtype determined separately by plot.ts) */
-export type QueryClassification = { type: 'plot' } | { type: 'notplot' } | { type: 'binaryQuery' }
+/** Top-level classification returned by classifyQueryAndPlotType: plot (with its plot type already resolved), notplot, or binaryQuery */
+export type QueryClassification = { type: 'plot'; plotType: PlotType } | { type: 'notplot' } | { type: 'binaryQuery' }
 
-/** Specific plot type returned by classifyPlotType in plot.ts */
+/** Specific plot type, now resolved together with QueryClassification in classify1.ts */
 export type PlotType =
 	| 'summary'
 	| 'dge'

@@ -68,7 +68,7 @@ export async function xfetch(url, opts = {}) {
 
 async function fetchPayload(url, opts) {
 	const r = await ky(url, opts)
-	const contentType = r.headers.get('content-type')
+	const contentType = r.headers.get('content-type')?.split(';')[0].trim().toLowerCase()
 	const payload = contentType == 'application/json' ? await r.json() : await r.text()
 	// a non-2xx response is reached here only with the ky option throwHttpErrors: false, which no caller
 	// sets; otherwise ky throws an HTTPError, which mayReplaceNetworkError() may replace

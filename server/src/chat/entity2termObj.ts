@@ -13,12 +13,13 @@ import type {
 	MsgToUser
 } from './scaffoldTypes.ts'
 import { isMsgToUser } from './scaffoldTypes.ts'
-//import { loadOrBuildEmbeddings, findBestMatch } from './semanticSearch.ts'
+import { narrowCandidatesByEmbedding, EMBEDDING_NARROWING_THRESHOLD } from './semanticSearch.ts'
 import { extractGenesetsFromPromptNew, extractGenesFromPrompt, getGenesetNames } from './utils.ts'
 import { route_to_appropriate_llm_provider } from './routeAPIcall.ts'
 import type Database from 'better-sqlite3'
 import assert from 'assert'
 import { mayLog } from '#src/helpers.ts'
+import { parse_dataset_db } from './utils.ts'
 
 export interface DictTerm {
 	id: string
@@ -194,39 +195,44 @@ export async function inferTermObjFromEntity(
 	const twObjects: Record<string, Value | Value[] | string | DbRows[]> = {}
 	if (plotType === 'summary') {
 		const summaryEntity = entity as SummaryPhrase2EntityResult
+		type Job = { key: string; entity: Entity; isFilter: boolean }
+		const jobs: Job[] = []
+		let hasFilterKey = false
+
 		for (const [key, value] of Object.entries(summaryEntity)) {
 			// need special handling for filters, since they can be more complex and nested than other term types
 			if (key === 'filter') {
 				const filterResult = value as Entity[] | undefined
 				if (!filterResult) continue
+				hasFilterKey = true
 
-				const filterValues: Value[] = []
-				for (const filterTerm of filterResult) {
-					mayLog('Evaluating filter term:', filterTerm)
-					const termObj = await getTermObj(key, filterTerm, llm, db, genes_list, genome)
-					if (isMsgToUser(termObj)) return termObj
-					if (!termObj) {
-						continue
-					}
-					const filterEntity = filterTerm as Entity
-					if (filterEntity.logicalOperator) termObj.logicalOperator = filterEntity.logicalOperator
-					filterValues.push(termObj)
-				}
-				mayLog('Final filter values:', filterValues)
-				twObjects[key] = filterValues
-				continue
+				for (const filterTerm of filterResult) jobs.push({ key, entity: filterTerm, isFilter: true })
+			} else {
+				const entry = value as [Entity] | undefined
+				if (!entry) continue
+				jobs.push({ key, entity: entry[0], isFilter: false })
 			}
+		}
 
-			// For other keys (tw1, tw2, tw3), we expect a single Entity in the array
-			const entry = value as [Entity] | undefined
-			if (!entry) continue
-			const twEntity = entry[0]
-			const termObj = await getTermObj(key, twEntity, llm, db, genes_list, genome)
+		const results = await Promise.all(jobs.map(j => getTermObj(j.key, j.entity, llm, db, genes_list, genome)))
+		const filterValues: Value[] = []
+		for (let i = 0; i < results.length; i++) {
+			const job = jobs[i]
+			const termObj = results[i]
+			mayLog('Evaluating term:', job)
 			if (isMsgToUser(termObj)) return termObj
-			if (!termObj) {
-				throw `Failed to get term object for key "${key}" and phrase "${twEntity.phrase}".`
+			if (job.isFilter) {
+				if (!termObj) continue
+				if (job.entity.logicalOperator) termObj.logicalOperator = job.entity.logicalOperator
+				filterValues.push(termObj)
+			} else {
+				if (!termObj) throw `Failed to get term object for key "${job.key}" and phrase "${job.entity.phrase}".`
+				twObjects[job.key] = termObj
 			}
-			twObjects[key] = termObj
+		}
+		if (hasFilterKey) {
+			twObjects['filter'] = filterValues
+			mayLog('Final filter values:', filterValues)
 		}
 		return twObjects
 	} else if (plotType === 'dge') {
@@ -238,16 +244,19 @@ export async function inferTermObjFromEntity(
 			}
 			assert(value != undefined)
 			const filterResult = deEntity[key] as Entity[]
+			const results = await Promise.all(
+				filterResult.map(filterTerm => getTermObj(key, filterTerm, llm, db, genes_list, genome))
+			)
 			const filterValues: Value[] = []
-			for (const filterTerm of filterResult) {
-				mayLog(`Evaluating ${key} term:`, filterTerm)
-				const termObj = await getTermObj(key, filterTerm, llm, db, genes_list, genome)
+			for (let i = 0; i < results.length; i++) {
+				const termObj = results[i]
+				mayLog(`Evaluating ${key} term:`, filterResult[i])
 				if (isMsgToUser(termObj)) return termObj
 				if (!termObj) {
-					mayLog(`Skipping filter term "${filterTerm.phrase}" — failed to get term object`)
+					mayLog(`Skipping filter term "${filterResult[i].phrase}" — failed to get term object`)
 					continue
 				}
-				const filterEntity = filterTerm as Entity
+				const filterEntity = filterResult[i] as Entity
 				if (filterEntity.logicalOperator) termObj.logicalOperator = filterEntity.logicalOperator
 				filterValues.push(termObj)
 			}
@@ -264,41 +273,59 @@ export async function inferTermObjFromEntity(
 			twObjects['term'] = survivalEntity.term as unknown as Value
 		}
 
-		// term2 is the REQUIRED stratification variable; resolve it like a single tw entity.
-		const term2Obj = await getTermObj('term2', survivalEntity.term2, llm, db, genes_list, genome)
-		if (isMsgToUser(term2Obj)) return term2Obj
-		if (!term2Obj) {
-			throw `Failed to get term object for key "term2" and phrase "${survivalEntity.term2.phrase}".`
-		}
-		twObjects['term2'] = term2Obj
-
-		// optional cohort filter
+		type Job = { key: string; entity: Entity; isFilter: boolean }
+		const jobs: Job[] = [{ key: 'term2', entity: survivalEntity.term2, isFilter: false }]
 		if (survivalEntity.filter) {
-			const filterValues: Value[] = []
-			for (const filterTerm of survivalEntity.filter) {
-				mayLog('Evaluating survival filter term:', filterTerm)
-				const termObj = await getTermObj('filter', filterTerm, llm, db, genes_list, genome)
-				if (isMsgToUser(termObj)) return termObj
-				if (!termObj) {
-					continue
-				}
-				const filterEntity = filterTerm as Entity
-				if (filterEntity.logicalOperator) termObj.logicalOperator = filterEntity.logicalOperator
+			for (const filterTerm of survivalEntity.filter) jobs.push({ key: 'filter', entity: filterTerm, isFilter: true })
+		}
+
+		const results = await Promise.all(jobs.map(j => getTermObj(j.key, j.entity, llm, db, genes_list, genome)))
+		const filterValues: Value[] = []
+		for (let i = 0; i < results.length; i++) {
+			const job = jobs[i]
+			const termObj = results[i]
+			if (isMsgToUser(termObj)) return termObj
+			if (job.isFilter) {
+				mayLog('Evaluating survival filter term:', job.entity)
+				if (!termObj) continue
+				if (job.entity.logicalOperator) termObj.logicalOperator = job.entity.logicalOperator
 				filterValues.push(termObj)
+			} else {
+				if (!termObj) throw `Failed to get term object for key "term2" and phrase "${job.entity.phrase}".`
+				twObjects['term2'] = termObj
 			}
+		}
+		if (survivalEntity.filter) {
 			mayLog('Final survival filter values:', filterValues)
 			twObjects['filter'] = filterValues
 		}
 		return twObjects
 	} else if (plotType === 'cox') {
 		const coxEntity = entity as CoxPhrase2EntityResult
-		const independent: Value[] = []
-		for (const independentEntity of coxEntity.independent) {
-			const termObj = await getTermObj('independent', independentEntity, llm, db, genes_list, genome)
-			if (isMsgToUser(termObj)) return termObj
-			if (!termObj) throw `Failed to get term object for Cox predictor "${independentEntity.phrase}".`
-			independent.push(termObj)
+
+		type Job = { key: string; entity: Entity; isFilter: boolean }
+		const jobs: Job[] = coxEntity.independent.map(e => ({ key: 'independent', entity: e, isFilter: false }))
+		if (coxEntity.filter) {
+			for (const filterTerm of coxEntity.filter) jobs.push({ key: 'filter', entity: filterTerm, isFilter: true })
 		}
+
+		const results = await Promise.all(jobs.map(j => getTermObj(j.key, j.entity, llm, db, genes_list, genome)))
+		const independent: Value[] = []
+		const filterValues: Value[] = []
+		for (let i = 0; i < results.length; i++) {
+			const job = jobs[i]
+			const termObj = results[i]
+			if (isMsgToUser(termObj)) return termObj
+			if (job.isFilter) {
+				if (!termObj) continue
+				if (job.entity.logicalOperator) termObj.logicalOperator = job.entity.logicalOperator
+				filterValues.push(termObj)
+			} else {
+				if (!termObj) throw `Failed to get term object for Cox predictor "${job.entity.phrase}".`
+				independent.push(termObj)
+			}
+		}
+
 		if (Array.isArray(coxEntity.outcome)) {
 			twObjects.outcome = coxEntity.outcome as DbRows[]
 		} else {
@@ -309,105 +336,102 @@ export async function inferTermObjFromEntity(
 			}
 		}
 		twObjects.independent = independent
-		if (coxEntity.filter) {
-			const filterValues: Value[] = []
-			for (const filterTerm of coxEntity.filter) {
-				const termObj = await getTermObj('filter', filterTerm, llm, db, genes_list, genome)
-				if (isMsgToUser(termObj)) return termObj
-				if (!termObj) continue
-				if (filterTerm.logicalOperator) termObj.logicalOperator = filterTerm.logicalOperator
-				filterValues.push(termObj)
-			}
-			twObjects.filter = filterValues
-		}
+		if (coxEntity.filter) twObjects.filter = filterValues
 		return twObjects
 	} else if (plotType === 'hiercluster') {
 		const hierEntity = entity as HierPhrase2EntityResult
+
+		type Job = { key: string; entity: Entity; isFilter: boolean }
+		const jobs: Job[] = hierEntity.phrases.map(phrase => ({ key: 'DictPhrases', entity: phrase, isFilter: false }))
+		if (hierEntity.filter) {
+			for (const filterTerm of hierEntity.filter) jobs.push({ key: 'filter', entity: filterTerm, isFilter: true })
+		}
+
+		const results = await Promise.all(jobs.map(j => getTermObj(j.key, j.entity, llm, db, genes_list, genome)))
 		const DictValues: Value[] = []
-		for (const phrase of hierEntity.phrases) {
-			mayLog('Evaluating hierCluster phrase:', phrase)
-			const termObj = await getTermObj('DictPhrases', phrase, llm, db, genes_list, genome)
+		const filterValues: Value[] = []
+		for (let i = 0; i < results.length; i++) {
+			const job = jobs[i]
+			const termObj = results[i]
+			mayLog(job.isFilter ? 'Evaluating hierCluster filter term:' : 'Evaluating hierCluster phrase:', job.entity)
 			if (isMsgToUser(termObj)) return termObj
-			if (!termObj) {
-				mayLog(`Skipping hierCluster gene "${phrase.phrase}" — failed to get term object`)
-				continue
+			if (job.isFilter) {
+				if (!termObj) continue
+				if (job.entity.logicalOperator) termObj.logicalOperator = job.entity.logicalOperator
+				filterValues.push(termObj)
+			} else {
+				if (!termObj) {
+					mayLog(`Skipping hierCluster gene "${job.entity.phrase}" — failed to get term object`)
+					continue
+				}
+				DictValues.push(termObj)
 			}
-			DictValues.push(termObj)
 		}
 		if (DictValues.length === 0) {
 			throw 'No valid gene terms could be resolved for hierarchical clustering.'
 		}
 		twObjects['DictPhrases'] = DictValues
-
-		if (hierEntity.filter) {
-			const filterValues: Value[] = []
-			for (const filterTerm of hierEntity.filter) {
-				mayLog('Evaluating hierCluster filter term:', filterTerm)
-				const termObj = await getTermObj('filter', filterTerm, llm, db, genes_list, genome)
-				if (isMsgToUser(termObj)) return termObj
-				if (!termObj) continue
-				if (filterTerm.logicalOperator) termObj.logicalOperator = filterTerm.logicalOperator
-				filterValues.push(termObj)
-			}
-			twObjects['filter'] = filterValues
-		}
+		if (hierEntity.filter) twObjects['filter'] = filterValues
 		return twObjects
 	} else if (plotType === 'matrix') {
 		const matrixEntity = entity as MatrixPhrase2EntityResult
+		type Job = { key: string; entity: Entity; kind: 'filter' | 'twLst' | 'single'; index?: number }
+		const jobs: Job[] = []
+		let hasFilterKey = false
+		let hasTwLstKey = false
+
 		for (const [key, value] of Object.entries(matrixEntity)) {
-			// need special handling for filters, since they can be more complex and nested than other term types
 			if (key === 'filter') {
 				const filterResult = value as Entity[] | undefined
 				if (!filterResult) continue
-
-				const filterValues: Value[] = []
-				for (const filterTerm of filterResult) {
-					mayLog('Evaluating filter term:', filterTerm)
-					const termObj = await getTermObj(key, filterTerm, llm, db, genes_list, genome)
-					if (isMsgToUser(termObj)) return termObj
-					if (!termObj) {
-						continue
-					}
-					const filterEntity = filterTerm as Entity
-					if (filterEntity.logicalOperator) termObj.logicalOperator = filterEntity.logicalOperator
-					filterValues.push(termObj)
-				}
-				mayLog('Final filter values:', filterValues)
-				twObjects[key] = filterValues
-				continue
-			}
-
-			if (key === 'twLst' && Array.isArray(value)) {
+				hasFilterKey = true
+				for (const filterTerm of filterResult) jobs.push({ key, entity: filterTerm, kind: 'filter' })
+			} else if (key === 'twLst' && Array.isArray(value)) {
+				hasTwLstKey = true
 				const twEntities = value as Entity[]
-				const termObjs: Value[] = []
-				for (const [index, twEntity] of twEntities.entries()) {
-					mayLog(`Evaluating twLst[${index}] entity:`, twEntity)
-					const termObj = await getTermObj(key, twEntity, llm, db, genes_list, genome)
-					if (isMsgToUser(termObj)) return termObj
-					if (!termObj) {
-						mayLog(`Skipping twLst[${index}] — failed to get term object for phrase "${twEntity.phrase}"`)
-						continue
-					}
-					termObjs.push(termObj)
-				}
-				if (termObjs.length > 0) {
-					twObjects[key] = termObjs
-				} else {
-					mayLog('No valid term objects could be resolved for any entries in twLst.')
-				}
-				continue
+				for (const [index, twEntity] of twEntities.entries()) jobs.push({ key, entity: twEntity, kind: 'twLst', index })
+			} else {
+				const twEntity = value as Entity | undefined
+				if (!twEntity) continue
+				jobs.push({ key, entity: twEntity, kind: 'single' })
 			}
+		}
 
-			// For other keys divideBy,
-			mayLog(`Evaluating divide by ${key} entity:`, value)
-			const twEntity = value as Entity | undefined
-			if (!twEntity) continue
-			const termObj = await getTermObj(key, twEntity, llm, db, genes_list, genome)
+		const results = await Promise.all(jobs.map(j => getTermObj(j.key, j.entity, llm, db, genes_list, genome)))
+		const filterValues: Value[] = []
+		const termObjs: Value[] = []
+		for (let i = 0; i < results.length; i++) {
+			const job = jobs[i]
+			const termObj = results[i]
+			if (job.kind === 'filter') mayLog('Evaluating filter term:', job.entity)
+			else if (job.kind === 'twLst') mayLog(`Evaluating twLst[${job.index}] entity:`, job.entity)
+			else mayLog(`Evaluating divide by ${job.key} entity:`, job.entity)
+
 			if (isMsgToUser(termObj)) return termObj
-			if (!termObj) {
-				throw `Failed to get term object for key "${key}" and phrase "${twEntity.phrase}".`
+
+			if (job.kind === 'filter') {
+				if (!termObj) continue
+				if (job.entity.logicalOperator) termObj.logicalOperator = job.entity.logicalOperator
+				filterValues.push(termObj)
+			} else if (job.kind === 'twLst') {
+				if (!termObj) {
+					mayLog(`Skipping twLst[${job.index}] — failed to get term object for phrase "${job.entity.phrase}"`)
+					continue
+				}
+				termObjs.push(termObj)
+			} else {
+				if (!termObj) throw `Failed to get term object for key "${job.key}" and phrase "${job.entity.phrase}".`
+				twObjects[job.key] = termObj
 			}
-			twObjects[key] = termObj
+		}
+
+		if (hasFilterKey) {
+			mayLog('Final filter values:', filterValues)
+			twObjects['filter'] = filterValues
+		}
+		if (hasTwLstKey) {
+			if (termObjs.length > 0) twObjects['twLst'] = termObjs
+			else mayLog('No valid term objects could be resolved for any entries in twLst.')
 		}
 		return twObjects
 	} else if (plotType === 'prebuiltscatter') {
@@ -419,65 +443,45 @@ export async function inferTermObjFromEntity(
 				phrase: scatterEntity.name
 			}
 		}
-		if (scatterEntity.colorBy === 'null') {
-			twObjects['colorBy'] = 'null'
-		} else if (scatterEntity.colorBy) {
-			const termObj = await getTermObj('colorBy', scatterEntity.colorBy, llm, db, genes_list, genome)
-			if (isMsgToUser(termObj)) return termObj
-			if (termObj) {
-				twObjects['colorBy'] = termObj
-			} else {
-				mayLog(
-					`Failed to resolve colorBy term "${scatterEntity.colorBy.phrase}" for prebuilt scatter — skipping this attribute.`
-				)
-			}
-		}
-		if (scatterEntity.shapeBy === 'null') {
-			twObjects['shapeBy'] = 'null'
-		} else if (scatterEntity.shapeBy) {
-			const termObj = await getTermObj('shapeBy', scatterEntity.shapeBy, llm, db, genes_list, genome)
-			if (isMsgToUser(termObj)) return termObj
-			if (termObj) {
-				twObjects['shapeBy'] = termObj
-			} else {
-				mayLog(
-					`Failed to resolve shapeBy term "${scatterEntity.shapeBy.phrase}" for prebuilt scatter — skipping this attribute.`
-				)
-			}
-		}
+		if (scatterEntity.colorBy === 'null') twObjects['colorBy'] = 'null'
+		if (scatterEntity.shapeBy === 'null') twObjects['shapeBy'] = 'null'
 
-		if (scatterEntity.divideBy) {
-			const termObj = await getTermObj('divideBy', scatterEntity.divideBy, llm, db, genes_list, genome)
-			if (isMsgToUser(termObj)) return termObj
-			if (termObj) {
-				twObjects['divideBy'] = termObj
-			} else {
-				mayLog(
-					`Failed to resolve divideBy term "${scatterEntity.divideBy.phrase}" for prebuilt scatter — skipping this attribute.`
-				)
-			}
+		type Job = { key: string; entity: Entity; isFilter: boolean }
+		const jobs: Job[] = []
+		if (scatterEntity.colorBy && scatterEntity.colorBy !== 'null') {
+			jobs.push({ key: 'colorBy', entity: scatterEntity.colorBy, isFilter: false })
 		}
-
+		if (scatterEntity.shapeBy && scatterEntity.shapeBy !== 'null') {
+			jobs.push({ key: 'shapeBy', entity: scatterEntity.shapeBy, isFilter: false })
+		}
+		if (scatterEntity.divideBy) jobs.push({ key: 'divideBy', entity: scatterEntity.divideBy, isFilter: false })
+		let hasFilterKey = false
 		if (scatterEntity.filter) {
-			const filterResult = scatterEntity.filter as Entity[]
-			if (!filterResult) {
+			hasFilterKey = true
+			for (const filterTerm of scatterEntity.filter as Entity[])
+				jobs.push({ key: 'filter', entity: filterTerm, isFilter: true })
+		}
+
+		const results = await Promise.all(jobs.map(j => getTermObj(j.key, j.entity, llm, db, genes_list, genome)))
+		const filterValues: Value[] = []
+		for (let i = 0; i < results.length; i++) {
+			const job = jobs[i]
+			const termObj = results[i]
+			if (isMsgToUser(termObj)) return termObj
+			if (job.isFilter) {
+				mayLog('Evaluating filter term:', job.entity)
+				if (!termObj) continue
+				if (job.entity.logicalOperator) termObj.logicalOperator = job.entity.logicalOperator
+				filterValues.push(termObj)
+			} else if (termObj) {
+				twObjects[job.key] = termObj
+			} else {
 				mayLog(
-					`Failed to resolve filter term "${scatterEntity.filter}" for prebuilt scatter — skipping this attribute.`
+					`Failed to resolve ${job.key} term "${job.entity.phrase}" for prebuilt scatter — skipping this attribute.`
 				)
 			}
-
-			const filterValues: Value[] = []
-			for (const filterTerm of filterResult) {
-				mayLog('Evaluating filter term:', filterTerm)
-				const termObj = await getTermObj('filter', filterTerm, llm, db, genes_list, genome)
-				if (isMsgToUser(termObj)) return termObj
-				if (!termObj) {
-					continue
-				}
-				const filterEntity = filterTerm as Entity
-				if (filterEntity.logicalOperator) termObj.logicalOperator = filterEntity.logicalOperator
-				filterValues.push(termObj)
-			}
+		}
+		if (hasFilterKey) {
 			mayLog('Final filter values:', filterValues)
 			twObjects['filter'] = filterValues
 		}
@@ -499,6 +503,20 @@ async function findBestMatchLLM(
 	if (rag_docs.length === 0) {
 		mayLog('findBestMatchLLM: no rag_docs in DB')
 		return { type: 'text', text: `Could not match "${phrase}" because the dataset dictionary has no terms to search.` }
+	}
+
+	// Narrow to the most relevant candidates via embeddings before building the prompt, so a large
+	// dictionary doesn't get dumped into the LLM call wholesale. Falls back to the full dictionary
+	// below the threshold, if no embeddings are available for this dataset yet, or if narrowing itself
+	// fails (e.g. the embedding provider is down) — narrowing is an optimization, not a requirement.
+	let candidateDocs = rag_docs
+	if (rag_docs.length > EMBEDDING_NARROWING_THRESHOLD) {
+		try {
+			const narrowed = await narrowCandidatesByEmbedding(phrase, db, llm, db_rows, rag_docs)
+			if (narrowed) candidateDocs = narrowed
+		} catch (e) {
+			mayLog('Embedding narrowing failed, falling back to the full dictionary:', e)
+		}
 	}
 	const prompt = `You are an assistant that maps a user phrase to a dataset dictionary term.
 	IMPORTANT: Your goal is NOT to always select a match. Your goal is to AVOID incorrect matches.
@@ -542,13 +560,13 @@ async function findBestMatchLLM(
 	Always return ONLY valid JSON. No explanation. No markdown. No code fences.
 
 	Dictionary rows:
-	${rag_docs.map((doc, i) => `Row ${i + 1}: ${doc}`).join('\n')}
+	${candidateDocs.map((doc, i) => `Row ${i + 1}: ${doc}`).join('\n')}
 
 	Phrase: "${phrase}"
 
 	JSON response:`
 
-	const response = await route_to_appropriate_llm_provider(prompt, llm, llm.classifierModelConfig)
+	const response = await route_to_appropriate_llm_provider(prompt, llm, llm.classifierModelConfig, phrase)
 	// The LLM provider call failed and returned a user-facing message; propagate it for UI display.
 	if (isMsgToUser(response)) return response
 	if (!response) {
@@ -615,6 +633,10 @@ return undefined
 			text: `Could not match "${phrase}" to a dataset term: no dictionary term corresponds to the suggested match.`
 		}
 	}
+	if (!matchedRow.id) {
+		mayLog(`findBestMatchLLM: matched row for "${parsedTerm}" has no id`)
+		return { type: 'text', text: `Could not match "${phrase}" to a dataset term: the matched term is missing an id.` }
+	}
 	// db_rows.name is the dictionary term id (see parse_dataset_db in utils.ts).
 	// LLM doesn't produce a native similarity score; use 1 so the downstream threshold treats this as confident.
 	const retVal = {
@@ -624,67 +646,6 @@ return undefined
 		score: 1
 	}
 	return retVal
-}
-
-export async function parse_dataset_db(
-	db: Database.Database
-): Promise<{ db_rows: DbRows[]; rag_docs: string[] } | MsgToUser> {
-	const rag_docs: string[] = []
-	const db_rows: DbRows[] = []
-	try {
-		const rows = db
-			.prepare(
-				'SELECT t.id, t.name, t.type, t.jsondata, h.jsonhtml FROM terms t INNER JOIN termhtmldef h ON t.id = h.id'
-			)
-			.all()
-
-		for (const row of rows as any[]) {
-			let jsonhtml: any
-			try {
-				jsonhtml = JSON.parse(row.jsonhtml)
-			} catch (e) {
-				mayLog(`Failed to parse jsonhtml for row id ${row.id}, name ${row.name}:`, e)
-				// Surface a message to the client instead of crashing on the malformed term definition below.
-				return {
-					type: 'text',
-					text: `Failed to read the dataset dictionary: the definition for term "${row.name}" is malformed.`
-				}
-			}
-			const description: string = jsonhtml.description[0].value
-			let jsondata: any
-			try {
-				jsondata = JSON.parse(row.jsondata)
-			} catch (e) {
-				mayLog(`Failed to parse jsondata for row id ${row.id}, name ${row.name}:`, e)
-				return {
-					type: 'text',
-					text: `Failed to read the dataset dictionary: the data for term "${row.name}" is malformed. Error response: ${e}`
-				}
-			}
-
-			const values: DbValue[] = []
-			if (jsondata.values && Object.keys(jsondata.values).length > 0) {
-				for (const key of Object.keys(jsondata.values)) {
-					const value = jsondata.values[key]
-					const db_val: DbValue = { key: key, value: value }
-					values.push(db_val)
-				}
-			}
-			const db_row: DbRows = {
-				id: row.id,
-				name: row.name,
-				description: description,
-				values: values,
-				term_type: row.type
-			}
-			const stringified_db = parse_db_rows(db_row)
-			rag_docs.push(stringified_db)
-			db_rows.push(db_row)
-		}
-	} catch (error) {
-		throw 'Error in parsing dataset DB:' + error
-	}
-	return { db_rows: db_rows, rag_docs: rag_docs }
 }
 
 export function parse_db_rows(db_row: DbRows) {

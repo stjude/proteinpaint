@@ -386,6 +386,7 @@ export default function (name?: unknown): Mds3 {
 			}
 		},
 		queries: {
+			chat: true,
 			snvindel: {
 				forTrack: true,
 				byrange: {
