@@ -10,6 +10,7 @@ import {
 	init
 } from '../termdb.config.ts'
 import { getAuthApi, authApi } from '../../auth.js'
+import serverconfig from '../../serverconfig.js'
 import {
 	CATEGORICAL,
 	FLOAT,
@@ -187,6 +188,26 @@ tape('addNonDictionaryQueries() - junction query', test => {
 		const c: any = {}
 		addNonDictionaryQueries(c, { queries: { junction: { file: 'a/j.gz' } } } as any, { defaultcoord: {} })
 		test.notOk('sampleEvents' in c.queries.junction, 'has no sampleEvents for a ds without them')
+	}
+	test.end()
+})
+
+tape('addNonDictionaryQueries() - chat query', test => {
+	const getChat = (queries: any) => {
+		const c: any = { queries: {} }
+		addNonDictionaryQueries(c, { queries } as any, { defaultcoord: {} })
+		return c.queries.chat
+	}
+	const llm = serverconfig.llm
+	try {
+		serverconfig.llm = { provider: 'ollama' }
+		test.deepEqual(getChat({ chat: true }), {}, 'should tell the client about chat')
+		test.equal(getChat({}), undefined, 'should not have chat for a dataset that does not enable it')
+		delete serverconfig.llm
+		test.equal(getChat({ chat: true }), undefined, 'should not have chat when the server has no llm')
+	} finally {
+		if (llm) serverconfig.llm = llm
+		else delete serverconfig.llm
 	}
 	test.end()
 })

@@ -651,7 +651,8 @@ export function addNonDictionaryQueries(c, ds: Mds3, genome): void {
 				}) || undefined
 		}
 	}
-	if (q.chat) {
+	// a chat request fails without the llm of the server, so the client is not told about chat then
+	if (q.chat && serverconfig.llm) {
 		q2.chat = {}
 	}
 	if (q.NIdata) {

@@ -61,6 +61,17 @@ export class ResultsPopup {
 		this.noResultTimer = setTimeout(() => this.clear({ hide: true }), 1500)
 	}
 
+	/** "No match" message that stays open, for the caller to add what the user can do next to the returned holder */
+	openNoMatch() {
+		// cancel any pending no-match hide so a stale timer can't close this
+		clearTimeout(this.noResultTimer)
+		this.noMatchShown = false
+		this.clear()
+		const holder = this.resultDiv.append('div').style('padding', '3px 3px 3px 0px')
+		holder.append('span').style('opacity', 0.5).style('margin-right', '5px').text(this.noMatchText)
+		return holder
+	}
+
 	/** replace the popup content with a titled holder for an inline picker */
 	openPicker(title?: string, anchor?: HTMLElement) {
 		this.tip.clear()

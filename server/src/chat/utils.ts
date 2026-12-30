@@ -272,14 +272,10 @@ export function checkField(sentence: string) {
 	else return sentence
 }
 
-const JSONFilecache = new Map<string, any>()
+// Not cached, so that an edit of a dataset's AI files is used without a server restart
 export async function readJSONFile(file: string) {
-	const JSONcached = JSONFilecache.get(file)
-	if (JSONcached) return JSONcached
 	const json_file = await fs.promises.readFile(file)
-	const parsed = JSON.parse(json_file.toString())
-	JSONFilecache.set(file, parsed)
-	return parsed
+	return JSON.parse(json_file.toString())
 }
 
 export function generate_group_name(filters: any[], db_rows: DbRows[]): string {

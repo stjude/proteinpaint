@@ -12,6 +12,7 @@ import type { HandlerDeps, OmnisearchHandler } from './types.ts'
 import { buildResultList, renderEntry, describeSearchable } from './results.ts'
 import type { ResultsPopup } from './popup.ts'
 import { Launcher } from './launcher.ts'
+import { addActionButton } from './buttons.ts'
 
 /** wait this long after the last keystroke before searching */
 export const SEARCH_DEBOUNCE_MS = 250
@@ -139,7 +140,7 @@ class MassSearch implements RxComponent {
 			.style('padding', '17px')
 			.style('border-radius', '34px')
 			.attr('size', 70)
-			.attr('placeholder', this.isChat ? 'Ask a question' : 'Search an item')
+			.attr('placeholder', this.isChat ? 'Search an item, or ask a question' : 'Search an item')
 		this.dom.inputNode = inputSel.node()
 
 		// tells the user what can be searched; generated from the same handlers that gate the search
@@ -151,9 +152,7 @@ class MassSearch implements RxComponent {
 			.style('opacity', 0.6)
 			.text(describeSearchable(this.handlers))
 
-		this.popup = new ResultsPopup(this.dom.inputNode, {
-			noMatchText: this.isChat ? 'No match. Using the chatbot...' : 'No match'
-		})
+		this.popup = new ResultsPopup(this.dom.inputNode, { noMatchText: 'No match' })
 		this.launcher = new Launcher({
 			app: this.app,
 			popup: this.popup,
@@ -181,35 +180,20 @@ class MassSearch implements RxComponent {
 				// Enter runs the full search immediately, including samples
 				this.debouncedSearch.clear()
 				const plan = planSearch(this.handlers, value, { enter: true })
-				if (plan) {
-					// Structured search found nothing for this Enter-triggered search — fall back to chat,
-					// instead of a bare "No match" (typing-as-you-go searches never get this fallback).
-					const onEmpty = this.isChat
-						? () => {
-								// Skip a now-stale Enter-triggered submission: the user kept typing and the input no
-								// longer holds the text that produced this empty result.
-								if (this.dom.inputNode.value !== value) return Promise.resolve()
-								return this.submitChat(value.trim())
-						  }
-						: undefined
-					await this.runSearch(plan, onEmpty)
+				if (!plan) {
+					this.popup.hide()
 					return
 				}
-				// No handler (e.g. samples, dictionary terms) matched this text on Enter — fall back to chat.
-				if (this.isChat) {
-					await this.submitChat(value.trim())
-					return
-				}
-				this.popup.hide()
+				await this.runSearch(plan, this.isChat ? () => this.offerChat(value) : undefined)
 			})
 			.node()
 			.focus()
 	}
 
 	/** One omnisearch request. A newer search or a clear aborts it; an aborted request renders nothing and
-	 * shows no error. `onEmpty`, when given, runs instead of showing "No match" (used for Enter-triggered
-	 * chat fallback; omitted for typing-as-you-go searches). */
-	async runSearch(plan: SearchPlan, onEmpty?: () => Promise<void>) {
+	 * shows no error. `onEmpty`, when given, runs instead of showing "No match" (used to offer the chatbot after
+	 * Enter; omitted for typing-as-you-go searches). */
+	async runSearch(plan: SearchPlan, onEmpty?: () => void) {
 		this.searchAbort?.abort()
 		const { signal } = (this.searchAbort = new AbortController())
 		try {
@@ -226,7 +210,7 @@ class MassSearch implements RxComponent {
 			if (signal.aborted) return // belt and braces: a reused cached response can still resolve after abort
 			const list = buildResultList(this.handlers, data)
 			if (!list.length) {
-				if (onEmpty) await onEmpty()
+				if (onEmpty) onEmpty()
 				else this.popup.showNoMatch()
 			} else this.popup.showRows(list, (tr, entry) => renderEntry(tr, entry, this.getHandlerDeps()))
 		} catch (e: any) {
@@ -257,6 +241,20 @@ class MassSearch implements RxComponent {
 		const n = this.dom.bubbleDiv.node()
 		n.scrollTop = n.scrollHeight // scroll to bottom
 		return bubble
+	}
+
+	/** Offer to send the text to the chatbot, after a search for it had no match. It is sent only on the click,
+	 * since the text may be a mistyped sample name, and the LLM provider may be an external service. */
+	offerChat(value: string) {
+		// the user kept typing: this result is not for the text that is in the input now
+		if (this.dom.inputNode.value !== value) return
+		const holder = this.popup.openNoMatch()
+		addActionButton(holder, this.getHandlerDeps(), {
+			label: 'Ask the chatbot',
+			testid: 'sjpp-mass-omnisearch-askchat',
+			// what is in the input now: the button stays visible for a moment after the text is edited
+			onClick: () => this.submitChat(this.dom.inputNode.value.trim())
+		})
 	}
 
 	async submitChat(prompt: string) {

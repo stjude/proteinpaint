@@ -26,9 +26,10 @@ test sections:
 const credentials = {
 	Cookie: 'sessionid=cookieValue123',
 	'X-Auth-Token': 'tokenValue456',
-	Authorization: 'Bearer abc789'
+	Authorization: 'Bearer abc789',
+	'Api-Key': 'keyValue012'
 }
-const hasCredential = s => ['cookieValue123', 'tokenValue456', 'abc789'].some(v => s.includes(v))
+const hasCredential = s => ['cookieValue123', 'tokenValue456', 'abc789', 'keyValue012'].some(v => s.includes(v))
 
 // a fetch() stub, so that no request leaves the test
 function getFetch(status) {

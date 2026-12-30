@@ -132,9 +132,8 @@ export async function getTermObj(
 	genes_list: string[],
 	genome: any
 ): Promise<Value | MsgToUser | undefined> {
-	// Nested LLM-based replacement for semanticSearch.findBestMatch(). Parses the dataset DB
-	// via parse_dataset_db() to get the full rag_docs list and hands it to the classifier LLM
-	// with the user phrase; the LLM returns the single rag_docs row whose term best matches.
+	// A dictionary term is found by findBestMatchLLM(), which hands the dictionary rows, or the candidates among
+	// them, to the classifier LLM with the user phrase; the LLM returns the row whose term best matches.
 
 	// Non-dic term types should be resolved accordingly,
 	mayLog(`Getting term object for key "${key}" and phrase "${twEntity.phrase}" with term type "${twEntity.termType}"`)
@@ -146,11 +145,6 @@ export async function getTermObj(
 		}
 		return twRes
 	} else {
-		/*
-const refEmbedding = await loadOrBuildEmbeddings(db, llm)
-const topK: number = 3
-const match = await findBestMatch(twEntity.phrase, refEmbedding, llm, topK)
-*/
 		let match: { id: string; type: string; name: string; score: number; msg?: string } | MsgToUser | undefined
 		try {
 			match = await findBestMatchLLM(twEntity.phrase, db, llm)
@@ -637,7 +631,7 @@ return undefined
 		mayLog(`findBestMatchLLM: matched row for "${parsedTerm}" has no id`)
 		return { type: 'text', text: `Could not match "${phrase}" to a dataset term: the matched term is missing an id.` }
 	}
-	// db_rows.name is the dictionary term id (see parse_dataset_db in utils.ts).
+	// The LLM returns the term name, as shown in the dictionary rows of the prompt; the id is from the matched row.
 	// LLM doesn't produce a native similarity score; use 1 so the downstream threshold treats this as confident.
 	const retVal = {
 		id: matchedRow.id,

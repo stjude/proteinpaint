@@ -124,8 +124,28 @@ export async function route_to_appropriate_llm_provider(
 	} else {
 		throw 'Unknown LLM provider'
 	}
-	if (!isMsgToUser(response)) llmResponseCache.set(cacheKey, response)
-	return response
+	if (isMsgToUser(response)) return response
+	const json = getJsonText(response)
+	// a malformed response is not cached, since it would be returned again on each retry of the prompt
+	if (json === null) return response
+	llmResponseCache.set(cacheKey, json)
+	return json
+}
+
+// The json of a response, without the markdown code fence that a model may add around it, which most callers do not
+// accept; null when it is malformed. Every prompt asks for json, or for an integer which is also valid json.
+function getJsonText(response: string): string | null {
+	const text = response
+		.trim()
+		.replace(/^```(json)?/i, '')
+		.replace(/```$/, '')
+		.trim()
+	try {
+		JSON.parse(text)
+		return text
+	} catch {
+		return null
+	}
 }
 
 export async function route_to_appropriate_embedding_provider(
@@ -294,6 +314,7 @@ export async function callHuggingFaceEmbedding(
 
 const AZURE_EMBEDDING_RATE_LIMIT_RETRY_DELAY_MS = 60000
 const AZURE_EMBEDDING_MAX_RETRIES = 3
+const AZURE_EMBEDDING_TIMEOUT_MS = 200000
 
 // Azure's RateLimitReached error includes a "retry after N seconds" hint in its message, usually much
 // shorter than a flat worst-case wait; fall back to the flat default when the message doesn't match.
@@ -314,7 +335,8 @@ export async function callAzureEmbedding(
 				method: 'POST',
 				body: { model: modelName, input: texts },
 				headers: { 'Content-Type': 'application/json', 'api-key': apiToken },
-				timeout: { request: 200000 }
+				// native fetch, which ezFetch uses, has no timeout option
+				signal: AbortSignal.timeout(AZURE_EMBEDDING_TIMEOUT_MS)
 			})
 			if (response?.data?.length === texts.length) return response.data.map((d: any) => d.embedding)
 			throw new Error(`Unexpected response format from Azure embedding API: ${JSON.stringify(response)}`)
