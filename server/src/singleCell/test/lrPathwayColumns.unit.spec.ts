@@ -7,13 +7,15 @@ import {
 	assertLRPathwayValuesAllowed,
 	loadUnits,
 	mayAllowLRPathwayValues,
-	pathwayShare
+	pathwayShare,
+	isPlotOfSpatialLR
 } from '../lrPathwayColumns.ts'
 
 /**
  * Tests
  *  - pathwayShare(): the share of a pathway in what a group sends, receives or both
  *  - addLRPathwayColumns(): the pathway columns of a meta result plot, and the value of a cell
+ *  - addLRPathwayColumns(): a meta result plot of the separate set of the spatial samples
  */
 
 tape('\n', test => {
@@ -132,6 +134,60 @@ tape('addLRPathwayColumns()', async test => {
 	const before = plot.colorColumns.length
 	addLRPathwayColumns(ds)
 	test.equal(plot.colorColumns.length, before, 'should add no columns without getCellGroup()')
+	test.end()
+})
+
+tape('addLRPathwayColumns(): a meta result plot of the separate set of the spatial samples', test => {
+	const interactions = { MIF_CD74: { pathway: 'MIF' } }
+	const columns = () => [
+		{ name: 'Sample', index: 1 },
+		{ name: 'Cell type', index: 2 }
+	]
+	// of the samples of LR
+	const meta: any = { name: 'Meta', isMetaResult: true, colorColumns: columns() }
+	// of the spatial samples, and says so; the set has no summary for it
+	const noSummary: any = { name: 'Sections', isMetaResult: true, lrSet: 'spatialLR', colorColumns: columns() }
+	// of the spatial samples, without saying so; the set has its summary
+	const withSummary: any = { name: 'Sections 2', isMetaResult: true, sampleId: 'sections2', colorColumns: columns() }
+	const ds: any = {
+		queries: {
+			singleCell: {
+				data: { plots: [meta, noSummary, withSummary] },
+				LR: {
+					getCellGroup: (row: string[]) => row[2],
+					groupLst: [{ name: 'B' }, { name: 'T' }],
+					interactions: new Map(Object.entries(interactions)),
+					sample2groups: new Map([['S1', [{ name: 'B' }, { name: 'T' }]]]),
+					// a pathway that a plot with its columns opens colored by
+					defaultPathway: 'MIF',
+					getSample: async () => null
+				},
+				spatialLR: {
+					// the sections and one summary; none for the plot "Sections"
+					sample2groups: new Map([
+						['X1', [{ name: 'Stroma' }]],
+						['sections2', [{ name: 'Stroma' }]]
+					])
+				}
+			}
+		}
+	}
+	test.equal(isPlotOfSpatialLR(noSummary, ds), true, 'a plot that names the set should be of it without a summary')
+	test.equal(isPlotOfSpatialLR(withSummary, ds), true, 'a plot whose summary the set has should be of it')
+	test.equal(isPlotOfSpatialLR(meta, ds), false, 'a plot of the samples of LR should not be of the set')
+
+	addLRPathwayColumns(ds)
+	test.equal(meta.colorColumns.length, 2 + 3, 'should add the pathway columns to the meta result of LR')
+	test.deepEqual(noSummary.colorColumns, columns(), 'should add no column to a spatial plot without a summary')
+	test.deepEqual(withSummary.colorColumns, columns(), 'should add no column to a spatial plot with a summary')
+	test.notOk(
+		[noSummary, withSummary].some(p => p.colorColumns.some((c: any) => c.lrPathway)),
+		'should leave a spatial plot without a column of the default pathway to open colored by'
+	)
+
+	// without the separate set, a plot that does not name it is of LR
+	delete ds.queries.singleCell.spatialLR
+	test.equal(isPlotOfSpatialLR(withSummary, ds), false, 'without the set, a plot that does not name it is of LR')
 	test.end()
 })
 

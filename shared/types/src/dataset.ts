@@ -1434,6 +1434,11 @@ export type SingleCellPlot = {
 	 * server requests. If not provided, the file name or the plot name with the
 	 * spaces replaced with '_' is used. */
 	sampleId?: string
+	/** for a meta analysis result plot: the set of ligand-receptor results that the samples of its cells are of,
+	 * when that is not queries.singleCell.LR but the separate set of the spatial samples. Such a plot gets no
+	 * pathway color columns, which are of LR. It says which set the plot is of whether or not the set has a
+	 * summary for the plot */
+	lrSet?: 'spatialLR'
 	/** Col index for the cell id. Default 0. */
 	cellIdx?: number
 }
@@ -1505,6 +1510,11 @@ export type SingleCellQuery = {
 	pseudobulk?: SingleCellPseudobulk
 	/** ligand-receptor cell-cell communication of each sample */
 	LR?: SingleCellLR
+	/** a second, separate set of ligand-receptor results: of the spatial samples of the dataset (queries.w2), which
+	are of another assay than the samples of LR and have their own cell groups. A sample is in one set only.
+	The set gives each of its samples its result (the chord plot), and a meta result of data.plots[] its summary;
+	it has no matrix, so the ligandReceptor terms of the dataset are of LR alone */
+	spatialLR?: SingleCellLR
 }
 
 /** Ligand-receptor (L-R) cell-cell communication inferred from the scRNA data of each sample, e.g. by
@@ -1626,6 +1636,9 @@ export type LRFeature = {
 }
 
 export type SingleCellLRSampleData = {
+	/** the set that the result is of, when it is not queries.singleCell.LR: the settings of that set (its cell
+	groups, method and cutoffs) are the ones to show the result with */
+	resultSet?: 'spatialLR'
 	groups: LRSampleGroup[]
 	/** the significant entries of the sample */
 	rows: LRSampleRow[]

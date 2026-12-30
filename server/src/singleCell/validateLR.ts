@@ -20,6 +20,8 @@ import { mayMapNonDictionaryData, id2sampleRef } from '#src/termdb.matrix.ts'
 
 /*
 ds.queries.singleCell.LR{}: ligand-receptor cell-cell communication of each sample, see the type SingleCellLR.
+ds.queries.singleCell.spatialLR{}: a second, separate set of the same form, of the spatial samples; validated by
+the same function (key 'spatialLR'), after LR. It has no matrix, and a sample is in one set only.
 
 validateLR() runs on mds3.init(), from validate_query_singleCell(). It
 1. validates the settings, the interaction file and the group file, and that every sample of the group file
@@ -39,6 +41,10 @@ const aggregateFeatures: ReadonlySet<string> = new Set(LRAggregateFeatures)
 /** the values of matrix rows: item -> sample name -> value, null where the matrix has no number */
 type MatrixRows = { [item: string]: { [sample: string]: number | null } }
 type ReadMatrixRows = (file: string, items: string[]) => Promise<MatrixRows>
+
+/** the sets of ligand-receptor results of queries.singleCell: LR, and spatialLR, the separate set of the spatial
+samples */
+type LRSetKey = 'LR' | 'spatialLR'
 
 /** separates the parts of a matrix item (source|target|feature), so it cannot be in a name */
 export const ITEM_SEPARATOR = '|'
@@ -83,39 +89,52 @@ export function isLRSummaryWithheld(ds: any, sample: string): boolean {
 	return limitsSamplesPerRequest(ds) && getMetaResultIds(ds).has(sample)
 }
 
+/** the set of ligand-receptor results that has the sample: queries.singleCell.LR, or the separate set of the spatial
+samples; undefined when neither has it */
+export function getLRSetOfSample(ds: any, sample: string): SingleCellLR | undefined {
+	const q = ds.queries?.singleCell
+	return [q?.LR, q?.spatialLR].find((LR: SingleCellLR | undefined) => LR?.sample2groups?.has(sample))
+}
+
 /** whether the dataset decides per request which samples may be read */
 export function limitsSamplesPerRequest(ds: any): boolean {
 	const tdb = ds.cohort?.termdb
 	return !!(tdb?.canGetSingleSampleData || tdb?.getAdditionalFilter)
 }
 
-export async function validateLR(ds: any): Promise<void> {
-	const LR: SingleCellLR = ds.queries.singleCell.LR
-	if (typeof LR != 'object' || !LR) throw new Error('singleCell.LR is not object')
+/** key: the set to validate */
+export async function validateLR(ds: any, key: LRSetKey = 'LR'): Promise<void> {
+	const LR: SingleCellLR = ds.queries.singleCell[key]
+	if (typeof LR != 'object' || !LR) throw new Error(`singleCell.${key} is not object`)
 	for (const k of ['method', 'interactionFile', 'groupFile', 'folder'] as const) {
-		if (typeof LR[k] != 'string' || !LR[k]) throw new Error(`singleCell.LR.${k} must be a non-empty string`)
+		if (typeof LR[k] != 'string' || !LR[k]) throw new Error(`singleCell.${key}.${k} must be a non-empty string`)
 	}
-	if (typeof LR.fileSuffix != 'string') throw new Error('singleCell.LR.fileSuffix must be a string')
+	if (typeof LR.fileSuffix != 'string') throw new Error(`singleCell.${key}.fileSuffix must be a string`)
 	if (LR.groups !== undefined && (typeof LR.groups != 'object' || !LR.groups))
-		throw new Error('singleCell.LR.groups is not object')
+		throw new Error(`singleCell.${key}.groups is not object`)
+	// the terms, the matrix getter and the tests between groups of samples read queries.singleCell.LR alone
+	if (key != 'LR' && LR.matrix) throw new Error(`singleCell.${key}.matrix is not supported`)
 
-	LR.interactions = parseInteractions(await readTsv(LR.interactionFile, 'interactionFile'))
+	LR.interactions = parseInteractions(await readTsv(LR.interactionFile, 'interactionFile', key), key)
 
-	const { sample2groups, group2parent } = parseGroups(await readTsv(LR.groupFile, 'groupFile'))
+	const { sample2groups, group2parent } = parseGroups(await readTsv(LR.groupFile, 'groupFile', key), key)
 	// a meta result of the single-cell data (e.g. the combined UMAP of all samples) is not a sample of the
 	// dataset, and may have a summary over the samples as its result
 	const metaIds = getMetaResultIds(ds)
 	for (const sample of sample2groups.keys()) {
 		if (!metaIds.has(sample) && ds.cohort.termdb.q.sampleName2id(sample) === undefined)
-			throw new Error(`singleCell.LR.groupFile: unknown sample ${sample}`)
+			throw new Error(`singleCell.${key}.groupFile: unknown sample ${sample}`)
+		// a result is requested by sample name alone, so a name must be in one set only
+		if (key != 'LR' && ds.queries.singleCell.LR?.sample2groups?.has(sample))
+			throw new Error(`singleCell.${key}.groupFile: sample ${sample} is also in singleCell.LR`)
 		try {
 			await file_is_readable(sampleFile(LR, sample))
 		} catch (_) {
-			throw new Error(`singleCell.LR: no result file for sample ${sample} at ${LR.folder}`)
+			throw new Error(`singleCell.${key}: no result file for sample ${sample} at ${LR.folder}`)
 		}
 	}
 	LR.sample2groups = sample2groups
-	LR.groupLst = makeGroupLst(group2parent, LR.groups || {}, ds.label)
+	LR.groupLst = makeGroupLst(group2parent, LR.groups || {}, ds.label, key)
 
 	LR.matrixInfo = {}
 	const matrixSampleIds = new Set<number>()
@@ -147,7 +166,7 @@ export async function validateLR(ds: any): Promise<void> {
 	}
 
 	console.log(
-		`${ds.label} singleCell.LR: ${sample2groups.size} samples, ${LR.groupLst.length} cell groups, ${LR.interactions.size} interactions` +
+		`${ds.label} singleCell.${key}: ${sample2groups.size} samples, ${LR.groupLst.length} cell groups, ${LR.interactions.size} interactions` +
 			Object.entries(LR.matrixInfo)
 				.map(([featureType, info]) => `, ${info.items.size} ${featureType} matrix rows`)
 				.join('')
@@ -158,18 +177,19 @@ export async function validateLR(ds: any): Promise<void> {
 		const groups = typeof sample == 'string' ? sample2groups.get(sample) : undefined
 		if (!groups) return null
 		const text = await read_file(sampleFile(LR, sample))
-		const result = parseSampleResult(text, groups, LR.interactions!, sample)
+		const result = parseSampleResult(text, groups, LR.interactions!, sample, key)
 		// a summary is only for a meta result, and a meta result only has a summary: a p-value is never
 		// shown for values that are not of the method, and a sample is never shown without its p-values
 		if (!!result.isSummary != metaIds.has(sample))
 			throw new Error(
-				`singleCell.LR result of ${sample}: ${
+				`singleCell.${key} result of ${sample}: ${
 					result.isSummary
 						? 'a summary, but not for a meta result'
 						: 'a meta result needs the summary columns, not pval'
 				}`
 			)
-		return result
+		// tells the client which settings the result is to be shown with
+		return key == 'LR' ? result : { ...result, resultSet: key }
 	}
 }
 
@@ -321,15 +341,19 @@ function sampleFile(LR: SingleCellLR, sample: string): string {
 }
 
 /** a tsv file under tpmasterdir as the column names and the rows, each an object by column name.
-name: the setting that names the file, for the messages */
-async function readTsv(file: string, name: string): Promise<{ header: string[]; rows: { [col: string]: string }[] }> {
+name: the setting that names the file, and key: the set that it is of, for the messages */
+async function readTsv(
+	file: string,
+	name: string,
+	key: LRSetKey
+): Promise<{ header: string[]; rows: { [col: string]: string }[] }> {
 	let text: string
 	try {
 		text = await read_file(path.join(serverconfig.tpmasterdir, file))
 	} catch (_) {
-		throw new Error(`singleCell.LR.${name}: file is not readable: ${file}`)
+		throw new Error(`singleCell.${key}.${name}: file is not readable: ${file}`)
 	}
-	return parseTsv(text, `singleCell.LR.${name}`)
+	return parseTsv(text, `singleCell.${key}.${name}`)
 }
 
 /** where: what the text is, for the messages */
@@ -355,8 +379,9 @@ function requireColumns(header: string[], columns: string[], where: string) {
 	for (const c of columns) if (!header.includes(c)) throw new Error(`${where}: no column "${c}" in the header`)
 }
 
-export function parseInteractions(tsv: { header: string[]; rows: { [col: string]: string }[] }) {
-	const where = 'singleCell.LR.interactionFile'
+/** key: the set that the file is of, for the messages */
+export function parseInteractions(tsv: { header: string[]; rows: { [col: string]: string }[] }, key: LRSetKey = 'LR') {
+	const where = `singleCell.${key}.interactionFile`
 	requireColumns(tsv.header, ['interaction', 'name', 'ligandGenes', 'receptorGenes', 'pathway'], where)
 	const interactions = new Map<string, LRInteraction>()
 	const genes = (s: string) => (s ? s.split(',') : [])
@@ -379,9 +404,10 @@ export function parseInteractions(tsv: { header: string[]; rows: { [col: string]
 	return interactions
 }
 
-/** the groups of each sample, and the parent of each group (undefined for a lineage-level group) */
-export function parseGroups(tsv: { header: string[]; rows: { [col: string]: string }[] }) {
-	const where = 'singleCell.LR.groupFile'
+/** the groups of each sample, and the parent of each group (undefined for a lineage-level group).
+key: the set that the file is of, for the messages */
+export function parseGroups(tsv: { header: string[]; rows: { [col: string]: string }[] }, key: LRSetKey = 'LR') {
+	const where = `singleCell.${key}.groupFile`
 	requireColumns(tsv.header, ['sample', 'group', 'parent', 'cells'], where)
 	const sample2groups = new Map<string, LRSampleGroup[]>()
 	const group2parent = new Map<string, string | undefined>()
@@ -425,12 +451,13 @@ follow by name */
 export function makeGroupLst(
 	group2parent: Map<string, string | undefined>,
 	settings: { [group: string]: { label?: string; color?: string } },
-	dslabel = ''
+	dslabel = '',
+	key: LRSetKey = 'LR'
 ): LRGroup[] {
 	for (const name of Object.keys(settings)) {
 		// the files may be rebuilt without a group, e.g. on a subset of samples
 		if (!group2parent.has(name))
-			console.log(`${dslabel} singleCell.LR.groups: ${name} is not a group of the group file`)
+			console.log(`${dslabel} singleCell.${key}.groups: ${name} is not a group of the group file`)
 	}
 	const rank = new Map(Object.keys(settings).map((name, i) => [name, i]))
 	const byRankThenName = (a: string, b: string) =>
@@ -461,9 +488,10 @@ export function parseSampleResult(
 	text: string,
 	groups: LRSampleGroup[],
 	interactions: Map<string, LRInteraction>,
-	sample: string
+	sample: string,
+	key: LRSetKey = 'LR'
 ): SingleCellLRSampleData {
-	const where = `singleCell.LR result of ${sample}`
+	const where = `singleCell.${key} result of ${sample}`
 	const tsv = parseTsv(text, where)
 	const isSummary = tsv.header.includes('samples') || tsv.header.includes('samplesAnalysed')
 	if (isSummary && tsv.header.includes('pval')) throw new Error(`${where}: a summary must not have a pval column`)

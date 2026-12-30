@@ -10,6 +10,7 @@ import { makeChartBtnMenu } from '../sampleView.ts'
     - Multiple samples
     - Single .sample{}
     - Related samples
+    - Dictionary tile without values
     - Tracks of a patient
     - Sample not passing the filter
     - Sample of a cohort that is not the first
@@ -621,6 +622,59 @@ tape('Related samples', function (test) {
 		}
 		test.equal(sv.activeSample?.sampleName, '2688', 'Should show the tiles of the sample of the aborted update.')
 		test.deepEqual(switcherNames(), ['2688_patient', '2688', '4002'], 'Should show the samples related to 2688.')
+
+		if (test['_ok']) sv.app.destroy()
+		test.end()
+	}
+})
+
+tape('Dictionary tile without values', function (test) {
+	test.timeoutAfter(10000)
+
+	runpp({
+		state: { plots: [{ chartType: 'sampleView', sample: { sampleId: 42, sampleName: '2660' } }] },
+		sampleView: {
+			callbacks: {
+				'postRender.test': runTests
+			}
+		}
+	})
+
+	async function runTests(sampleView) {
+		sampleView.on('postRender.test', null)
+		const sv = sampleView.Inner
+		const sex = {
+			value: '1',
+			term: { id: 'sex', name: 'Sex', type: 'categorical', values: { '1': { label: 'Male' } } }
+		}
+		/** the text of the tile, given the values of the sample and of its patient */
+		const getTileText = async (data: any, pdata: any) => {
+			sv.getSampleValues = async sample => (sample.sampleName == '2660' ? data : pdata)
+			const grid = sv.dom.plotsDiv.append('div')
+			sv.renderDictionaryTile(grid)
+			for (let i = 0; i < 50 && grid.text().includes('Loading…'); i++) await new Promise(r => setTimeout(r, 20))
+			const text = grid.text()
+			grid.remove()
+			return text
+		}
+		const noValues = 'No dictionary values for this sample'
+
+		test.ok(
+			(await getTileText({}, {})).includes(noValues),
+			'Should say so when neither sample nor patient has a value.'
+		)
+		const failed = await getTileText({}, { error: 'patient request failed' })
+		test.ok(
+			failed.includes('Failed to load: patient request failed'),
+			'Should show the error of the patient request when the sample has no value.'
+		)
+		test.notOk(failed.includes(noValues), 'Should not say that there are no values when the patient request failed.')
+		const own = await getTileText({ sex }, { error: 'patient request failed' })
+		test.ok(
+			own.includes('Male') && !own.includes('Failed to load'),
+			'Should show the values of the sample when only the patient request failed.'
+		)
+		test.ok((await getTileText({}, { sex })).includes('Male'), 'Should show the values of the patient.')
 
 		if (test['_ok']) sv.app.destroy()
 		test.end()
