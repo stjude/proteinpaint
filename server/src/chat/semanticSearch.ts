@@ -270,10 +270,11 @@ async function readStore(file: string, terms: TermText[]): Promise<EmbeddingStor
 	return { termIds: terms.map(t => t.id), dim: rowBytes / Float32Array.BYTES_PER_ELEMENT, vectors }
 }
 
-// Written under another name first, so that an interrupted write does not leave a partial file to be loaded later
+// Written under another name first, so that an interrupted write does not leave a partial file to be loaded later.
+// The name is different for each call, since datasets with the same dictionary may save the same file concurrently.
 async function saveStore(file: string, store: EmbeddingStore): Promise<void> {
 	const { buffer, byteOffset, byteLength } = store.vectors
-	const partial = `${file}_${process.pid}`
+	const partial = `${file}_${crypto.randomUUID()}`
 	try {
 		await fs.promises.writeFile(partial, new Uint8Array(buffer, byteOffset, byteLength))
 		await fs.promises.rename(partial, file)

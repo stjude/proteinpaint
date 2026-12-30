@@ -124,18 +124,27 @@ export async function route_to_appropriate_llm_provider(
 	} else {
 		throw 'Unknown LLM provider'
 	}
-	if (!isMsgToUser(response) && isJsonResponse(response)) llmResponseCache.set(cacheKey, response)
-	return response
+	if (isMsgToUser(response)) return response
+	const json = getJsonText(response)
+	// a malformed response is not cached, since it would be returned again on each retry of the prompt
+	if (json === null) return response
+	llmResponseCache.set(cacheKey, json)
+	return json
 }
 
-// Every prompt asks for json, or for an integer which is also valid json. A malformed response is not cached, since
-// it would be returned again on each retry of the prompt. Some callers accept json in a markdown code fence.
-function isJsonResponse(response: string): boolean {
+// The json of a response, without the markdown code fence that a model may add around it, which most callers do not
+// accept; null when it is malformed. Every prompt asks for json, or for an integer which is also valid json.
+function getJsonText(response: string): string | null {
+	const text = response
+		.trim()
+		.replace(/^```(json)?/i, '')
+		.replace(/```$/, '')
+		.trim()
 	try {
-		JSON.parse(response.replace(/```(json)?/gi, ''))
-		return true
+		JSON.parse(text)
+		return text
 	} catch {
-		return false
+		return null
 	}
 }
 

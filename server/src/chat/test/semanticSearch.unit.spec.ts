@@ -15,6 +15,7 @@ import { isMsgToUser } from '../scaffoldTypes.ts'
 		- embeds the name, description and value labels of a term, with long text cut off
 		- the saved file is reused for another connection to the same dictionary, and gives the same store
 		- another embedding model does not reuse the file
+		- concurrent saves of the same dictionary leave one complete file
 		- a file that cannot be saved does not lose the store
 	narrowCandidatesByEmbedding()
 		- null before the embeddings are built
@@ -102,6 +103,26 @@ tape('loadOrBuildEmbeddings() saved file', async t => {
 	const unsaved = await loadOrBuildEmbeddings(db, llm, missingDir)
 	t.deepEqual(unsaved, built, 'should return the store when the file cannot be saved')
 	t.equal(await loadOrBuildEmbeddings(db, llm, missingDir), unsaved, 'should keep that store in memory')
+	t.end()
+})
+
+tape('loadOrBuildEmbeddings() concurrent saves', async t => {
+	const dir = path.join(cacheDir, 'concurrent')
+	fs.mkdirSync(dir)
+	const { rename } = fs.promises
+	const partials: string[] = []
+	fs.promises.rename = async (from, to) => {
+		partials.push(String(from))
+		return rename(from, to)
+	}
+	try {
+		const stores = await Promise.all([1, 2, 3].map(() => loadOrBuildEmbeddings(makeDb(terms), llm, dir)))
+		t.equal(new Set(partials).size, 3, 'should write each to its own partial file')
+		t.equal(fs.readdirSync(dir).length, 1, 'should leave one file')
+		t.deepEqual(await loadOrBuildEmbeddings(makeDb(terms), llm, dir), stores[0], 'should load the complete store')
+	} finally {
+		fs.promises.rename = rename
+	}
 	t.end()
 })
 

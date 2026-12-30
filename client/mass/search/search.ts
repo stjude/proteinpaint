@@ -252,7 +252,8 @@ class MassSearch implements RxComponent {
 		addActionButton(holder, this.getHandlerDeps(), {
 			label: 'Ask the chatbot',
 			testid: 'sjpp-mass-omnisearch-askchat',
-			onClick: () => this.submitChat(value.trim())
+			// what is in the input now: the button stays visible for a moment after the text is edited
+			onClick: () => this.submitChat(this.dom.inputNode.value.trim())
 		})
 	}
 

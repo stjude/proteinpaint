@@ -184,6 +184,9 @@ tape('Enter on a text without a match offers the chatbot, and does not send the 
 
 	button.click()
 	test.deepEqual(submitted, [text], 'should send the text when the button is clicked')
+	search.dom.inputNode.value = 'edited'
+	button.click()
+	test.deepEqual(submitted, [text, 'edited'], 'should send the text that is in the input at the click')
 
 	search.popup.hide()
 	search.dom.inputNode.value = 'edited'

@@ -10,7 +10,8 @@ callAzureEmbedding()
 	- a request without a response is aborted after the timeout
 
 the response cache of route_to_appropriate_llm_provider()
-	- a json response is cached, also an integer, and json in a markdown code fence
+	- a json response is cached, also an integer
+	- json in a markdown code fence is returned and cached without the fence
 	- a malformed response is not cached, so that a retry can succeed
 	- the case and whitespace of rawPhrase are ignored, but not those of the rest of the prompt
 */
@@ -42,7 +43,7 @@ tape('\n', t => {
 	t.end()
 })
 
-for (const response of ['{"term":"Sex"}', '2', '```json\n{"term":"Sex"}\n```']) {
+for (const response of ['{"term":"Sex"}', '2']) {
 	tape(`json response is cached: ${JSON.stringify(response)}`, async t => {
 		const prompt = `cached ${response}`
 		mockLlm(response)
@@ -52,6 +53,17 @@ for (const response of ['{"term":"Sex"}', '2', '```json\n{"term":"Sex"}\n```']) 
 		t.end()
 	})
 }
+
+tape('code fence is removed', async t => {
+	for (const fence of ['```json', '```']) {
+		const prompt = `fenced ${fence}`
+		mockLlm(`${fence}\n{"term":"Sex"}\n\`\`\`\n`)
+		t.equal(await route_to_appropriate_llm_provider(prompt, llm), '{"term":"Sex"}', 'should return only the json')
+		t.equal(await route_to_appropriate_llm_provider(prompt, llm), '{"term":"Sex"}', 'should return it again')
+		t.equal(numCalls, 1, 'should call the LLM once')
+	}
+	t.end()
+})
 
 tape('malformed response is not cached', async t => {
 	mockLlm('{"term":"Se', '{"term":"Sex"}')
