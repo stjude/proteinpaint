@@ -34,6 +34,9 @@ Fixes:
 - Differential analysis: the violin and box plots of a row have all samples of groups that are defined by a filter, in a dataset with more than two levels of samples
 - Groups menu and differential analysis of numeric dictionary terms: no longer slow in a dataset whose cohort filter is resolved by its API. The filter is resolved once for all terms with cached values of a query, instead of once for each term
 - Sample view: the Dictionary tile of a sample without a value of any term says so, in place of an empty tile
+- Search tab of a dataset with chat: a search without a match offers an "Ask the chatbot" button, and the text is sent to the chatbot only when it is clicked
+- Chat: a dictionary term is also found by its name and value labels, not only by its description; a malformed response of the language model is no longer reused on a retry
+- chat follow-ups, for term matching, response reuse and the Search tab
 
 DevOps:
 - The route termdb/getSamplesByName is renamed to termdb/listSamples. Update a serverconfig or a dataset that uses the former names: features.disableFeature_getSamplesByName is now features.disableFeature_listSamples, and termdb.canGetSamplesByName() is now termdb.canListSamples()
