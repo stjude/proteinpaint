@@ -119,8 +119,8 @@ export const cacheRegistry = {
 	snpgt: { type: 'file', fileExtensions: new Set(['']), maxAge: day * 30, skipMs: halfDay },
 	/* embeddings of a dataset's chat dictionary, built by warmUpChatEmbeddings()/loadOrBuildEmbeddings()
 	in semanticSearch.ts. Persisted across server restarts so a restart doesn't have to re-embed the
-	whole dictionary and re-hit the embedding provider's rate limit. One flat JSON file per dataset,
-	named by a hash of its dictionary content, no extension; a cache read does not update the file mtime. */
+	whole dictionary and re-hit the embedding provider's rate limit. One flat binary file per dataset,
+	named by a hash of its dictionary content and embedding model, no extension; a cache read does not update the file mtime. */
 	chatEmbeddings: { type: 'file', fileExtensions: new Set(['']), maxAge: day * 30, skipMs: halfDay },
 	// remote track indexes by url protocol, see cache_index in utils.js
 	http: { type: 'url', fileExtensions: urlIndexExtensions },

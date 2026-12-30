@@ -1,5 +1,7 @@
 import tape from 'tape'
-import { fetchOmnisearch } from '../search.ts'
+import { select } from 'd3-selection'
+import { fetchOmnisearch, searchInit } from '../search.ts'
+import { detectOne } from '../../../test/test.helpers.js'
 
 /* Tests
         - gene search returns gene matches with their available data types
@@ -8,6 +10,7 @@ import { fetchOmnisearch } from '../search.ts'
         - dictionary term search returns matching terms
         - sample search returns matching samples (dataset allows displaying sample ids)
         - sample search finds a sample by an alias
+        - Enter on a text without a match offers the chatbot, and does not send the text to it
 
         fetchOmnisearch() is the server-call half of the mass omnisearch (see client/mass/search.ts, where it
         is separated from the rendering). These tests hit the termdb/chat omnisearch route directly against the
@@ -159,3 +162,59 @@ tape('sample search finds a sample by an alias', async function (test) {
 	test.deepEqual(match?.aliases, SAMPLE_ALIASES, 'a sample matched by its name should carry its aliases')
 	test.end()
 })
+
+tape('Enter on a text without a match offers the chatbot, and does not send the text to it', async function (test) {
+	test.timeoutAfter(10000)
+	const holder: any = select(document.body).append('div')
+	const askSelector = '[data-testid=sjpp-mass-omnisearch-askchat]'
+	const text = 'zzz no such item'
+
+	const api: any = await searchInit({ app: getApp({ chat: {} }), subheader: holder })
+	const search = api.Inner
+	const submitted: string[] = []
+	search.submitChat = async (prompt: string) => void submitted.push(prompt)
+
+	const button: any = await detectOne({
+		elem: search.popup.tip.dnode,
+		selector: askSelector,
+		trigger: () => pressEnter(search, text)
+	})
+	test.deepEqual(submitted, [], 'should not send the text on Enter')
+	test.equal(search.dom.inputNode.value, text, 'should keep the text in the input')
+
+	button.click()
+	test.deepEqual(submitted, [text], 'should send the text when the button is clicked')
+
+	search.popup.hide()
+	search.dom.inputNode.value = 'edited'
+	search.offerChat(text)
+	test.notOk(search.popup.tip.dnode.querySelector(askSelector), 'should not offer it for text that was edited since')
+
+	const noChat: any = await searchInit({ app: getApp({}), subheader: holder })
+	await pressEnter(noChat.Inner, text)
+	while (!noChat.Inner.popup.tip.dnode.textContent) await new Promise(r => setTimeout(r, 20))
+	test.equal(noChat.Inner.popup.tip.dnode.textContent, 'No match', 'should offer nothing for a dataset without chat')
+
+	if ((test as any)._ok) {
+		search.popup.tip.destroy()
+		noChat.Inner.popup.tip.destroy()
+		holder.remove()
+	}
+	test.end()
+})
+
+/** the parts of the mass app that the search component uses, for a dataset with these queries */
+function getApp(queries: any) {
+	const state = { activeCohort: 0, nav: { activeTab: 1 }, termdbConfig: { queries, displaySampleIds: true } }
+	return {
+		opts: { debug: true },
+		getState: () => state,
+		dispatch: () => {},
+		vocabApi: { vocab: { genome, dslabel }, state: {}, termdbConfig: state.termdbConfig }
+	}
+}
+
+function pressEnter(search: any, text: string) {
+	search.dom.inputNode.value = text
+	search.dom.inputNode.dispatchEvent(new KeyboardEvent('keyup', { key: 'Enter', code: 'Enter' }))
+}

@@ -41,8 +41,6 @@ export const api: RouteApi = {
 	}
 }
 
-const agentFilescache = new Map<string, string[]>()
-
 export function init({ genomes }) {
 	return async (req, res) => {
 		// omnisearch/cohortStr/usecase/treeFilter drive the mass omnisearch (see runOmnisearch); they are
@@ -78,13 +76,7 @@ export function init({ genomes }) {
 			let agentFiles: string[] = []
 			try {
 				// Read dataset JSON file
-				const cached = agentFilescache.get(aiFilesDir)
-				if (cached) {
-					agentFiles = cached
-				} else {
-					agentFiles = (await fs.promises.readdir(aiFilesDir)).filter(file => file.endsWith('.json'))
-					agentFilescache.set(aiFilesDir, agentFiles)
-				}
+				agentFiles = (await fs.promises.readdir(aiFilesDir)).filter(file => file.endsWith('.json'))
 			} catch (err: any) {
 				console.log({ overrideDir }, 'exists=', fs.existsSync(overrideDir))
 				console.log('Chat directory Err:', err)

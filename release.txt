@@ -1,1 +1,4 @@
-
+Fixes:
+- Search tab of a dataset with chat: a search without a match offers an "Ask the chatbot" button, and the text is sent to the chatbot only when it is clicked
+- Chat: a dictionary term is also found by its name and value labels, not only by its description; a malformed response of the language model is no longer reused on a retry
+- chat follow-ups, for term matching, response reuse and the Search tab

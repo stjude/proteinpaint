@@ -24,6 +24,7 @@ The mass **SEARCH** tab: omnisearch (search as you type). It finds dictionary va
 3. One request goes to `termdb/chat` with `omnisearch: true` and an `include` list of the result keys to search. If no handler wants the text, the popup is cleared and nothing is sent.
 4. A newer search aborts the previous request (`AbortController`), so a slow old response cannot replace newer results.
 5. `buildResultList()` turns the response into rows, grouped under a heading per kind with a "Displaying N out of M" note when the server capped a kind. Each row is drawn and handled by its handler.
+6. For a dataset with chat (`termdbConfig.queries.chat`), Enter on a text without any match shows an "Ask the chatbot" button. The text is sent to the LLM only when that is clicked, never by the search itself.
 
 The server side is `runOmnisearch()` in `server/src/chat/search.ts`. The request and result types are `OmnisearchRequest` and `OmnisearchResult` in `shared/types/src/routes/termdb.chat.ts`.
 

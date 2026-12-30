@@ -199,7 +199,7 @@ function getUrlPath(url) {
 }
 
 // the request headers that can have a user credential, such as those that a dataset sets for an external API
-const credentialHeaders = ['cookie', 'x-auth-token', 'authorization']
+const credentialHeaders = ['cookie', 'x-auth-token', 'authorization', 'api-key']
 
 /* an error from ky, such as HTTPError or TimeoutError, has the request and the ky options, both with the request
 headers; these are removed, so that a caller that logs the whole error does not log a credential */
