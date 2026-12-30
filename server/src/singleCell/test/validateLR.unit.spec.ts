@@ -710,6 +710,38 @@ tape('validateLR(): the separate set of the spatial samples', async test => {
 		delete sc.spatialLR.matrix
 		await writeGroups('S1')
 		await rejects(test, validateLR(ds, 'spatialLR'), 'is also in singleCell.LR', 'should refuse a sample of LR')
+
+		// the messages name the set that has the problem
+		await writeGroups('S3')
+		await validateLR(ds, 'spatialLR')
+		await fs.writeFile(path.join(tmpdir, 'spatial', 'samples', 'S3.tsv'), sampleTsv.replace('0.01', '-1') + '\n')
+		await rejects(
+			test,
+			sc.spatialLR.getSample('S3'),
+			'singleCell.spatialLR result of S3: prob',
+			'should name the separate set in an error of a result file'
+		)
+		await writeGroups('')
+		await rejects(
+			test,
+			validateLR(ds, 'spatialLR'),
+			'singleCell.spatialLR.groupFile: blank sample',
+			'should name the separate set in an error of its group file'
+		)
+		await fs.writeFile(path.join(tmpdir, 'spatial', 'interactions.tsv'), interactionsTsv.split('\n')[0] + '\n')
+		await rejects(
+			test,
+			validateLR(ds, 'spatialLR'),
+			'singleCell.spatialLR.interactionFile: no interactions',
+			'should name the separate set in an error of its interaction file'
+		)
+		sc.spatialLR.interactionFile = 'spatial/missing.tsv'
+		await rejects(
+			test,
+			validateLR(ds, 'spatialLR'),
+			'singleCell.spatialLR.interactionFile: file is not readable',
+			'should name the separate set when its file is not readable'
+		)
 	})
 	test.end()
 })

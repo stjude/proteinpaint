@@ -638,6 +638,8 @@ class SampleView extends PlotBase implements RxComponent {
 				const all = getRows(merged, Object.keys(merged))
 				const rows = keyRows.length ? keyRows : all
 				if (!rows.length) {
+					// the patient may have values: not known when its request failed
+					if (pdata && 'error' in pdata) throw pdata.error
 					// a sample without a value of any term: say so, in place of a tile that looks as if it did not load
 					face
 						.append('div')
