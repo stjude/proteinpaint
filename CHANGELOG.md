@@ -22,6 +22,7 @@ Features:
 - Groups: running a differential analysis of a groups variable closes the groups tab, to give its space to the new plot
 - mds3 track, one row per sample: columns on the right of the rows show a value per sample. By default it is the expression of a gene in view, protein-coding if there is one, and another gene is used on going to another locus. Any variable can be added as a column from the menu of the variants label: a barplot for a continuous variable, otherwise a colored cell. Click the name of a column to sort samples by it, to choose another gene, or to edit, replace or remove the variable
 - mds3 track with one row per sample shows columns of sample values, and can sort samples by one
+- Single-cell app and sample view: a dataset can have a second, separate set of ligand-receptor cell-cell communication results for its spatial samples, with its own cell groups. A spatial sample gets its Cell-cell communication plot from this set, and a meta result can have the summary of the set. The ligand-receptor variables and the differential cell-cell communication stay those of the first set
 
 Fixes:
 - Cox regression: the warnings of a model name the variable and category, are also shown with univariate results, and cover a hazard ratio that cannot be estimated. An outcome without events is an error
@@ -32,6 +33,7 @@ Fixes:
 - Differential expression, methylation to expression links: the exact Wilcoxon p-values, of two groups of fewer than 50 samples each, no longer vary from run to run, and such a run no longer fails at random. Cached differential expression results of the Wilcoxon method are computed again
 - Differential analysis: the violin and box plots of a row have all samples of groups that are defined by a filter, in a dataset with more than two levels of samples
 - Groups menu and differential analysis of numeric dictionary terms: no longer slow in a dataset whose cohort filter is resolved by its API. The filter is resolved once for all terms with cached values of a query, instead of once for each term
+- Sample view: the Dictionary tile of a sample without a value of any term says so, in place of an empty tile
 
 DevOps:
 - The route termdb/getSamplesByName is renamed to termdb/listSamples. Update a serverconfig or a dataset that uses the former names: features.disableFeature_getSamplesByName is now features.disableFeature_listSamples, and termdb.canGetSamplesByName() is now termdb.canListSamples()
