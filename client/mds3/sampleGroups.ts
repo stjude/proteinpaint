@@ -5,7 +5,7 @@ import type { LoadedDivideBy } from './sampleGroups.data'
 
 /*
 the term that divides the rows of tk.mode='bySample' into groups. sampleGroups.data.ts requests the group of each sample, and
-sampleGroups.render.ts draws the labels of the groups
+sampleGroups.render.ts draws the labels of the groups. sampleGroups.mutated.ts counts the samples with an alteration
 
 ********************** EXPORTED
 validateDivideBy()

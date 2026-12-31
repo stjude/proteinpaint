@@ -8,6 +8,8 @@ export function validateMds3tkBySample(tdb: any) {
 	const at = 'termdb.mds3tkBySample'
 	if (typeof config != 'object' || Array.isArray(config)) throw `${at} is not an object`
 	if (config.divideBy != undefined) validateDivideBy(config.divideBy, `${at}.divideBy`, tdb)
+	if (config.percentExcludeSampleTypes != undefined)
+		validateSampleTypes(config.percentExcludeSampleTypes, `${at}.percentExcludeSampleTypes`, tdb)
 	if (config.columns == undefined) return
 	if (!Array.isArray(config.columns)) throw `${at}.columns is not an array`
 	for (const tw of config.columns) getTerm(tw, `${at}.columns[]`, tdb)
@@ -20,6 +22,13 @@ function validateDivideBy(tw: any, at: string, tdb: any) {
 	if (term.type == TermTypes.MULTIVALUE) throw `${at} is a multivalue term, which is not supported`
 	if (term.type == TermTypes.GENE_VARIANT && !['predefined-groupset', 'custom-groupset'].includes(tw.q.type))
 		throw `q.type of ${at} is not a groupset, without which a geneVariant term has no groups`
+}
+
+function validateSampleTypes(types: any, at: string, tdb: any) {
+	if (!Array.isArray(types)) throw `${at} is not an array`
+	for (const t of types) {
+		if (!Number.isInteger(t) || !tdb.sampleTypes?.[t]) throw `unknown sample type ${t} in ${at}`
+	}
 }
 
 function getTerm(tw: any, at: string, tdb: any) {

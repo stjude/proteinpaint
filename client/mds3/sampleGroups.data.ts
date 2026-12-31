@@ -26,8 +26,8 @@ export type LoadedDivideBy =
 
 /** rows: in the order to show */
 export type SampleGroup =
-	/** total: number of samples of the group, with or without a row */
-	| { kind: 'annotated'; label: string; rows: SampleRow[]; total: number }
+	/** order: that of the category. total: number of samples of the group, with or without a row */
+	| { kind: 'annotated'; label: string; order: number; rows: SampleRow[]; total: number }
 	| { kind: 'notAnnotated'; label: string; rows: SampleRow[] }
 
 // each group needs the height of a label
@@ -62,7 +62,7 @@ export function groupRows(rows: SampleRow[], { values }: Extract<LoadedDivideBy,
 		}
 		const { label, order } = category
 		if (!groups.has(order)) {
-			groups.set(order, { kind: 'annotated', label, rows: [], total: totals.get(order)! })
+			groups.set(order, { kind: 'annotated', label, order, rows: [], total: totals.get(order)! })
 		}
 		groups.get(order)!.rows.push(row)
 	}

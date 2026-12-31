@@ -14,7 +14,11 @@ const terms: { [id: string]: any } = {
 	multi: { id: 'multi', type: 'multivalue' }
 }
 const validate = (mds3tkBySample?: any) =>
-	validateMds3tkBySample({ q: { termjsonByOneid: (id: string) => terms[id] }, mds3tkBySample })
+	validateMds3tkBySample({
+		q: { termjsonByOneid: (id: string) => terms[id] },
+		sampleTypes: { 1: {}, 4: {} },
+		mds3tkBySample
+	})
 const discrete = { mode: 'discrete' }
 
 tape('\n', test => {
@@ -25,6 +29,7 @@ tape('\n', test => {
 tape('validateMds3tkBySample(): valid settings', test => {
 	test.doesNotThrow(() => validate(), 'should accept a dataset without the settings')
 	test.doesNotThrow(() => validate({}), 'should accept empty settings')
+	test.doesNotThrow(() => validate({ percentExcludeSampleTypes: [4] }), 'should accept a sample type of the dataset')
 	test.doesNotThrow(
 		() => validate({ divideBy: { id: 'dx', q: discrete }, columns: [{ id: 'age', q: { mode: 'continuous' } }] }),
 		'should accept dictionary terms'
@@ -41,6 +46,8 @@ tape('validateMds3tkBySample(): what it rejects', test => {
 	const rejects = (settings: any, error: RegExp, message: string) =>
 		test.throws(() => validate(settings), error, message)
 	rejects([], /not an object/, 'should reject settings that are not an object')
+	rejects({ percentExcludeSampleTypes: 4 }, /not an array/, 'should reject sample types that are not an array')
+	rejects({ percentExcludeSampleTypes: [5] }, /unknown sample type 5/, 'should reject an unknown sample type')
 	rejects({ columns: {} }, /not an array/, 'should reject columns that are not an array')
 	rejects({ columns: [null] }, /id or term/, 'should reject a column that is not an object')
 	rejects({ columns: [{ q: {} }] }, /id or term/, 'should reject a column without a term')

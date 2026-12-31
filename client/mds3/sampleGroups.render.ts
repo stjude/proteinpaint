@@ -3,6 +3,7 @@ import { fitLabel } from '../src/block.locusHeatmap'
 import { testIdPrefix } from './skewer.render.shapes'
 import { showDivideByMenu } from './sampleGroups'
 import type { LoadedDivideBy, SampleGroup } from './sampleGroups.data'
+import { countMutated, getCountText, type RowAssays } from './sampleGroups.mutated'
 
 /*
 draw labels on the left of the groups of rows, each with a line that spans the rows of the group
@@ -24,6 +25,7 @@ export function drawSampleGroups(
 	groups: SampleGroup[],
 	spans: GroupSpan[],
 	divideBy: Extract<LoadedDivideBy, { kind: 'groups' }>,
+	rowAssays: RowAssays,
 	g,
 	tk,
 	block
@@ -55,7 +57,7 @@ export function drawSampleGroups(
 			.attr('font-size', block.labelfontsize)
 			.attr('text-anchor', 'end')
 			.attr('dominant-baseline', 'central')
-			.on('mouseover', event => showGroupTip(event, group, divideBy, tk))
+			.on('mouseover', event => showGroupTip(event, group, divideBy, rowAssays, tk))
 			.on('mouseout', () => tk.hovertip.hide())
 			.on('click', event => {
 				tk.hovertip.hide()
@@ -67,10 +69,30 @@ export function drawSampleGroups(
 	return -g.node().getBBox().x
 }
 
-function showGroupTip(event, group: SampleGroup, { label }: { label: string }, tk) {
+function showGroupTip(
+	event,
+	group: SampleGroup,
+	divideBy: Extract<LoadedDivideBy, { kind: 'groups' }>,
+	rowAssays: RowAssays,
+	tk
+) {
 	tk.hovertip.clear().show(event.clientX, event.clientY)
 	const table = table2col({ holder: tk.hovertip.d })
-	table.addRow(label, group.label)
+	table.addRow(divideBy.label, group.label)
 	const count = group.rows.length
 	table.addRow('Samples in view', group.kind == 'annotated' ? `${count} of ${group.total} in the group` : count)
+	for (const c of countMutated(group, divideBy, rowAssays)) table.addRow(c.label, getCountText(c))
+	const notes: string[] = []
+	const excluded = getExcludedSampleTypes(tk)
+	if (excluded.length) notes.push(`Percents do not include ${excluded.join(', ')}`)
+	if (rowAssays.isIncomplete) {
+		notes.push('Some alterations are missing, and the number of mutated samples may be higher')
+	}
+	for (const note of notes) tk.hovertip.d.append('div').style('font-size', '.8em').text(note)
+}
+
+/* names of the sample types that are not counted in the percents, by the setting of the dataset */
+function getExcludedSampleTypes(tk): string[] {
+	const { mds3tkBySample, sampleTypes } = tk.mds.termdbConfig
+	return (mds3tkBySample?.percentExcludeSampleTypes || []).map(t => sampleTypes?.[t]?.plural_name || `sample type ${t}`)
 }

@@ -85,14 +85,15 @@ async function loadByDatatype(tk, block) {
 
 /* tk.mode=bySample. returns data{} */
 async function loadBySample(tk, block) {
-	const [data, { samples, alerts }, columns, divideBy] = await Promise.all([
+	const [data, { samples, alerts, assays, uncountedSamples }, columns, divideBy] = await Promise.all([
 		getTkData(tk, block),
 		getSampleValues(tk, block),
 		loadSampleColumns(tk, block),
 		loadDivideBy(tk)
 	])
 	mayClearUninitialized(tk)
-	renderSampleRows(data, samples, rankAutoGene(columns, divideBy), divideBy, tk, block)
+	const rowAssays = { assays, uncountedSamples: new Set(uncountedSamples.map(String)), isIncomplete: alerts.length > 0 }
+	renderSampleRows(data, samples, rankAutoGene(columns, divideBy), divideBy, tk, block, rowAssays)
 	block.setRightheadw(tk, tk.sampleRows.columnsWidth)
 	/* termdb/mds3 limits the number of variants in data.skewer[], and its alerts and sample count are about these. the rows
 	are not limited, except on filtering by info field, which uses data.skewer[] */

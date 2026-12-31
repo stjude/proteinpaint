@@ -45,6 +45,7 @@ import {
 } from './termdb.termCollection.ts'
 import { mayLimitSamples, combinePPfilterAndTid2value, normalizeSampleId } from './mds3.filter.js'
 import { resolveGroups, isFilterGroup, maxFilterGroups } from './utils/sampleGroups.ts'
+import { getAssayedSamples, getUncountedSamples } from './utils/assayedSamples.ts'
 
 type AnnotationSampleMapping = {
 	source: 'sample_id' | 'ancestor_id'
@@ -670,6 +671,13 @@ async function setGeneVariantDataForTw(q, tw, samples, byTermId) {
 	const term2sample2value = await q.ds.mayGetGeneVariantData(tw, q, alerts)
 	if (alerts.length) byTermId[tw.$id] = { ...byTermId[tw.$id], alerts }
 	const sample2value = term2sample2value.get(tw.$id)
+	if (tw.q.forTrack && tw.q.addAssayedSamples) {
+		byTermId[tw.$id] = {
+			...byTermId[tw.$id],
+			assays: await getAssayedSamples(tw, q, q.ds),
+			uncountedSamples: getUncountedSamples(Object.keys(sample2value), q.ds)
+		}
+	}
 	for (const [sid, value] of Object.entries(sample2value)) {
 		const sampleId = normalizeSampleId(sid)
 		const sampleEntry = getOrCreateSampleEntry(samples, sampleId, { sample: sampleId })

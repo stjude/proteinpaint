@@ -3,6 +3,8 @@ import { skewerLstMaxSize } from '#shared/mds3tk.js'
 import { rangequery_rglst, getFormatFilterArg, getSkewerRimArg } from './tk'
 import { getSegmentX, stackRows } from './cnv'
 import { isOutOfCds } from './datagroup'
+import { getDivideBy } from './sampleGroups'
+import type { AssayedSamples } from '#types'
 
 /*
 data of the rows of tk.mode='bySample', see sampleRows.ts
@@ -45,9 +47,18 @@ export type SampleRowsData = {
 const term$id = 'sampleRows'
 const drawOrder: RowItem['shape'][] = ['bar', 'circle', 'cross']
 
-export async function getSampleValues(tk, block): Promise<{ samples: SampleValues[]; alerts: string[] }> {
+/* assays[], uncountedSamples[]: when the rows are divided into groups, see TrackQ.addAssayedSamples */
+export async function getSampleValues(
+	tk,
+	block
+): Promise<{
+	samples: SampleValues[]
+	alerts: string[]
+	assays: AssayedSamples[]
+	uncountedSamples: (string | number)[]
+}> {
 	const dtLst = getVisibleDts(tk)
-	if (!dtLst.length) return { samples: [], alerts: [] }
+	if (!dtLst.length) return { samples: [], alerts: [], assays: [], uncountedSamples: [] }
 
 	const data = await tk.mds.termdb.vocabApi.getAnnotatedSampleData({
 		terms: [getTw(tk, block, dtLst)],
@@ -61,7 +72,8 @@ export async function getSampleValues(tk, block): Promise<{ samples: SampleValue
 		const values = s[term$id]?.values
 		if (values?.length) samples.push({ sampleId: String(s.sample), sampleName: s._ref_.label, values })
 	}
-	return { samples, alerts: data.refs.byTermId[term$id]?.alerts || [] }
+	const { alerts = [], assays = [], uncountedSamples = [] } = data.refs.byTermId[term$id] || {}
+	return { samples, alerts, assays, uncountedSamples }
 }
 
 /*
@@ -109,6 +121,7 @@ function getTw(tk, block, dtLst: number[]) {
 		return { kind: 'coord', type: 'geneVariant', id: name, name, chr, start, stop }
 	})
 	const q: any = { type: 'values', forTrack: true, dtLst }
+	if (getDivideBy(tk).kind == 'term') q.addAssayedSamples = true
 	const formatFilter = getFormatFilter(tk)
 	if (Object.keys(formatFilter).length) q.formatFilter = formatFilter
 	for (const k of ['cnvMaxLength', 'cnvGainCutoff', 'cnvLossCutoff']) {

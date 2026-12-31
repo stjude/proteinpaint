@@ -38,7 +38,12 @@ tape('getSampleValues() - request', async test => {
 	const result = await getSampleValues(tk, getBlock())
 	test.deepEqual(
 		result,
-		{ samples: [{ sampleId: '1', sampleName: 'S1', values: [snv(10)] }], alerts: ['incomplete'] },
+		{
+			samples: [{ sampleId: '1', sampleName: 'S1', values: [snv(10)] }],
+			alerts: ['incomplete'],
+			assays: [],
+			uncountedSamples: []
+		},
 		'returns samples with values, by name, and the alerts'
 	)
 	const { terms, filter } = requests[0]
@@ -53,6 +58,12 @@ tape('getSampleValues() - request', async test => {
 		{ type: 'values', forTrack: true, dtLst: [1, 5, 2, 4, 6], cnvMaxLength: 1000, cnvGainCutoff: 0.1 },
 		'q has all data types of the dataset, and the cnv cutoffs that are not 0'
 	)
+
+	const assays = [{ kind: 'dt', dt: 1, samples: [1, 2] }]
+	const divided = getTk({ samples: {}, assays })
+	divided.tk.sampleDivideBy = { kind: 'term', tw: {} }
+	test.deepEqual((await getSampleValues(divided.tk, getBlock())).assays, assays, 'returns the assayed samples')
+	test.ok(divided.requests[0].terms[0].q.addAssayedSamples, 'which are requested when the samples are divided')
 
 	tk.hiddenMclassDt.add(4)
 	tk.legend.mclass.hiddenvalues.add('SV')
@@ -83,7 +94,11 @@ tape('getSampleValues() - no request when all data types are hidden', async test
 	const { tk, requests } = getTk({ samples: {} })
 	tk.mds.termdbConfig.queries = { snvindel: {} }
 	tk.legend.mclass.hiddenvalues.add(1)
-	test.deepEqual(await getSampleValues(tk, getBlock()), { samples: [], alerts: [] }, 'returns no samples')
+	test.deepEqual(
+		await getSampleValues(tk, getBlock()),
+		{ samples: [], alerts: [], assays: [], uncountedSamples: [] },
+		'returns no samples'
+	)
 	test.equal(requests.length, 0, 'without a request')
 	test.end()
 })
@@ -287,7 +302,10 @@ function getTk(response) {
 					getAnnotatedSampleData: async opts => {
 						requests.push(opts)
 						if (!response) return
-						return { samples: response.samples, refs: { byTermId: { sampleRows: { alerts: response.alerts } } } }
+						return {
+							samples: response.samples,
+							refs: { byTermId: { sampleRows: { alerts: response.alerts, assays: response.assays } } }
+						}
 					}
 				}
 			}
