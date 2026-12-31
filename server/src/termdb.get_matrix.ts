@@ -122,7 +122,14 @@ export async function get_matrix(q: TermdbMatrixRequest, req: any, res: any, ds:
 	termdb.matrix.ts), independent of this policy. The refs line is streamed even when no sample rows
 	are, so the map must be dropped here -- otherwise a request that is denied sample ids still
 	receives every sample's label. */
-	if (!canSendSampleIds) data.refs.bySampleId = {}
+	if (!canSendSampleIds) {
+		data.refs.bySampleId = {}
+		// these have sample ids, see tw.q.addAssayedSamples
+		for (const ref of Object.values<any>(data.refs.byTermId)) {
+			delete ref.assays
+			delete ref.uncountedSamples
+		}
+	}
 
 	let hasStarted = false
 	const jsonStream = new Readable({

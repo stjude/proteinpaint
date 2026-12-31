@@ -52,6 +52,7 @@ import { validate_query_singleSampleMutation } from '#routes/termdb.singleSample
 import { validateTermGrids } from '#routes/termdb.sampleTermGrid.ts'
 import { validateSampleViewAssays } from '#src/utils/sampleViewAssays.ts'
 import { validateMds3tkBySample } from '#src/utils/mds3tkBySample.ts'
+import { getAssayEntries } from '#src/utils/assayedSamples.ts'
 import { initDsDriverKb } from './driverRank/kb.ts'
 import { validate_query_geneExpression, validateQueryIsoformExpression } from './routes/termdb.cluster.ts'
 import { validateSkipGeneNameValidation } from './geneRefValidation.ts'
@@ -3603,36 +3604,11 @@ function getDtsToQuery(tw, ds) {
 }
 
 function mayAddDataAvailability(sample2mlst, dtKey, ds, gene, tw) {
-	if (!ds.assayAvailability?.byDt) return // this ds is not equipped with assay availability by dt
-	const _dt = ds.assayAvailability.byDt[dtKey]
-	if (!_dt) return // this ds has assay availability but lacks setting for this dt. this is allowed e.g. we only specify availability for cnv but not snvindel.
-
-	const dts = []
-	if (_dt.byOrigin) {
-		/* every origin of the dt is annotated, rather than only a selected subset: the
-		selection is per tvs now, and each status entry records the origin it is for, so
-		filterByItem() narrows to the origins of the tvs it is evaluating. Annotating only
-		some would hide the "not tested" status a tvs of another origin needs to see */
-		for (const o in _dt.byOrigin) {
-			const dt = _dt.byOrigin[o]
-			if (dt.bySampleType) {
-				// this origin is further split by sample type; each leaf carries its own yes/no sample sets
-				for (const st in dt.bySampleType) {
-					if (tw.term.sampleTypes?.length && !tw.term.sampleTypes.includes(Number(st))) continue
-					dts.push({ ...dt.bySampleType[st], origin: o })
-				}
-			} else {
-				dts.push({ ...dt, origin: o })
-			}
-		}
-	} else if (_dt.bySampleType) {
-		for (const st in _dt.bySampleType) {
-			if (tw.term.sampleTypes?.length && !tw.term.sampleTypes.includes(Number(st))) continue
-			dts.push({ ..._dt.bySampleType[st] })
-		}
-	} else {
-		dts.push({ ..._dt })
-	}
+	/* every origin of the dt is annotated, rather than only a selected subset: the
+	selection is per tvs now, and each status entry records the origin it is for, so
+	filterByItem() narrows to the origins of the tvs it is evaluating. Annotating only
+	some would hide the "not tested" status a tvs of another origin needs to see */
+	const dts = getAssayEntries(ds, dtKey, tw.term.sampleTypes)
 
 	for (const dt of dts) {
 		for (const sid of dt.yesSamples) {

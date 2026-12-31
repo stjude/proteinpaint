@@ -10,6 +10,7 @@ import { drawSampleColumns } from './sampleColumns.render'
 import { sortRowsByColumn, type LoadedColumn } from './sampleColumns.data'
 import { drawSampleGroups, type GroupSpan } from './sampleGroups.render'
 import { groupRows, type LoadedDivideBy } from './sampleGroups.data'
+import type { RowAssays } from './sampleGroups.mutated'
 
 /*
 tk.mode='bySample': one row per sample, with all alterations of the sample in its row. snvindel are crosses,
@@ -81,6 +82,7 @@ data{}: from termdb/mds3
 samples[]: from getSampleValues()
 columns[]: from loadSampleColumns()
 divideBy{}: from loadDivideBy()
+rowAssays{}: for the groups
 */
 export function renderSampleRows(
 	data,
@@ -88,7 +90,8 @@ export function renderSampleRows(
 	columns: LoadedColumn[],
 	divideBy: LoadedDivideBy,
 	tk,
-	block
+	block,
+	rowAssays: RowAssays = { assays: [], uncountedSamples: new Set(), isIncomplete: false }
 ) {
 	clearSampleRows(tk)
 	clearDatatypeSubtracks(data, tk)
@@ -136,7 +139,9 @@ export function renderSampleRows(
 	if (layout.kind == 'svg') drawSvgRows(rows, layout, g, tk, block)
 	else drawCanvasRows(rows, layout, g, tk, block)
 	if (layout.hasNames) tk.sampleRows.labelWidth = drawSampleNames(rows, layout, labelg)
-	if (divideBy.kind == 'groups') tk.sampleRows.labelWidth = drawSampleGroups(groups, spans, divideBy, labelg, tk, block)
+	if (divideBy.kind == 'groups') {
+		tk.sampleRows.labelWidth = drawSampleGroups(groups, spans, divideBy, rowAssays, labelg, tk, block)
+	}
 
 	tk.subtk2height.sampleRows = top + height
 }

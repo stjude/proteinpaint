@@ -3,6 +3,8 @@ import { skewerLstMaxSize } from '#shared/mds3tk.js'
 import { rangequery_rglst, getFormatFilterArg, getSkewerRimArg } from './tk'
 import { getSegmentX, stackRows } from './cnv'
 import { isOutOfCds } from './datagroup'
+import { getDivideBy } from './sampleGroups'
+import type { AssayedSamples } from '#types'
 
 /*
 data of the rows of tk.mode='bySample', see sampleRows.ts
@@ -12,8 +14,8 @@ getSampleValues()
 	request the alterations of each sample in view range
 buildSampleRows()
 	filter and position the alterations, and make one row per sample
-hasInfoFilter()
-	if the legend hides a value of an info field
+getRowAlerts()
+	messages on alterations that are missing in the rows
 */
 
 /** one sample from the server, with all its alterations in the queried regions */
@@ -45,9 +47,18 @@ export type SampleRowsData = {
 const term$id = 'sampleRows'
 const drawOrder: RowItem['shape'][] = ['bar', 'circle', 'cross']
 
-export async function getSampleValues(tk, block): Promise<{ samples: SampleValues[]; alerts: string[] }> {
+/* assays[], uncountedSamples[]: when the rows are divided into groups, see TrackQ.addAssayedSamples */
+export async function getSampleValues(
+	tk,
+	block
+): Promise<{
+	samples: SampleValues[]
+	alerts: string[]
+	assays: AssayedSamples[]
+	uncountedSamples: (string | number)[]
+}> {
 	const dtLst = getVisibleDts(tk)
-	if (!dtLst.length) return { samples: [], alerts: [] }
+	if (!dtLst.length) return { samples: [], alerts: [], assays: [], uncountedSamples: [] }
 
 	const data = await tk.mds.termdb.vocabApi.getAnnotatedSampleData({
 		terms: [getTw(tk, block, dtLst)],
@@ -61,7 +72,8 @@ export async function getSampleValues(tk, block): Promise<{ samples: SampleValue
 		const values = s[term$id]?.values
 		if (values?.length) samples.push({ sampleId: String(s.sample), sampleName: s._ref_.label, values })
 	}
-	return { samples, alerts: data.refs.byTermId[term$id]?.alerts || [] }
+	const { alerts = [], assays = [], uncountedSamples = [] } = data.refs.byTermId[term$id] || {}
+	return { samples, alerts, assays, uncountedSamples }
 }
 
 /*
@@ -97,7 +109,13 @@ export function buildSampleRows(samples: SampleValues[], skewer: any[], tk, bloc
 	return { rows, ssmIds, dts, sampleCount }
 }
 
-export function hasInfoFilter(tk): boolean {
+/* alerts[]: from getSampleValues(). variantAlerts[]: of termdb/mds3, which limits the number of variants in skewer[]. the rows
+are not limited, except on filtering by info field, which uses skewer[] */
+export function getRowAlerts(alerts: string[], variantAlerts: string[], tk): string[] {
+	return hasInfoFilter(tk) ? [...variantAlerts, ...alerts] : alerts
+}
+
+function hasInfoFilter(tk): boolean {
 	return Object.values(tk.legend.bcfInfo || {}).some((i: any) => i.hiddenvalues.size)
 }
 
@@ -109,6 +127,7 @@ function getTw(tk, block, dtLst: number[]) {
 		return { kind: 'coord', type: 'geneVariant', id: name, name, chr, start, stop }
 	})
 	const q: any = { type: 'values', forTrack: true, dtLst }
+	if (getDivideBy(tk).kind == 'term') q.addAssayedSamples = true
 	const formatFilter = getFormatFilter(tk)
 	if (Object.keys(formatFilter).length) q.formatFilter = formatFilter
 	for (const k of ['cnvMaxLength', 'cnvGainCutoff', 'cnvLossCutoff']) {

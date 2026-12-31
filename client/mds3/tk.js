@@ -4,7 +4,7 @@ import { may_render_skewer } from './skewer'
 import { may_render_cnv } from './cnv'
 import { make_leftlabels } from './leftlabel'
 import { isBySample, renderSampleRows, clearSampleRows } from './sampleRows'
-import { getSampleValues, hasInfoFilter } from './sampleRows.data'
+import { getSampleValues, getRowAlerts } from './sampleRows.data'
 import { loadSampleColumns } from './sampleColumns.data'
 import { loadDivideBy, rankAutoGene } from './sampleGroups.data'
 import { mclass, dtsnvindel, dtsv, dtfusionrna, dtcnv, dtitd } from '#shared/common.js'
@@ -85,21 +85,25 @@ async function loadByDatatype(tk, block) {
 
 /* tk.mode=bySample. returns data{} */
 async function loadBySample(tk, block) {
-	const [data, { samples, alerts }, columns, divideBy] = await Promise.all([
+	const [data, { samples, alerts, assays, uncountedSamples }, columns, divideBy] = await Promise.all([
 		getTkData(tk, block),
 		getSampleValues(tk, block),
 		loadSampleColumns(tk, block),
 		loadDivideBy(tk)
 	])
 	mayClearUninitialized(tk)
-	renderSampleRows(data, samples, rankAutoGene(columns, divideBy), divideBy, tk, block)
+	data.variantAlerts = getRowAlerts(alerts, data.variantAlerts, tk)
+	const rowAssays = {
+		assays,
+		uncountedSamples: new Set(uncountedSamples.map(String)),
+		isIncomplete: data.variantAlerts.length > 0
+	}
+	renderSampleRows(data, samples, rankAutoGene(columns, divideBy), divideBy, tk, block, rowAssays)
 	block.setRightheadw(tk, tk.sampleRows.columnsWidth)
-	/* termdb/mds3 limits the number of variants in data.skewer[], and its alerts and sample count are about these. the rows
-	are not limited, except on filtering by info field, which uses data.skewer[] */
-	data.variantAlerts = hasInfoFilter(tk) ? [...data.variantAlerts, ...alerts] : alerts
 	if (divideBy.kind == 'failed') {
 		data.variantAlerts = [...data.variantAlerts, `Samples are not divided by "${divideBy.label}": ${divideBy.message}`]
 	}
+	// that of termdb/mds3 is of data.skewer[], which has a limited number of variants
 	data.sampleTotalNumber = tk.sampleRows.data.sampleCount
 	return data
 }

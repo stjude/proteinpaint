@@ -3366,6 +3366,46 @@ tape('getData: a continuous numeric tw gets the values scaled or transformed by 
 	t.end()
 })
 
+tape('getData: checkAccessToSampleData and the assayed samples of the term of a track', async t => {
+	await ensureOpenAuth()
+	const get = async sampleCount => {
+		const values = {}
+		for (let i = 1; i <= sampleCount; i++) values[i] = { key: 'r', values: [{ dt: 1, class: 'M' }] }
+		const yesSamples = n => new Set(Array.from({ length: n }, (_, i) => i + 1))
+		const ds = {
+			queries: { snvindel: {} },
+			sampleId2Type: new Map(),
+			mayGetGeneVariantData: async tw => new Map([[tw.$id, values]]),
+			assayAvailability: { byDt: { 1: { yesSamples: yesSamples(3) }, 4: { yesSamples: yesSamples(20) } } },
+			cohort: {
+				termdb: {
+					q: { id2sampleRefs: () => ({ label: 'x' }) },
+					sampleTypes: {},
+					checkAccessToSampleData: {
+						need: 'count',
+						assess: (q, { count }) => ({ minSize: 10, canAccess: count >= 10 })
+					}
+				}
+			}
+		}
+		const genes = [{ kind: 'coord', chr: 'chr1', start: 1, stop: 2 }]
+		const term = { type: 'geneVariant', id: 'r', name: 'r', genes }
+		const q = { type: 'values', forTrack: true, addAssayedSamples: true, dtLst: [1, 4] }
+		return await getData({ terms: [{ $id: 'track', term, q }], __protected__: { ignoredTermIds: [] } }, ds)
+	}
+	for (const sampleCount of [0, 12]) {
+		const data = await get(sampleCount)
+		t.deepEqual(
+			data.refs.byTermId.track.assays.map(a => a.dt),
+			[4],
+			`should only have the assayed samples that are allowed, with ${sampleCount} samples with a variant`
+		)
+		t.equal(Object.keys(data.samples).length, sampleCount, 'and all samples with a variant')
+	}
+	t.equal((await get(1)).code, 'ERR_MIN_SIZE', 'should reject the request when the samples with a variant are too few')
+	t.end()
+})
+
 tape("getData: checkAccessToSampleData.need='count' checks the sample count of each term", async t => {
 	await ensureOpenAuth()
 	const tdb = await init('termdb.test.ts')

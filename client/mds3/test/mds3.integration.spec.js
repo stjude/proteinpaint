@@ -836,6 +836,13 @@ tape('Official - one row per sample, groups', test => {
 				rows.length,
 				'each row is in one group'
 			)
+			tk.gleft.select('[data-testid="sjpp-mds3tk-samplegroup-label"]').node().dispatchEvent(new Event('mouseover'))
+			test.match(
+				tk.hovertip.dnode.textContent,
+				/\d+ of \d+ assayed \([\d.]+%\)/,
+				'hovering over a group shows the percent of assayed samples that are mutated'
+			)
+			tk.hovertip.hide()
 			test.equal(getColumns().length, 2, 'has the column of the dataset next to that of the gene')
 			test.equal(getColumns()[0], 'TP53 rank', 'which shows ranks')
 			test.equal(tk.duplicateTk().sampleDivideBy, undefined, 'the default is not a choice of the user')

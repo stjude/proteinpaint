@@ -233,7 +233,27 @@ tape('renderSampleRows() - groups', test => {
 		['notInView', b]
 	])
 	const tw = { id: 'dx' }
-	renderSampleRows({ skewer }, getSamples(4), [], { kind: 'groups', tw, label: 'Diagnosis', values }, tk, block)
+	const rowAssays: any = {
+		assays: [
+			{ kind: 'dt', dt: 1, samples: [0, 1, 3, 'notInView'] },
+			{ kind: 'dt', dt: 4, samples: [0, 3] }
+		],
+		uncountedSamples: new Set(),
+		isIncomplete: true
+	}
+	tk.mds.termdbConfig = {
+		mds3tkBySample: { percentExcludeSampleTypes: [4] },
+		sampleTypes: { 4: { plural_name: 'germline samples' } }
+	}
+	renderSampleRows(
+		{ skewer },
+		getSamples(4),
+		[],
+		{ kind: 'groups', tw, label: 'Diagnosis', values },
+		tk,
+		block,
+		rowAssays
+	)
 
 	const labels = holder.selectAll('[data-testid="sjpp-mds3tk-samplegroup-label"]').nodes()
 	test.deepEqual(
@@ -273,8 +293,11 @@ tape('renderSampleRows() - groups', test => {
 	labels[1].dispatchEvent(new Event('mouseover'))
 	test.equal(
 		tk.hovertip.d.text(),
-		'DiagnosisBSamples in view2 of 3 in the group',
-		'hovering over a label shows the number of samples in the group'
+		'DiagnosisBSamples in view2 of 3 in the group' +
+			'SNV/indel2 of 3 assayed (67%)CNV2 of 2 assayed (100%)' +
+			'Percents do not include germline samples' +
+			'Some alterations are missing, and the number of mutated samples may be higher',
+		'hovering over a label shows the number of samples in the group, and the percents of those that were assayed'
 	)
 	test.ok(tk.sampleRows.labelWidth > 50, 'width of the labels is measured')
 

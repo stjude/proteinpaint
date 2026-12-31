@@ -94,7 +94,18 @@ type TrackQ = {
 	/** only for forTrack. values of sample-level format fields to hide, by key of queries.snvindel.format{}. A variant of a
 	 * sample is left out by these the same way as by formatFilter of a termdb/mds3 request */
 	formatFilter?: { [formatKey: string]: string[] }
+	/** only for forTrack. adds to refs.byTermId[$id] of the response:
+	 * - assays[]: the assayed samples of each data type of dtLst, for those that the dataset has these for
+	 * - uncountedSamples[]: ids of samples with a variant that are not to be counted, and are not in assays[], see
+	 *   Mds3tkBySample.percentExcludeSampleTypes */
+	addAssayedSamples?: true
 }
+
+/** the samples that were assayed for a data type, from ds.assayAvailability. origin: when the dataset tells the assayed
+ * samples of each origin of the data type, such as germline */
+export type AssayedSamples =
+	| { kind: 'dt'; dt: number; samples: (number | string)[] }
+	| { kind: 'origin'; dt: number; origin: string; originLabel: string; samples: (number | string)[] }
 
 type RawGvValuesQ = GvBaseQ & VariantFilterQ & TrackQ & { type?: 'values' }
 /** a raw q may also carry a stray top-level .dt/.origin from an even older, pre-childTerms

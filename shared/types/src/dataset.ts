@@ -2504,6 +2504,10 @@ export type Mds3tkBySample = {
 	/** columns next to the rows, with a value per sample. a barplot for q.mode='continuous', otherwise colored cells. not for
 	 *  the expression of the gene in view, which is always the first column of a dataset with gene expression */
 	columns?: Tw[]
+	/** sample types, by id in the dataset db, to not count in the percent of mutated samples of a group. e.g. germline samples,
+	 *  when somatic alterations are only called in tumor samples: these are assayed, but would make the percents too low. the
+	 *  samples still have rows */
+	percentExcludeSampleTypes?: number[]
 }
 
 /** returned by CheckAccessToSampleData.assess() */
