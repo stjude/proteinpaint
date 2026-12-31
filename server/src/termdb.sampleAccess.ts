@@ -56,24 +56,37 @@ export function validateCheckAccessToSampleData(ds) {
 
 /* throws {message, code:'ERR_MIN_SIZE'} for the first term that assess() does not allow */
 export function mayCheckSampleAccess(q, ds, terms: SampleAccessTerm[]) {
+	for (const t of terms) {
+		const access = assessSamples(q, ds, t.sampleIds)
+		if (access) assertAccess(access)
+	}
+}
+
+/* if a list of samples can be in a response, for a list that is optional and can be left out instead of rejecting the request */
+export function canIncludeSamples(q, ds, sampleIds: Iterable<string | number>): boolean {
+	const access = assessSamples(q, ds, sampleIds)
+	return !access || access.canAccess === true
+}
+
+/* returns undefined when there is nothing to assess: no samples, or a dataset without checkAccessToSampleData{} */
+function assessSamples(q, ds, sampleIds: Iterable<string | number>): SampleAccessResult | undefined {
 	const check = ds.cohort?.termdb?.checkAccessToSampleData
 	if (!check) return
-	const lst = terms.map(t => ({ sampleIds: toIdSet(t.sampleIds) })).filter(t => t.sampleIds.size)
-	if (!lst.length) return
-
-	if (check.need == 'count') {
-		for (const t of lst) assertAccess(check.assess(q, { count: t.sampleIds.size }))
-		return
-	}
+	const ids = toIdSet(sampleIds)
+	if (!ids.size) return
+	if (check.need == 'count') return toResult(check.assess(q, { count: ids.size }))
 	if (check.need != 'names') throw 'invalid termdb.checkAccessToSampleData.need'
 	const id2names = getId2Names(ds, check.termId)
-	for (const t of lst) {
-		const names = new Set<string>()
-		for (const id of t.sampleIds) {
-			for (const n of id2names.get(id) || []) names.add(n)
-		}
-		assertAccess(check.assess(q, { names: [...names] }))
+	const names = new Set<string>()
+	for (const id of ids) {
+		for (const n of id2names.get(id) || []) names.add(n)
 	}
+	return toResult(check.assess(q, { names: [...names] }))
+}
+
+/* no access when assess() returns nothing */
+function toResult(access: SampleAccessResult | undefined): SampleAccessResult {
+	return access || ({ canAccess: false } as SampleAccessResult)
 }
 
 function toIdSet(ids: Iterable<string | number>) {
@@ -81,11 +94,11 @@ function toIdSet(ids: Iterable<string | number>) {
 }
 
 function assertAccess(access: SampleAccessResult) {
-	if (access?.canAccess === true) return
+	if (access.canAccess === true) return
 	throw {
 		message:
-			access?.message ||
-			(access?.minSize === undefined
+			access.message ||
+			(access.minSize === undefined
 				? 'The sample data is not accessible.'
 				: `One or more terms has less than ${access.minSize} samples with data.`),
 		code: 'ERR_MIN_SIZE'

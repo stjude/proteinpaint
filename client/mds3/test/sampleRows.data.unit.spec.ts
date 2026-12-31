@@ -1,7 +1,7 @@
 import tape from 'tape'
 import { gmmode } from '#shared/common.js'
 import { skewerLstMaxSize } from '#shared/mds3tk.js'
-import { getSampleValues, buildSampleRows } from '../sampleRows.data'
+import { getSampleValues, buildSampleRows, getRowAlerts } from '../sampleRows.data'
 
 /*
 test sections:
@@ -17,6 +17,7 @@ buildSampleRows() - filters of the legend
 buildSampleRows() - skewer data at the max size
 buildSampleRows() - annotation on the isoform in view
 buildSampleRows() - out of cds in protein mode
+getRowAlerts()
 */
 
 tape('\n', test => {
@@ -111,6 +112,17 @@ tape('getSampleValues() - not signed in', async test => {
 	} catch (e) {
 		test.equal(e, 'Sign in to show one row per sample', 'throws a message to show in the track')
 	}
+	test.end()
+})
+
+tape('getRowAlerts()', test => {
+	const { tk } = getTk({})
+	const get = () => getRowAlerts(['rows'], ['skewer'], tk)
+	test.deepEqual(get(), ['rows'], 'has only those of the rows, which do not depend on skewer data')
+	tk.legend.bcfInfo = { CLNSIG: { hiddenvalues: new Set() } }
+	test.deepEqual(get(), ['rows'], 'also with an info field that has no hidden value')
+	tk.legend.bcfInfo.CLNSIG.hiddenvalues.add('x')
+	test.deepEqual(get(), ['skewer', 'rows'], 'has those of skewer data when filtering by info field, which uses it')
 	test.end()
 })
 

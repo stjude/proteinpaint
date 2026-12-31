@@ -1,11 +1,13 @@
 import type { AssayedSamples } from '#types'
 import { mayLimitSamples, normalizeSampleId } from '#src/mds3.filter.js'
 import { mayMapNonDictionaryData } from '#src/termdb.matrix.ts'
+import { canIncludeSamples } from '#src/termdb.sampleAccess.ts'
 
 /** The samples that were assayed for each data type of a geneVariant term of a track (tw.q.addAssayedSamples), as the
  * denominators of the percents of samples with an alteration. These are of the same sample types, and pass the same filters,
  * as the samples that mayGetGeneVariantData() returns for the term, without those of getUncountedSamples(). A data type that
- * the dataset does not tell the assayed samples of is left out */
+ * the dataset does not tell the assayed samples of is left out, and one whose samples cannot be in the response of the request.
+ * each is assessed by itself, as these are not only the samples that have a row */
 export async function getAssayedSamples(tw: any, q: any, ds: any): Promise<AssayedSamples[]> {
 	if (q.disableAssayAvailability) return []
 	const param = { ...q, ds }
@@ -32,10 +34,11 @@ export async function getAssayedSamples(tw: any, q: any, ds: any): Promise<Assay
 			)
 		}
 	}
-	return assays
+	return assays.filter(a => canIncludeSamples(q, ds, a.samples))
 }
 
-/** those of the given samples that are not to be counted in a percent, by the setting of the dataset */
+/** those of the given samples that are not to be counted in a percent, by the setting of the dataset. sampleIds: of the samples
+ * that have a row, which getData() assesses with the other data of the term */
 export function getUncountedSamples(sampleIds: string[], ds: any): (string | number)[] {
 	return sampleIds.map(normalizeSampleId).filter(id => !isCounted(id, ds))
 }

@@ -14,8 +14,8 @@ getSampleValues()
 	request the alterations of each sample in view range
 buildSampleRows()
 	filter and position the alterations, and make one row per sample
-hasInfoFilter()
-	if the legend hides a value of an info field
+getRowAlerts()
+	messages on alterations that are missing in the rows
 */
 
 /** one sample from the server, with all its alterations in the queried regions */
@@ -109,7 +109,13 @@ export function buildSampleRows(samples: SampleValues[], skewer: any[], tk, bloc
 	return { rows, ssmIds, dts, sampleCount }
 }
 
-export function hasInfoFilter(tk): boolean {
+/* alerts[]: from getSampleValues(). variantAlerts[]: of termdb/mds3, which limits the number of variants in skewer[]. the rows
+are not limited, except on filtering by info field, which uses skewer[] */
+export function getRowAlerts(alerts: string[], variantAlerts: string[], tk): string[] {
+	return hasInfoFilter(tk) ? [...variantAlerts, ...alerts] : alerts
+}
+
+function hasInfoFilter(tk): boolean {
 	return Object.values(tk.legend.bcfInfo || {}).some((i: any) => i.hiddenvalues.size)
 }
 

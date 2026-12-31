@@ -8,6 +8,7 @@ Tests:
 	getAssayedSamples(): filter
 	getAssayedSamples(): mapped to other sample types
 	getUncountedSamples(), and getAssayedSamples() without these
+	getAssayedSamples(): checkAccessToSampleData
 */
 
 const leaf = (...yes: number[]) => ({ yesSamples: new Set(yes), noSamples: new Set([99]) })
@@ -139,5 +140,28 @@ tape('getUncountedSamples(), and getAssayedSamples() without these', async test 
 		[[1, 2], [1, 3], [1, 2, 3], [2]],
 		'should not return them as assayed'
 	)
+	test.end()
+})
+
+tape('getAssayedSamples(): checkAccessToSampleData', async test => {
+	const counts: number[] = []
+	const get = async (minSize: number) => {
+		const assess = (_q: any, { count }: { count: number }) => {
+			counts.push(count)
+			return { minSize, canAccess: count >= minSize }
+		}
+		const ds = getDs({ checkAccessToSampleData: { need: 'count', assess } })
+		return (await getAssayedSamples(getTw([1, 2, 4]), {}, ds)).map(a => [a.dt, a.samples.length])
+	}
+	const all = [
+		[1, 2],
+		[1, 3],
+		[2, 4],
+		[4, 3]
+	]
+	test.deepEqual(await get(2), all, 'should return all when each is allowed')
+	test.deepEqual(counts, [2, 3, 4, 3], 'should assess each data type and origin by itself')
+	test.deepEqual(await get(4), [[2, 4]], 'should leave out those that are not allowed')
+	test.deepEqual(await get(5), [], 'should not throw when none is allowed')
 	test.end()
 })
