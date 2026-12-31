@@ -8,6 +8,8 @@ test sections:
 
 getBarScale()
 drawSampleColumns() - bars and cells
+drawSampleColumns() - colors and axis
+drawSampleColumns() - widths
 drawSampleColumns() - ranks
 drawSampleColumns() - sorted
 drawSampleColumns() - canvas
@@ -22,11 +24,12 @@ tape('\n', test => {
 })
 
 tape('getBarScale()', test => {
-	test.deepEqual(getBarScale([4, 10]).domain(), [0, 10], 'starts from 0 for positive values')
-	test.deepEqual(getBarScale([-10, -4]).domain(), [-10, 0], 'ends at 0 for negative values')
-	test.deepEqual(getBarScale([-10, 10]).domain(), [-10, 10], 'has 0 in the middle for both')
-	test.deepEqual(getBarScale([0]).domain(), [0, 1], 'is not empty when all values are 0')
-	test.deepEqual(getBarScale([]).domain(), [0, 1], 'or without values')
+	test.deepEqual(getBarScale([4, 10], 80).domain(), [0, 10], 'starts from 0 for positive values')
+	test.deepEqual(getBarScale([-10, -4], 80).domain(), [-10, 0], 'ends at 0 for negative values')
+	test.deepEqual(getBarScale([-10, 10], 80).domain(), [-10, 10], 'has 0 in the middle for both')
+	test.deepEqual(getBarScale([0], 80).domain(), [0, 1], 'is not empty when all values are 0')
+	test.deepEqual(getBarScale([], 80).domain(), [0, 1], 'or without values')
+	test.deepEqual(getBarScale([4, 10], 200).range(), [0, 200], 'has the given width')
 	test.end()
 })
 
@@ -61,6 +64,74 @@ tape('drawSampleColumns() - bars and cells', test => {
 	}
 	test.equal(getTip(1), 'SamplebBar-10', 'hovering shows the sample and value')
 	test.equal(getTip(2), 'SamplecBarNo value', 'also when the sample has no value')
+	tk.hovertip.d.remove()
+	if ((test as any)._ok) holder.remove()
+	test.end()
+})
+
+tape('drawSampleColumns() - colors and axis', test => {
+	const { holder, g, tk } = getArg()
+	const draw = (values: { [id: string]: number }, continuous?: number) => {
+		g.selectAll('*').remove()
+		const column = { ...getBars(values), column: { widths: { continuous } } }
+		drawSampleColumns([column], getRows('a', 'b', 'c'), svgLayout, g, tk)
+		const axis = g.select('[data-testid="sjpp-mds3tk-samplecolumn-axis"]')
+		return {
+			colors: g
+				.selectAll('[data-testid="sjpp-mds3tk-samplecolumn-mark"]')
+				.nodes()
+				.map(n => n.getAttribute('fill')),
+			tickCount: axis.selectAll('.tick').size(),
+			labels: axis
+				.selectAll('text')
+				.nodes()
+				.map(n => n.textContent.replace('−', '-'))
+		}
+	}
+	const both = draw({ a: 10, b: -10, c: 5 })
+	test.deepEqual(both.labels, ['-10', '0', '10'], 'axis of negative and positive values shows 0')
+	test.equal(both.colors[0], both.colors[2], 'positive values have the same color')
+	test.notEqual(both.colors[0], both.colors[1], 'which is not that of negative values')
+
+	const positive = draw({ a: 10, b: 5 })
+	const negative = draw({ a: -10, b: -5 })
+	test.deepEqual(
+		[positive.labels, negative.labels],
+		[
+			['0', '10'],
+			['-10', '0']
+		],
+		'otherwise 0 is an end of the axis'
+	)
+	test.equal(new Set([...positive.colors, ...negative.colors]).size, 1, 'and all bars have the same color')
+	test.notOk(both.colors.includes(positive.colors[0]), 'which is neither of the two colors')
+
+	const uneven = draw({ a: 1, b: -100 }, 60)
+	test.equal(uneven.tickCount, 3, 'has a tick at 0 also when it is close to an end')
+	test.deepEqual(uneven.labels, ['-100', '0'], 'and the label of that end is not shown, to not overlap with 0')
+	test.deepEqual(draw({ a: 10, b: -10 }, 20).labels, ['0'], 'only 0 is labeled when there is no space for others')
+	tk.hovertip.d.remove()
+	if ((test as any)._ok) holder.remove()
+	test.end()
+})
+
+tape('drawSampleColumns() - widths', test => {
+	const { holder, g, tk } = getArg()
+	const widths = { continuous: 200, discrete: 30 }
+	const draw = (column, widths?) => {
+		g.selectAll('*').remove()
+		const size = drawSampleColumns([{ ...column, column: { widths } }], getRows('a'), svgLayout, g, tk)
+		const getWidth = name =>
+			Number(g.select(`[data-testid="sjpp-mds3tk-samplecolumn-${name}"]`).node().getAttribute('width'))
+		return { total: size.width, mark: getWidth('mark'), cover: getWidth('cover') }
+	}
+	const bars = getBars({ a: 10 })
+	const cells = getCells({ a: 'red' })
+	const [bars1, bars2, cells1, cells2] = [draw(bars), draw(bars, widths), draw(cells), draw(cells, widths)]
+	test.deepEqual([bars1.mark, bars1.cover, cells1.mark, cells1.cover], [80, 80, 14, 14], 'default widths')
+	test.deepEqual([bars2.mark, bars2.cover], [200, 200], 'bars have the width of the continuous mode')
+	test.deepEqual([cells2.mark, cells2.cover], [30, 30], 'cells have that of the discrete mode')
+	test.deepEqual([bars2.total - bars1.total, cells2.total - cells1.total], [120, 16], 'space is made for these')
 	tk.hovertip.d.remove()
 	if ((test as any)._ok) holder.remove()
 	test.end()

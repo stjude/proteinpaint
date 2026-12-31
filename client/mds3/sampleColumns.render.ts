@@ -5,7 +5,7 @@ import { axisstyle, table2col } from '#dom'
 import { roundValueAuto } from '#shared/roundValue.js'
 import { fitLabel } from '../src/block.locusHeatmap'
 import { testIdPrefix } from './skewer.render.shapes'
-import { showColumnMenu, type SortOrder } from './sampleColumns'
+import { getColumnWidth, showColumnMenu, type SortOrder } from './sampleColumns'
 import type { ColumnContent, LoadedColumn, SampleRank } from './sampleColumns.data'
 import type { SampleRow } from './sampleRows.data'
 import { getRowIndex, type RowLayout } from './sampleRows'
@@ -21,18 +21,21 @@ getBarScale()
 /** what is drawn in a row of a column. x and width are in the column */
 type Mark = { row: number; x: number; width: number; color: string }
 
-const barWidth = 80
-const cellWidth = 14
 const maxMessageWidth = 150
 const maxCellLabelLength = 100
-const columnGap = 15
+const columnGap = 25 // for half of the last label of an axis, and half of the first label of the next one
+const labelGap = 5
 const cellGap = 4 // between two columns of cells
 const leftPad = 5
 const rightPad = 20 // for half of the last label of an axis
 const fontSize = 12
 const tickSize = 5
 const axisHeight = fontSize + tickSize + 4
+const tickLabelGap = 3
 const barColor = '#555'
+// when a column has both. different from the default colors of cnv in the rows
+const positiveColor = '#b2182b'
+const negativeColor = '#2166ac'
 const arrowLength = 15 // for the sort order in a label
 const noValue = 'No value'
 
@@ -61,13 +64,13 @@ export function drawSampleColumns(
 }
 
 /* includes 0, from which the bars start */
-export function getBarScale(values: number[]) {
+export function getBarScale(values: number[], width: number) {
 	const min = Math.min(0, ...values)
 	const max = Math.max(0, ...values)
 	return scaleLinear()
 		.domain(min == max ? [0, 1] : [min, max])
 		.nice(4)
-		.range([0, barWidth])
+		.range([0, width])
 }
 
 function drawColumn(column: LoadedColumn, rows: SampleRow[], layout: RowLayout, g, tk) {
@@ -91,7 +94,10 @@ function drawBars(
 	g,
 	tk
 ) {
-	const scale = getBarScale(rows.flatMap(r => values.get(r.sampleId) ?? []))
+	const scale = getBarScale(
+		rows.flatMap(r => values.get(r.sampleId) ?? []),
+		getColumnWidth(column.column, 'continuous')
+	)
 	return drawBarplot(column, values, scale, rows, layout, g, tk, id => {
 		const v = values.get(id)
 		if (v === undefined) return [[column.label, noValue]]
@@ -109,7 +115,9 @@ function drawRanks(
 ) {
 	const bars = new Map([...values].flatMap(([id, r]) => (r.kind == 'ranked' ? [[id, r.rank] as [string, number]] : [])))
 	// all ranks have the same axis, to compare to the ranks of another gene
-	const scale = scaleLinear().domain([0, 100]).range([0, barWidth])
+	const scale = scaleLinear()
+		.domain([0, 100])
+		.range([0, getColumnWidth(column.column, 'continuous')])
 	return drawBarplot(column, bars, scale, rows, layout, g, tk, id => {
 		const rank = values.get(id)
 		if (!rank) return [[column.label, noValue]]
@@ -140,32 +148,56 @@ function drawBarplot(
 	tk,
 	getTexts: (sampleId: string) => [string, string][]
 ) {
+	const [min, max] = scale.domain()
+	const barWidth = scale.range()[1]
+	const hasBothSigns = min < 0 && max > 0
+	const getColor = (v: number) => (!hasBothSigns ? barColor : v < 0 ? negativeColor : positiveColor)
 	const marks: Mark[] = []
 	for (const [row, { sampleId }] of rows.entries()) {
 		const v = bars.get(sampleId)
 		if (v === undefined) continue
 		const x = scale(Math.min(0, v))
-		marks.push({ row, x, width: scale(Math.max(0, v)) - x, color: barColor })
+		marks.push({ row, x, width: scale(Math.max(0, v)) - x, color: getColor(v) })
 	}
 	drawMarks(marks, barWidth, layout, g)
 
-	const [min, max] = scale.domain()
-	axisstyle({
-		axis: g
-			.append('g')
-			.attr('transform', 'translate(0,-2)')
-			.call(axisTop(scale).tickValues([min, max]).tickSize(tickSize)),
-		fontsize: fontSize,
-		showline: true
-	})
+	const axis = g
+		.append('g')
+		.attr('data-testid', testIdPrefix + 'samplecolumn-axis')
+		.attr('transform', 'translate(0,-2)')
+		.call(
+			axisTop(scale)
+				.tickValues(hasBothSigns ? [min, 0, max] : [min, max])
+				.tickSize(tickSize)
+		)
+	axisstyle({ axis, fontsize: fontSize, showline: true })
+	removeOverlappingTickLabels(axis, scale, hasBothSigns)
 	const label = addLabel(column, g, tk)
 		.attr('x', barWidth / 2)
 		.attr('y', -axisHeight)
 		.attr('text-anchor', 'middle')
-	setLabelText(label, column, barWidth + columnGap, { ascending: '▲', descending: '▼' })
+	setLabelText(label, column, barWidth + columnGap - labelGap, { ascending: '▲', descending: '▼' })
 
 	addCover(rows, barWidth, layout, g, tk, getTexts)
 	return { width: barWidth, headerHeight: axisHeight + fontSize + 2 }
+}
+
+/* such as when 0 is close to an end of the axis, or for a small width. the tick itself stays. that of 0 is kept for an axis of
+both signs, and then that of the end with the larger value */
+function removeOverlappingTickLabels(axis, scale, hasBothSigns: boolean) {
+	const labels: { node: SVGTextElement; value: number }[] = []
+	axis.selectAll('text').each(function (this: SVGTextElement, value: number) {
+		labels.push({ node: this, value })
+	})
+	const getPriority = (v: number) => (v == 0 && hasBothSigns ? Infinity : Math.abs(v))
+	labels.sort((a, b) => getPriority(b.value) - getPriority(a.value))
+	const kept: { x: number; halfWidth: number }[] = []
+	for (const { node, value } of labels) {
+		const x = scale(value)
+		const halfWidth = node.getComputedTextLength() / 2
+		if (kept.some(k => Math.abs(k.x - x) < k.halfWidth + halfWidth + tickLabelGap)) node.remove()
+		else kept.push({ x, halfWidth })
+	}
 }
 
 function drawCells(
@@ -176,6 +208,7 @@ function drawCells(
 	g,
 	tk
 ) {
+	const cellWidth = getColumnWidth(column.column, 'discrete')
 	const marks: Mark[] = []
 	for (const [row, { sampleId }] of rows.entries()) {
 		const v = values.get(sampleId)

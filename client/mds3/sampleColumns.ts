@@ -1,7 +1,7 @@
 import { make_radios } from '#dom'
 import { makeTermPill, copyTw, type TermPill } from './termPill'
 import { testIdPrefix } from './skewer.render.shapes'
-import type { LoadedColumn } from './sampleColumns.data'
+import type { ColumnContent, LoadedColumn } from './sampleColumns.data'
 
 /*
 columns on the right of the rows of tk.mode='bySample', each with one value per sample. sampleColumns.data.ts requests the
@@ -11,6 +11,7 @@ values and sampleColumns.render.ts draws them
 validateSampleColumns()
 getSampleColumns()
 copySampleColumns()
+getColumnWidth()
 showColumnMenu()
 addColumnOptions()
 
@@ -23,17 +24,27 @@ expression of the gene in view, and the columns of the dataset
  * of buildSampleRows() */
 export type SortOrder = 'ascending' | 'descending'
 
+/** width in pixels, for each way to draw the values. the default is used for one that is not set.
+ * continuous: length of the axis of a barplot. discrete: width of the colored cells */
+export type ColumnWidths = { continuous?: number; discrete?: number }
+export type ColumnMode = keyof ColumnWidths
+
 /** expression of a gene in the view range. another gene is chosen on going to another locus.
  * gene: chosen by the user, and is used for as long as it is in the view range */
-export type AutoGeneColumn = { kind: 'autoGene'; gene?: string; sort?: SortOrder }
+export type AutoGeneColumn = { kind: 'autoGene'; gene?: string; sort?: SortOrder; widths?: ColumnWidths }
 
 /** a term. a barplot for q.mode=continuous, otherwise a colored cell per sample */
-export type TermColumn = { kind: 'term'; tw: any; sort?: SortOrder }
+export type TermColumn = { kind: 'term'; tw: any; sort?: SortOrder; widths?: ColumnWidths }
 
 export type SampleColumn = AutoGeneColumn | TermColumn
 
 const kinds: SampleColumn['kind'][] = ['autoGene', 'term']
 const sortOrders: SortOrder[] = ['descending', 'ascending']
+// a barplot has a higher minimum, for its axis and label
+const widthLimits: Record<ColumnMode, { default: number; min: number; max: number }> = {
+	continuous: { default: 80, min: 20, max: 500 },
+	discrete: { default: 14, min: 2, max: 500 }
+}
 
 /* call when initiating the track */
 export function validateSampleColumns(tk) {
@@ -43,6 +54,7 @@ export function validateSampleColumns(tk) {
 		if (!kinds.includes(c?.kind)) throw new Error('unknown kind of tk.sampleColumns[]')
 		if (c.kind == 'term' && !c.tw) throw new Error('tw missing from tk.sampleColumns[]')
 		if (c.sort !== undefined && !sortOrders.includes(c.sort)) throw new Error('unknown sort of tk.sampleColumns[]')
+		if (c.widths) validateWidths(c.widths)
 	}
 	if (tk.sampleColumns.filter(c => c.sort).length > 1) throw new Error('more than one of tk.sampleColumns[] has sort')
 }
@@ -54,7 +66,15 @@ export function getSampleColumns(tk): SampleColumn[] {
 
 /* a copy to give to another track, or to keep in state. undefined when the default is used */
 export function copySampleColumns(tk): SampleColumn[] | undefined {
-	return tk.sampleColumns?.map((c: SampleColumn) => (c.kind == 'term' ? { ...c, tw: copyTw(c.tw) } : { ...c }))
+	return tk.sampleColumns?.map((c: SampleColumn) => {
+		const copy = c.kind == 'term' ? { ...c, tw: copyTw(c.tw) } : { ...c }
+		if (c.widths) copy.widths = { ...c.widths }
+		return copy
+	})
+}
+
+export function getColumnWidth(column: SampleColumn, mode: ColumnMode): number {
+	return column.widths?.[mode] ?? widthLimits[mode].default
 }
 
 /* on clicking the header of a column */
@@ -83,6 +103,7 @@ export async function showColumnMenu(event, loaded: LoadedColumn, tk) {
 	)
 	await api.main({ ...copyTw(loaded.tw), filter: tk.filterObj })
 	api.showMenu(event, event.target)
+	addWidthInput(pill.tip.d.insert('div', ':first-child'), loaded, tk)
 }
 
 /* options in the menu of the samples label */
@@ -101,9 +122,18 @@ export function addColumnOptions(holder, tk) {
 	})
 }
 
+function validateWidths(widths: ColumnWidths) {
+	for (const [mode, width] of Object.entries(widths)) {
+		if (!(mode in widthLimits)) throw new Error('unknown mode of tk.sampleColumns[].widths')
+		if (width === undefined) continue
+		if (width !== limitWidth(width, mode as ColumnMode)) throw new Error('invalid width of tk.sampleColumns[].widths')
+	}
+}
+
 function showAutoGeneMenu(event, loaded: Extract<LoadedColumn, { kind: 'autoGene' }>, tk) {
 	const { column, genes } = loaded
 	tk.menutip.clear().showunder(event.target)
+	addWidthInput(tk.menutip.d.append('div'), loaded, tk)
 	if (genes.length > 1) {
 		const chosen = genes.includes(column.gene!) ? column.gene : undefined
 		make_radios({
@@ -126,6 +156,44 @@ function showAutoGeneMenu(event, loaded: Extract<LoadedColumn, { kind: 'autoGene
 	}
 	addSortOptions(loaded, tk)
 	addRemoveOption(column, tk)
+}
+
+/* the menu stays open on changing the width, to try different ones */
+function addWidthInput(holder, { column, content }: LoadedColumn, tk) {
+	const mode = getContentMode(content)
+	if (!mode) return
+	const { min, max } = widthLimits[mode]
+	const label = holder.style('margin', '10px').append('label')
+	label.append('span').style('margin-right', '5px').text('Bar width')
+	label
+		.append('input')
+		.attr('type', 'number')
+		.attr('data-testid', testIdPrefix + 'samplecolumn-width')
+		.attr('min', min)
+		.attr('max', max)
+		.attr('step', 1)
+		// options of the menu of a term have an index from 1
+		.attr('tabindex', 1)
+		.style('width', '60px')
+		.property('value', getColumnWidth(column, mode))
+		.on('change', event => {
+			const { value } = event.target
+			// the default is used when it is blank
+			const width = value === '' ? undefined : limitWidth(Number(value), mode)
+			setColumnWidth(column, mode, width, tk)
+			event.target.value = getColumnWidth(column, mode)
+		})
+}
+
+/* undefined when there are no values to draw */
+function getContentMode({ kind }: ColumnContent): ColumnMode | undefined {
+	if (kind == 'message') return
+	return kind == 'cells' ? 'discrete' : 'continuous'
+}
+
+function limitWidth(width: number, mode: ColumnMode): number {
+	const { min, max } = widthLimits[mode]
+	return Math.min(max, Math.max(min, Math.round(width)))
 }
 
 function addSortOptions(loaded: LoadedColumn, tk) {
@@ -171,10 +239,21 @@ function addColumn(column: SampleColumn, tk) {
 	setColumns([...getSampleColumns(tk), column], tk)
 }
 
-/* rows stay sorted by the column */
+/* the column is changed in place and not copied, as the menu that is still open refers to it */
+function setColumnWidth(column: SampleColumn, mode: ColumnMode, width: number | undefined, tk) {
+	column.widths = { ...column.widths, [mode]: width }
+	setColumns(
+		getSampleColumns(tk).map(c => (isSame(c, column) ? column : c)),
+		tk
+	)
+}
+
+/* rows stay sorted by the column, and the widths are kept, also that of the mode that is not in use */
 function replaceColumn(old: SampleColumn, column: SampleColumn, tk) {
 	setColumns(
-		getSampleColumns(tk).map(c => (isSame(c, old) ? withSort(column, c.sort) : c)),
+		getSampleColumns(tk).map(c =>
+			isSame(c, old) ? withSort(c.widths ? { ...column, widths: c.widths } : column, c.sort) : c
+		),
 		tk
 	)
 }
