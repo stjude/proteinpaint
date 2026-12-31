@@ -1,1 +1,3 @@
-
+Features:
+- mds3 track: the menu of the samples label shows a tile for each summary term, which expands to create a subtrack from a category or a range of values. The options of one row per sample are in a tile of the same menu
+- mds3 track, the menu of the samples label has a tile for each summary term

@@ -115,8 +115,14 @@ export async function testSampleSummary2subtrack(genome, gene, dslabel, test) {
 			test.end()
 		}
 
-		const categoryDiv = tk.menutip.d.select('.sjpp_row_wrapper')
-		categoryDiv.node().dispatchEvent(new Event('click'))
+		// expand the tile of the first term, which is categorical, for its table of categories
+		const expandBtn = await detectOne({ elem: div.firstChild, selector: '[role="button"][aria-expanded]' })
+		const categoryDiv = await detectOne({
+			elem: div.firstChild,
+			selector: '.sjpp_row_wrapper:first-child',
+			trigger: () => expandBtn.click()
+		})
+		categoryDiv.dispatchEvent(new Event('click'))
 	}
 }
 
@@ -325,7 +331,10 @@ must use a gene with both single and multi occurrence mutations to test
 			tk.leftlabels.doms.samples.node().dispatchEvent(new Event('click'))
 			await whenVisible(tk.menutip.d)
 			{
-				const btn = await detectOne({ elem: tk.menutip.dnode, selector: '.sja_mds3_slb_sampletablebtn' })
+				const btn = await detectOne({
+					elem: tk.menutip.dnode,
+					selector: '[data-testid="sjpp-mds3tk-list-samples-option"]'
+				})
 				btn.dispatchEvent(new Event('click'))
 				const button = await detectOne({ elem: tk.menutip.dnode, selector: '.' + buttonClass })
 				test.equal(button.innerHTML, buttonText, buttonText + ' button is created in leftlabel sample table')

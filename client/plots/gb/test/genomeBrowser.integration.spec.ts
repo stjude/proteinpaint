@@ -83,7 +83,10 @@ tape('protein mode: the name of a sample of the variant track opens sample view'
 
 		// list the samples of the track
 		tk.leftlabels.doms.samples.node().dispatchEvent(new Event('click'))
-		const option = await detectOne({ elem: tk.menutip.dnode, selector: '.sja_mds3_slb_sampletablebtn' })
+		const option = await detectOne({
+			elem: tk.menutip.dnode,
+			selector: '[data-testid="sjpp-mds3tk-list-samples-option"]'
+		})
 		option.dispatchEvent(new Event('click'))
 		const table = await detectOne({ elem: tk.menutip.dnode, selector: '[data-testid="sjpp-mds3tk-sampletable"]' })
 		const nameButton = table.querySelector('tbody tr td button')

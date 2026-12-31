@@ -72,7 +72,7 @@ export async function addDivideByPill(holder, tk) {
 	const div = holder
 		.append('div')
 		.attr('data-testid', testIdPrefix + 'divideby')
-		.style('margin', '10px')
+		.style('margin', '10px 0px')
 	div.append('span').style('margin-right', '5px').text('Divide samples by')
 	if (loaded.kind != 'none' && !isValidTw(loaded.tw)) {
 		div.append('span').text(loaded.label)
