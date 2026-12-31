@@ -1,3 +1,1 @@
-Features:
-- mds3 track, one row per sample: hovering over the label of a sample group shows the percent of mutated samples among those that were assayed, for the data types with alterations in the group. It is one percent when these data types have the same assayed samples, and otherwise one for each. A dataset can exclude sample types, such as germline samples, from the percents with termdb.mds3tkBySample.percentExcludeSampleTypes
-- mds3 track, one row per sample: percent of mutated samples among those assayed, on hovering over a sample group
+

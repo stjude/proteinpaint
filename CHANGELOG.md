@@ -28,6 +28,8 @@ Features:
 - mds3 track: "One row per sample" is now a checkbox in the menu of the samples label at the left of the track, instead of a choice in the menu of the variants label. When it is checked, the same menu has the variable to divide samples by, and the options to add columns. The menu is also available when no sample is in view
 - mds3 track, one row per sample: the lines of sample groups have the same color
 - mds3 track, options of one row per sample are in the menu of the samples label
+- mds3 track, one row per sample: hovering over the label of a sample group shows the percent of mutated samples among those that were assayed, for the data types with alterations in the group. It is one percent when these data types have the same assayed samples, and otherwise one for each. A dataset can exclude sample types, such as germline samples, from the percents with termdb.mds3tkBySample.percentExcludeSampleTypes
+- mds3 track, one row per sample: percent of mutated samples among those assayed, on hovering over a sample group
 
 Fixes:
 - Cox regression: the warnings of a model name the variable and category, are also shown with univariate results, and cover a hazard ratio that cannot be estimated. An outcome without events is an error
