@@ -27,8 +27,8 @@ export type LoadedDivideBy =
 /** rows: in the order to show */
 export type SampleGroup =
 	/** total: number of samples of the group, with or without a row */
-	| { kind: 'annotated'; label: string; color: string; rows: SampleRow[]; total: number }
-	| { kind: 'notAnnotated'; label: string; color: string; rows: SampleRow[] }
+	| { kind: 'annotated'; label: string; rows: SampleRow[]; total: number }
+	| { kind: 'notAnnotated'; label: string; rows: SampleRow[] }
 
 // each group needs the height of a label
 const maxGroups = 200
@@ -60,14 +60,14 @@ export function groupRows(rows: SampleRow[], { values }: Extract<LoadedDivideBy,
 			others.push(row)
 			continue
 		}
-		const { label, color, order } = category
+		const { label, order } = category
 		if (!groups.has(order)) {
-			groups.set(order, { kind: 'annotated', label, color, rows: [], total: totals.get(order)! })
+			groups.set(order, { kind: 'annotated', label, rows: [], total: totals.get(order)! })
 		}
 		groups.get(order)!.rows.push(row)
 	}
 	const sorted = [...groups].sort(([a], [b]) => a - b).map(([, group]) => group)
-	if (others.length) sorted.push({ kind: 'notAnnotated', label: 'Not annotated', color: '#858585', rows: others })
+	if (others.length) sorted.push({ kind: 'notAnnotated', label: 'Not annotated', rows: others })
 	return sorted
 }
 

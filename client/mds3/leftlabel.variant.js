@@ -6,10 +6,8 @@ import { to_textfile, Tabs, make_radios, shapes, shapeSelector } from '#dom'
 import { rangequery_rglst } from './tk'
 import { samples2columnsRows, block2source, findMbyId } from './sampletable'
 import { dt2label, mclass, dtsnvindel, dtsv, dtcnv, dtitd, dtfusionrna } from '#shared/common.js'
-import { canShowSampleRows, isBySample, countSampleRows, getShownVariants } from './sampleRows'
+import { isBySample, countSampleRows, getShownVariants } from './sampleRows'
 import { testIdPrefix } from './skewer.render.shapes'
-import { addColumnOptions } from './sampleColumns'
-import { addDivideByOption } from './sampleGroups'
 
 /*
 variant label covers any data item rendered in a mds3 tk
@@ -182,11 +180,6 @@ function menu_variants(data, tk, block) {
 		.on('click', () => {
 			listVariantData(tk, block)
 		})
-
-	if (tk.sampleRows) {
-		addDivideByOption(tk.menutip.d, tk)
-		addColumnOptions(tk.menutip.d, tk)
-	}
 
 	listDiv.node().focus()
 	setTimeout(() => listDiv.node().blur(), 2000)
@@ -439,14 +432,11 @@ export function renderShapePicker(arg) {
 
 function mayAddViewModeOption(tk, block) {
 	if (!tk.skewer) return
-	// also true when loading of the rows failed, to be able to choose another mode
-	const bySample = isBySample(tk)
+	// not of one row per sample, which is chosen from the menu of the samples label
+	if (isBySample(tk)) return
 	const options = tk.skewer.viewModes.map((v, idx) => {
-		return { label: getViewmodeName(v), value: idx, checked: !bySample && v.inuse }
+		return { label: getViewmodeName(v), value: idx, checked: v.inuse }
 	})
-	if (bySample || (tk.skewer.rawmlst.length && canShowSampleRows(tk))) {
-		options.push({ label: 'One row per sample', value: 'bySample', checked: bySample })
-	}
 	// only one possible mode, cannot toggle mode, do not add option
 	if (options.length <= 1) return
 
@@ -459,22 +449,10 @@ function mayAddViewModeOption(tk, block) {
 			display: 'block'
 		},
 		options,
-		callback: async value => {
-			if (value == 'bySample') {
-				tk.mode = 'bySample'
-				tk.menutip.hide()
-				await tk.load()
-				return
-			}
+		callback: value => {
 			tk.mode = 'byDatatype'
 			for (const i of tk.skewer.viewModes) i.inuse = false
 			tk.skewer.viewModes[value].inuse = true
-			if (bySample) {
-				// leaving the rows. cnv is to be rendered too
-				tk.menutip.hide()
-				await tk.load()
-				return
-			}
 			may_render_skewer({ skewer: tk.skewer.rawmlst }, tk, block)
 			positionLeftlabelg(tk, block)
 			tk._finish()

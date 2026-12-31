@@ -17,6 +17,7 @@ export type GroupSpan = { y: number; height: number }
 const maxLabelWidth = 200
 const tickSize = 5
 const lineWidth = 2
+const lineColor = '#858585'
 
 /* spans[]: same order as groups[]. g: its x=0 is at the left of the rows. returns the width of the labels */
 export function drawSampleGroups(
@@ -41,7 +42,7 @@ export function drawSampleGroups(
 				.attr('x2', x2)
 				.attr('y1', y1)
 				.attr('y2', y2)
-				.attr('stroke', group.color)
+				.attr('stroke', lineColor)
 				.attr('stroke-width', width)
 				.attr('shape-rendering', 'crispEdges')
 		}

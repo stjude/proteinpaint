@@ -41,6 +41,9 @@ Official - one row per sample, hiding values of the rim
 Official - one row per sample, isoform that is not the default
 Official - one row per sample, too many to show in svg
 Official - one row per sample, failed request
+Official - one row per sample, no sample in view
+Official - one row per sample, columns
+Official - one row per sample, groups
 Incorrect dslabel
 Custom cnv, numeric, no sample
 Custom cnv, categorical, no sample
@@ -439,9 +442,15 @@ tape('Official - one row per sample', test => {
 			const sampleCount = Number(tk.leftlabels.doms.samples.text().split(' ')[0])
 			const barCount = tk.cnv.cnvLst.length
 
-			await chooseViewMode(tk, 'One row per sample')
+			await toggleSampleRows(tk, true)
 			test.equal(tk.mode, 'bySample', 'tk.mode is changed')
 			const { rows } = tk.sampleRows.data
+			tk.leftlabels.doms.variants.node().dispatchEvent(new Event('click'))
+			test.notOk(
+				tk.menutip.dnode.querySelector('.sja_pp_vlb_viewmoderadiodiv'),
+				'modes of variants are not in the menu of the variants label'
+			)
+			tk.menutip.hide()
 			test.equal(rows.length, sampleCount, 'number of rows is that of the samples label')
 			test.equal(tk.leftlabels.doms.variants.text(), variantsLabel, 'variants label is the same as in the other mode')
 			test.equal(count('bar'), barCount, 'has a bar for each cnv and itd')
@@ -486,7 +495,7 @@ tape('Official - one row per sample', test => {
 			)
 			tk.legend.mclass.hiddenvalues.delete('M')
 
-			await chooseViewMode(tk, 'As lollipops')
+			await toggleSampleRows(tk, false)
 			test.equal(tk.mode, 'byDatatype', 'tk.mode is changed back')
 			test.equal(count('bar') + count('circle') + count('cross'), 0, 'rows are removed')
 			test.ok(tk.skewer.g.selectAll('.sja_aa_disckick').size() > 0, 'lollipops are shown again')
@@ -519,7 +528,7 @@ tape('Official - one row per sample, hiding values of the rim', test => {
 		const getLabels = () => ['variants', 'samples'].map(k => tk.leftlabels.doms[k].text())
 		const countCrosses = () => tk.glider.selectAll('[data-testid="sjpp-mds3tk-samplerow-cross"]').size()
 		try {
-			await chooseViewMode(tk, 'One row per sample')
+			await toggleSampleRows(tk, true)
 			const all = countCrosses()
 			for (const value of ['germline', 'somatic']) {
 				tk.legend.skewerRim.hiddenvaluelst = [value]
@@ -527,9 +536,9 @@ tape('Official - one row per sample, hiding values of the rim', test => {
 				const labels = getLabels()
 				const count = countCrosses()
 				test.ok(count > 0 && count < all, `hiding ${value} leaves some of the mutations in the rows`)
-				await chooseViewMode(tk, 'As lollipops')
+				await toggleSampleRows(tk, false)
 				test.deepEqual(getLabels(), labels, 'numbers of variants and samples are the same as in the other mode')
-				await chooseViewMode(tk, 'One row per sample')
+				await toggleSampleRows(tk, true)
 			}
 			if (test._ok) {
 				holder.remove()
@@ -555,7 +564,7 @@ tape('Official - one row per sample, isoform that is not the default', test => {
 	async function callbackOnRender(tk) {
 		delete tk.callbackOnRender
 		try {
-			await chooseViewMode(tk, 'One row per sample')
+			await toggleSampleRows(tk, true)
 			const names = new Set(tk.sampleRows.data.rows.flatMap(r => r.items.map(i => i.m.mname)))
 			test.ok(names.has('R141H'), 'a mutation is named by its change on the isoform in view')
 			test.notOk(names.has('R273H'), 'and not on the default isoform')
@@ -593,7 +602,7 @@ tape('Official - one row per sample, too many to show in svg', test => {
 				data.refs.byTermId[opts.terms[0].$id].alerts = ['fake alert']
 				return data
 			}
-			await chooseViewMode(tk, 'One row per sample')
+			await toggleSampleRows(tk, true)
 			test.ok(
 				tk.glider.select('[data-testid="sjpp-mds3tk-samplerows-image"]').node(),
 				'shows an image, for more rows than can be hovered over'
@@ -616,7 +625,7 @@ tape('Official - one row per sample, too many to show in svg', test => {
 				'the menu tells why there is no detail on hovering'
 			)
 
-			await chooseViewMode(tk, 'As lollipops')
+			await toggleSampleRows(tk, false)
 			test.equal(tk.leftlabels.doms.variants.attr('fill'), 'black', 'no alert in the other mode')
 			if (test._ok) {
 				holder.remove()
@@ -645,13 +654,45 @@ tape('Official - one row per sample, failed request', test => {
 			tk.mds.termdb.vocabApi.getAnnotatedSampleData = async () => {
 				throw 'fake failure'
 			}
-			await chooseViewMode(tk, 'One row per sample')
+			await toggleSampleRows(tk, true)
 			test.ok(holder.textContent.includes('fake failure'), 'error is shown')
 
-			await chooseViewMode(tk, 'As lollipops')
-			test.notOk(holder.textContent.includes('fake failure'), 'error is gone after choosing another mode')
+			await toggleSampleRows(tk, false)
+			test.notOk(holder.textContent.includes('fake failure'), 'error is gone after leaving the mode')
 			test.ok(tk.skewer.g.selectAll('.sja_aa_disckick').size() > 0, 'and lollipops are shown')
 			if (test._ok) holder.remove()
+		} catch (e) {
+			test.fail(e?.message || e)
+		}
+		test.end()
+	}
+})
+
+tape('Official - one row per sample, no sample in view', test => {
+	test.timeoutAfter(30000)
+	const holder = getHolder()
+	runproteinpaint({
+		holder,
+		noheader: true,
+		genome: 'hg38-test',
+		gene: 'TP53',
+		tracks: [{ type: 'mds3', dslabel: 'TermdbTest', callbackOnRender }]
+	})
+	async function callbackOnRender(tk) {
+		delete tk.callbackOnRender
+		try {
+			const { vocabApi } = tk.mds.termdb
+			const getData = vocabApi.getAnnotatedSampleData.bind(vocabApi)
+			vocabApi.getAnnotatedSampleData = async opts => ({ ...(await getData(opts)), samples: {} })
+			await toggleSampleRows(tk, true)
+			test.equal(tk.leftlabels.doms.samples.text(), 'No samples', 'the samples label tells that there are none')
+			await toggleSampleRows(tk, false)
+			test.equal(tk.mode, 'byDatatype', 'and its menu still allows to leave the mode')
+			test.ok(tk.skewer.g.selectAll('.sja_aa_disckick').size() > 0, 'lollipops are shown again')
+			if (test._ok) {
+				holder.remove()
+				tk.menutip.d.remove()
+			}
 		} catch (e) {
 			test.fail(e?.message || e)
 		}
@@ -684,7 +725,7 @@ tape('Official - one row per sample, columns', test => {
 			tk.menutip.d.select(`[data-testid="sjpp-mds3tk-${testid}"]`).node().dispatchEvent(new Event('click'))
 		try {
 			const width = block.rightheadw
-			await chooseViewMode(tk, 'One row per sample')
+			await toggleSampleRows(tk, true)
 			test.equal(getLabels().length, 1, 'has one column by default')
 			test.ok(getLabels()[0].startsWith('TP53'), 'which is the expression of the gene in view')
 			const rowCount = tk.sampleRows.data.rows.length
@@ -742,12 +783,12 @@ tape('Official - one row per sample, columns', test => {
 			await tk.load()
 			test.deepEqual([tk.sampleColumns, getLabels()], [[], []], 'the default column can be removed')
 
-			tk.leftlabels.doms.variants.node().dispatchEvent(new Event('click'))
+			tk.leftlabels.doms.samples.node().dispatchEvent(new Event('click'))
 			click('samplecolumn-addautogene')
 			await tk.load()
-			test.equal(getLabels().length, 1, 'and added back from the menu of the variants label')
+			test.equal(getLabels().length, 1, 'and added back from the menu of the samples label')
 
-			await chooseViewMode(tk, 'As lollipops')
+			await toggleSampleRows(tk, false)
 			test.equal(getLabels().length, 0, 'columns are not shown in another mode')
 			test.equal(block.rightheadw, width, 'and the block has the same width as before')
 			if (test._ok) {
@@ -786,7 +827,7 @@ tape('Official - one row per sample, groups', test => {
 				divideBy: { id: 'diaggrp', q: { mode: 'discrete' } },
 				columns: [{ id: 'sex', q: { mode: 'discrete' } }]
 			}
-			await chooseViewMode(tk, 'One row per sample')
+			await toggleSampleRows(tk, true)
 			const { rows } = tk.sampleRows.data
 			test.ok(getGroups().length > 1, 'rows are divided by the term of the dataset')
 			const counts = getGroups().map(t => Number(t.match(/\((\d+)\)$/)[1]))
@@ -825,13 +866,39 @@ tape('Official - one row per sample, groups', test => {
 			test.notEqual(getColumns()[0], 'TP53 rank', 'and the gene has expression values')
 			test.deepEqual(tk.duplicateTk().sampleDivideBy, { kind: 'none' }, 'duplicateTk() copies that it is removed')
 
-			tk.leftlabels.doms.variants.node().dispatchEvent(new Event('click'))
-			test.ok(
-				tk.menutip.d.select('[data-testid="sjpp-mds3tk-divideby-add"]').node(),
-				'and the menu of the variants label has an option to divide the samples'
+			// the pill in the menu of the samples label
+			const showPill = async () => {
+				tk.leftlabels.doms.samples.node().dispatchEvent(new Event('click'))
+				return await detectOne({ elem: tk.menutip.dnode, selector: '[data-testid="sjpp-mds3tk-divideby"]' })
+			}
+			const isShown = elem => elem?.getClientRects().length > 0
+			const noTerm = await showPill()
+			await detectOne({ elem: noTerm, selector: '.add_term_btn' })
+			test.ok(isShown(noTerm.querySelector('.add_term_btn')), 'the pill prompts for a term when there is none')
+
+			tk.sampleDivideBy = undefined
+			await tk.load()
+			const withTerm = await showPill()
+			const pill = await detectOne({ elem: withTerm, selector: '.ts_pill' })
+			test.ok(isShown(pill), 'the pill shows the term in use')
+			test.notOk(isShown(withTerm.querySelector('.add_term_btn')), 'without the prompt')
+			pill.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }))
+			pill.dispatchEvent(new MouseEvent('click', { bubbles: true }))
+			const pillTip = [...document.querySelectorAll('.sja_menu_div')].find(
+				n => n.parent_menu == tk.menutip.dnode && isShown(n)
 			)
+			const removeOption = [...pillTip.querySelectorAll('.sja_menuoption')].find(n => n.textContent == 'Remove')
+			removeOption.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }))
+			test.ok(isShown(tk.menutip.dnode), 'the menu stays open while using that of the pill')
+			const removed = new Promise(resolve => (tk.callbackOnRender = resolve))
+			removeOption.click()
+			await removed
+			delete tk.callbackOnRender
+			test.deepEqual(tk.sampleDivideBy, { kind: 'none' }, 'the term is removed from the pill')
+			test.notOk(isShown(tk.menutip.dnode) || isShown(pillTip), 'and the menus are closed')
 			if (test._ok) {
 				holder.remove()
+				tk.divideByMenuPill.destroy()
 				for (const menu of [tk.menutip, tk.hovertip, tk.divideByPill.tip]) menu.d.remove()
 			}
 		} catch (e) {
@@ -841,15 +908,18 @@ tape('Official - one row per sample, groups', test => {
 	}
 })
 
-/* choose a mode from the menu of the variants label, and wait for the track to render */
-async function chooseViewMode(tk, label) {
-	tk.leftlabels.doms.variants.node().dispatchEvent(new Event('click'))
-	const div = await detectOne({ elem: tk.menutip.dnode, selector: '.sja_pp_vlb_viewmoderadiodiv' })
-	const radio = [...div.querySelectorAll('label')].find(l => l.textContent.trim() == label).querySelector('input')
+/* check or uncheck "One row per sample" in the menu of the samples label, and wait for the track to render */
+async function toggleSampleRows(tk, checked) {
+	tk.leftlabels.doms.samples.node().dispatchEvent(new Event('click'))
+	const checkbox = await detectOne({
+		elem: tk.menutip.dnode,
+		selector: '[data-testid="sjpp-mds3tk-samplerows-checkbox"]'
+	})
+	if (checkbox.checked == checked) throw 'the checkbox is not as expected'
 	const rendered = new Promise(resolve => {
 		tk.callbackOnRender = resolve
 	})
-	radio.click()
+	checkbox.click()
 	await rendered
 	delete tk.callbackOnRender
 }

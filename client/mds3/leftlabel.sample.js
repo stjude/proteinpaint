@@ -1,14 +1,18 @@
 import { makelabel } from './leftlabel'
-import { Tabs, fillbar, renderTable, violinRenderer } from '#dom'
+import { Tabs, fillbar, make_one_checkbox, renderTable, violinRenderer } from '#dom'
 import { displaySampleTable } from './sampletable'
 import { filterInit, getNormalRoot } from '../filter/filter'
 import { getFilterName } from './filterName'
 import { testIdPrefix } from './skewer.render.shapes'
+import { canShowSampleRows, isBySample } from './sampleRows'
+import { addColumnOptions } from './sampleColumns'
+import { addDivideByPill } from './sampleGroups'
 
 /*
 makeSampleLabel()
 	makes the "# samples" sub label on the left.
-	click label to view summaries about samples that have mutation data in the view range
+	click label to choose to show one row per sample, and to view summaries about samples that have mutation data in the
+	view range
 
 makeSampleFilterLabel()
 createSubTk()
@@ -30,12 +34,27 @@ export function makeSampleLabel(data, tk, block, laby) {
 			.on('click', async event => {
 				tk.menutip.clear().showunder(event.target)
 
-				await mayShowSummary(tk, block)
+				mayAddSampleRowsOptions(tk)
 
+				const summaryDiv = tk.menutip.d.append('div')
+				// made before waiting for the summary, as the menu may be showing something else after that
 				const buttonrow = tk.menutip.d.append('div').style('margin', '10px')
+
+				await mayShowSummary(summaryDiv, tk, block)
 
 				menu_listSamples(buttonrow, data, tk, block)
 				// TODO new button "Customize variables", launch tree in submit_lst mode to update tk.mds.termdbConfig.variant2samples.twLst
+			})
+	} else if (isBySample(tk)) {
+		// no sample in view. the menu is still needed to leave this mode
+		tk.leftlabels.doms.samples
+			.attr('class', 'sja_clbtext2')
+			.style('opacity', 1)
+			.text('No samples')
+			.attr('data-testid', testIdPrefix + 'samples-label')
+			.on('click', event => {
+				tk.menutip.clear().showunder(event.target)
+				mayAddSampleRowsOptions(tk)
 			})
 	} else {
 		// current data has no sample, disable label
@@ -92,13 +111,36 @@ function mayAddGetCategoryArgs(arg, block) {
 	}
 }
 
-async function mayShowSummary(tk, block) {
+/* checkbox to show one row per sample, and options of these rows */
+function mayAddSampleRowsOptions(tk) {
+	if (!canShowSampleRows(tk)) return
+	const bySample = isBySample(tk)
+	make_one_checkbox({
+		holder: tk.menutip.d,
+		labeltext: 'One row per sample',
+		checked: bySample,
+		divstyle: { margin: '10px' },
+		testid: testIdPrefix + 'samplerows-checkbox',
+		callback: async checked => {
+			tk.mode = checked ? 'bySample' : 'byDatatype'
+			tk.menutip.hide()
+			await tk.load()
+		}
+	})
+	// the rows are missing when these failed to load
+	if (!bySample || !tk.sampleRows) return
+	const div = tk.menutip.d.append('div')
+	addDivideByPill(div, tk)
+	addColumnOptions(div, tk)
+}
+
+async function mayShowSummary(holder, tk, block) {
 	if (!tk.mds.termdbConfig.variant2samples.twLst) {
 		// no terms to summarize for
 		return
 	}
 
-	const div = tk.menutip.d.append('div').style('margin', '10px')
+	const div = holder.append('div').style('margin', '10px')
 
 	const wait = div.append('div').text('Loading...')
 

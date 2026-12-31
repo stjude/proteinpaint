@@ -1,5 +1,5 @@
 import { getT0T2defaultQ } from '../plots/summaryQ.ts'
-import { makeTermPill, copyTw, type TermPill } from './termPill'
+import { makeTermPill, makeVisibleTermPill, copyTw, type TermPill, type TermPillOptions } from './termPill'
 import { testIdPrefix } from './skewer.render.shapes'
 import type { LoadedDivideBy } from './sampleGroups.data'
 
@@ -12,18 +12,27 @@ validateDivideBy()
 getDivideBy()
 copyDivideBy()
 showDivideByMenu()
-addDivideByOption()
+addDivideByPill()
 
 ********************** tk.sampleDivideBy{}
 a DivideBy object. undefined until the user, or whoever creates the track, sets it, and that of the dataset is used
 ********************** tk.divideByPill{}
-one TermPill per track, made when needed
+one TermPill per track, made when needed, for the menu of the label of a group
+********************** tk.divideByMenuPill{}
+termsetting api of the pill in the menu of the samples label, made each time the menu is shown
 */
 
 /** none: also when the user removes the default term of the dataset */
 export type DivideBy = { kind: 'none' } | { kind: 'term'; tw: any }
 
 const kinds: DivideBy['kind'][] = ['none', 'term']
+
+const pillOptions: TermPillOptions = {
+	// same need as dividing a scatter plot: a sample is in one group
+	usecase: { target: 'sampleScatter', detail: 'term0' },
+	numericEditMenuVersion: ['discrete'],
+	defaultQ4fillTW: getT0T2defaultQ()
+}
 
 /* call when initiating the track */
 export function validateDivideBy(tk) {
@@ -47,34 +56,70 @@ export function copyDivideBy(tk): DivideBy | undefined {
 
 /* on clicking the label of a group. elem: to show the menu under */
 export async function showDivideByMenu(event, elem, loaded: Exclude<LoadedDivideBy, { kind: 'none' }>, tk) {
-	const { tw } = loaded
-	if (!tw.q || !tw.term) {
-		// not a valid term, which the menu of terms cannot show
+	if (!isValidTw(loaded.tw)) {
 		tk.menutip.clear().showunder(elem)
-		addOption(tk.menutip.d, 'Replace', 'replace', event => chooseTerm(event, elem, tk))
-		addOption(tk.menutip.d, 'Remove', 'remove', () => {
-			tk.menutip.hide()
-			setTerm(null, tk)
-		})
+		addInvalidTermOptions(tk.menutip.d, elem, tk)
 		return
 	}
 	const api = getPill(tk).use(tw => setTerm(tw, tk))
-	await api.main({ ...copyTw(tw), filter: tk.filterObj })
+	await api.main({ ...copyTw(loaded.tw), filter: tk.filterObj })
 	api.showMenu(event, elem)
 }
 
-/* option in the menu of the variants label */
-export function addDivideByOption(holder, tk) {
-	const label = tk.leftlabels.doms.variants.node()
+/* in the menu of the samples label: a pill to choose, edit or remove the term */
+export async function addDivideByPill(holder, tk) {
 	const loaded: LoadedDivideBy = tk.sampleRows.divideBy
-	if (loaded.kind == 'none') {
-		addOption(holder, 'Divide samples by a variable', 'add', event => chooseTerm(event, label, tk))
+	const div = holder
+		.append('div')
+		.attr('data-testid', testIdPrefix + 'divideby')
+		.style('margin', '10px')
+	div.append('span').style('margin-right', '5px').text('Divide samples by')
+	if (loaded.kind != 'none' && !isValidTw(loaded.tw)) {
+		div.append('span').text(loaded.label)
+		addFailure(div, loaded)
+		addInvalidTermOptions(holder, tk.leftlabels.doms.samples.node(), tk)
 		return
 	}
-	const text = loaded.kind == 'groups' ? 'Samples divided by' : 'Samples not divided by'
-	addOption(holder, `${text} "${loaded.label}"`, 'edit', event => {
+	const pillDiv = div.append('div').style('display', 'inline-block')
+	addFailure(div, loaded)
+	// that of the last time the menu was shown
+	tk.divideByMenuPill?.destroy()
+	const pill = makeVisibleTermPill(tk, pillOptions, pillDiv, tw => {
 		tk.menutip.hide()
-		return showDivideByMenu(event, label, loaded, tk)
+		setTerm(tw, tk)
+	})
+	tk.divideByMenuPill = pill
+	const tw = loaded.kind == 'none' ? { term: null, q: null } : copyTw(loaded.tw)
+	try {
+		await pill.main({ ...tw, filter: tk.filterObj })
+	} catch (e: any) {
+		if (e.stack) console.log(e.stack)
+		pillDiv.text(`Error: ${e.message || e}`)
+	}
+}
+
+/* tells why the samples are not divided by the term */
+function addFailure(holder, loaded: LoadedDivideBy) {
+	if (loaded.kind != 'failed') return
+	holder
+		.append('div')
+		.attr('data-testid', testIdPrefix + 'divideby-failed')
+		.style('margin-top', '5px')
+		.style('font-size', '.8em')
+		.style('color', 'red')
+		.text(`Samples are not divided: ${loaded.message}`)
+}
+
+/* the menu of terms cannot show a term that is not valid */
+function isValidTw(tw): boolean {
+	return !!(tw.q && tw.term)
+}
+
+function addInvalidTermOptions(holder, elem, tk) {
+	addOption(holder, 'Replace', 'replace', event => chooseTerm(event, elem, tk))
+	addOption(holder, 'Remove', 'remove', () => {
+		tk.menutip.hide()
+		setTerm(null, tk)
 	})
 }
 
@@ -92,12 +137,7 @@ function setTerm(tw, tk) {
 }
 
 function getPill(tk): TermPill {
-	tk.divideByPill ??= makeTermPill(tk, {
-		// same need as dividing a scatter plot: a sample is in one group
-		usecase: { target: 'sampleScatter', detail: 'term0' },
-		numericEditMenuVersion: ['discrete'],
-		defaultQ4fillTW: getT0T2defaultQ()
-	})
+	tk.divideByPill ??= makeTermPill(tk, pillOptions)
 	return tk.divideByPill
 }
 
