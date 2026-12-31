@@ -40,6 +40,7 @@ const disclabelspacing = 1 // px spacing between disc and label
 const textlensf = 0.6 // to replace n.getBBox().width for detecting filling font size which breaks in chrome
 const minStem3 = 10 // px length of stem3 when no skewer is folded
 const stem3pad = 2 // px spacing between the tallest folded skewer and the expanded skewers
+const hiddenScale = 'scale(0.01)' // to hide a part of a folded skewer. safari does not apply scale(0), and the part would still get clicks at its full size
 
 /*
 sets tk.skewer.maxheight
@@ -988,17 +989,17 @@ export function fold_glyph(lst, tk, block) {
 		.selectAll('.sja_aa_disckick')
 		.transition()
 		.duration(0) // must add a transition so .on(end) below can be triggered
-		.attr('transform', 'scale(0)')
+		.attr('transform', hiddenScale)
 		.on('end', () => {
 			//For e2e testing
 			set.selectAll('.sja_aa_disckick').classed('sjpp-active', false)
 		})
 	set.selectAll('.sja_aa_discnum').transition().duration(dur).attr('fill-opacity', 0).attr('stroke-opacity', 0)
-	set.selectAll('.sja_aa_disclabel').transition().duration(dur).attr('fill-opacity', 0).attr('transform', 'scale(0)') // hide this label so it won't be tred
+	set.selectAll('.sja_aa_disclabel').transition().duration(dur).attr('fill-opacity', 0).attr('transform', hiddenScale) // hide this label so it won't be tred
 	set.selectAll('.sja_aa_discrim').transition().duration(dur).attr('fill-opacity', 0).attr('stroke-opacity', 0)
-	set.selectAll('.sja_aa_ssk_kick').attr('transform', 'scale(0)')
-	set.selectAll('.sja_aa_ssk_bg').attr('transform', 'scale(0)')
-	set.selectAll('.sja_aa_ssk_text').attr('transform', 'scale(0)')
+	set.selectAll('.sja_aa_ssk_kick').attr('transform', hiddenScale)
+	set.selectAll('.sja_aa_ssk_bg').attr('transform', hiddenScale)
+	set.selectAll('.sja_aa_ssk_text').attr('transform', hiddenScale)
 	set
 		.selectAll('.sja_aa_skkick')
 		.transition()
