@@ -25,6 +25,9 @@ Features:
 - Single-cell app and sample view: a dataset can have a second, separate set of ligand-receptor cell-cell communication results for its spatial samples, with its own cell groups. A spatial sample gets its Cell-cell communication plot from this set, and a meta result can have the summary of the set. The ligand-receptor variables and the differential cell-cell communication stay those of the first set
 - mds3 track, one row per sample: samples can be divided into groups by a variable, from the menu of the variants label. Each group has a label and a line on the left, and the column of the gene in view then shows the rank of the expression of a sample in its group, among the samples that pass the filters. A group needs at least 5 samples with expression for a rank. Click the label of a group to edit, replace or remove the variable
 - A dataset can define the default groups and columns of this track with termdb.mds3tkBySample. With default groups, a new genome browser plot shows one row per sample instead of lollipops
+- mds3 track: "One row per sample" is now a checkbox in the menu of the samples label at the left of the track, instead of a choice in the menu of the variants label. When it is checked, the same menu has the variable to divide samples by, and the options to add columns. The menu is also available when no sample is in view
+- mds3 track, one row per sample: the lines of sample groups have the same color
+- mds3 track, options of one row per sample are in the menu of the samples label
 
 Fixes:
 - Cox regression: the warnings of a model name the variable and category, are also shown with univariate results, and cover a hazard ratio that cannot be estimated. An outcome without events is an error
