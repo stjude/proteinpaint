@@ -1,1 +1,4 @@
-
+Features:
+- mds3 track: "One row per sample" is now a checkbox in the menu of the samples label at the left of the track, instead of a choice in the menu of the variants label. When it is checked, the same menu has the variable to divide samples by, and the options to add columns. The menu is also available when no sample is in view
+- mds3 track, one row per sample: the lines of sample groups have the same color
+- mds3 track, options of one row per sample are in the menu of the samples label

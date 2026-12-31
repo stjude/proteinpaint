@@ -251,8 +251,17 @@ tape('renderSampleRows() - groups', test => {
 	test.equal(Math.round(rowYs[2] - rowYs[1]), 10, 'rows of a group are next to each other')
 	test.ok(rowYs[1] - rowYs[0] > 15, 'and apart from those of another group')
 	const line = holder.selectAll('[data-testid="sjpp-mds3tk-samplegroup"]').nodes()[1].querySelector('line')
-	test.equal(line.getAttribute('stroke'), b.color, 'the line of a group has the color of its category')
-	test.equal(Math.round(getY(line)), Math.round(rowYs[1]), 'starts at the first row of the group')
+	test.equal(
+		new Set(
+			holder
+				.selectAll('[data-testid="sjpp-mds3tk-samplegroup"] line')
+				.nodes()
+				.map(n => n.getAttribute('stroke'))
+		).size,
+		1,
+		'lines of all groups have the same color'
+	)
+	test.equal(Math.round(getY(line)), Math.round(rowYs[1]), 'the line of a group starts at its first row')
 	test.equal(line.getAttribute('y2') - line.getAttribute('y1'), 20, 'and spans its rows')
 
 	test.equal(holder.selectAll('[data-testid="sjpp-mds3tk-samplerow-name"]').size(), 0, 'sample names are not shown')

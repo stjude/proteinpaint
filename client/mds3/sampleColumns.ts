@@ -85,9 +85,9 @@ export async function showColumnMenu(event, loaded: LoadedColumn, tk) {
 	api.showMenu(event, event.target)
 }
 
-/* options in the menu of the variants label */
+/* options in the menu of the samples label */
 export function addColumnOptions(holder, tk) {
-	const label = tk.leftlabels.doms.variants.node()
+	const label = tk.leftlabels.doms.samples.node()
 	addOption(holder, 'Add column', 'addcolumn', event => {
 		tk.menutip.hide()
 		getPill(tk)
