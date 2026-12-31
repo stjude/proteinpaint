@@ -9,20 +9,21 @@ import { select } from 'd3-selection'
  * at a time.
  *********************************************************************/
 
+/** px of the content of a uniform card. cards of a grid have the size that the grid is made with */
+export type TileSize = { width: number; height: number }
+
 // uniform card footprint so the grid reads as even rows
-const CARD_W = 230
-const CARD_MIN_H = 235
+const DEFAULT_SIZE: TileSize = { width: 230, height: 235 }
+
+// what padding (2×12px) and border (2×1px) add to the content width of a card
+const CARD_EXTRA_W = 26
 
 // card border, and of a card that can be expanded, under the mouse
 const BORDER_COLOR = '#e5e7eb'
 const BORDER_HOVER_COLOR = '#9ca3af'
 
-// outer card width (content CARD_W + 2×12px padding + 2×1px border); the
-// grid column track, so cards line up in even columns
-const CARD_OUTER_W = CARD_W + 26
-
-export function makeTileGrid(holder: any) {
-	// CSS grid with fixed column tracks: an expanded card spans every column
+export function makeTileGrid(holder: any, size = DEFAULT_SIZE) {
+	// CSS grid with fixed column tracks, as wide as a card with its padding and border: an expanded card spans every column
 	// (grid-column 1 / -1) and `dense` packing lets the cards after it back-fill
 	// the gap it leaves in the row above, so the rest of the grid shifts around
 	// it. Default align-items (stretch) equalizes card heights within a row.
@@ -31,7 +32,7 @@ export function makeTileGrid(holder: any) {
 	return holder
 		.append('div')
 		.style('display', 'grid')
-		.style('grid-template-columns', `repeat(auto-fill, ${CARD_OUTER_W}px)`)
+		.style('grid-template-columns', `repeat(auto-fill, ${size.width + CARD_EXTRA_W}px)`)
 		.style('grid-auto-flow', 'row dense')
 		.style('gap', '14px')
 		.style('margin-top', '10px')
@@ -73,8 +74,10 @@ export function makeTileCard(
 	opts: {
 		title: string
 		subtitle?: string
-		// fixed footprint (CARD_W × ≥CARD_MIN_H) so tile cards line up evenly
+		// fixed footprint (width × ≥height of the size) so tile cards line up evenly
 		uniform?: boolean
+		// with uniform: that of the grid, when it is not made with the default size
+		size?: TileSize
 		// with uniform: the footprint height is fixed instead of a minimum, so a taller
 		// face is clipped rather than making its whole grid row taller
 		fixedHeight?: boolean
@@ -96,22 +99,18 @@ export function makeTileCard(
 		.style('background', opts.disabled ? '#f9fafb' : '#fff')
 		.style('min-width', '0')
 	const fixedH = opts.uniform && opts.fixedHeight
+	const size = opts.size || DEFAULT_SIZE
 	const setFootprint = () => {
 		if (!opts.uniform) return
-		card.style('width', `${CARD_W}px`).style('min-height', `${CARD_MIN_H}px`)
-		if (fixedH) card.style('height', `${CARD_MIN_H}px`)
+		card.style('width', `${size.width}px`).style('min-height', `${size.height}px`)
+		if (fixedH) card.style('height', `${size.height}px`)
 	}
 	if (opts.uniform) {
 		setFootprint()
 		card.style('display', 'flex').style('flex-direction', 'column')
 	}
 
-	const header = card
-		.append('div')
-		.style('display', 'flex')
-		.style('align-items', 'baseline')
-		.style('gap', '8px')
-		.style('flex-wrap', 'wrap')
+	const header = card.append('div').style('display', 'flex').style('align-items', 'baseline').style('gap', '8px')
 	header
 		.append('span')
 		.style('font-weight', '600')
@@ -264,8 +263,8 @@ export class TilePlaceholder {
 }
 
 /** greyed placeholder card: the tile exists but has no data here */
-export function renderPlaceholderCard(grid: any, title: string, note: string) {
-	const body = makeTileCard(grid, { title, disabled: true, uniform: true })
+export function renderPlaceholderCard(grid: any, title: string, note: string, size?: TileSize) {
+	const body = makeTileCard(grid, { title, disabled: true, uniform: true, size })
 	body
 		.style('flex', '1')
 		.style('display', 'flex')
@@ -287,6 +286,7 @@ export function makeAsyncCard<T>(
 	grid: any,
 	opts: {
 		title: string
+		size?: TileSize
 		data: Promise<T | TilePlaceholder | null>
 		renderFace: (face: any, data: T) => void | Promise<void>
 		renderExpanded: (holder: any, data: T) => void | Promise<void>
@@ -294,7 +294,7 @@ export function makeAsyncCard<T>(
 ) {
 	// a slot that is not a grid item itself, so each card it holds is laid out by the grid
 	const slot = grid.append('div').style('display', 'contents')
-	makeTileCard(slot, { title: opts.title, uniform: true, fixedHeight: true })
+	makeTileCard(slot, { title: opts.title, uniform: true, fixedHeight: true, size: opts.size })
 		.append('div')
 		.style('color', '#6b7280')
 		.style('font-size', '.85em')
@@ -308,7 +308,7 @@ export function makeAsyncCard<T>(
 				return
 			}
 			if (data instanceof TilePlaceholder) {
-				renderPlaceholderCard(slot, opts.title, data.note).attr('data-testid', 'sjpp-tile-placeholder')
+				renderPlaceholderCard(slot, opts.title, data.note, opts.size).attr('data-testid', 'sjpp-tile-placeholder')
 				return
 			}
 			let faceDone!: () => void
@@ -317,6 +317,7 @@ export function makeAsyncCard<T>(
 				title: opts.title,
 				uniform: true,
 				fixedHeight: true,
+				size: opts.size,
 				openGroup: grid.node(),
 				expand: {
 					open: opts.open,
@@ -333,7 +334,11 @@ export function makeAsyncCard<T>(
 		e => {
 			if (!slot.node().isConnected) return
 			slot.node().replaceChildren()
-			renderTileError(makeTileCard(slot, { title: opts.title, uniform: true, fixedHeight: true }), e, null)
+			renderTileError(
+				makeTileCard(slot, { title: opts.title, uniform: true, fixedHeight: true, size: opts.size }),
+				e,
+				null
+			)
 		}
 	)
 	return slot

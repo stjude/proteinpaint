@@ -1,5 +1,5 @@
 import { makelabel } from './leftlabel'
-import { Tabs, fillbar, make_one_checkbox, renderTable, violinRenderer } from '#dom'
+import { fillbar, make_one_checkbox, renderTable, violinRenderer } from '#dom'
 import { displaySampleTable } from './sampletable'
 import { filterInit, getNormalRoot } from '../filter/filter'
 import { getFilterName } from './filterName'
@@ -7,12 +7,22 @@ import { testIdPrefix } from './skewer.render.shapes'
 import { canShowSampleRows, isBySample } from './sampleRows'
 import { addColumnOptions } from './sampleColumns'
 import { addDivideByPill } from './sampleGroups'
+import { renderCategoryFace, renderDensityFace } from './leftlabel.sample.faces'
+import { makeTileGrid, makeTileCard, makeAsyncCard, TilePlaceholder } from '../plots/tileCard'
+
+// of the menu of the samples label. px, of the content of a tile
+const tileSize = { width: 184, height: 190 }
+// the faces are made for a width of 230
+const faceZoom = 0.8
+// that of makeTileGrid()
+const tileGap = 14
+const listButtonHeight = 30
 
 /*
 makeSampleLabel()
 	makes the "# samples" sub label on the left.
-	click label to choose to show one row per sample, and to view summaries about samples that have mutation data in the
-	view range
+	click label to show a menu of tiles: a summary of each term about samples that have mutation data in the view range,
+	followed by a tile to show one row per sample, and a button to list these samples
 
 makeSampleFilterLabel()
 createSubTk()
@@ -31,18 +41,19 @@ export function makeSampleLabel(data, tk, block, laby) {
 			.style('opacity', 1)
 			.text(`${data.sampleTotalNumber} sample${data.sampleTotalNumber > 1 ? 's' : ''}`)
 			.attr('data-testid', testIdPrefix + 'samples-label')
-			.on('click', async event => {
+			.on('click', event => {
 				tk.menutip.clear().showunder(event.target)
-
-				mayAddSampleRowsOptions(tk)
-
-				const summaryDiv = tk.menutip.d.append('div')
-				// made before waiting for the summary, as the menu may be showing something else after that
-				const buttonrow = tk.menutip.d.append('div').style('margin', '10px')
-
-				await mayShowSummary(summaryDiv, tk, block)
-
-				menu_listSamples(buttonrow, data, tk, block)
+				const terms = getSummaryTerms(tk)
+				const grid = makeMenuGrid(tk, terms.length + 1)
+				addSummaryTiles(grid, terms, tk, block)
+				// these two take the space of one tile
+				const last = grid
+					.append('div')
+					.style('display', 'flex')
+					.style('flex-direction', 'column')
+					.style('gap', tileGap + 'px')
+				mayAddSampleRowsTile(last, tk)
+				addListSamplesButton(last, data, tk, block)
 				// TODO new button "Customize variables", launch tree in submit_lst mode to update tk.mds.termdbConfig.variant2samples.twLst
 			})
 	} else if (isBySample(tk)) {
@@ -54,7 +65,7 @@ export function makeSampleLabel(data, tk, block, laby) {
 			.attr('data-testid', testIdPrefix + 'samples-label')
 			.on('click', event => {
 				tk.menutip.clear().showunder(event.target)
-				mayAddSampleRowsOptions(tk)
+				mayAddSampleRowsTile(makeMenuGrid(tk, 1), tk)
 			})
 	} else {
 		// current data has no sample, disable label
@@ -111,15 +122,36 @@ function mayAddGetCategoryArgs(arg, block) {
 	}
 }
 
-/* checkbox to show one row per sample, and options of these rows */
-function mayAddSampleRowsOptions(tk) {
+/* count: number of tiles. the menu fits its content, so the grid needs a width to have more than one column */
+function makeMenuGrid(tk, count) {
+	const tileWidth = tileSize.width + 26, // with padding and border
+		gap = tileGap,
+		maxColumns = 4
+	const available = document.documentElement.clientWidth - tk.menutip.dnode.getBoundingClientRect().left - 40
+	const columns = Math.max(1, Math.min(count, maxColumns, Math.floor((available + gap) / (tileWidth + gap))))
+	const holder = tk.menutip.d
+		.append('div')
+		.style('margin', '10px')
+		.style('width', columns * (tileWidth + gap) - gap + 'px')
+	return makeTileGrid(holder, tileSize).style('margin-top', '0px')
+}
+
+/* tile to switch to one row per sample. while the rows are showing, it has the options of the rows */
+function mayAddSampleRowsTile(holder, tk) {
 	if (!canShowSampleRows(tk)) return
 	const bySample = isBySample(tk)
+	const face = makeTileCard(holder, {
+		title: 'One row per sample',
+		uniform: true,
+		size: { width: tileSize.width, height: tileSize.height - listButtonHeight - tileGap }
+	})
+		.attr('data-testid', testIdPrefix + 'samplerows-tile')
+		.style('zoom', faceZoom)
 	make_one_checkbox({
-		holder: tk.menutip.d,
-		labeltext: 'One row per sample',
+		holder: face,
+		labeltext: 'Enable',
 		checked: bySample,
-		divstyle: { margin: '10px' },
+		divstyle: { margin: '6px 0px', 'font-size': '.9em' },
 		testid: testIdPrefix + 'samplerows-checkbox',
 		callback: async checked => {
 			tk.mode = checked ? 'bySample' : 'byDatatype'
@@ -128,103 +160,69 @@ function mayAddSampleRowsOptions(tk) {
 		}
 	})
 	// the rows are missing when these failed to load
-	if (!bySample || !tk.sampleRows) return
-	const div = tk.menutip.d.append('div')
-	addDivideByPill(div, tk)
-	addColumnOptions(div, tk)
-}
-
-async function mayShowSummary(holder, tk, block) {
-	if (!tk.mds.termdbConfig.variant2samples.twLst) {
-		// no terms to summarize for
+	if (bySample && tk.sampleRows) {
+		addDivideByPill(face, tk)
+		addColumnOptions(face, tk)
 		return
 	}
+	face
+		.append('div')
+		.style('font-size', '.9em')
+		.style('color', '#6b7280')
+		.text('See the mutations of each sample in a row, next to its values such as gene expression.')
+}
 
-	const div = holder.append('div').style('margin', '10px')
+function getSummaryTerms(tk) {
+	return (tk.mds.termdbConfig.variant2samples.twLst || []).filter(tw => tw.term)
+}
 
-	const wait = div.append('div').text('Loading...')
-
-	try {
-		const { summary } = await tk.mds.getSamples({ isSummary: true })
-		tk.leftlabels.__samples_data = summary // for testing
-		wait.remove()
-		await showSummary4terms(
-			summary,
-			div.append('div').attr('data-testid', testIdPrefix + 'samplesummarydiv'),
-			tk,
-			block
-		)
-	} catch (e) {
-		wait.text(`Error: ${e.message || e}`)
-		if (e.stack) console.log(e.stack)
+/* a tile for each term, that expands to the summary to create a subtrack from. all are of one request */
+function addSummaryTiles(grid, terms, tk, block) {
+	if (!terms.length) return
+	// not a grid item itself, so that the grid lays out the tiles in it
+	const div = grid.append('div').style('display', 'contents')
+	const summaries = loadSummaries(tk, div)
+	for (const { term } of terms) {
+		makeAsyncCard(div, {
+			title: term.name,
+			size: tileSize,
+			data: summaries.then(lst => getSummaryOrPlaceholder(lst, term)),
+			renderFace: (face, d) => {
+				face.style('zoom', faceZoom)
+				if (d.numbycategory) renderCategoryFace(face, term, d.numbycategory)
+				else renderDensityFace(face, term, d.density_data)
+			},
+			renderExpanded: (holder, d) => {
+				if (d.numbycategory) {
+					addHint(holder, 'Click a category to create new track.')
+					showSummary4oneTerm(term.id, holder, d.numbycategory, tk, block)
+					return
+				}
+				addHint(holder, 'Select a range to create new track.')
+				return showDensity4oneTerm(term.id, holder, d, tk, block)
+			}
+		}).attr('data-testid', testIdPrefix + 'samplesummarytile-' + term.id.replace(/\s/g, '-'))
 	}
 }
 
-/* show summaries over a list of terms
-data is array, each ele: {termid, numbycategory}
-*/
-async function showSummary4terms(data, div, tk, block) {
-	const tabs = []
-	for (const { termid, numbycategory } of data) {
-		tabs.push({
-			label:
-				tk.mds.termdbConfig.variant2samples.twLst.find(i => i.term.id == termid).term.name +
-				(numbycategory
-					? `<span style="font-size:.8em;float:right;margin-left: 5px;">n=${numbycategory.length}</span>`
-					: ''),
-			keydownCallback: function (event) {
-				setTimeout(() => {
-					const tr = this.contentHolder.select('tbody').select('tr').node()
-					if (!tr) return
-					// to support keyboard navigation, automatically highlight the first table row
-					// after this tab/button is clicked, use setTimeout() to ensure the table has
-					// finished rendering
-					//
-					// TODO: support violin plot range selection, which does not use table rows,
-					//       should use start-stop input there
-					//
-					tr.focus()
-				}, 100)
-			}
-		})
-	}
+/* array of {termid, numbycategory} or {termid, density_data} */
+async function loadSummaries(tk, div) {
+	const { summary } = await tk.mds.getSamples({ isSummary: true })
+	tk.leftlabels.__samples_data = summary // for testing
+	// tests wait for this to know that the summaries are loaded
+	div.attr('data-testid', testIdPrefix + 'samplesummarydiv')
+	return summary
+}
 
-	new Tabs({
-		holder: div,
-		tabsPosition: 'vertical',
-		linePosition: 'right',
-		tabs
-	}).main()
+function getSummaryOrPlaceholder(summaries, term) {
+	const d = summaries.find(i => i.termid == term.id)
+	if (d?.numbycategory?.length) return d
+	if (Number.isFinite(d?.density_data?.min) && Number.isFinite(d.density_data.max)) return d
+	return new TilePlaceholder('No data')
+}
 
-	for (const [i, d] of data.entries()) {
-		const holder = tabs[i].contentHolder.style('padding-left', '20px')
-		if (d.numbycategory) {
-			holder
-				.append('div')
-				.text('Click a category to create new track.')
-				.style('margin-bottom', '10px')
-				.style('font-size', '.8em')
-				.style('opacity', 0.5)
-			showSummary4oneTerm(d.termid, holder, d.numbycategory, tk, block)
-			continue
-		}
-		if (d.density_data) {
-			if (!Number.isFinite(d.density_data.min) || !Number.isFinite(d.density_data.max)) {
-				holder.append('div').text('No data')
-				continue
-			}
-
-			holder
-				.append('div')
-				.text('Select a range to create new track.')
-				.style('margin-bottom', '10px')
-				.style('font-size', '.8em')
-				.style('opacity', 0.5)
-			showDensity4oneTerm(d.termid, holder, d, tk, block)
-			continue
-		}
-		throw 'unknown summary data'
-	}
+function addHint(holder, text) {
+	holder.append('div').text(text).style('margin-bottom', '10px').style('font-size', '.8em').style('opacity', 0.5)
 }
 
 /*
@@ -359,14 +357,20 @@ function createSubTk(tk, block, tvs) {
 	block.tk_load(tk2)
 }
 
-function menu_listSamples(buttonrow, data, tk, block) {
-	// subject to change
-
-	buttonrow
+function addListSamplesButton(holder, data, tk, block) {
+	holder
 		.append('div')
 		.text(`List ${data.sampleTotalNumber} sample${data.sampleTotalNumber > 1 ? 's' : ''}`)
-		.attr('class', 'sja_menuoption sja_mds3_slb_sampletablebtn')
+		.attr('class', 'sja_menuoption')
 		.attr('data-testid', testIdPrefix + 'list-samples-option')
+		.attr('tabindex', 0)
+		.style('box-sizing', 'border-box')
+		.style('height', listButtonHeight + 'px')
+		.style('margin', '0px')
+		.style('font-size', '.9em')
+		.style('text-align', 'center')
+		.style('border', '1px solid #e5e7eb')
+		.style('border-radius', '8px')
 		.on('click', async () => {
 			tk.menutip.clear()
 			const wait = tk.menutip.d.append('div').text('Loading...').style('margin', '15px')

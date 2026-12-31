@@ -30,6 +30,7 @@ Official data on TP53, extensive ui test
 Official - sample name opens sample view
 Official - mclass filtering
 Official - sample summaries table, create subtrack (tk.filterObj)
+Official - tiles in the menu of the samples label
 Official - allow2selectSamples
 Official - hidegenelegend
 Official - hardcodeCnvOnly hidegenelegend
@@ -143,7 +144,10 @@ tape('Official - sample table has the alias column', test => {
 			// list the samples of the track
 			tk.leftlabels.doms.samples.node().dispatchEvent(new Event('click'))
 			await whenVisible(tk.menutip.dnode, 10000)
-			const option = await detectOne({ elem: tk.menutip.dnode, selector: '.sja_mds3_slb_sampletablebtn' })
+			const option = await detectOne({
+				elem: tk.menutip.dnode,
+				selector: '[data-testid="sjpp-mds3tk-list-samples-option"]'
+			})
 			option.dispatchEvent(new Event('click'))
 			const table = await detectOne({ elem: tk.menutip.dnode, selector: '[data-testid="sjpp-mds3tk-sampletable"]' })
 
@@ -194,7 +198,10 @@ tape('Official - sample name opens sample view', test => {
 			// list the samples of the track
 			tk.leftlabels.doms.samples.node().dispatchEvent(new Event('click'))
 			await whenVisible(tk.menutip.dnode, 10000)
-			const option = await detectOne({ elem: tk.menutip.dnode, selector: '.sja_mds3_slb_sampletablebtn' })
+			const option = await detectOne({
+				elem: tk.menutip.dnode,
+				selector: '[data-testid="sjpp-mds3tk-list-samples-option"]'
+			})
 			option.dispatchEvent(new Event('click'))
 			const table = await detectOne({ elem: tk.menutip.dnode, selector: '[data-testid="sjpp-mds3tk-sampletable"]' })
 
@@ -224,7 +231,10 @@ tape('Official - sample name opens sample view', test => {
 			// a second sample is a second plot of the same mass app
 			tk.leftlabels.doms.samples.node().dispatchEvent(new Event('click'))
 			await whenVisible(tk.menutip.dnode, 10000)
-			const option2 = await detectOne({ elem: tk.menutip.dnode, selector: '.sja_mds3_slb_sampletablebtn' })
+			const option2 = await detectOne({
+				elem: tk.menutip.dnode,
+				selector: '[data-testid="sjpp-mds3tk-list-samples-option"]'
+			})
 			option2.dispatchEvent(new Event('click'))
 			const table2 = await detectOne({ elem: tk.menutip.dnode, selector: '[data-testid="sjpp-mds3tk-sampletable"]' })
 			const nameButton2 = table2.querySelectorAll('tbody tr')[1].querySelector('td button')
@@ -264,6 +274,71 @@ tape('Official - mclass filtering', test => {
 
 tape.skip('Official - sample summaries table, create subtrack (tk.filterObj)', test => {
 	testSampleSummary2subtrack('hg38-test', 'TP53', 'TermdbTest', test)
+})
+
+tape('Official - tiles in the menu of the samples label', test => {
+	test.timeoutAfter(20000)
+	const holder = getHolder()
+	runproteinpaint({
+		holder,
+		noheader: true,
+		genome: 'hg38-test',
+		gene: 'TP53',
+		tracks: [{ type: 'mds3', dslabel: 'TermdbTest', callbackOnRender }]
+	})
+	async function callbackOnRender(tk) {
+		delete tk.callbackOnRender
+		try {
+			tk.leftlabels.doms.samples.node().dispatchEvent(new Event('click'))
+			const summaryDiv = await detectOne({
+				elem: tk.menutip.dnode,
+				selector: '[data-testid="sjpp-mds3tk-samplesummarydiv"]'
+			})
+			const { twLst } = tk.mds.termdbConfig.variant2samples
+			const expandBtns = await detectLst({
+				elem: summaryDiv,
+				selector: '[role="button"][aria-expanded]',
+				count: twLst.length
+			})
+			test.deepEqual(
+				expandBtns.map(b => b.getAttribute('aria-label')),
+				twLst.map(tw => 'Expand ' + tw.term.name),
+				'has a tile for each term, that can be expanded'
+			)
+			const last = summaryDiv.nextElementSibling
+			test.ok(
+				last.firstChild.querySelector('[data-testid="sjpp-mds3tk-samplerows-checkbox"]'),
+				'these are followed by the tile of one row per sample'
+			)
+			test.equal(last.lastChild.dataset.testid, 'sjpp-mds3tk-list-samples-option', 'and the button to list samples')
+			const summaryTile = expandBtns[0].parentNode.parentNode.getBoundingClientRect()
+			const size = last.getBoundingClientRect()
+			test.ok(
+				Math.abs(size.width - summaryTile.width) < 1 && Math.abs(size.height - summaryTile.height) < 1,
+				'which together are as large as a tile'
+			)
+
+			const countRows = () => summaryDiv.querySelectorAll('.sjpp_row_wrapper').length
+			const hasBrush = () => !!summaryDiv.querySelector('[data-testid="sjpp-mds3tk-subtk-violin"] .overlay')
+			test.notOk(countRows() || hasBrush(), 'no tile is interactive before it is expanded')
+			expandBtns[twLst.findIndex(tw => tw.term.type == 'categorical')].click()
+			test.ok(countRows(), 'the tile of a categorical term expands to its categories')
+			await detectOne({
+				elem: summaryDiv,
+				selector: '[data-testid="sjpp-mds3tk-subtk-violin"] .overlay',
+				trigger: () => expandBtns[twLst.findIndex(tw => tw.term.type == 'float')].click()
+			})
+			test.pass('the tile of a numeric term expands to select a range')
+			test.equal(countRows(), 0, 'and the other tile collapses')
+			if (test._ok) {
+				holder.remove()
+				tk.menutip.d.remove()
+			}
+		} catch (e) {
+			test.fail(e?.message || e)
+		}
+		test.end()
+	}
 })
 
 tape('Official - allow2selectSamples', test => {
@@ -1984,7 +2059,7 @@ tape('Custom bcf with sample', test => {
 
 		tk.leftlabels.doms.samples.node().dispatchEvent(new Event('click'))
 		await whenVisible(tk.menutip.d, 10000)
-		const div = await detectOne({ elem: tk.menutip.dnode, selector: '.sja_mds3_slb_sampletablebtn' })
+		const div = await detectOne({ elem: tk.menutip.dnode, selector: '[data-testid="sjpp-mds3tk-list-samples-option"]' })
 		test.ok(div, '"List 5 sample" option found')
 		div.dispatchEvent(new Event('click'))
 		const table = await detectOne({ elem: tk.menutip.dnode, selector: '[data-testid="sjpp-mds3tk-sampletable"]' })
