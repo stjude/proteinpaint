@@ -32,6 +32,7 @@ Features:
 - mds3 track, one row per sample: percent of mutated samples among those assayed, on hovering over a sample group
 - mds3 track: the menu of the samples label shows a tile for each summary term, which expands to create a subtrack from a category or a range of values. The options of one row per sample are in a tile of the same menu
 - mds3 track, the menu of the samples label has a tile for each summary term
+- mds3 track, one row per sample: the bar width of a column can be set at the top of its menu, separately for the continuous and discrete modes. A barplot with both negative and positive values shows 0 on its axis, and has a different bar color for each
 
 Fixes:
 - Cox regression: the warnings of a model name the variable and category, are also shown with univariate results, and cover a hazard ratio that cannot be estimated. An outcome without events is an error
@@ -46,6 +47,8 @@ Fixes:
 - Search tab of a dataset with chat: a search without a match offers an "Ask the chatbot" button, and the text is sent to the chatbot only when it is clicked
 - Chat: a dictionary term is also found by its name and value labels, not only by its description; a malformed response of the language model is no longer reused on a retry
 - chat follow-ups, for term matching, response reuse and the Search tab
+- mds3 track: in Safari, clicking a collapsed lollipop always expands it, and no longer opens the variants of a neighbor lollipop
+- mds3 track, clicking a collapsed lollipop expands it in Safari
 
 DevOps:
 - The route termdb/getSamplesByName is renamed to termdb/listSamples. Update a serverconfig or a dataset that uses the former names: features.disableFeature_getSamplesByName is now features.disableFeature_listSamples, and termdb.canGetSamplesByName() is now termdb.canListSamples()
