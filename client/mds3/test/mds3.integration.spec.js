@@ -853,6 +853,8 @@ tape('Official - one row per sample, columns', test => {
 			await tk.load()
 			test.deepEqual(getNames(), names, 'rows are in the original order when not sorted')
 
+			await testColumnWidth(tk, test)
+
 			tk.gright.select('[data-testid="sjpp-mds3tk-samplecolumn-label"]').node().dispatchEvent(new Event('click'))
 			click('samplecolumn-removecolumn')
 			await tk.load()
@@ -876,6 +878,62 @@ tape('Official - one row per sample, columns', test => {
 		test.end()
 	}
 })
+
+/* a column of a term keeps one bar width for each mode */
+async function testColumnWidth(tk, test) {
+	// getTip: the menu of a term is made on the first click
+	const getInput = async getTip => {
+		tk.gright.select('[data-testid="sjpp-mds3tk-samplecolumn-label"]').node().dispatchEvent(new Event('click'))
+		return await detectOne({ elem: getTip().dnode, selector: '[data-testid="sjpp-mds3tk-samplecolumn-width"]' })
+	}
+	const getWidth = () =>
+		Number(tk.gright.select('[data-testid="sjpp-mds3tk-samplecolumn-cover"]').node().getAttribute('width'))
+	const setWidth = async (input, value) => {
+		input.value = value
+		input.dispatchEvent(new Event('change'))
+		await tk.load()
+	}
+	const original = tk.sampleColumns
+	const geneInput = await getInput(() => tk.menutip)
+	test.equal(geneInput.value, '80', 'menu of the gene in view shows the default bar width')
+	await setWidth(geneInput, '120')
+	test.equal(getWidth(), 120, 'which can be changed')
+	test.equal(tk.menutip.d.style('display'), 'block', 'and the menu stays open')
+	await setWidth(geneInput, '1')
+	test.deepEqual([geneInput.value, getWidth()], ['20', 20], 'a width that is too small is changed to the minimum')
+	await setWidth(geneInput, '')
+	test.deepEqual([geneInput.value, getWidth()], ['80', 80], 'the default is used when it is blank')
+	tk.menutip.hide()
+
+	const setMode = async mode => {
+		const widths = tk.sampleColumns[0].widths
+		tk.sampleColumns = [{ kind: 'term', tw: { id: 'agedx', q: { mode } }, ...(widths && { widths }) }]
+		await tk.load()
+	}
+	tk.sampleColumns = [{ kind: 'autoGene' }]
+	await setMode('continuous')
+	const termInput = await getInput(() => tk.columnPill.tip)
+	const menu = tk.columnPill.tip.dnode
+	test.ok(menu.firstChild.contains(termInput), 'the input is at the top of the menu of a term')
+	await setWidth(termInput, '100')
+	const option = [...menu.querySelectorAll('.sja_menuoption')].find(n => n.textContent == 'Sort samples, high to low')
+	option.click()
+	await tk.load()
+	const { sort, widths } = tk.sampleColumns[0]
+	test.deepEqual([sort, widths], ['descending', { continuous: 100 }], 'other options work after changing the width')
+
+	await setMode('discrete')
+	test.equal(getWidth(), 14, 'the other mode has its own default')
+	await setWidth(await getInput(() => tk.columnPill.tip), '30')
+	test.equal(getWidth(), 30, 'and its own width')
+	test.deepEqual(tk.duplicateTk().sampleColumns[0].widths, { continuous: 100, discrete: 30 }, 'both are copied')
+	tk.columnPill.tip.hide()
+	await setMode('continuous')
+	test.equal(getWidth(), 100, 'the width of a mode is used again on going back to it')
+
+	tk.sampleColumns = original
+	await tk.load()
+}
 
 tape('Official - one row per sample, groups', test => {
 	test.timeoutAfter(60000)

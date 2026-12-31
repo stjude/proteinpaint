@@ -1,1 +1,3 @@
-
+Features:
+- mds3 track, one row per sample: the bar width of a column can be set at the top of its menu, separately for the continuous and discrete modes. A barplot with both negative and positive values shows 0 on its axis, and has a different bar color for each
+- mds3 track, one row per sample: set the bar width of a column, and show 0 for values of both signs
