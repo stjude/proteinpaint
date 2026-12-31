@@ -1,3 +1,1 @@
-Features:
-- mds3 track, one row per sample: samples can be divided into groups by a variable, from the menu of the variants label. Each group has a label and a line on the left, and the column of the gene in view then shows the rank of the expression of a sample in its group, among the samples that pass the filters. A group needs at least 5 samples with expression for a rank. Click the label of a group to edit, replace or remove the variable
-- A dataset can define the default groups and columns of this track with termdb.mds3tkBySample. With default groups, a new genome browser plot shows one row per sample instead of lollipops
+
