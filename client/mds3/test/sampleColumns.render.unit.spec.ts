@@ -8,12 +8,13 @@ test sections:
 
 getBarScale()
 drawSampleColumns() - bars and cells
+drawSampleColumns() - ranks
 drawSampleColumns() - sorted
 drawSampleColumns() - canvas
 drawSampleColumns() - message, and no columns
 */
 
-const svgLayout: any = { kind: 'svg', pitch: 10, gap: 1, hasNames: true }
+const svgLayout: any = { kind: 'svg', pitch: 10, gap: 1, hasNames: true, ys: [0, 10, 20], height: 30 }
 
 tape('\n', test => {
 	test.comment('-***- mds3/sampleColumns.render unit -***-')
@@ -65,6 +66,53 @@ tape('drawSampleColumns() - bars and cells', test => {
 	test.end()
 })
 
+tape('drawSampleColumns() - ranks', test => {
+	const { holder, g, tk } = getArg()
+	const values = new Map<string, any>([
+		['a', { kind: 'ranked', rank: 50, value: 3, group: 'AML', sampleCount: 8 }],
+		['b', { kind: 'tooFew', value: 2, group: 'ALL', sampleCount: 4 }],
+		['c', { kind: 'noGroup', value: 1 }]
+	])
+	const content = { kind: 'ranks', values, valueLabel: 'G1 TPM' }
+	const column: any = { kind: 'autoGene', column: {}, label: 'G1 rank', content }
+	// a space between the first two rows
+	const layout = { ...svgLayout, ys: [0, 20, 30, 40], height: 50 }
+	drawSampleColumns([column], getRows('a', 'b', 'c', 'd'), layout, g, tk)
+
+	const marks = g.selectAll('[data-testid="sjpp-mds3tk-samplecolumn-mark"]').nodes()
+	test.deepEqual(
+		marks.map(n => Number(n.getAttribute('width'))),
+		[40],
+		'only a ranked sample has a bar, on an axis from 0 to 100'
+	)
+	const cover = g.select('[data-testid="sjpp-mds3tk-samplecolumn-cover"]').node()
+	const { left, top } = cover.getBoundingClientRect()
+	const getTip = (y: number) => {
+		cover.dispatchEvent(new MouseEvent('mousemove', { clientX: left + 1, clientY: top + y }))
+		return tk.hovertip.d.style('display') == 'none' ? '' : tk.hovertip.d.text()
+	}
+	test.equal(
+		getTip(5),
+		'SampleaG1 rank50% of 8 AML samples with expressionG1 TPM3',
+		'hovering shows the rank, the samples it is among, and the value'
+	)
+	test.equal(
+		getTip(25),
+		'SamplebG1 rankNot ranked, only 4 ALL samples with expressionG1 TPM2',
+		'or why there is no rank'
+	)
+	test.equal(getTip(35), 'SamplecG1 rankNot ranked, sample is not in a groupG1 TPM1', 'also without a group')
+	test.equal(getTip(45), 'SampledG1 rankNo value', 'and that a sample has no expression')
+
+	tk.filterObj = { type: 'tvslst', lst: [{ tag: 'cohortFilter' }] }
+	test.notOk(getTip(5).includes('after filters'), 'the filter of a cohort is not mentioned')
+	tk.filterObj.lst.push({ type: 'tvs' })
+	test.ok(getTip(5).includes('samples with expression, after filters'), 'but that of the user is')
+	tk.hovertip.d.remove()
+	if ((test as any)._ok) holder.remove()
+	test.end()
+})
+
 tape('drawSampleColumns() - sorted', test => {
 	const { holder, g, tk } = getArg()
 	const getLabel = (column, sort?: string) => {
@@ -89,7 +137,9 @@ tape('drawSampleColumns() - canvas', async test => {
 	const { holder, g, tk } = getArg()
 	const ids = Array.from({ length: 200 }, (_, i) => 's' + i)
 	const cells = getCells(Object.fromEntries(ids.slice(0, 100).map(id => [id, 'rgb(255,0,0)'])))
-	drawSampleColumns([cells], getRows(...ids), { kind: 'canvas', pitch: 0.5, gap: 0, hasNames: false }, g, tk)
+	const ys = ids.map((_, i) => i * 0.5)
+	const layout = { kind: 'canvas' as const, pitch: 0.5, gap: 0, hasNames: false, ys, height: 100 }
+	drawSampleColumns([cells], getRows(...ids), layout, g, tk)
 
 	const image: any = g.select('[data-testid="sjpp-mds3tk-samplecolumn-image"]').node()
 	test.ok(image, 'has an image')

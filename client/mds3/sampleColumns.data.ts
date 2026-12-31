@@ -3,7 +3,8 @@ import { getColors } from '#shared/common.js'
 import { getDefaultSampleTypes } from '#shared/terms.js'
 import { fillTermWrapper } from '#termsetting'
 import type { SampleRow } from './sampleRows.data'
-import { getSampleColumns, copyTw, type AutoGeneColumn, type SampleColumn, type TermColumn } from './sampleColumns'
+import { getSampleColumns, type AutoGeneColumn, type SampleColumn, type TermColumn } from './sampleColumns'
+import { copyTw } from './termPill'
 
 /*
 values of tk.sampleColumns[], see sampleColumns.ts
@@ -14,23 +15,37 @@ gene does not request its expression again
 
 ********************** EXPORTED
 loadSampleColumns()
+loadTerm()
 rankGenes()
 sortRowsByColumn()
 */
 
+/** category or bin of a sample. order: among all categories or bins of the term */
+export type Category = { label: string; color: string; order: number }
+
+/** rank of a sample by its value, from 0 to 100 among the samples of its group that have a value. sampleCount: number of these */
+export type SampleRank =
+	| { kind: 'ranked'; rank: number; value: number; group: string; sampleCount: number }
+	/** the group has too few samples to rank */
+	| { kind: 'tooFew'; value: number; group: string; sampleCount: number }
+	| { kind: 'noGroup'; value: number }
+
 /** by sample id. a sample without a value is not in the map */
 export type ColumnContent =
 	| { kind: 'bars'; values: Map<string, number>; unit: string }
-	/** order: of the category or bin among all of the term */
-	| { kind: 'cells'; values: Map<string, { label: string; color: string; order: number }> }
+	/** instead of the bars of the gene in view when the rows are in groups, see rankAutoGene(). valueLabel: name of the values */
+	| { kind: 'ranks'; values: Map<string, SampleRank>; valueLabel: string }
+	| { kind: 'cells'; values: Map<string, Category> }
 	/** instead of values, such as an error */
 	| { kind: 'message'; message: string }
 
 export type LoadedColumn =
-	/** genes: those in the view range that can be chosen for this column */
-	| { kind: 'autoGene'; column: AutoGeneColumn; genes: string[]; label: string; content: ColumnContent }
-	/** tw: that of the column, and filled */
-	| { kind: 'term'; column: TermColumn; tw: any; label: string; content: ColumnContent }
+	/** genes: those in the view range that can be chosen for this column. gene: that of the content, blank when it has none */
+	| { kind: 'autoGene'; column: AutoGeneColumn; genes: string[]; gene: string; label: string; content: ColumnContent }
+	| LoadedTerm
+
+/** tw: that of the column, and filled */
+export type LoadedTerm = { kind: 'term'; column: TermColumn; tw: any; label: string; content: ColumnContent }
 
 /** an isoform from the gene track */
 type GeneModel = { chr: string; name?: string; start: number; stop: number; coding?: number[][] }
@@ -43,6 +58,19 @@ const autoGeneLabel = 'Gene expression'
 
 export async function loadSampleColumns(tk, block): Promise<LoadedColumn[]> {
 	return Promise.all(getSampleColumns(tk).map(column => loadColumn(column, tk, block)))
+}
+
+export async function loadTerm(column: TermColumn, tk): Promise<LoadedTerm> {
+	const tw: any = copyTw(column.tw)
+	const label = () => tw.term?.name || column.tw.id || 'Unknown variable'
+	try {
+		await fillTermWrapper(tw, tk.mds.termdb.vocabApi)
+		const content = await getContent(tw, tk)
+		if (hasValues(content)) return { kind: 'term', column, tw, label: label(), content }
+		return { kind: 'term', column, tw, label: label(), content: { kind: 'message', message: 'No data' } }
+	} catch (e) {
+		return { kind: 'term', column, tw, label: label(), content: getErrorContent(e) }
+	}
 }
 
 /* names of genes in the order to choose from: a gene with a coding isoform, then by the bp that is in the regions */
@@ -73,8 +101,12 @@ export function sortRowsByColumn(rows: SampleRow[], columns: LoadedColumn[]): Sa
 	if (!sorted) return rows
 	const { content } = sorted
 	if (content.kind == 'message') return rows
-	const getValue = ({ sampleId }: SampleRow) =>
-		content.kind == 'bars' ? content.values.get(sampleId) : content.values.get(sampleId)?.order
+	const getValue = ({ sampleId }: SampleRow) => {
+		if (content.kind == 'bars') return content.values.get(sampleId)
+		if (content.kind == 'cells') return content.values.get(sampleId)?.order
+		// in a group, this is the order of the ranks, and also sorts a group that is too small to rank
+		return content.values.get(sampleId)?.value
+	}
 	const sign = sorted.column.sort == 'descending' ? -1 : 1
 	return [...rows].sort((rowA, rowB) => {
 		const a = getValue(rowA)
@@ -89,7 +121,7 @@ function loadColumn(column: SampleColumn, tk, block): Promise<LoadedColumn> {
 }
 
 async function loadAutoGene(column: AutoGeneColumn, tk, block): Promise<LoadedColumn> {
-	const loaded = { kind: 'autoGene' as const, column, genes: [] as string[], label: autoGeneLabel }
+	const loaded = { kind: 'autoGene' as const, column, genes: [] as string[], gene: '', label: autoGeneLabel }
 	try {
 		loaded.genes = await getGenesInView(block)
 		if (!loaded.genes.length) return { ...loaded, content: { kind: 'message', message: 'No gene in view' } }
@@ -99,25 +131,12 @@ async function loadAutoGene(column: AutoGeneColumn, tk, block): Promise<LoadedCo
 			const tw: any = { term: { type: 'geneExpression', gene }, q: { mode: 'continuous' } }
 			await fillTermWrapper(tw, tk.mds.termdb.vocabApi)
 			const content = await getContent(tw, tk)
-			if (hasValues(content)) return { ...loaded, label: tw.term.name, content }
+			if (hasValues(content)) return { ...loaded, gene, label: tw.term.name, content }
 		}
 		const label = isChosen ? column.gene! : autoGeneLabel
 		return { ...loaded, label, content: { kind: 'message', message: 'No expression data' } }
 	} catch (e) {
 		return { ...loaded, content: getErrorContent(e) }
-	}
-}
-
-async function loadTerm(column: TermColumn, tk): Promise<LoadedColumn> {
-	const tw: any = copyTw(column.tw)
-	const label = () => tw.term?.name || column.tw.id || 'Unknown variable'
-	try {
-		await fillTermWrapper(tw, tk.mds.termdb.vocabApi)
-		const content = await getContent(tw, tk)
-		if (hasValues(content)) return { kind: 'term', column, tw, label: label(), content }
-		return { kind: 'term', column, tw, label: label(), content: { kind: 'message', message: 'No data' } }
-	} catch (e) {
-		return { kind: 'term', column, tw, label: label(), content: getErrorContent(e) }
 	}
 }
 
@@ -170,7 +189,7 @@ function getBars(annotations: [string, any][], tw): ColumnContent {
 
 /* bins[]: of a numeric term */
 function getCells(annotations: [string, any][], tw, bins: any[] = []): ColumnContent {
-	const values = new Map<string, { label: string; color: string; order: number }>()
+	const values = new Map<string, Category>()
 	const groups: any[] = getGroups(tw)
 	const keys = getOrderedKeys(annotations, tw, groups, bins)
 	const colorScale = getColors(keys.length).domain(keys)

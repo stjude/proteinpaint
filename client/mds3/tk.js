@@ -6,6 +6,7 @@ import { make_leftlabels } from './leftlabel'
 import { isBySample, renderSampleRows, clearSampleRows } from './sampleRows'
 import { getSampleValues, hasInfoFilter } from './sampleRows.data'
 import { loadSampleColumns } from './sampleColumns.data'
+import { loadDivideBy, rankAutoGene } from './sampleGroups.data'
 import { mclass, dtsnvindel, dtsv, dtfusionrna, dtcnv, dtitd } from '#shared/common.js'
 import { summarize_mclass } from '#shared/mds3tk.js'
 import { unannotatedKey } from './legend'
@@ -84,17 +85,21 @@ async function loadByDatatype(tk, block) {
 
 /* tk.mode=bySample. returns data{} */
 async function loadBySample(tk, block) {
-	const [data, { samples, alerts }, columns] = await Promise.all([
+	const [data, { samples, alerts }, columns, divideBy] = await Promise.all([
 		getTkData(tk, block),
 		getSampleValues(tk, block),
-		loadSampleColumns(tk, block)
+		loadSampleColumns(tk, block),
+		loadDivideBy(tk)
 	])
 	mayClearUninitialized(tk)
-	renderSampleRows(data, samples, columns, tk, block)
+	renderSampleRows(data, samples, rankAutoGene(columns, divideBy), divideBy, tk, block)
 	block.setRightheadw(tk, tk.sampleRows.columnsWidth)
 	/* termdb/mds3 limits the number of variants in data.skewer[], and its alerts and sample count are about these. the rows
 	are not limited, except on filtering by info field, which uses data.skewer[] */
 	data.variantAlerts = hasInfoFilter(tk) ? [...data.variantAlerts, ...alerts] : alerts
+	if (divideBy.kind == 'failed') {
+		data.variantAlerts = [...data.variantAlerts, `Samples are not divided by "${divideBy.label}": ${divideBy.message}`]
+	}
 	data.sampleTotalNumber = tk.sampleRows.data.sampleCount
 	return data
 }

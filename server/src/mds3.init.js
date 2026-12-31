@@ -51,6 +51,7 @@ import { validate_query_TopVariablyExpressedGenes } from '#routes/termdb.topVari
 import { validate_query_singleSampleMutation } from '#routes/termdb.singleSampleMutation.ts'
 import { validateTermGrids } from '#routes/termdb.sampleTermGrid.ts'
 import { validateSampleViewAssays } from '#src/utils/sampleViewAssays.ts'
+import { validateMds3tkBySample } from '#src/utils/mds3tkBySample.ts'
 import { initDsDriverKb } from './driverRank/kb.ts'
 import { validate_query_geneExpression, validateQueryIsoformExpression } from './routes/termdb.cluster.ts'
 import { validateSkipGeneNameValidation } from './geneRefValidation.ts'
@@ -389,6 +390,7 @@ export async function validate_termdb(ds) {
 
 	validateTermGrids(tdb)
 	validateSampleViewAssays(tdb)
+	validateMds3tkBySample(tdb)
 
 	// since burden data is nested under ds.cohort, only validate it when ds.cohort is set
 	await validate_cumburden(ds)

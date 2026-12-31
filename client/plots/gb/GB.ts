@@ -246,6 +246,7 @@ async function getDefaultConfig(vocabApi, override, activeCohort) {
 	sanitizeTrackLstConfig(config)
 	sanitizeLdConfig(config)
 	computeBlockModeFlag(config, vocabApi)
+	mayDefaultToSampleRows(config, vocabApi.termdbConfig)
 
 	if (config.snvindel) {
 		// presence of snvindel will generate the "mds3" tk, here setup associated config
@@ -326,6 +327,24 @@ export function getFacetTwLst(config) {
 		facetTwLst.push(tw)
 	}
 	return facetTwLst
+}
+
+/* the mds3 track of a new plot has one row per sample, when the dataset has a term to divide the samples by. a track that cannot
+show this mode, e.g. when limited to some sample types, has lollipops as usual, see canShowSampleRows() */
+export function mayDefaultToSampleRows(config, termdbConfig) {
+	if (!termdbConfig.mds3tkBySample?.divideBy) return
+	// the term is removed in the given state
+	if (config.mds3SampleDivideBy?.kind == 'none') return
+	// how to show the track is already chosen
+	if (config.mds3Mode || config.mds3ViewMode) return
+	/* not a new plot: subMds3Tks[] is saved whenever the block renders, and a session that is older than config.mds3Mode has
+	lollipops. a launcher also gives this to compare the variants of groups */
+	if (config.subMds3Tks) return
+	// variants are computed for groups of samples
+	if (config.snvindel?.details) return
+	// of one sample
+	if (config.snvindel?.sampleName || config.hidePlotFilter) return
+	config.mds3Mode = 'bySample'
 }
 
 export function computeBlockModeFlag(config, vocabApi?) {

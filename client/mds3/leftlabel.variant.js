@@ -9,6 +9,7 @@ import { dt2label, mclass, dtsnvindel, dtsv, dtcnv, dtitd, dtfusionrna } from '#
 import { canShowSampleRows, isBySample, countSampleRows, getShownVariants } from './sampleRows'
 import { testIdPrefix } from './skewer.render.shapes'
 import { addColumnOptions } from './sampleColumns'
+import { addDivideByOption } from './sampleGroups'
 
 /*
 variant label covers any data item rendered in a mds3 tk
@@ -182,7 +183,10 @@ function menu_variants(data, tk, block) {
 			listVariantData(tk, block)
 		})
 
-	if (tk.sampleRows) addColumnOptions(tk.menutip.d, tk)
+	if (tk.sampleRows) {
+		addDivideByOption(tk.menutip.d, tk)
+		addColumnOptions(tk.menutip.d, tk)
+	}
 
 	listDiv.node().focus()
 	setTimeout(() => listDiv.node().blur(), 2000)

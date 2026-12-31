@@ -1,5 +1,5 @@
 import tape from 'tape'
-import { computeBlockModeFlag } from '../GB.ts'
+import { computeBlockModeFlag, mayDefaultToSampleRows } from '../GB.ts'
 import { getBlockState, Interactions } from '../interactions/Interactions.ts'
 import { View, getGbSampleTypeQuery, getGbSampleTypes } from '../view/View.ts'
 import { TabsRenderer } from '../view/TabsRenderer.ts'
@@ -14,6 +14,7 @@ import { withSampleTypes } from '#termdb/handlers/junction.customTerm'
 Tests:
 
 computeBlockModeFlag()
+mayDefaultToSampleRows()
 */
 
 /**************
@@ -36,6 +37,28 @@ const vocabApi: any = {
 		}
 	}
 }
+
+tape('mayDefaultToSampleRows()', test => {
+	const divideBy = { id: 'dx', q: { mode: 'discrete' } }
+	const getMode = (config: any, mds3tkBySample: any = { divideBy }) => {
+		mayDefaultToSampleRows(config, { mds3tkBySample })
+		return config.mds3Mode
+	}
+	test.equal(getMode({ snvindel: {} }), 'bySample', 'a new plot of a dataset with divideBy')
+	const tw = { id: 'sex', q: {} }
+	test.equal(getMode({ mds3SampleDivideBy: { kind: 'term', tw } }), 'bySample', 'also with another term')
+
+	test.equal(getMode({}, null), undefined, 'not for a dataset without the settings')
+	test.equal(getMode({}, { columns: [divideBy] }), undefined, 'or without divideBy')
+	test.equal(getMode({ mds3SampleDivideBy: { kind: 'none' } }), undefined, 'or when the term is removed')
+	test.equal(getMode({ mds3Mode: 'byDatatype' }), 'byDatatype', 'a mode in the state is kept')
+	test.equal(getMode({ mds3ViewMode: 'skewer' }), undefined, 'or a view mode, which is of lollipops')
+	test.equal(getMode({ subMds3Tks: [] }), undefined, 'a plot from an earlier session does not change')
+	test.equal(getMode({ snvindel: { details: {} } }), undefined, 'not for computed variants')
+	test.equal(getMode({ snvindel: { sampleName: 's' } }), undefined, 'or the track of one sample')
+	test.equal(getMode({ hidePlotFilter: true }), undefined, 'or the browser of one sample')
+	test.end()
+})
 
 tape('computeBlockModeFlag()', test => {
 	// MUST delete flag before every of following test
@@ -914,6 +937,39 @@ tape('sample columns of the mds3 track and its subtracks are kept in the plot st
 		await getColumns(),
 		[[{ kind: 'autoGene', gene: 'TP53', sort: 'descending' }, term], []],
 		'should keep the columns of the track and of each subtrack apart, and that all are removed'
+	)
+	test.end()
+})
+
+tape('term that divides the samples of the mds3 track and its subtracks is kept in the plot state', async test => {
+	let plot: any = { id: 'gb', snvindel: { shown: true } }
+	const app: any = {
+		getState: () => ({ plots: [plot], termfilter: {}, vocab: { dslabel: 'ds' } }),
+		save: action => (plot = { ...plot, ...action.config })
+	}
+	const interactions = new Interactions(app, {}, 'gb')
+	const getDivideBys = async () => {
+		const state = { config: plot, vocab: { dslabel: 'ds' } }
+		const tklst = await new View(state, null, null, {}, { app, vocabApi }, interactions).generateTracks()
+		return tklst.map(t => t.sampleDivideBy)
+	}
+	const filterObj = { type: 'tvslst', in: true, join: '', lst: [{ type: 'tvs', tvs: {} }] }
+	const tw = { $id: 'dx', term: { id: 'dx', type: 'categorical' }, q: { mode: 'discrete' }, isAtomic: true }
+
+	interactions.maySaveTrackUpdatesToState({ tklst: [{ type: 'mds3', dslabel: 'ds' }] })
+	test.notOk('mds3SampleDivideBy' in plot, 'should not save the default of the dataset')
+	test.deepEqual(await getDivideBys(), [undefined], 'should leave it to the default of the dataset')
+
+	interactions.maySaveTrackUpdatesToState({
+		tklst: [
+			{ type: 'mds3', dslabel: 'ds', sampleDivideBy: { kind: 'none' } },
+			{ type: 'mds3', dslabel: 'ds', sampleDivideBy: { kind: 'term', tw }, filterObj, subtk: true }
+		]
+	})
+	test.deepEqual(
+		await getDivideBys(),
+		[{ kind: 'none' }, { kind: 'term', tw }],
+		'should keep that the default is removed, and the term of a subtrack'
 	)
 	test.end()
 })

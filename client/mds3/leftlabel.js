@@ -90,7 +90,7 @@ export function positionLeftlabelg(tk, block) {
 	}
 	tk.leftlabels.xoff = 0
 	if (tk.sampleRows) {
-		// labels are on the left of sample names
+		// labels are on the left of sample names or group labels
 		tk.leftlabels.xoff = tk.sampleRows.labelWidth
 	} else if (tk.skewer) {
 		const nm = tk.skewer.viewModes.find(i => i.inuse)

@@ -761,6 +761,86 @@ tape('Official - one row per sample, columns', test => {
 	}
 })
 
+tape('Official - one row per sample, groups', test => {
+	test.timeoutAfter(60000)
+	const holder = getHolder()
+	runproteinpaint({
+		holder,
+		noheader: true,
+		genome: 'hg38-test',
+		gene: 'TP53',
+		tracks: [{ type: 'mds3', dslabel: 'TermdbTest', callbackOnRender }]
+	})
+	async function callbackOnRender(tk) {
+		delete tk.callbackOnRender
+		const getTexts = (g, testid) =>
+			g
+				.selectAll(`[data-testid="sjpp-mds3tk-${testid}"]`)
+				.nodes()
+				.map(n => n.firstChild.textContent)
+		const getGroups = () => getTexts(tk.gleft, 'samplegroup-label')
+		const getColumns = () => getTexts(tk.gright, 'samplecolumn-label')
+		try {
+			// as if defined by the dataset
+			tk.mds.termdbConfig.mds3tkBySample = {
+				divideBy: { id: 'diaggrp', q: { mode: 'discrete' } },
+				columns: [{ id: 'sex', q: { mode: 'discrete' } }]
+			}
+			await chooseViewMode(tk, 'One row per sample')
+			const { rows } = tk.sampleRows.data
+			test.ok(getGroups().length > 1, 'rows are divided by the term of the dataset')
+			const counts = getGroups().map(t => Number(t.match(/\((\d+)\)$/)[1]))
+			test.equal(
+				counts.reduce((a, b) => a + b, 0),
+				rows.length,
+				'each row is in one group'
+			)
+			test.equal(getColumns().length, 2, 'has the column of the dataset next to that of the gene')
+			test.equal(getColumns()[0], 'TP53 rank', 'which shows ranks')
+			test.equal(tk.duplicateTk().sampleDivideBy, undefined, 'the default is not a choice of the user')
+			test.ok(
+				tk.leftlabels.maxwidth + tk.sampleRows.labelWidth <= tk.leftLabelMaxwidth,
+				'there is space for the labels of the track next to those of the groups'
+			)
+
+			tk.sampleDivideBy = { kind: 'term', tw: { id: 'agedx', q: { mode: 'continuous' } } }
+			await tk.load()
+			test.equal(getGroups().length, 0, 'a term without groups does not divide the rows')
+			test.equal(tk.sampleRows.data.rows.length, rows.length, 'which are still shown')
+			test.equal(tk.leftlabels.doms.variants.attr('fill'), 'red', 'and the variants label indicates this')
+
+			tk.sampleDivideBy = undefined
+			await tk.load()
+			tk.gleft.select('[data-testid="sjpp-mds3tk-samplegroup-label"]').node().dispatchEvent(new Event('click'))
+			await whenVisible(tk.divideByPill.tip.dnode)
+			const option = [...tk.divideByPill.tip.dnode.querySelectorAll('.sja_menuoption')].find(
+				n => n.textContent == 'Remove'
+			)
+			const rendered = new Promise(resolve => (tk.callbackOnRender = resolve))
+			option.click()
+			await rendered
+			delete tk.callbackOnRender
+			test.deepEqual(tk.sampleDivideBy, { kind: 'none' }, 'the default can be removed from the menu of a group')
+			test.equal(getGroups().length, 0, 'rows are not divided then')
+			test.notEqual(getColumns()[0], 'TP53 rank', 'and the gene has expression values')
+			test.deepEqual(tk.duplicateTk().sampleDivideBy, { kind: 'none' }, 'duplicateTk() copies that it is removed')
+
+			tk.leftlabels.doms.variants.node().dispatchEvent(new Event('click'))
+			test.ok(
+				tk.menutip.d.select('[data-testid="sjpp-mds3tk-divideby-add"]').node(),
+				'and the menu of the variants label has an option to divide the samples'
+			)
+			if (test._ok) {
+				holder.remove()
+				for (const menu of [tk.menutip, tk.hovertip, tk.divideByPill.tip]) menu.d.remove()
+			}
+		} catch (e) {
+			test.fail(e?.message || e)
+		}
+		test.end()
+	}
+})
+
 /* choose a mode from the menu of the variants label, and wait for the track to render */
 async function chooseViewMode(tk, label) {
 	tk.leftlabels.doms.variants.node().dispatchEvent(new Event('click'))

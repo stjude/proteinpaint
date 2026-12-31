@@ -27,7 +27,7 @@ export function drawSvgRows(rows: SampleRow[], layout: RowLayout, g, tk, block) 
 	const marksg = g.append('g')
 	const h = layout.pitch - layout.gap
 	for (const [i, row] of rows.entries()) {
-		const transform = `translate(0,${i * layout.pitch})`
+		const transform = `translate(0,${layout.ys[i]})`
 		const rowg = barsg
 			.append('g')
 			.datum(row)
