@@ -14,7 +14,7 @@ const minMarkPitch = 4 // at smaller rows, circles and crosses are drawn as squa
 const squareWidth = 4 // extends into the rows next to it, to be visible
 
 export function drawCanvasRows(rows: SampleRow[], layout: RowLayout, g, tk, block) {
-	const height = Math.ceil(rows.length * layout.pitch)
+	const { height } = layout
 	const ratio = Math.max(1, window.devicePixelRatio)
 	const canvas = document.createElement('canvas')
 	canvas.width = block.width * ratio
@@ -26,7 +26,7 @@ export function drawCanvasRows(rows: SampleRow[], layout: RowLayout, g, tk, bloc
 	for (const shape of ['bar', 'circle', 'cross'] as RowItem['shape'][]) {
 		for (const [i, row] of rows.entries()) {
 			for (const item of row.items) {
-				if (item.shape == shape) drawItem(ctx, item, row, i * layout.pitch, layout, tk, block)
+				if (item.shape == shape) drawItem(ctx, item, row, layout.ys[i], layout, tk, block)
 			}
 		}
 	}

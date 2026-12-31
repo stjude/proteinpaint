@@ -1,5 +1,5 @@
-import { Menu, make_radios } from '#dom'
-import { termsettingInit } from '#termsetting'
+import { make_radios } from '#dom'
+import { makeTermPill, copyTw, type TermPill } from './termPill'
 import { testIdPrefix } from './skewer.render.shapes'
 import type { LoadedColumn } from './sampleColumns.data'
 
@@ -15,7 +15,8 @@ showColumnMenu()
 addColumnOptions()
 
 ********************** tk.sampleColumns[]
-SampleColumn objects. undefined until the user, or whoever creates the track, sets the columns, and the default is used
+SampleColumn objects. undefined until the user, or whoever creates the track, sets the columns, and the default is used:
+expression of the gene in view, and the columns of the dataset
 */
 
 /** order of the rows by the values of a column, for the one column that has it. without such a column, rows are in the order
@@ -48,18 +49,12 @@ export function validateSampleColumns(tk) {
 
 export function getSampleColumns(tk): SampleColumn[] {
 	if (tk.sampleColumns) return tk.sampleColumns
-	return hasExpression(tk) ? [{ kind: 'autoGene' }] : []
+	return [...(hasExpression(tk) ? [{ kind: 'autoGene' as const }] : []), ...getDatasetColumns(tk)]
 }
 
 /* a copy to give to another track, or to keep in state. undefined when the default is used */
 export function copySampleColumns(tk): SampleColumn[] | undefined {
 	return tk.sampleColumns?.map((c: SampleColumn) => (c.kind == 'term' ? { ...c, tw: copyTw(c.tw) } : { ...c }))
-}
-
-/* a plain object without the methods and derived attributes of a filled tw. a tw that is not filled can have the id of a
-dictionary term instead of the term */
-export function copyTw({ id, term, q, $id }: any) {
-	return { ...JSON.parse(JSON.stringify({ id: term ? undefined : id, term, q, $id })), isAtomic: true }
 }
 
 /* on clicking the header of a column */
@@ -72,21 +67,22 @@ export async function showColumnMenu(event, loaded: LoadedColumn, tk) {
 		addRemoveOption(loaded.column, tk)
 		return
 	}
-	const pill = getPill(tk, tw => {
+	const pill = getPill(tk)
+	const api = pill.use(tw => {
 		if (tw) replaceColumn(loaded.column, { kind: 'term', tw: copyTw(tw) }, tk)
 		else removeColumn(loaded.column, tk)
 	})
-	tk.columnPill.customMenuOptions.push(
+	pill.customMenuOptions.push(
 		...getSortOptions(loaded).map(({ label, sort }) => ({
 			label,
 			callback: () => {
-				tk.columnPill.tip.hide()
+				pill.tip.hide()
 				sortByColumn(loaded.column, sort, tk)
 			}
 		}))
 	)
-	await pill.main({ ...copyTw(loaded.tw), filter: tk.filterObj })
-	pill.showMenu(event, event.target)
+	await api.main({ ...copyTw(loaded.tw), filter: tk.filterObj })
+	api.showMenu(event, event.target)
 }
 
 /* options in the menu of the variants label */
@@ -94,7 +90,9 @@ export function addColumnOptions(holder, tk) {
 	const label = tk.leftlabels.doms.variants.node()
 	addOption(holder, 'Add column', 'addcolumn', event => {
 		tk.menutip.hide()
-		getPill(tk, tw => tw && addColumn({ kind: 'term', tw: copyTw(tw) }, tk)).showTree(label, event)
+		getPill(tk)
+			.use(tw => tw && addColumn({ kind: 'term', tw: copyTw(tw) }, tk))
+			.showTree(label, event)
 	})
 	if (!hasExpression(tk) || getSampleColumns(tk).some(c => c.kind == 'autoGene')) return
 	addOption(holder, 'Add expression of the gene in view', 'addautogene', () => {
@@ -142,7 +140,7 @@ function addSortOptions(loaded: LoadedColumn, tk) {
 /* without the order in use. sort is undefined for not sorting by the column */
 function getSortOptions({ column, content }: LoadedColumn): { label: string; sort: SortOrder | undefined }[] {
 	const options: { label: string; sort: SortOrder | undefined }[] = []
-	if (content.kind == 'bars') {
+	if (content.kind == 'bars' || content.kind == 'ranks') {
 		options.push({ label: 'Sort samples, high to low', sort: 'descending' })
 		options.push({ label: 'Sort samples, low to high', sort: 'ascending' })
 	} else if (content.kind == 'cells') {
@@ -207,38 +205,27 @@ function setColumns(columns: SampleColumn[], tk) {
 	return tk.load()
 }
 
-/* the default column is a new object each time, and there is only one auto gene column */
+/* the default auto gene column is a new object each time, and there is only one auto gene column */
 function isSame(a: SampleColumn, b: SampleColumn) {
 	return a === b || (a.kind == 'autoGene' && b.kind == 'autoGene')
+}
+
+/* made once per track, for isSame() to find the column that the user changes */
+function getDatasetColumns(tk): TermColumn[] {
+	tk.datasetColumns ??= (tk.mds.termdbConfig.mds3tkBySample?.columns || []).map(tw => ({ kind: 'term', tw }))
+	return tk.datasetColumns
 }
 
 function hasExpression(tk): boolean {
 	return !!tk.mds.termdbConfig.queries?.geneExpression
 }
 
-/* one instance per track, to choose a term and to edit the term of a column. callback: gets null on removing the term.
-tk.columnPill.customMenuOptions[] is empty, for the caller to add options to the menu of the term */
-function getPill(tk, callback: (tw: any) => void) {
-	if (!tk.columnPill) {
-		const tip = new Menu({ padding: '0px' })
-		const customMenuOptions = []
-		const opts: any = {
-			tip,
-			renderAs: 'none',
-			menuOptions: 'all',
-			customMenuOptions,
-			vocabApi: tk.mds.termdb.vocabApi,
-			numericEditMenuVersion: ['continuous', 'discrete'],
-			// same need as the color of a scatter plot: one value per sample
-			usecase: { target: 'sampleScatter', detail: 'colorTW' },
-			callback: tw => {
-				tip.hide()
-				tk.columnPill.callback(tw)
-			}
-		}
-		tk.columnPill = { api: termsettingInit(opts), tip, customMenuOptions }
-	}
-	tk.columnPill.callback = callback
-	tk.columnPill.customMenuOptions.length = 0
-	return tk.columnPill.api
+/* one instance per track, to choose a term and to edit the term of a column */
+function getPill(tk): TermPill {
+	tk.columnPill ??= makeTermPill(tk, {
+		// same need as the color of a scatter plot: one value per sample
+		usecase: { target: 'sampleScatter', detail: 'colorTW' },
+		numericEditMenuVersion: ['continuous', 'discrete']
+	})
+	return tk.columnPill
 }

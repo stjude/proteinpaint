@@ -1,3 +1,4 @@
+import { bisectRight } from 'd3-array'
 import { dtcnv, dtitd } from '#shared/common.js'
 import { setCnvColorScale } from './cnv'
 import { setSkewerData } from './skewer'
@@ -7,6 +8,8 @@ import { drawCanvasRows } from './sampleRows.canvas'
 import { testIdPrefix } from './skewer.render.shapes'
 import { drawSampleColumns } from './sampleColumns.render'
 import { sortRowsByColumn, type LoadedColumn } from './sampleColumns.data'
+import { drawSampleGroups, type GroupSpan } from './sampleGroups.render'
+import { groupRows, type LoadedDivideBy } from './sampleGroups.data'
 
 /*
 tk.mode='bySample': one row per sample, with all alterations of the sample in its row. snvindel are crosses,
@@ -17,6 +20,7 @@ termdb/mds3 is still requested in this mode, as it supplies the legend, left lab
 are from termdb/matrix, see sampleRows.data.ts
 
 columns on the right of the rows have a value per sample, such as the expression of a gene, see sampleColumns.ts
+rows can be divided into groups by a term, see sampleGroups.ts
 
 ********************** EXPORTED
 canShowSampleRows()
@@ -25,20 +29,26 @@ renderSampleRows()
 clearSampleRows()
 countSampleRows()
 getShownVariants()
-getRowLayout()
+getRowSize()
+placeGroups()
+getRowIndex()
 
 ********************** tk.sampleRows{}
 only present when the rows are showing
 .data{}: SampleRowsData
 .layout{}: RowLayout
-.g, .labelg, .columnsg: holders of rows, sample names and columns
-.labelWidth: width of sample names, 0 when not shown
+.divideBy{}: LoadedDivideBy
+.g, .labelg, .columnsg: holders of rows, of sample names or group labels, and of columns
+.labelWidth: width of sample names or group labels, 0 when not shown
 .columnsWidth: width of columns, 0 when not shown
 */
 
 /** pitch: height from one row to the next, gap: blank space of a pitch that is between two rows
  * svg: hover over and click on an item. canvas: an image without interactivity */
-export type RowLayout = { kind: 'svg' | 'canvas'; pitch: number; gap: number; hasNames: boolean }
+export type RowSize = { kind: 'svg' | 'canvas'; pitch: number; gap: number; hasNames: boolean }
+
+/** ys[]: top of each row. height: of all rows, and the space between groups */
+export type RowLayout = RowSize & { ys: number[]; height: number }
 
 // more items than this are drawn in canvas
 export const maxSvgItems = 2000
@@ -47,6 +57,7 @@ const maxPitch = 10
 const minSvgPitch = 1 // rows of smaller height are too small to hover over
 const minGapPitch = 4 // no gap between rows of smaller height, for these to fill the entire height
 const minNamePitch = 7
+const groupGap = 8 // between two groups
 
 /* if the track can show this mode. dataset requirements:
 - is official and has termdb, for the termdb/matrix request
@@ -69,20 +80,40 @@ export function isBySample(tk): boolean {
 data{}: from termdb/mds3
 samples[]: from getSampleValues()
 columns[]: from loadSampleColumns()
+divideBy{}: from loadDivideBy()
 */
-export function renderSampleRows(data, samples: SampleValues[], columns: LoadedColumn[], tk, block) {
+export function renderSampleRows(
+	data,
+	samples: SampleValues[],
+	columns: LoadedColumn[],
+	divideBy: LoadedDivideBy,
+	tk,
+	block
+) {
 	clearSampleRows(tk)
 	clearDatatypeSubtracks(data, tk)
 
 	const rowsData = buildSampleRows(samples, data.skewer || [], tk, block)
 	rowsData.rows = sortRowsByColumn(rowsData.rows, columns)
+	const groups = divideBy.kind == 'groups' ? groupRows(rowsData.rows, divideBy) : []
+	if (groups.length) rowsData.rows = groups.flatMap(g => g.rows)
 	const { rows } = rowsData
 	setCnvOfRows(rows, tk)
 
-	const layout = getRowLayout(
+	const size = getRowSize(
 		rows.length,
 		rows.reduce((n, r) => n + r.items.length, 0)
 	)
+	// labels of groups are in the place of sample names, which are then shown on hovering
+	if (groups.length) size.hasNames = false
+	const { ys, height, spans } = groups.length
+		? placeGroups(
+				groups.map(g => g.rows.length),
+				size.pitch,
+				block.labelfontsize
+		  )
+		: placeRows(rows.length, size.pitch)
+	const layout: RowLayout = { ...size, ys, height }
 	const columnsg = tk.gright.append('g')
 	const { width: columnsWidth, headerHeight } = drawSampleColumns(
 		rows.length ? columns : [],
@@ -91,22 +122,23 @@ export function renderSampleRows(data, samples: SampleValues[], columns: LoadedC
 		columnsg,
 		tk
 	)
-	// sample names start below the track name, and rows below the headers of columns
-	const top = Math.max(layout.hasNames ? block.labelfontsize + 5 : 0, headerHeight)
+	// sample names and group labels start below the track name, and rows below the headers of columns
+	const top = Math.max(layout.hasNames || groups.length ? block.labelfontsize + 5 : 0, headerHeight)
 	columnsg.attr('transform', `translate(0,${top})`)
 	const g = tk.glider
 		.append('g')
 		.attr('data-testid', testIdPrefix + 'samplerows')
 		.attr('transform', `translate(0,${top})`)
 	const labelg = tk.gleft.append('g').attr('transform', `translate(0,${top})`)
-	tk.sampleRows = { data: rowsData, layout, g, labelg, columnsg, labelWidth: 0, columnsWidth }
+	tk.sampleRows = { data: rowsData, layout, divideBy, g, labelg, columnsg, labelWidth: 0, columnsWidth }
 	if (!rows.length) return
 
 	if (layout.kind == 'svg') drawSvgRows(rows, layout, g, tk, block)
 	else drawCanvasRows(rows, layout, g, tk, block)
 	if (layout.hasNames) tk.sampleRows.labelWidth = drawSampleNames(rows, layout, labelg)
+	if (divideBy.kind == 'groups') tk.sampleRows.labelWidth = drawSampleGroups(groups, spans, divideBy, labelg, tk, block)
 
-	tk.subtk2height.sampleRows = top + Math.ceil(rows.length * layout.pitch)
+	tk.subtk2height.sampleRows = top + height
 }
 
 export function clearSampleRows(tk) {
@@ -144,12 +176,42 @@ export function getShownVariants(tk) {
 	return [...shown.values()]
 }
 
-export function getRowLayout(rowCount: number, itemCount: number): RowLayout {
+export function getRowSize(rowCount: number, itemCount: number): RowSize {
 	const pitch = Math.min(maxPitch, maxRowsHeight / rowCount)
 	const kind = pitch < minSvgPitch || itemCount > maxSvgItems ? 'canvas' : 'svg'
 	if (pitch < minGapPitch) return { kind, pitch, gap: 0, hasNames: false }
 	const p = Math.floor(pitch)
 	return { kind, pitch: p, gap: 1, hasNames: p >= minNamePitch }
+}
+
+/* rowCounts[]: number of rows of each group. a group with rows of less than minHeight, the height of its label, is in the middle
+of that height, for labels to not overlap */
+export function placeGroups(
+	rowCounts: number[],
+	pitch: number,
+	minHeight: number
+): { ys: number[]; height: number; spans: GroupSpan[] } {
+	const ys: number[] = []
+	const spans: GroupSpan[] = []
+	let top = 0
+	for (const count of rowCounts) {
+		const height = count * pitch
+		const y = top + Math.max(0, Math.round((minHeight - height) / 2))
+		for (let i = 0; i < count; i++) ys.push(y + i * pitch)
+		spans.push({ y, height })
+		top += Math.ceil(Math.max(height, minHeight)) + groupGap
+	}
+	return { ys, height: Math.max(0, top - groupGap), spans }
+}
+
+/* row at a vertical position, undefined for the space between groups */
+export function getRowIndex(y: number, { ys, pitch }: RowLayout): number | undefined {
+	const i = bisectRight(ys, y) - 1
+	return i >= 0 && y < ys[i] + pitch ? i : undefined
+}
+
+function placeRows(rowCount: number, pitch: number): { ys: number[]; height: number; spans: GroupSpan[] } {
+	return { ys: Array.from({ length: rowCount }, (_, i) => i * pitch), height: Math.ceil(rowCount * pitch), spans: [] }
 }
 
 /* the subtracks of the other mode are not shown, but tk.skewer.rawmlst[] is still used by e.g. sample table and labels */
@@ -192,7 +254,7 @@ function drawSampleNames(rows: SampleRow[], layout: RowLayout, labelg): number {
 		.text(r => r.sampleName)
 		.attr('data-testid', testIdPrefix + 'samplerow-name')
 		.attr('x', -5)
-		.attr('y', (_, i) => (i + 0.5) * layout.pitch)
+		.attr('y', (_, i) => layout.ys[i] + layout.pitch / 2)
 		.attr('font-size', layout.pitch)
 		.attr('text-anchor', 'end')
 		.attr('dominant-baseline', 'central')

@@ -2494,6 +2494,18 @@ export type SunburstConfig = {
 	colors?: { [key: string]: string }
 }
 
+/** what the mds3 track shows by default with one row per sample (tk.mode='bySample'). users can change these in the track.
+a tw has the id of a dictionary term, or a term{} */
+export type Mds3tkBySample = {
+	/** divides the rows into groups. q.mode must be 'discrete', and a sample must be in one group: not for a multivalue term.
+	 *  the expression of the gene in view is then shown as the rank of a sample in its group. a new genome browser plot then
+	 *  shows the track with one row per sample, instead of lollipops */
+	divideBy?: Tw
+	/** columns next to the rows, with a value per sample. a barplot for q.mode='continuous', otherwise colored cells. not for
+	 *  the expression of the gene in view, which is always the first column of a dataset with gene expression */
+	columns?: Tw[]
+}
+
 /** returned by CheckAccessToSampleData.assess() */
 export type SampleAccessResult = {
 	/** the required minimum size for the current user to access certain data,
@@ -2762,6 +2774,8 @@ keep this setting here for reason of:
 	/** (client-side) enables the sunburst chart: zoomable rings of nested sample counts, one dictionary
 	term per ring */
 	sunburst?: SunburstConfig
+	/** (client-side) default groups and columns of the mds3 track with one row per sample */
+	mds3tkBySample?: Mds3tkBySample
 	/** option to disable mayAddDataAvailability() based on request path and query parameters */
 	disableAssayAvailability?: (path: string, query: { [key: string]: any }) => boolean
 	/* terms are shown in the dictionary based on term and user role.

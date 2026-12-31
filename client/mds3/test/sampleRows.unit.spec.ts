@@ -4,9 +4,11 @@ import { Menu } from '#dom'
 import {
 	canShowSampleRows,
 	isBySample,
-	getRowLayout,
+	getRowSize,
 	renderSampleRows,
 	clearSampleRows,
+	placeGroups,
+	getRowIndex,
 	getShownVariants,
 	maxSvgItems
 } from '../sampleRows'
@@ -15,10 +17,13 @@ import {
 test sections:
 
 canShowSampleRows() and isBySample()
-getRowLayout()
+getRowSize()
+placeGroups() and getRowIndex()
 renderSampleRows() - svg, and clear
 renderSampleRows() - svg, rows of 1px
 renderSampleRows() - canvas
+renderSampleRows() - groups
+renderSampleRows() - groups in canvas
 getShownVariants()
 */
 
@@ -69,34 +74,57 @@ tape('canShowSampleRows() and isBySample()', test => {
 	test.end()
 })
 
-tape('getRowLayout()', test => {
-	test.deepEqual(getRowLayout(1, 1), { kind: 'svg', pitch: 10, gap: 1, hasNames: true }, 'few rows: max height')
-	test.deepEqual(getRowLayout(150, 300), { kind: 'svg', pitch: 5, gap: 1, hasNames: false }, 'small rows have no names')
+tape('getRowSize()', test => {
+	test.deepEqual(getRowSize(1, 1), { kind: 'svg', pitch: 10, gap: 1, hasNames: true }, 'few rows: max height')
+	test.deepEqual(getRowSize(150, 300), { kind: 'svg', pitch: 5, gap: 1, hasNames: false }, 'small rows have no names')
 	test.deepEqual(
-		getRowLayout(320, 400),
+		getRowSize(320, 400),
 		{ kind: 'svg', pitch: 2.5, gap: 0, hasNames: false },
 		'smaller rows have no gap, and fill the max total height'
 	)
+	test.deepEqual(getRowSize(800, 800), { kind: 'svg', pitch: 1, gap: 0, hasNames: false }, 'svg rows are at least 1px')
+	test.equal(getRowSize(801, 801).kind, 'canvas', 'canvas for one more row')
 	test.deepEqual(
-		getRowLayout(800, 800),
-		{ kind: 'svg', pitch: 1, gap: 0, hasNames: false },
-		'svg rows are at least 1px'
-	)
-	test.equal(getRowLayout(801, 801).kind, 'canvas', 'canvas for one more row')
-	test.deepEqual(
-		getRowLayout(1600, 1600),
+		getRowSize(1600, 1600),
 		{ kind: 'canvas', pitch: 0.5, gap: 0, hasNames: false },
 		'canvas rows can be less than 1px'
 	)
-	test.equal(getRowLayout(100, maxSvgItems).kind, 'svg', 'svg for the max number of items')
-	test.equal(getRowLayout(100, maxSvgItems + 1).kind, 'canvas', 'canvas for more items')
-	test.equal(getRowLayout(500, maxSvgItems + 1).kind, 'canvas', 'also with rows that fit in svg')
+	test.equal(getRowSize(100, maxSvgItems).kind, 'svg', 'svg for the max number of items')
+	test.equal(getRowSize(100, maxSvgItems + 1).kind, 'canvas', 'canvas for more items')
+	test.equal(getRowSize(500, maxSvgItems + 1).kind, 'canvas', 'also with rows that fit in svg')
+	test.end()
+})
+
+tape('placeGroups() and getRowIndex()', test => {
+	const { ys, height, spans } = placeGroups([3, 1], 10, 14)
+	test.deepEqual(ys, [0, 10, 20, 40], 'rows of a group are together, and groups are apart')
+	test.deepEqual(
+		spans,
+		[
+			{ y: 0, height: 30 },
+			{ y: 40, height: 10 }
+		],
+		'a group of less height than a label is in the middle of that height'
+	)
+	test.equal(height, 52, 'height includes that of the last label')
+
+	const layout: any = { ys, height, pitch: 10 }
+	test.deepEqual(
+		[0, 9.9, 10, 29, 45].map(y => getRowIndex(y, layout)),
+		[0, 0, 1, 2, 3],
+		'getRowIndex() finds the row at a position'
+	)
+	test.deepEqual(
+		[-1, 35, 51].map(y => getRowIndex(y, layout)),
+		[undefined, undefined, undefined],
+		'and none between the groups'
+	)
 	test.end()
 })
 
 tape('renderSampleRows() - svg, and clear', test => {
 	const { tk, block, holder } = getArg()
-	renderSampleRows({ skewer }, getSamples(3), [], tk, block)
+	renderSampleRows({ skewer }, getSamples(3), [], { kind: 'none' }, tk, block)
 
 	test.equal(holder.selectAll('[data-testid="sjpp-mds3tk-samplerow"]').size(), 3, 'has one <g> per sample')
 	test.deepEqual(
@@ -142,7 +170,7 @@ tape('renderSampleRows() - svg, rows of 1px', test => {
 	const { tk, block, holder } = getArg()
 	const samples = getSamples(800)
 	samples[0].values.push({ dt: 2, class: 'Fuserna', mname: 'f', chr: 'chr1', pos: 90, ssm_id: 'fusion' } as any)
-	renderSampleRows({ skewer }, samples, [], tk, block)
+	renderSampleRows({ skewer }, samples, [], { kind: 'none' }, tk, block)
 
 	const getItem = shape => holder.select(`[data-testid="sjpp-mds3tk-samplerow-${shape}"]`).node()
 	test.equal(getItem('bar').getAttribute('height'), '1', 'a bar is 1px high')
@@ -173,7 +201,7 @@ tape('renderSampleRows() - svg, rows of 1px', test => {
 
 tape('renderSampleRows() - canvas', async test => {
 	const { tk, block, holder } = getArg()
-	renderSampleRows({ skewer }, getSamples(1000), [], tk, block)
+	renderSampleRows({ skewer }, getSamples(1000), [], { kind: 'none' }, tk, block)
 
 	const image: any = holder.select('[data-testid="sjpp-mds3tk-samplerows-image"]').node()
 	test.ok(image, 'has one image')
@@ -194,11 +222,85 @@ tape('renderSampleRows() - canvas', async test => {
 	test.end()
 })
 
+tape('renderSampleRows() - groups', test => {
+	const { tk, block, holder } = getArg()
+	const a = { label: 'A', color: 'rgb(0, 0, 255)', order: 0 }
+	const b = { label: 'B', color: 'rgb(255, 0, 0)', order: 1 }
+	const values = new Map([
+		['0', b],
+		['1', a],
+		['3', b],
+		['notInView', b]
+	])
+	const tw = { id: 'dx' }
+	renderSampleRows({ skewer }, getSamples(4), [], { kind: 'groups', tw, label: 'Diagnosis', values }, tk, block)
+
+	const labels = holder.selectAll('[data-testid="sjpp-mds3tk-samplegroup-label"]').nodes()
+	test.deepEqual(
+		labels.map(n => n.textContent),
+		['A (1)', 'B (2)', 'Not annotated (1)'],
+		'has a label with the number of rows for each group, in the order of the term'
+	)
+	test.deepEqual(
+		tk.sampleRows.data.rows.map(r => r.sampleName),
+		['s1', 's0', 's3', 's2'],
+		'rows are in the order of the groups'
+	)
+	const getY = elem => elem.getBoundingClientRect().top
+	const rowYs = holder.selectAll('[data-testid="sjpp-mds3tk-samplerow"]').nodes().map(getY)
+	test.equal(Math.round(rowYs[2] - rowYs[1]), 10, 'rows of a group are next to each other')
+	test.ok(rowYs[1] - rowYs[0] > 15, 'and apart from those of another group')
+	const line = holder.selectAll('[data-testid="sjpp-mds3tk-samplegroup"]').nodes()[1].querySelector('line')
+	test.equal(line.getAttribute('stroke'), b.color, 'the line of a group has the color of its category')
+	test.equal(Math.round(getY(line)), Math.round(rowYs[1]), 'starts at the first row of the group')
+	test.equal(line.getAttribute('y2') - line.getAttribute('y1'), 20, 'and spans its rows')
+
+	test.equal(holder.selectAll('[data-testid="sjpp-mds3tk-samplerow-name"]').size(), 0, 'sample names are not shown')
+	holder
+		.select('[data-testid="sjpp-mds3tk-samplerow"] rect')
+		.node()
+		.dispatchEvent(new MouseEvent('mouseover', { bubbles: true }))
+	test.equal(tk.hovertip.d.text(), 's1', 'but on hovering over a row')
+	labels[1].dispatchEvent(new Event('mouseover'))
+	test.equal(
+		tk.hovertip.d.text(),
+		'DiagnosisBSamples in view2 of 3 in the group',
+		'hovering over a label shows the number of samples in the group'
+	)
+	test.ok(tk.sampleRows.labelWidth > 50, 'width of the labels is measured')
+
+	clearSampleRows(tk)
+	test.equal(holder.selectAll('[data-testid^="sjpp-mds3tk-samplegroup"]').size(), 0, 'labels are cleared')
+	tk.hovertip.d.remove()
+	if ((test as any)._ok) holder.remove()
+	test.end()
+})
+
+tape('renderSampleRows() - groups in canvas', async test => {
+	const { tk, block, holder } = getArg()
+	const getCategory = i => (i < 500 ? { label: 'A', color: 'blue', order: 0 } : { label: 'B', color: 'red', order: 1 })
+	const values = new Map(Array.from({ length: 1000 }, (_, i) => [String(i), getCategory(i)]))
+	renderSampleRows({ skewer }, getSamples(1000), [], { kind: 'groups', tw: {}, label: 'Dx', values }, tk, block)
+
+	const image: any = holder.select('[data-testid="sjpp-mds3tk-samplerows-image"]').node()
+	const height = Number(image.getAttribute('height'))
+	test.equal(height, 808, 'the image has space between the two groups')
+	const img = new Image()
+	img.src = image.getAttribute('href')
+	await img.decode()
+	const ctx = Object.assign(document.createElement('canvas'), { width: 100, height }).getContext('2d')!
+	ctx.drawImage(img, 0, 0, 100, height)
+	const getAlpha = y => ctx.getImageData(40, y, 1, 1).data[3]
+	test.deepEqual([200, 404, 600].map(getAlpha), [255, 0, 255], 'which is blank')
+	if ((test as any)._ok) holder.remove()
+	test.end()
+})
+
 tape('getShownVariants()', test => {
 	const { tk, block, holder } = getArg()
 	const samples = getSamples(3)
 	samples[0].values.push({ dt: 1, class: 'M', mname: 'm2', chr: 'chr1', pos: 90, ssm_id: 'snv2' } as any)
-	renderSampleRows({ skewer }, samples, [], tk, block)
+	renderSampleRows({ skewer }, samples, [], { kind: 'none' }, tk, block)
 	const get = () => getShownVariants(tk).map(m => [m.ssm_id, m.occurrence])
 
 	tk.skewer.rawmlst = [{ ...skewer[0], occurrence: 5 }]
@@ -260,6 +362,6 @@ function getArg() {
 		hovertip: new Menu(),
 		mds: { termdbConfig: {} }
 	}
-	const block = { width: 100, labelfontsize: 14, seekcoord: (_, pos: number) => [{ x: pos }] }
+	const block = { width: 100, labelfontsize: 14, tkleftlabel_xshift: -10, seekcoord: (_, pos: number) => [{ x: pos }] }
 	return { tk, block, holder }
 }

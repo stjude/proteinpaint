@@ -1,11 +1,13 @@
 import tape from 'tape'
 import { loadSampleColumns, rankGenes, sortRowsByColumn } from '../sampleColumns.data'
+import { copySampleColumns } from '../sampleColumns'
 
 /*
 test sections:
 
 rankGenes()
 loadSampleColumns() - gene in view
+loadSampleColumns() - columns of the dataset
 loadSampleColumns() - gene chosen by the user
 loadSampleColumns() - continuous term
 loadSampleColumns() - categories
@@ -63,6 +65,20 @@ tape('loadSampleColumns() - gene in view', async test => {
 	delete tk.sampleColumns
 	delete tk.mds.termdbConfig.queries.geneExpression
 	test.deepEqual(await loadSampleColumns(tk, getGeneBlock('G1')), [], 'or for a dataset without gene expression')
+	test.end()
+})
+
+tape('loadSampleColumns() - columns of the dataset', async test => {
+	const { tk } = getTk({ expression: { G1: { 1: 1 } }, samples: { 1: { key: 5, value: 5 } } })
+	const age = { $id: 'age', term: { id: 'age', type: 'float', name: 'Age' }, q: { mode: 'continuous' } }
+	tk.mds.termdbConfig.mds3tkBySample = { columns: [age] }
+	const [gene, column]: any = await loadSampleColumns(tk, getGeneBlock('G1'))
+	test.deepEqual([gene.label, column.label], ['G1 TPM', 'Age'], 'are after the gene in view')
+	test.equal(copySampleColumns(tk), undefined, 'and are not a choice of the user')
+	const [, again]: any = await loadSampleColumns(tk, getGeneBlock('G1'))
+	test.equal(again.column, column.column, 'the same object is used each time, by which a column is edited')
+	tk.sampleColumns = []
+	test.deepEqual(await loadSampleColumns(tk, getGeneBlock('G1')), [], 'can be removed')
 	test.end()
 })
 
@@ -211,6 +227,8 @@ tape('sortRowsByColumn()', test => {
 	)
 	const cells = { kind: 'cells', values: new Map([...bars.values].map(([id, order]) => [id, { order }])) }
 	test.deepEqual(sort(cells, 'ascending'), sort(bars, 'ascending'), 'cells are sorted by the order of the category')
+	const ranks = { kind: 'ranks', values: new Map([...bars.values].map(([id, value]) => [id, { value }])) }
+	test.deepEqual(sort(ranks, 'descending'), sort(bars, 'descending'), 'ranks are sorted by the value')
 	test.deepEqual(sort({ kind: 'message' }, 'ascending'), original, 'order is kept when the column has no values')
 	test.deepEqual(
 		rows.map(r => r.sampleId),
