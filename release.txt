@@ -1,1 +1,2 @@
-
+Features:
+- Differential methylation is a plot of its own, as differential expression is: the volcano, the enriched gene sets and, for a dataset with transcript counts, the isoform starburst are in panels side by side, each with its options in a menu. The gene sets of a DMR scan and the starburst start on a click. A gene set marks the DMRs or elements of its leading edge genes in the volcano. A session saved before still opens as it was, except that a starburst shown beside the volcano opens as a plot of its own, by a button.

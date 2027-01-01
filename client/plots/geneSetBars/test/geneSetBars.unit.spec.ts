@@ -3,7 +3,7 @@ import { select } from 'd3-selection'
 import { Menu } from '#dom'
 import { drawBars, getLabels, getTopSets, selectBar, type BarsOpts, type EnrichedSet } from '../view'
 import { PlotPanel } from '../../plotPanel/PlotPanel'
-import { componentInit, getTsv, toSets } from '../GeneSetBars'
+import { componentInit, getTsv, toSets, type GeneRanking } from '../GeneSetBars'
 
 /*
 Tests:
@@ -17,6 +17,7 @@ Tests:
 	- the panel: another run of the volcano without a change of the plot, and a failed one
 	- the panel: the cutoffs of the size, which may leave as many sets
 	- the panel: no download while the sets are requested
+	- the panel: a slow ranking of genes starts on a click, and the rows of genes are highlighted
 The settings of the plot are tested in ../../diffExpression/test/DiffExpression.unit.spec.ts, and its marks in the volcano in
 ../../volcano/test/VolcanoPlotView.unit.spec.ts
 */
@@ -190,7 +191,7 @@ tape('selectBar()', test => {
 })
 
 /** the plot in a panel, of a run of the volcano that a test replaces, with a server that responds one set of each size */
-async function getPlot() {
+async function getPlot(opts: { getRanking?: (run: any) => GeneRanking; link?: any } = {}) {
 	const holder: any = select(document.body).append('div')
 	const panel = new PlotPanel(holder, { title: 'Sets', testid: 'sjpp-test-geneSets' })
 	const groups = [{ name: 'Control' }, { name: 'Case' }]
@@ -214,10 +215,12 @@ async function getPlot() {
 		create: () => vocabApi
 	}
 	const msigdb = { release: '1', analysisGenesetGroups: [{ label: 'Hallmark', value: 'H' }] }
+	const dispatched: any[] = []
 	const app: any = {
 		vocabApi,
 		opts: { genome: { termdbs: { msigdb } } },
 		isAbortError: () => false,
+		dispatch: (action: any) => void dispatched.push(action.config),
 		deregister: () => undefined
 	}
 	const getRun = (cacheId: string): any => ({ cacheId, daRequest: {}, plotArea: { y: 40, height: 200 } })
@@ -237,10 +240,12 @@ async function getPlot() {
 		)
 		return new Response(JSON.stringify({ data }), { headers: { 'Content-Type': 'application/json' } })
 	}
-	const api = await componentInit({ app, id: config.id, panel, link: {}, getRun: () => test.run })
+	const api = await componentInit({ app, id: config.id, panel, link: {}, getRun: () => test.run, ...opts })
 	let sequenceId = 0
 	return {
 		test,
+		holder,
+		dispatched,
 		panel,
 		config,
 		getRun,
@@ -312,6 +317,41 @@ tape('panel: menu while the sets are requested', async t => {
 	t.notOk(p.getDownload(), 'should have none while the menu is open and there is no result')
 	await new Promise(resolve => setTimeout(resolve, 200))
 	t.ok(p.getDownload(), 'should have it again with the result')
+	p.end(t)
+	t.end()
+})
+
+tape('panel: a slow ranking of genes', async t => {
+	const rows = { G1: ['chr1:1-2', 'chr1:5-6'] }
+	const getRanking = ({ daRequest }: any): GeneRanking => ({
+		daRequest: { ranked: daRequest.ranked },
+		isSlow: true,
+		rowNoun: 'DMRs',
+		note: 'Ranked by test.'
+	})
+	const hovered: string[][] = []
+	const volcano = { hover: (genes: string[]) => hovered.push(genes), getRowKeys: (genes: string[]) => rows[genes[0]] }
+	const p = await getPlot({ getRanking, link: { volcano } })
+	const ranked = Math.random()
+	p.test.run.daRequest = { ranked, volcanoRender: { width: 1 } }
+	await p.update()
+	const start = p.holder.select('[data-testid="sjpp-geneSetBars-start"]')
+	t.deepEqual([start.size(), p.test.requested.length], [1, 0], 'should have a button, and request nothing')
+	t.ok(start.text().includes('Ranked by test.'), 'should say how the genes are ranked')
+	start.select('button').node().click()
+	t.deepEqual(p.dispatched, [{ settings: { geneSetBars: { isStarted: true } } }], 'should start by a click')
+
+	const geneSetBars: any = { ...p.config.settings.geneSetBars, isStarted: true }
+	p.config.settings = { ...p.config.settings, geneSetBars }
+	await p.update()
+	t.equal(p.bars().length, 3, 'should show the gene sets once started')
+	const note = p.holder.select('[data-testid="sjpp-geneSetBars-note"]').text()
+	t.ok(note.includes('Ranked by test.'), 'should say how the genes are ranked with the result')
+	t.ok(note.includes('mark the DMRs of its leading edge genes'), 'should say which rows a gene set marks')
+	p.test.run.daRequest = { ranked, volcanoRender: { width: 2 } }
+	p.config.settings = { ...p.config.settings, volcano: { width: 2 } }
+	await p.update()
+	t.equal(p.test.requested.length, 1, 'should not ask again after a change that the ranking does not depend on')
 	p.end(t)
 	t.end()
 })

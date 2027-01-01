@@ -2,7 +2,7 @@ import type { ComponentApi } from '#rx'
 import type { GeneLink } from './geneLink'
 import type { VolcanoAction } from './handlers'
 
-/** The plot that shows a volcano among other plots of the same analysis, such as ../diffExpression. It has the options of the
+/** The plot that shows a volcano among other plots of the same analysis, such as ../volcanoPanels. It has the options of the
  * volcano in a menu of its own, so the volcano renders neither its controls nor its action bar. */
 export type VolcanoHost = {
 	/** The other plots, which rx updates once the volcano has: they are of its run. Read on each update, so the host may
@@ -23,6 +23,8 @@ export type VolcanoRun = {
 	sampleSizes: [number, number]
 	/** in the svg of the volcano, to draw another plot at the same height */
 	plotArea: { y: number; height: number }
+	/** the track file of the DMRs of a scan */
+	dmrFile?: string
 	/** the number of significant rows, when there is any */
 	caption?: string
 	actions: HostedAction[]

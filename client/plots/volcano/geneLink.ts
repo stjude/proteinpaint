@@ -5,6 +5,8 @@ export type GeneLink = {
 		hover: (genes: string[]) => void
 		/** the gene that is ringed and named until another is; none when undefined */
 		pin: (gene?: string) => void
+		/** what config.highlightedData holds to highlight these genes */
+		getRowKeys: (genes: string[]) => string[]
 	}
 	scatter?: {
 		hover: (genes: string[]) => void

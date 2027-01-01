@@ -3,7 +3,7 @@ import type { MenuItem, PlotPanel } from '../plotPanel/PlotPanel'
 import type { GeneLink } from '../volcano/geneLink'
 import type { VolcanoRun } from '../volcano/host'
 
-/** What the plots beside the volcano of DiffExpression.ts are made with */
+/** What the plots beside the volcano of VolcanoPanels.ts are made with */
 export type PanelOpts = {
 	panel: PlotPanel
 	link: GeneLink
@@ -20,3 +20,13 @@ export function getDownloadItem(onClick: (anchor: HTMLElement) => unknown): Menu
 export function editSettings(plot: { app: AppApi; id: string }, key: string, settings: { [key: string]: any }) {
 	return plot.app.dispatch({ type: 'plot_edit', id: plot.id, config: { settings: { [key]: settings } } })
 }
+
+/** In place of a plot whose first run is long: what it shows, and a button that starts it */
+export function renderStart(holder: any, { text, label, testid }: StartOpts, onClick: () => unknown) {
+	const div = holder.append('div').attr('data-testid', testid)
+	div.style('padding', '20px 0').style('min-inline-size', '24em')
+	div.append('div').style('margin-bottom', '10px').text(text)
+	div.append('button').attr('type', 'button').text(label).on('click', onClick)
+}
+
+type StartOpts = { text: string; label: string; testid: string }

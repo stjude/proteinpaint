@@ -1,7 +1,9 @@
 # Volcano plot
 
 The volcano plot is intended to be a reusable component. It was developed as a child component
-of the differential analysis app which requires a termType in the config. Term types must be
+of the differential analysis app which requires a termType in the config. The plots of a data type whose analysis has more
+plots than the volcano extend `../volcanoPanels`, which shows them in panels side by side (`diffExpression`,
+`diffMethylation`). Term types must be
 added to the volcano as of this writing.
 
 ## Supported Term Types

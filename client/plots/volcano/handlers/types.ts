@@ -123,6 +123,8 @@ export type VolcanoHandler = {
 	 * hover-table row or a click-menu row back to its dot. Not the displayed label, which may be
 	 * formatted. */
 	getRowKey(d: any): string
+	/** The genes of a row, which the plots beside the volcano mark it by. Left out, a row is one gene, its key */
+	getRowGenes?(d: any): string[]
 	/** the columns that name a row, first in the p-value table and in the hover table */
 	getIdColumns(settings: any, termdbConfig?: any): VolcanoColumn[]
 	/** The p-value table's effect-size column, the one drawn as a bar and sorted by.

@@ -65,6 +65,7 @@ export const isScanPlot = (plot: any) => plot?.settings?.volcano?.elementType ==
 /** Differential methylation of the elements of one class, or a de novo DMR scan */
 export const dnaMethylationHandler: VolcanoHandler = {
 	termType: tt.DNA_METHYLATION,
+	chartType: 'diffMethylation',
 	route: 'termdb/diffMeth',
 	comparesGroups: true,
 
@@ -103,7 +104,7 @@ export const dnaMethylationHandler: VolcanoHandler = {
 							...(settings.C != DMRCATE_DEFAULTS.C ? { C: settings.C } : {}),
 							...(settings.fdrCutoff != DMRCATE_DEFAULTS.fdrCutoff ? { fdrCutoff: settings.fdrCutoff } : {})
 						}
-				  }
+					}
 				: {}),
 			volcanoRender: ctx.getVolcanoRender()
 		} as Partial<DiffMethRequest>
@@ -147,6 +148,13 @@ export const dnaMethylationHandler: VolcanoHandler = {
 	element-generic), or a scan DMR by its region. Not by the displayed label, which
 	formatPromoterLabel() shortens to the promoter index and the coordinate. */
 	getRowKey: d => d.promoter_id || d.gene_name,
+	// comma-separated, and a DMR with many genes ends in the number of those left out, as "A, B +3 more"
+	getRowGenes: d =>
+		(d.gene_name || '')
+			.replace(/ \+\d+ more$/, '')
+			.split(',')
+			.map((gene: string) => gene.trim())
+			.filter(Boolean),
 	/* This column header is what lands in the downloaded p-value table, so a block run exported a
 	column titled "Promoter" holding block coordinates. */
 	getIdColumns: settings => [
@@ -263,7 +271,7 @@ export const dnaMethylationHandler: VolcanoHandler = {
 							title:
 								'Which regulatory elements to test. This changes the features being analysed, not just the thresholds: promoters are TSS windows (-1500/+500 bp, the 450K array definition), cCRE promoters are the ~349 bp ENCODE promoter-like elements (the CpG-island core, no shores), eQTM blocks are runs of CpGs whose methylation correlates with a gene, and the other cCRE classes are ENCODE enhancer and CTCF annotations. Hit counts are not comparable across classes because the number of tests and the genes covered both differ. Narrow elements recover focal signal that a wide window averages away; wide windows do better on broad marks.'
 						}
-				  ]
+					]
 				: []),
 			/* The scan's own knobs, shown only while the scan is the selected class. The chromosome
 		picker is a plain dropdown rather than the region search box: string2pos() turns a bare

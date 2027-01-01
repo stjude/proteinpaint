@@ -5,6 +5,8 @@ import type { EnrichedSet } from './view'
 type Callbacks = {
 	onClose: () => void
 	onHighlight: (genes: string[]) => void
+	/** of the button, for this number of genes */
+	getHighlightLabel: (numGenes: number) => string
 }
 
 /** of the image that the server draws */
@@ -97,7 +99,7 @@ export class EnrichmentPlot {
 				.attr('class', 'sja_menuoption')
 				.style('padding', '3px')
 				.style('margin-right', '10px')
-				.text(`Highlight ${set.genes.length} leading edge genes`)
+				.text(this.on.getHighlightLabel(set.genes.length))
 				.on('click', () => this.on.onHighlight(set.genes))
 		row.append('a').attr('href', url).attr('download', `${set.name}_GSEA.png`).text('Download image')
 	}

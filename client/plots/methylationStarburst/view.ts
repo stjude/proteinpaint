@@ -25,7 +25,7 @@ export const regionLabels: Record<Region, string> = {
 function rank(v: number[]) {
 	const order = v.map((_, i) => i).sort((a, b) => v[a] - v[b])
 	const r = new Array(v.length)
-	for (let i = 0; i < order.length; ) {
+	for (let i = 0; i < order.length;) {
 		let j = i
 		while (j + 1 < order.length && v[order[j + 1]] == v[order[i]]) j++
 		for (let k = i; k <= j; k++) r[order[k]] = (i + j) / 2 + 1
@@ -106,7 +106,7 @@ export function drawStarburst(
 	/** the actions of the point at index i of data; its transcript is data.isoforms[i] */
 	getActions: (i: number) => ActionMenuItem[],
 	highlight: string[] = [],
-	/** each panel's plot height; embedded, the volcano's, so the two plots are the same height */
+	/** each panel's plot height; beside a volcano, that of the volcano */
 	H = 300
 ) {
 	const W = 300
@@ -127,10 +127,9 @@ export function drawStarburst(
 	const y = scaleLinear().domain([-yl, yl]).range([H, 0]).nice()
 	const radius = (pass: boolean) => (pass ? 2.5 : 1.5)
 	/* One svg per panel, each with its own axes and legend, so that either downloads as a figure of its own. Always side
-	by side, beside a scan's volcano too: a row that wraps has the min-content width of one panel, which the volcano's
-	min-content slot takes, so it stacked them. Beside the volcano, a starburst too wide for the line goes under the
-	volcano whole; a holder narrower than both panels scrolls. The row, a block, takes the top margin that lines the
-	plots up with the volcano's. */
+	by side, beside a volcano too: a row that wraps has the min-content width of one panel, which a PlotPanel takes, so it
+	stacked them. Beside the volcano, a starburst too wide for the line goes under the volcano whole; a holder narrower
+	than both panels scrolls. */
 	const figure = holder
 		.append('div')
 		.attr('data-testid', 'sjpp-methylationStarburst-figure')
@@ -378,9 +377,8 @@ export function drawStarburst(
 		svg.attr('height', m.top + H + m.bottom + 14 + rows * LEGEND_ROW)
 	})
 
-	/* figure: the row of panels, which lines up with the volcano. panels: each region's svg, to download alone.
-	plotTop: where the plot areas start in each svg */
-	return { figure, panels, plotTop: m.top, destroy: () => interactions.forEach(d => d.destroy()) }
+	// panels: each region's svg, to download alone
+	return { panels, destroy: () => interactions.forEach(d => d.destroy()) }
 }
 
 /** Height of a line of a wrapped axis title, and of a row of the legend */
