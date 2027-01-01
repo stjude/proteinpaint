@@ -12,6 +12,8 @@ import { getDmCacheResult } from '#src/diffMeth/dmCache.ts'
 import { scanChromosomes } from '#src/diffMeth/dmrScan.ts'
 import { getGeneBodyDeltas } from './termdb.geneBodyMeth.ts'
 import { DMR_SCAN_ELEMENT_TYPE } from '#types'
+import { eligibleMethylationSamples, matchedSamplelst } from '#src/utils/methylationMatrix.ts'
+import { resolveDaContext, resolveGroups } from '#src/utils/sampleGroups.ts'
 import { cacheOrRecompute } from '#src/utils/cacheOrRecompute.ts'
 import { validGeneSetGroup, validMsigdbRelease, validNumPermutations } from '#src/utils/genesetGroups.ts'
 import { get_ds_tdb } from '#src/termdb.js'
@@ -371,6 +373,29 @@ export function meanFoldChangeByGene(rows: { gene_name: string; fold_change: num
 	return { genes, fold_change: genes.map(g => sums.get(g)!.sum / sums.get(g)!.n) }
 }
 
+/** The two groups whose gene bodies a DMR scan's ranking compares. With confounding factors, each is the samples that the
+ * scan compared, which leaves out those with no value of a factor. The factors only select samples: the mean delta-beta
+ * of a gene body is not adjusted for them. Without factors the groups are as requested: the methylation samples are
+ * selected from them by getGeneBodyDeltas(). */
+export async function getRankingGroups(
+	dm: DiffMethRequest,
+	genomes: any,
+	getContext = resolveDaContext
+): Promise<[any, any]> {
+	const { groups } = dm.samplelst
+	// a group that lists no samples is defined by a filter, and is resolved by getGeneBodyDeltas()
+	if (!dm.tw && !dm.tw2) return [groups[0].values ?? groups[0], groups[1].values ?? groups[1]]
+	const { ds, term_results, term_results2 } = await getContext(dm, genomes)
+	const matched = await matchedSamplelst(
+		{ groups: await resolveGroups(groups, dm, ds) },
+		eligibleMethylationSamples(ds, undefined),
+		ds,
+		dm.__protected__,
+		{ tw: dm.tw, tw2: dm.tw2, term_results, term_results2 }
+	)
+	return [matched.groups[0].values, matched.groups[1].values]
+}
+
 /** Resolve the `genes` + `fold_change` inputs that every GSEA path needs.
  * Shared between `computeGSEA` (blitzgsea), the cerno branch, and the
  * `fetchDE` short-circuit — a single source of truth for "where do the
@@ -414,16 +439,15 @@ async function resolveGseaGenesAndFoldChange({
 		/* A scan's rows are DMRs, not genes: many per gene, none for half of them, and more for long
 		genes, so ranking them cannot mean anything gene-set-wise. Rank every gene by the mean
 		delta-beta over its body instead -- one signed number per gene, genome-wide, length-free.
-		Negative means the body lost methylation in the case group. Same groups as the scan. */
+		Negative means the body lost methylation in the case group. Same samples as the scan. */
 		if (dm.element_type === DMR_SCAN_ELEMENT_TYPE) {
-			const groups = dm.samplelst.groups
+			const [group1, group2] = await getRankingGroups(dm, genomes)
 			const deltas = await getGeneBodyDeltas(
 				{
 					genome: dm.genome,
 					dslabel: dm.dslabel,
-					// a group that lists no samples is defined by a filter, and is resolved there
-					group1: groups[0].values ?? groups[0],
-					group2: groups[1].values ?? groups[1],
+					group1,
+					group2,
 					filter0: (dm as any).filter0,
 					__protected__: dm.__protected__,
 					/* The chromosomes the scan itself ran on. Without this the ranking covered the
