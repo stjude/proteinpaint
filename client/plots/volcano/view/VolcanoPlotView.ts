@@ -19,6 +19,9 @@ import {
 import { hasIsoformStarburst } from '../handlers/dnaMethylation'
 
 /** An action of the action bar, or of the menu of the host */
+/** where the row of a gene is in the svg. key: of the row, as config.highlightedData has it */
+type Mark = { key: string; x: number; y: number; radius: number }
+
 type UserAction = {
 	action: VolcanoAction
 	label: string
@@ -26,8 +29,7 @@ type UserAction = {
 	whenOpen?: string
 	/** it fills the action menu */
 	usesMenu?: boolean
-	/** button: of the action bar, for an action that relabels it. None from the menu of a host */
-	onClick: (button?: any) => void | Promise<void>
+	onClick: () => void | Promise<void>
 }
 
 export class VolcanoPlotView {
@@ -37,10 +39,8 @@ export class VolcanoPlotView {
 	termType: string
 	volcanoDom: VolcanoPlotDom
 	viewData!: VolcanoViewData
-	/** volcano and, for a DMR scan, the isoform starburst side by side; the p-value table follows them */
+	/** the volcano and the p-value table */
 	row: any
-	/** the holder of the starburst embedded beside a DMR scan's volcano, see Volcano.ts */
-	starburstDiv: any
 	/** see ../host.ts */
 	host?: VolcanoHost
 
@@ -65,16 +65,6 @@ export class VolcanoPlotView {
 		// among other plots, which are beside the volcano, the table is under it
 		if (host) this.row.style('flex-direction', 'column')
 		const svg = this.row.append('svg').style('display', 'block').attr('id', 'sjpp-volcano-svg')
-		// before the p-value table, which each render appends; hidden, so that the row's gap is not spent on it, until the
-		// starburst shows itself there
-		this.starburstDiv = this.row
-			.append('div')
-			.attr('data-testid', 'sjpp-volcano-starburst')
-			.property('hidden', true)
-			/* as wide as its plots: its caption and controls wrap under them instead of pushing it below the volcano. The
-			plot holder sets nowrap, which would make min-content the caption's whole line */
-			.style('inline-size', 'min-content')
-			.style('white-space', 'normal')
 		this.volcanoDom = {
 			actions,
 			svg,
@@ -190,35 +180,15 @@ export class VolcanoPlotView {
 				onClick: () => this.renderStatsMenu()
 			}
 		]
-		// every transcript's promoter and body methylation change against its expression change, for these groups;
-		// only where the dataset has transcript counts. A DMR scan opens it beside the volcano (Volcano.ts), on click
-		// because a first run takes up to a minute; any other element type opens it as a plot of its own
-		if (hasIsoformStarburst(this.interactions.app.vocabApi.termdbConfig)) actions.push(this.getStarburstAction())
+		// every transcript's promoter and body methylation change against its expression change, for these groups; only where
+		// the dataset has transcript counts. A host has it beside the volcano instead
+		if (!this.host && hasIsoformStarburst(this.interactions.app.vocabApi.termdbConfig))
+			actions.push({
+				action: 'starburst',
+				label: 'Isoform starburst plot',
+				onClick: () => this.interactions.launchStarburst()
+			})
 		return actions.filter(a => this.isOffered(a.action))
-	}
-
-	private getStarburstAction(): UserAction {
-		const action = 'starburst'
-		const label = 'Isoform starburst plot'
-		if (!this.viewData.scan) return { action, label, onClick: () => this.interactions.launchStarburst() }
-		/* A toggle, as the p-value table's button. The open state is the starburst's own setting, which the
-		volcano's state leaves out so that opening it does not re-run the volcano: read from the app state here,
-		and the button relabeled on click, since the volcano does not redraw for it. */
-		const isOpen = () =>
-			!!this.interactions.app.getState().plots.find((p: any) => p.id == this.interactions.id)?.settings
-				?.methylationStarburst?.open
-		const text = (open: boolean) => (open ? `Hide ${label[0].toLowerCase()}${label.slice(1)}` : label)
-		return {
-			action,
-			label: text(isOpen()),
-			onClick: async button => {
-				// nothing to show in the action menu that every button opens
-				this.dom.actionsTip.hide()
-				const open = !isOpen()
-				button?.text(text(open))
-				await this.interactions.openEmbeddedStarburst(open)
-			}
-		}
 	}
 
 	/** what can be done with the significant rows, when there is any */
@@ -375,8 +345,7 @@ export class VolcanoPlotView {
 					// reset the wrong button.
 					this.dom.actionsTip.onHide = undefined
 				}
-				// the button, for a callback that relabels it
-				await onClick(button)
+				await onClick()
 			})
 	}
 
@@ -683,8 +652,12 @@ export class VolcanoPlotView {
 
 	/** Lets the plots of the host mark genes in the volcano */
 	private linkGenes(link: GeneLink) {
-		const points = [...this.viewData.pointData, ...(this.viewData.imagePoints || [])]
-		const pointOf = new Map(points.map(d => [this.handler.getRowKey(d), d]))
+		const { looksUpRows, getRowKey } = this.handler
+		const pointsOf = new Map<string, Mark[]>()
+		if (!looksUpRows) {
+			const points = [...this.viewData.pointData, ...(this.viewData.imagePoints || [])]
+			for (const d of points) pointsOf.set(getRowKey(d), [{ key: getRowKey(d), x: d.x, y: d.y, radius: d.radius }])
+		}
 		const addLayer = (testid: string) =>
 			this.volcanoDom.plot
 				.insert('g', '#sjpp-volcano-cover')
@@ -692,20 +665,18 @@ export class VolcanoPlotView {
 				.style('pointer-events', 'none')
 		const pinLayer = addLayer('sjpp-volcano-pinned')
 		const hoverLayer = addLayer('sjpp-volcano-linked')
-		const addCircle = (g: any, d: DataPointEntry, r: number) =>
+		const addCircle = (g: any, d: Mark, r: number) =>
 			g.append('circle').attr('cx', d.x).attr('cy', d.y).attr('r', r).attr('stroke', '#000')
 
 		link.volcano = {
 			hover: genes => {
 				hoverLayer.selectAll('*').remove()
-				for (const gene of genes) {
-					const d = pointOf.get(gene)
-					if (d) addCircle(hoverLayer, d, d.radius).attr('fill', LINKED_COLOR)
-				}
+				const marked = new Set(genes.flatMap(gene => pointsOf.get(gene) || []))
+				for (const d of marked) addCircle(hoverLayer, d, d.radius).attr('fill', LINKED_COLOR)
 			},
 			pin: gene => {
 				pinLayer.selectAll('*').remove()
-				const d = gene && pointOf.get(gene)
+				const d = gene && pointsOf.get(gene)?.[0]
 				if (!d) return
 				addCircle(pinLayer, d, d.radius + 2)
 					.attr('fill', 'none')
@@ -713,8 +684,25 @@ export class VolcanoPlotView {
 				// under a dot at the top, as the names of the groups are above the plot
 				const isAtTop = d.y - this.viewData.plotDim.plot.y < 25
 				drawGeneName(pinLayer, gene, d.x, isAtTop ? d.y + d.radius + 16 : d.y - d.radius - 6)
-			}
+			},
+			getRowKeys: genes =>
+				looksUpRows ? [...new Set(genes.flatMap(gene => (pointsOf.get(gene) || []).map(d => d.key)))] : genes,
+			...(looksUpRows
+				? {
+						loadGenes: async genes => {
+							for (const [gene, marks] of await this.getMarksOfGenes(genes)) pointsOf.set(gene, marks)
+						}
+					}
+				: {})
 		}
+	}
+
+	private async getMarksOfGenes(genes: string[]): Promise<[string, Mark[]][]> {
+		const { x, y } = this.viewData.plotDim.plot
+		const radius = this.viewData.plotExtent.dotRadiusPx
+		const found = await this.interactions.lookUpGenes!(genes)
+		const marks = found.rows.map(([key, px, py]) => ({ key, x: px + x, y: py + y, radius }))
+		return Object.entries(found.genes).map(([gene, indexes]) => [gene, indexes.map(i => marks[i])])
 	}
 
 	/** The hover table of several dots: the columns that name a row, the plotted effect size, and the
@@ -727,8 +715,7 @@ export class VolcanoPlotView {
 		const { pValueLabel, singlePValue } = this.viewData
 		const pLabel = pValueLabel.charAt(0).toUpperCase() + pValueLabel.slice(1)
 		const pField = (singlePValue ? 'original_p_value' : `${this.settings.pValueType}_p_value`) as
-			| 'original_p_value'
-			| 'adjusted_p_value'
+			'original_p_value' | 'adjusted_p_value'
 		const columns = [
 			...idColumns.map(c => ({ label: c.short ?? c.label })),
 			{ label: effect.short, sortable: true },
@@ -773,7 +760,7 @@ export class VolcanoPlotView {
 						...(d.adjusted_p_value != undefined
 							? [['Adjusted p-value', roundValueAuto(d.adjusted_p_value)] as TooltipRow]
 							: [])
-				  ]
+					]
 		}
 		const run = {
 			settings: this.settings,

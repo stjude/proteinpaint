@@ -390,6 +390,12 @@ export class VolcanoViewModel {
 				else imagePoints.push(d)
 			}
 		}
+		// the highlighted rows that are not among the dots, see Volcano.getHighlightedRows(). Neither in the table nor counted
+		for (const row of this.response.highlightedRows || []) {
+			const d: any = { ...row }
+			setPoint(d, row.significant)
+			dataCopy.push(d)
+		}
 		//Sort so the highlighted points appear on top
 		dataCopy.sort((a: any, b: any) => a.highlighted - b.highlighted)
 		return { pointData: dataCopy, imagePoints }
@@ -651,7 +657,7 @@ export class VolcanoViewModel {
 						label: 'Adjusted p-value',
 						value: d => (d.adjusted_p_value != undefined ? roundValueAuto(d.adjusted_p_value) : '')
 					}
-			  ]
+				]
 		const idColumns = this.handler.getIdColumns(this.settings, this.termdbConfig)
 		return {
 			columns: [...idColumns, effect, ...(this.handler.getExtraColumns?.(run) || []), ...pValues],

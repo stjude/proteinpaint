@@ -12,7 +12,7 @@ Tests:
 	- a click passes the nearest gene
 	- the axes cover every point, however extreme
 	- long group names: axis titles fit their axis on at most two lines, each panel its own svg
-	- side by side in a min-content slot, as beside a scan's volcano
+	- side by side in a min-content slot, as beside a volcano
 */
 
 tape('\n', test => {

@@ -50,6 +50,9 @@ export async function importPlot(chartType, notFoundMessage = '') {
 		case 'diffExpression':
 			return await import(`./diffExpression/DiffExpression.ts`)
 
+		case 'diffMethylation':
+			return await import('./diffMethylation/DiffMethylation.ts')
+
 		case 'Disco':
 			return await import('./disco/Disco.ts')
 

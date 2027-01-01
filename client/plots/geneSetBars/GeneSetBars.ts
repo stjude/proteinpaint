@@ -7,22 +7,24 @@ import { getEnrichmentRequest } from '../gsea/viewModel/GSEAViewModel'
 import { getGseaInputs } from '../gsea/view/GSEAControls'
 import { getGroupColors } from '../volcano/colors'
 import type { VolcanoRun } from '../volcano/host'
-import { editSettings, getDownloadItem, type PanelOpts } from '../diffExpression/panelOpts'
+import { editSettings, getDownloadItem, renderStart, type PanelOpts } from '../volcanoPanels/panelOpts'
 import type { MenuItem, MenuSection } from '../plotPanel/PlotPanel'
 import { getSettingItems } from '../plotPanel/settingItems'
 import { EnrichmentPlot } from './EnrichmentPlot'
+import type { GeneSetBarsSettings as Settings } from './settings'
 import { drawBars, getLabels, getTopSets, selectBar, type EnrichedSet } from './view'
 
-/** settings.geneSetBars of the plot config of ../diffExpression. Its defaults are in ../diffExpression/settings.ts */
-type Settings = {
-	/** '' for that of the dataset */
-	collection: string
-	/** the most that are drawn */
-	numSets: number
-	/** its enrichment plot is shown; '' for none */
-	geneSet: string
-	/** the table of all gene sets */
-	showTable: boolean
+/** How genes are ranked by an analysis whose rows are not genes, such as methylation. Without one, each row of the analysis
+ * is a gene, and they are ranked by fold change */
+export type GeneRanking = {
+	/** the request of the analysis, with only what the ranking depends on */
+	daRequest: any
+	/** says how they are ranked, as a sentence */
+	note: string
+	/** it takes up to a minute, and starts on a click */
+	isSlow: boolean
+	/** what the rows are, plural: those of a gene are marked and highlighted in the volcano */
+	rowNoun: string
 }
 
 /** the settings of the GSEA plot that apply to this one, in the order of the menu, with shorter labels */
@@ -35,11 +37,11 @@ const GSEA_LABELS = {
 }
 const MAX_TABLE_ROWS = 1000
 
-/* The gene sets of one collection that are enriched in the analysis of the gene volcano that it is beside: at first those of
+/* The gene sets of one collection that are enriched in the analysis of the volcano that it is beside: at first those of
 the sample view of the dataset, else the hallmark ones. A click on one shows its enrichment plot under the bars. The
 requests, and so the cached results, are those of the GSEA plot.
 
-It is a panel of ../diffExpression, and shares its plot config. Its first run takes some
+It is a panel of ../volcanoPanels, and shares its plot config. Its first run takes some
 seconds, so main() does not wait for it: the volcano and what is done with it do not either. A cutoff of the volcano does
 not run it again, as all genes are ranked. */
 class GeneSetBars extends PlotBase implements RxComponent {
@@ -51,10 +53,12 @@ class GeneSetBars extends PlotBase implements RxComponent {
 	requestKey?: string
 	/** what the plot was drawn from */
 	drawKey?: string
+	/** the sets that can be hovered */
+	shown: EnrichedSet[] = []
 	svg?: any
 	enrichment: EnrichmentPlot
 	downloadMenu?: CustomDownloadMenu
-	declare opts: PanelOpts & { [key: string]: any }
+	declare opts: PanelOpts & { getRanking?: (run: VolcanoRun) => GeneRanking; [key: string]: any }
 
 	constructor(opts: any, api: ComponentApi) {
 		super(opts, api)
@@ -67,8 +71,8 @@ class GeneSetBars extends PlotBase implements RxComponent {
 		}
 		this.enrichment = new EnrichmentPlot(addDetail().property('hidden', true), {
 			onClose: () => void this.editSettings({ geneSet: '' }),
-			onHighlight: genes =>
-				void this.app.dispatch({ type: 'plot_edit', id: this.id, config: { highlightedData: genes } })
+			onHighlight: genes => void this.highlight(genes),
+			getHighlightLabel: n => `Highlight ${this.getMarked(`${n} leading edge genes`)}`
 		})
 		this.dom.table = addDetail()
 		opts.panel.setMenu(() => this.getMenu())
@@ -93,10 +97,23 @@ class GeneSetBars extends PlotBase implements RxComponent {
 		const run = this.opts.getRun()
 		this.opts.panel.show(!!run)
 		if (!run) return this.enrichment.hide()
+		const ranking = this.opts.getRanking?.(run)
+		if (ranking?.isSlow && !this.state.settings.isStarted) return this.renderStart(ranking)
 		const body = this.getRequest(run)
 		const key = JSON.stringify(body)
 		if (key != this.requestKey) void this.load(body, key)
 		else if (this.sets) this.render(this.sets, run)
+	}
+
+	renderStart({ note }: GeneRanking) {
+		this.requestKey = undefined
+		this.sets = undefined
+		this.clear()
+		this.enrichment.hide()
+		const text = `${note} A first run can take up to a minute.`
+		renderStart(this.dom.plot, { text, label: 'Find enriched gene sets', testid: 'sjpp-geneSetBars-start' }, () =>
+			this.editSettings({ isStarted: true })
+		)
 	}
 
 	getMenu(): MenuSection[] {
@@ -146,7 +163,13 @@ class GeneSetBars extends PlotBase implements RxComponent {
 
 	getRequest(run: VolcanoRun, geneSet?: string) {
 		const { genome, dslabel } = this.app.vocabApi.vocab
-		return getEnrichmentRequest({ ...run, genome, dslabel }, this.getGseaSettings(), this.app.opts.genome, geneSet)
+		const daRequest = this.opts.getRanking?.(run).daRequest || run.daRequest
+		return getEnrichmentRequest(
+			{ ...run, daRequest, genome, dslabel },
+			this.getGseaSettings(),
+			this.app.opts.genome,
+			geneSet
+		)
 	}
 
 	/** those of the GSEA plot, so that both show the same numbers, with the collection and the method of this plot */
@@ -210,9 +233,44 @@ class GeneSetBars extends PlotBase implements RxComponent {
 		this.draw(sets.filter(s => this.isWithinSize(s)))
 		this.opts.panel.update()
 		const set = sets.find(s => s.name == this.state.settings.geneSet)
+		void this.loadMarks([...this.shown, ...(set ? [set] : [])])
 		selectBar(this.dom.plot, set?.name)
 		if (set) void this.enrichment.show(set, this.getRequest(run, set.name))
 		else this.enrichment.hide()
+	}
+
+	/** Gets what is marked for the genes of these sets, where the volcano does not have it. Once per volcano, as another
+	 * one has the rows in other places; the same request is not sent again. */
+	async loadMarks(sets: EnrichedSet[]) {
+		const { volcano } = this.opts.link
+		if (!volcano?.loadGenes) return
+		const genes = [...new Set(sets.flatMap(s => s.genes))].sort()
+		try {
+			await volcano.loadGenes(genes)
+			if (volcano == this.opts.link.volcano) this.showMarkError()
+		} catch (e: any) {
+			if (this.app.isAbortError(e) || volcano != this.opts.link.volcano) return
+			console.error(e)
+			this.showMarkError(e?.message || String(e))
+		}
+	}
+
+	showMarkError(message?: string) {
+		const text = message && `The ${this.getRowNoun()} of the gene sets cannot be marked: ${message}`
+		this.dom.errdiv.style('display', text ? '' : 'none').text(text || '')
+	}
+
+	/** in the volcano, whose rows may not be genes */
+	async highlight(genes: string[]) {
+		const { volcano } = this.opts.link
+		try {
+			await volcano?.loadGenes?.(genes)
+		} catch (e: any) {
+			if (!this.app.isAbortError(e)) this.showMarkError(e?.message || String(e))
+			return
+		}
+		const highlightedData = volcano?.getRowKeys(genes) || genes
+		await this.app.dispatch({ type: 'plot_edit', id: this.id, config: { highlightedData } })
 	}
 
 	isWithinSize({ size }: EnrichedSet): boolean {
@@ -222,6 +280,7 @@ class GeneSetBars extends PlotBase implements RxComponent {
 
 	clear() {
 		this.drawKey = undefined
+		this.shown = []
 		this.svg = undefined
 		this.opts.panel.setCaption()
 		this.tip.hide()
@@ -256,6 +315,7 @@ class GeneSetBars extends PlotBase implements RxComponent {
 		if (key == this.drawKey) return
 		this.clear()
 		const shown = getTopSets(sets, settings.numSets)
+		this.shown = settings.showTable ? getTableSets(sets) : shown
 		if (shown.length) {
 			this.svg = drawBars(this.dom.plot, shown, {
 				title: this.getLabel(),
@@ -289,17 +349,29 @@ class GeneSetBars extends PlotBase implements RxComponent {
 		this.opts.link.scatter?.hover(genes)
 	}
 
+	/** what is marked in the volcano for these genes */
+	getMarked(genes: string): string {
+		const noun = this.getRowNoun()
+		return noun ? `the ${noun} of ${genes}` : genes
+	}
+
+	getRowNoun(): string | undefined {
+		const run = this.opts.getRun()
+		return run && this.opts.getRanking?.(run).rowNoun
+	}
+
 	renderNote(numSets: number, numShown: number) {
 		appendNote(
 			this.dom.plot,
 			(numShown < numSets ? `The ${numShown} gene sets with the lowest FDR are shown. ` : '') +
-				'All genes are ranked by fold change. Hover a gene set to mark its leading edge genes, and click it for its enrichment plot.'
+				(this.opts.getRanking?.(this.opts.getRun()!).note || 'All genes are ranked by fold change.') +
+				` Hover a gene set to mark ${this.getMarked('its leading edge genes')}, and click it for its enrichment plot.`
 		)
 	}
 
 	/** the sets, the lowest FDR first, in a table as wide as the plot. A click on one is as on its bar */
 	renderSets(sets: EnrichedSet[]) {
-		const sorted = [...sets].sort((a, b) => a.fdr - b.fdr).slice(0, MAX_TABLE_ROWS)
+		const sorted = getTableSets(sets)
 		const labels = getLabels(sorted, Infinity)
 		const setOf = new Map<any, EnrichedSet>()
 		// the table sorts these rows in place. Numbers and not their text, which would not sort
@@ -403,6 +475,10 @@ export function getTsv(sets: EnrichedSet[]): string {
 		.sort((a, b) => a.fdr - b.fdr)
 		.map(s => [s.name, s.nes, s.fdr, s.pval, s.size, s.genes.join(',')])
 	return [header, ...lines].map(l => l.join('\t')).join('\n')
+}
+
+function getTableSets(sets: EnrichedSet[]): EnrichedSet[] {
+	return [...sets].sort((a, b) => a.fdr - b.fdr).slice(0, MAX_TABLE_ROWS)
 }
 
 function appendNote(holder: any, text: string) {

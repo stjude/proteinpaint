@@ -40,7 +40,7 @@ export async function init(
 			nav: { activeTab: 1, header_mode: 'hidden' },
 			// an embedder may supply prebuilt groups, see config.groups[] in plots/DEinput.ts.
 			// DEinput is the group-building submission ui, shared with DE and switched by termType;
-			// it launches the 'differentialAnalysis' results chart once groups are submitted
+			// it launches the 'diffMethylation' results chart once groups are submitted
 			plots: arg.state?.plots || [{ chartType: 'DEinput', termType: 'dnaMethylation' }]
 		},
 		opts: Object.assign(

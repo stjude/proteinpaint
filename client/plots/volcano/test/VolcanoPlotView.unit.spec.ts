@@ -10,6 +10,7 @@ import type { VolcanoHost } from '../host'
 	- renderUserActions() by data type
 	- getHostedActions(): the actions of the action bar, for the menu of a host
 	- the marks of genes from the plots of a host
+	- the marks of genes whose rows are not genes
 */
 
 function getView(termType: string, queries: any = {}, host?: VolcanoHost) {
@@ -137,7 +138,7 @@ tape('renderUserActions(): dna methylation', test => {
 			{ caption: '9 DMRs (9 hyper / 0 hypo):' },
 			'Show p-value table'
 		],
-		'should offer the starburst on a scan too, which opens it beside the volcano, and not say "DM DMRs"'
+		'should offer the starburst on a scan too, and not say "DM DMRs"'
 	)
 	test.end()
 })
@@ -209,6 +210,19 @@ tape('getHostedActions()', async test => {
 	test.equal(view.getCaption(), undefined, 'should have no caption without a DE gene')
 	view.dom.actionsTip.destroy()
 	view.dom.holder.remove()
+
+	const dm: any = getView(
+		tt.DNA_METHYLATION,
+		{ isoformExpressionCount: true, dnaMethylation: { regionAnalysis: 'cpg' } },
+		{ followers: {}, link: {}, setRun: () => {} }
+	)
+	dm.settings = { elementType: DMR_SCAN_ELEMENT_TYPE }
+	dm.viewData = { userActions: { noShow: new Set() }, statsData: sigStats('DMRs', 0), scan: {} }
+	test.notOk(
+		dm.getHostedActions().some(a => a.action == 'starburst'),
+		'should not offer the starburst, which the host has beside the volcano'
+	)
+	dm.dom.holder.remove()
 	test.end()
 })
 
@@ -268,6 +282,58 @@ tape('marks of genes from the plots of a host', test => {
 	cover.dispatchEvent(new MouseEvent('mousemove', { bubbles: true, clientX: left + 80, clientY: top + 50 }))
 	test.deepEqual(hovered[hovered.length - 1], ['B'], 'should give the hovered gene to the other plot')
 
+	view.dom.tip.destroy()
+	if ((test as any)._ok) holder.remove()
+	test.end()
+})
+
+tape('marks of genes whose rows are not genes', async test => {
+	const link: any = {}
+	const view: any = getView(tt.DNA_METHYLATION, {}, { followers: {}, link, setRun: () => {} })
+	const holder = view.dom.holder
+	view.dom.tip = new Menu()
+	// the one dot of the volcano: the other rows come from the server
+	const dot = {
+		...{ promoter_id: 'chr1:1-2', gene_name: 'A, B', x: 40, y: 50, radius: 5, fold_change: 1 },
+		...{ original_p_value: 0.1, adjusted_p_value: 0.2, color: 'red', highlighted: false, significant: true }
+	}
+	const requested: string[][] = []
+	view.interactions.lookUpGenes = async (genes: string[]) => {
+		requested.push(genes)
+		const rows = [
+			['chr1:1-2', 30, 45],
+			['chr1:5-6', 50, 45],
+			['chr2:1-2', 70, 45]
+		]
+		return { kind: 'genes', rows, genes: { A: [0, 1], B: [0], D: [2] } }
+	}
+	view.settings = { elementType: DMR_SCAN_ELEMENT_TYPE, pValueType: 'adjusted', defaultHighlightColor: '#ffa200' }
+	view.viewData = {
+		pointData: [dot],
+		plotExtent: { dotRadiusPx: 5 },
+		plotDim: { plot: { x: 10, y: 5, width: 120, height: 100 } },
+		pValueLabel: 'adjusted p-value'
+	}
+	view.initDom()
+	view.attachInteractions(view.viewData.plotDim)
+	view.linkGenes(link)
+	const marked = (genes: string[]) => {
+		link.volcano.hover(genes)
+		return holder
+			.selectAll('[data-testid="sjpp-volcano-linked"] circle')
+			.nodes()
+			.map((c: any) => Number(c.getAttribute('cx')))
+	}
+	test.deepEqual(marked(['A']), [], 'should mark nothing before the rows of the genes are loaded')
+	await link.volcano.loadGenes(['A', 'B', 'D', 'unknown'])
+	test.deepEqual(requested, [['A', 'B', 'D', 'unknown']], 'should request the rows of the genes')
+	test.deepEqual(marked(['A']), [40, 60], 'should mark every DMR of a gene, also one that is not a dot')
+	test.deepEqual(marked(['A', 'B']), [40, 60], 'should mark a DMR of two of the genes once')
+	test.deepEqual(
+		link.volcano.getRowKeys(['A', 'D', 'unknown']),
+		['chr1:1-2', 'chr1:5-6', 'chr2:1-2'],
+		'should give the regions that highlight the DMRs of genes'
+	)
 	view.dom.tip.destroy()
 	if ((test as any)._ok) holder.remove()
 	test.end()

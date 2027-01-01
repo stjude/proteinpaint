@@ -4,16 +4,15 @@ import { PlotBase } from '../PlotBase'
 import { fillTermWrapper } from '#termsetting'
 import { Menu, sayerror, startElapsedTimer } from '#dom'
 import { controlsInit } from '../controls'
-import { getDefaultVolcanoSettings, validateVolcanoSettings, getEmbeddedStarburstSettings } from './settings/defaults'
+import { getDefaultVolcanoSettings, validateVolcanoSettings } from './settings/defaults'
 import type { VolcanoOpts, VolcanoDom } from './VolcanoTypes'
 import { VolcanoModel } from './model/VolcanoModel'
 import { VolcanoViewModel } from './viewModel/VolcanoViewModel'
 import { VolcanoInteractions } from './interactions/VolcanoInteractions'
 import { VolcanoPlotView } from './view/VolcanoPlotView'
-import { hasIsoformStarburst } from './handlers/dnaMethylation'
 import { VolcanoControlInputs } from './VolcanoControlInputs'
 import { getCombinedTermFilter } from '#filter'
-import { DMR_SCAN_ELEMENT_TYPE, DNA_METHYLATION } from '#types'
+import { DMR_SCAN_ELEMENT_TYPE } from '#types'
 import { findVolcanoHandler } from './handlers'
 import type { VolcanoHost } from './host'
 import { uiLabel } from '#shared'
@@ -32,7 +31,7 @@ const MIN_WILCOXON_GROUP_SIZE = 20
 export class Volcano extends PlotBase implements RxComponent {
 	static type = 'volcano'
 	type: string
-	components: { controls?: any; starburst?: any; followers?: VolcanoHost['followers'] }
+	components: { controls?: any; followers?: VolcanoHost['followers'] }
 	dom: VolcanoDom
 	interactions?: VolcanoInteractions
 	model!: VolcanoModel
@@ -125,28 +124,6 @@ export class Volcano extends PlotBase implements RxComponent {
 		this.model = new VolcanoModel(this, this.termType)
 		this.view = new VolcanoPlotView(this.dom, this.interactions, this.termType, this.host)
 		if (!this.host) await this.setControls()
-		/* A DMR scan's volcano has the isoform starburst of the same groups beside it, as a child sharing this plot's
-		config: rx updates it after this volcano's main(), and it shows itself only on the scan, once its button is clicked.
-		Imported on demand, since the starburst imports from the volcano. */
-		if (this.termType == DNA_METHYLATION && hasIsoformStarburst(this.app.vocabApi.termdbConfig)) {
-			const { componentInit } = await import('../methylationStarburst/MethylationStarburst.ts')
-			this.components.starburst = await componentInit({
-				app: this.app,
-				id: this.id,
-				holder: this.view.starburstDiv,
-				embedded: true,
-				/* the volcano's svg and plot area, which the starburst lines its plots up with, and its scan's track file,
-				so that the methylation track opened from a starburst point marks the scan's DMRs */
-				volcanoPlot: () =>
-					this.view.viewData
-						? {
-								svg: this.view.volcanoDom.svg,
-								plot: this.view.viewData.plotDim.plot,
-								dmrFile: this.view.viewData.scan?.bedjFile
-						  }
-						: null
-			})
-		}
 	}
 
 	async main() {
@@ -168,7 +145,7 @@ export class Volcano extends PlotBase implements RxComponent {
 			const waitText = !isScan
 				? 'Loading...'
 				: `Scanning the genome for DMRs${settings.scanChromosome ? ` to show ${settings.scanChromosome}` : ''}... ` +
-				  'the first scan of a comparison can take up to a minute, and is cached after that.'
+					'the first scan of a comparison can take up to a minute, and is cached after that.'
 			this.dom.wait.text(waitText)
 			//Only show Loading for data requests that take longer than 500ms
 			showWait = setTimeout(() => {
@@ -194,8 +171,14 @@ export class Volcano extends PlotBase implements RxComponent {
 			}
 			this.opts.showTabs?.(true)
 
+			const highlighted = await this.getHighlightedRows(config, response)
 			/** Format response into an object for rendering */
-			const viewModel = new VolcanoViewModel(config, response, settings, this.app.vocabApi.termdbConfig)
+			const viewModel = new VolcanoViewModel(
+				config,
+				{ ...response, highlightedRows: highlighted.rows },
+				settings,
+				this.app.vocabApi.termdbConfig
+			)
 			//Pass table data for downloading
 			this.interactions.pValueTableData = viewModel.viewData.pValueTableData
 			this.interactions.data = response.data.dots
@@ -220,6 +203,8 @@ export class Volcano extends PlotBase implements RxComponent {
 				return new VolcanoViewModel(config, full, settings, this.app.vocabApi.termdbConfig).viewData.pValueTableData
 			}
 
+			this.interactions.lookUpGenes = genes => this.model.lookUp(response.daRequest, { kind: 'genes', genes })
+
 			/** Render formatted data */
 			this.view.render(settings, viewModel.viewData)
 			this.host?.setRun({
@@ -227,6 +212,7 @@ export class Volcano extends PlotBase implements RxComponent {
 				daRequest: response.daRequest,
 				sampleSizes: [response.sample_size1, response.sample_size2],
 				plotArea: viewModel.viewData.plotDim.plot,
+				dmrFile: response.scan?.bedjFile,
 				caption: this.view.getCaption(),
 				actions: this.view.getHostedActions(),
 				download: anchor => this.interactions!.download(this.termType, anchor)
@@ -237,6 +223,7 @@ export class Volcano extends PlotBase implements RxComponent {
 			const notes: string[] = []
 			// the samples that the server left out of both groups, and why: the run is of the other samples
 			if (response.sampleAlert) notes.push(response.sampleAlert)
+			if (highlighted.error) notes.push(`Some highlighted rows are not shown: ${highlighted.error}`)
 			if (!response.data.dots.length) notes.push('No points passed the significance thresholds.')
 			const smallestGroup = Math.min(response.sample_size1, response.sample_size2)
 			if (settings.method == 'wilcoxon' && smallestGroup < MIN_WILCOXON_GROUP_SIZE) {
@@ -262,6 +249,23 @@ export class Volcano extends PlotBase implements RxComponent {
 			this.dom.wait.style('display', 'none')
 		}
 	}
+
+	/** The highlighted rows that are not among the dots of the response, such as those of the genes of a gene set. The volcano
+	 * is drawn without them when they cannot be read. */
+	async getHighlightedRows(config: any, response: any): Promise<{ rows: any[]; error?: string }> {
+		const handler = findVolcanoHandler(this.termType)
+		if (!handler?.looksUpRows || !config.highlightedData?.length) return { rows: [] }
+		const shown = new Set(response.data.dots.map(d => handler.getRowKey(d)))
+		const ids = config.highlightedData.filter((key: string) => !shown.has(key))
+		if (!ids.length) return { rows: [] }
+		try {
+			return { rows: (await this.model.lookUp(response.daRequest, { kind: 'rows', ids })).rows }
+		} catch (e: any) {
+			if (this.app.isAbortError(e)) throw e
+			console.error(e)
+			return { rows: [], error: e.message || String(e) }
+		}
+	}
 }
 
 export const volcanoInit = getCompInit(Volcano)
@@ -279,10 +283,6 @@ export async function getPlotConfig(opts: any, app: AppApi) {
 		highlightedData: opts.highlightedData || [],
 		termType: opts.termType
 	}
-	/* the cutoffs of the starburst embedded beside a DMR scan: its controls read them from this config from their first
-	update, before it is opened */
-	Object.assign(config.settings, getEmbeddedStarburstSettings(opts.termType, app.vocabApi.termdbConfig))
-
 	const handler = findVolcanoHandler(opts.termType)
 	//A data type that adjusts for confounders runs a two-group analysis off a samplelst, so its
 	//confounder tws are filled here -- otherwise a session rehydrated with confounders already set
