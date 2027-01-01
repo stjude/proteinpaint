@@ -20,7 +20,11 @@ import type { DrawnVolcano } from './view/drawVolcano'
 
 /** The response of an analysis as VolcanoModel returns it: that of a run whose every row the server returned
  * has the volcano that the client drew */
-export type VolcanoResponse = Omit<DEFullResponse, 'data'> & { data: VolcanoData<GeneDEEntry> | DrawnVolcano }
+export type VolcanoResponse = Omit<DEFullResponse, 'data'> & {
+	data: VolcanoData<GeneDEEntry> | DrawnVolcano
+	/** highlighted rows that are not among the dots, which Volcano adds */
+	highlightedRows?: any[]
+}
 
 /** Attributes are added in the view model
  * to the response data for rendering. */

@@ -287,21 +287,31 @@ tape('marks of genes from the plots of a host', test => {
 	test.end()
 })
 
-tape('marks of genes whose rows are not genes', test => {
+tape('marks of genes whose rows are not genes', async test => {
 	const link: any = {}
 	const view: any = getView(tt.DNA_METHYLATION, {}, { followers: {}, link, setRun: () => {} })
 	const holder = view.dom.holder
 	view.dom.tip = new Menu()
-	const dmr = (promoter_id: string, gene_name: string, x: number) => ({
-		...{ promoter_id, gene_name, x, y: 50, radius: 5, fold_change: 1, original_p_value: 0.1, adjusted_p_value: 0.2 },
-		...{ pixel_x: x, pixel_y: 50, color: 'red', highlighted: false, significant: false }
-	})
+	// the one dot of the volcano: the other rows come from the server
+	const dot = {
+		...{ promoter_id: 'chr1:1-2', gene_name: 'A, B', x: 40, y: 50, radius: 5, fold_change: 1 },
+		...{ original_p_value: 0.1, adjusted_p_value: 0.2, color: 'red', highlighted: false, significant: true }
+	}
+	const requested: string[][] = []
+	view.interactions.lookUpGenes = async (genes: string[]) => {
+		requested.push(genes)
+		const rows = [
+			['chr1:1-2', 30, 45],
+			['chr1:5-6', 50, 45],
+			['chr2:1-2', 70, 45]
+		]
+		return { kind: 'genes', rows, genes: { A: [0, 1], B: [0], D: [2] } }
+	}
 	view.settings = { elementType: DMR_SCAN_ELEMENT_TYPE, pValueType: 'adjusted', defaultHighlightColor: '#ffa200' }
 	view.viewData = {
-		pointData: [dmr('chr1:1-2', 'A, B', 30), dmr('chr1:5-6', 'A', 50), dmr('chr2:1-2', 'C, D +3 more', 70)],
-		imagePoints: [dmr('chr3:1-2', '', 90)],
+		pointData: [dot],
 		plotExtent: { dotRadiusPx: 5 },
-		plotDim: { plot: { x: 0, y: 0, width: 120, height: 100 } },
+		plotDim: { plot: { x: 10, y: 5, width: 120, height: 100 } },
 		pValueLabel: 'adjusted p-value'
 	}
 	view.initDom()
@@ -314,9 +324,11 @@ tape('marks of genes whose rows are not genes', test => {
 			.nodes()
 			.map((c: any) => Number(c.getAttribute('cx')))
 	}
-	test.deepEqual(marked(['A']), [30, 50], 'should mark every DMR of a gene')
-	test.deepEqual(marked(['A', 'B']), [30, 50], 'should mark a DMR of two of the genes once')
-	test.deepEqual(marked(['D', 'D +3 more', '']), [70], 'should leave out the number of genes that are not listed')
+	test.deepEqual(marked(['A']), [], 'should mark nothing before the rows of the genes are loaded')
+	await link.volcano.loadGenes(['A', 'B', 'D', 'unknown'])
+	test.deepEqual(requested, [['A', 'B', 'D', 'unknown']], 'should request the rows of the genes')
+	test.deepEqual(marked(['A']), [40, 60], 'should mark every DMR of a gene, also one that is not a dot')
+	test.deepEqual(marked(['A', 'B']), [40, 60], 'should mark a DMR of two of the genes once')
 	test.deepEqual(
 		link.volcano.getRowKeys(['A', 'D', 'unknown']),
 		['chr1:1-2', 'chr1:5-6', 'chr2:1-2'],

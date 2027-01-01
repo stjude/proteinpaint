@@ -148,13 +148,7 @@ export const dnaMethylationHandler: VolcanoHandler = {
 	element-generic), or a scan DMR by its region. Not by the displayed label, which
 	formatPromoterLabel() shortens to the promoter index and the coordinate. */
 	getRowKey: d => d.promoter_id || d.gene_name,
-	// comma-separated, and a DMR with many genes ends in the number of those left out, as "A, B +3 more"
-	getRowGenes: d =>
-		(d.gene_name || '')
-			.replace(/ \+\d+ more$/, '')
-			.split(',')
-			.map((gene: string) => gene.trim())
-			.filter(Boolean),
+	looksUpRows: true,
 	/* This column header is what lands in the downloaded p-value table, so a block run exported a
 	column titled "Promoter" holding block coordinates. */
 	getIdColumns: settings => [

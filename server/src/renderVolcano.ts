@@ -77,9 +77,6 @@ export async function renderVolcano<T extends VolcanoRow>(
 	rows: T[],
 	req: VolcanoRenderRequest = DEFAULT_REQ
 ): Promise<VolcanoData<T>> {
-	const pixelWidth = clampedInt(req.pixelWidth, 1, MAX_PIXEL_DIM, 'pixelWidth')
-	const pixelHeight = clampedInt(req.pixelHeight, 1, MAX_PIXEL_DIM, 'pixelHeight')
-	const dotRadius = clampedFloat(req.dotRadius ?? 2.0, 0.1, MAX_DOT_RADIUS, 'dotRadius')
 	const maxInteractiveDots =
 		req.maxInteractiveDots == null
 			? null
@@ -100,22 +97,9 @@ export async function renderVolcano<T extends VolcanoRow>(
 
 	const t0 = Date.now()
 
-	const radiusPx = getDotRadiusPx(dotRadius)
-	// the image is padded so that dots at the data edges stay fully visible, see layoutVolcano()
-	const w = pixelWidth + 2 * radiusPx
-	const h = pixelHeight + 2 * radiusPx
-	if (w > MAX_PIXEL_DIM || h > MAX_PIXEL_DIM)
-		throw new Error(`pixel dimensions ${w}x${h} out of range (1–${MAX_PIXEL_DIM})`)
-
 	// Done before the concurrency gate so the cheap JS work doesn't sit behind the queue.
-	const { points, significant, plotExtent, totalSignificantUp, totalSignificantDown, xOffset } = layoutVolcano(rows, {
-		significanceThresholds: req.significanceThresholds,
-		xField: req.xField,
-		centerX: req.centerX,
-		pixelWidth,
-		pixelHeight,
-		radiusPx
-	})
+	const { w, h, radiusPx, points, significant, plotExtent, totalSignificantUp, totalSignificantDown, xOffset } =
+		layoutVolcanoRows(rows, req)
 
 	// Clamp DPR downward when the resulting device-pixel canvas would
 	// exceed MAX_DEVICE_PIXELS_PER_SIDE on either axis. CSS-space outputs
@@ -186,4 +170,25 @@ export async function renderVolcano<T extends VolcanoRow>(
 		// explicit, because a centred run whose median is exactly 0 has xOffset 0 too
 		centered: !!req.centerX
 	}
+}
+
+/** Where each row is in the image of renderVolcano(), and whether it is significant. w, h: of the image, in CSS px */
+export function layoutVolcanoRows(rows: VolcanoRow[], req: VolcanoRenderRequest) {
+	const pixelWidth = clampedInt(req.pixelWidth, 1, MAX_PIXEL_DIM, 'pixelWidth')
+	const pixelHeight = clampedInt(req.pixelHeight, 1, MAX_PIXEL_DIM, 'pixelHeight')
+	const radiusPx = getDotRadiusPx(clampedFloat(req.dotRadius ?? 2.0, 0.1, MAX_DOT_RADIUS, 'dotRadius'))
+	// the image is padded so that dots at the data edges stay fully visible, see layoutVolcano()
+	const w = pixelWidth + 2 * radiusPx
+	const h = pixelHeight + 2 * radiusPx
+	if (w > MAX_PIXEL_DIM || h > MAX_PIXEL_DIM)
+		throw new Error(`pixel dimensions ${w}x${h} out of range (1–${MAX_PIXEL_DIM})`)
+	const layout = layoutVolcano(rows, {
+		significanceThresholds: req.significanceThresholds,
+		xField: req.xField,
+		centerX: req.centerX,
+		pixelWidth,
+		pixelHeight,
+		radiusPx
+	})
+	return { ...layout, w, h, radiusPx }
 }

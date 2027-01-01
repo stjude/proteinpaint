@@ -53,6 +53,8 @@ class GeneSetBars extends PlotBase implements RxComponent {
 	requestKey?: string
 	/** what the plot was drawn from */
 	drawKey?: string
+	/** the sets that can be hovered */
+	shown: EnrichedSet[] = []
 	svg?: any
 	enrichment: EnrichmentPlot
 	downloadMenu?: CustomDownloadMenu
@@ -69,10 +71,7 @@ class GeneSetBars extends PlotBase implements RxComponent {
 		}
 		this.enrichment = new EnrichmentPlot(addDetail().property('hidden', true), {
 			onClose: () => void this.editSettings({ geneSet: '' }),
-			onHighlight: genes => {
-				const highlightedData = this.opts.link.volcano?.getRowKeys(genes) || genes
-				void this.app.dispatch({ type: 'plot_edit', id: this.id, config: { highlightedData } })
-			},
+			onHighlight: genes => void this.highlight(genes),
 			getHighlightLabel: n => `Highlight ${this.getMarked(`${n} leading edge genes`)}`
 		})
 		this.dom.table = addDetail()
@@ -234,9 +233,44 @@ class GeneSetBars extends PlotBase implements RxComponent {
 		this.draw(sets.filter(s => this.isWithinSize(s)))
 		this.opts.panel.update()
 		const set = sets.find(s => s.name == this.state.settings.geneSet)
+		void this.loadMarks([...this.shown, ...(set ? [set] : [])])
 		selectBar(this.dom.plot, set?.name)
 		if (set) void this.enrichment.show(set, this.getRequest(run, set.name))
 		else this.enrichment.hide()
+	}
+
+	/** Gets what is marked for the genes of these sets, where the volcano does not have it. Once per volcano, as another
+	 * one has the rows in other places; the same request is not sent again. */
+	async loadMarks(sets: EnrichedSet[]) {
+		const { volcano } = this.opts.link
+		if (!volcano?.loadGenes) return
+		const genes = [...new Set(sets.flatMap(s => s.genes))].sort()
+		try {
+			await volcano.loadGenes(genes)
+			if (volcano == this.opts.link.volcano) this.showMarkError()
+		} catch (e: any) {
+			if (this.app.isAbortError(e) || volcano != this.opts.link.volcano) return
+			console.error(e)
+			this.showMarkError(e?.message || String(e))
+		}
+	}
+
+	showMarkError(message?: string) {
+		const text = message && `The ${this.getRowNoun()} of the gene sets cannot be marked: ${message}`
+		this.dom.errdiv.style('display', text ? '' : 'none').text(text || '')
+	}
+
+	/** in the volcano, whose rows may not be genes */
+	async highlight(genes: string[]) {
+		const { volcano } = this.opts.link
+		try {
+			await volcano?.loadGenes?.(genes)
+		} catch (e: any) {
+			if (!this.app.isAbortError(e)) this.showMarkError(e?.message || String(e))
+			return
+		}
+		const highlightedData = volcano?.getRowKeys(genes) || genes
+		await this.app.dispatch({ type: 'plot_edit', id: this.id, config: { highlightedData } })
 	}
 
 	isWithinSize({ size }: EnrichedSet): boolean {
@@ -246,6 +280,7 @@ class GeneSetBars extends PlotBase implements RxComponent {
 
 	clear() {
 		this.drawKey = undefined
+		this.shown = []
 		this.svg = undefined
 		this.opts.panel.setCaption()
 		this.tip.hide()
@@ -280,6 +315,7 @@ class GeneSetBars extends PlotBase implements RxComponent {
 		if (key == this.drawKey) return
 		this.clear()
 		const shown = getTopSets(sets, settings.numSets)
+		this.shown = settings.showTable ? getTableSets(sets) : shown
 		if (shown.length) {
 			this.svg = drawBars(this.dom.plot, shown, {
 				title: this.getLabel(),
@@ -315,9 +351,13 @@ class GeneSetBars extends PlotBase implements RxComponent {
 
 	/** what is marked in the volcano for these genes */
 	getMarked(genes: string): string {
+		const noun = this.getRowNoun()
+		return noun ? `the ${noun} of ${genes}` : genes
+	}
+
+	getRowNoun(): string | undefined {
 		const run = this.opts.getRun()
-		const ranking = run && this.opts.getRanking?.(run)
-		return ranking ? `the ${ranking.rowNoun} of ${genes}` : genes
+		return run && this.opts.getRanking?.(run).rowNoun
 	}
 
 	renderNote(numSets: number, numShown: number) {
@@ -331,7 +371,7 @@ class GeneSetBars extends PlotBase implements RxComponent {
 
 	/** the sets, the lowest FDR first, in a table as wide as the plot. A click on one is as on its bar */
 	renderSets(sets: EnrichedSet[]) {
-		const sorted = [...sets].sort((a, b) => a.fdr - b.fdr).slice(0, MAX_TABLE_ROWS)
+		const sorted = getTableSets(sets)
 		const labels = getLabels(sorted, Infinity)
 		const setOf = new Map<any, EnrichedSet>()
 		// the table sorts these rows in place. Numbers and not their text, which would not sort
@@ -435,6 +475,10 @@ export function getTsv(sets: EnrichedSet[]): string {
 		.sort((a, b) => a.fdr - b.fdr)
 		.map(s => [s.name, s.nes, s.fdr, s.pval, s.size, s.genes.join(',')])
 	return [header, ...lines].map(l => l.join('\t')).join('\n')
+}
+
+function getTableSets(sets: EnrichedSet[]): EnrichedSet[] {
+	return [...sets].sort((a, b) => a.fdr - b.fdr).slice(0, MAX_TABLE_ROWS)
 }
 
 function appendNote(holder: any, text: string) {

@@ -36,7 +36,7 @@ Ensure the following are completed. This is not a comprehensive list. Modify as 
     rows, and the provenance line of a download
   - the buttons of the action bar and the ones a run hides, and whether the differential analysis
     offers GSEA
-  - the rows: the key of a row (`getRowKey`), the columns that name it, the p-value table's
+  - the rows: the key of a row (`getRowKey`), whether the server looks up the rows of a gene (`looksUpRows`), the columns that name it, the p-value table's
     effect-size and extra columns, the tooltip of one dot, and its click actions. A column holds
     its header and its cell together. The hover table of several dots is built from the naming
     columns and the plotted effect size.

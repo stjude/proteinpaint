@@ -123,8 +123,10 @@ export type VolcanoHandler = {
 	 * hover-table row or a click-menu row back to its dot. Not the displayed label, which may be
 	 * formatted. */
 	getRowKey(d: any): string
-	/** The genes of a row, which the plots beside the volcano mark it by. Left out, a row is one gene, its key */
-	getRowGenes?(d: any): string[]
+	/** A row is not a gene: it may have several or none, and a gene several rows. The route then answers a request with
+	 * lookup{}, for the rows of the genes that the plots beside the volcano mark, which may not be among its dots.
+	 * Left out, a row is one gene, its key */
+	looksUpRows?: boolean
 	/** the columns that name a row, first in the p-value table and in the hover table */
 	getIdColumns(settings: any, termdbConfig?: any): VolcanoColumn[]
 	/** The p-value table's effect-size column, the one drawn as a bar and sorted by.

@@ -7,6 +7,8 @@ export type GeneLink = {
 		pin: (gene?: string) => void
 		/** what config.highlightedData holds to highlight these genes */
 		getRowKeys: (genes: string[]) => string[]
+		/** Of a volcano whose rows are not genes: gets the rows of these genes, which hover() and getRowKeys() need */
+		loadGenes?: (genes: string[]) => Promise<void>
 	}
 	scatter?: {
 		hover: (genes: string[]) => void

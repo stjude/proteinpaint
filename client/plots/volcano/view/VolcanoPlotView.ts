@@ -19,6 +19,9 @@ import {
 import { hasIsoformStarburst } from '../handlers/dnaMethylation'
 
 /** An action of the action bar, or of the menu of the host */
+/** where the row of a gene is in the svg. key: of the row, as config.highlightedData has it */
+type Mark = { key: string; x: number; y: number; radius: number }
+
 type UserAction = {
 	action: VolcanoAction
 	label: string
@@ -649,11 +652,12 @@ export class VolcanoPlotView {
 
 	/** Lets the plots of the host mark genes in the volcano */
 	private linkGenes(link: GeneLink) {
-		const points = [...this.viewData.pointData, ...(this.viewData.imagePoints || [])]
-		const { getRowGenes, getRowKey } = this.handler
-		const pointsOf = new Map<string, DataPointEntry[]>()
-		for (const d of points)
-			for (const gene of getRowGenes?.(d) || [getRowKey(d)]) pointsOf.set(gene, [...(pointsOf.get(gene) || []), d])
+		const { looksUpRows, getRowKey } = this.handler
+		const pointsOf = new Map<string, Mark[]>()
+		if (!looksUpRows) {
+			const points = [...this.viewData.pointData, ...(this.viewData.imagePoints || [])]
+			for (const d of points) pointsOf.set(getRowKey(d), [{ key: getRowKey(d), x: d.x, y: d.y, radius: d.radius }])
+		}
 		const addLayer = (testid: string) =>
 			this.volcanoDom.plot
 				.insert('g', '#sjpp-volcano-cover')
@@ -661,7 +665,7 @@ export class VolcanoPlotView {
 				.style('pointer-events', 'none')
 		const pinLayer = addLayer('sjpp-volcano-pinned')
 		const hoverLayer = addLayer('sjpp-volcano-linked')
-		const addCircle = (g: any, d: DataPointEntry, r: number) =>
+		const addCircle = (g: any, d: Mark, r: number) =>
 			g.append('circle').attr('cx', d.x).attr('cy', d.y).attr('r', r).attr('stroke', '#000')
 
 		link.volcano = {
@@ -682,8 +686,23 @@ export class VolcanoPlotView {
 				drawGeneName(pinLayer, gene, d.x, isAtTop ? d.y + d.radius + 16 : d.y - d.radius - 6)
 			},
 			getRowKeys: genes =>
-				getRowGenes ? [...new Set(genes.flatMap(gene => (pointsOf.get(gene) || []).map(getRowKey)))] : genes
+				looksUpRows ? [...new Set(genes.flatMap(gene => (pointsOf.get(gene) || []).map(d => d.key)))] : genes,
+			...(looksUpRows
+				? {
+						loadGenes: async genes => {
+							for (const [gene, marks] of await this.getMarksOfGenes(genes)) pointsOf.set(gene, marks)
+						}
+					}
+				: {})
 		}
+	}
+
+	private async getMarksOfGenes(genes: string[]): Promise<[string, Mark[]][]> {
+		const { x, y } = this.viewData.plotDim.plot
+		const radius = this.viewData.plotExtent.dotRadiusPx
+		const found = await this.interactions.lookUpGenes!(genes)
+		const marks = found.rows.map(([key, px, py]) => ({ key, x: px + x, y: py + y, radius }))
+		return Object.entries(found.genes).map(([gene, indexes]) => [gene, indexes.map(i => marks[i])])
 	}
 
 	/** The hover table of several dots: the columns that name a row, the plotted effect size, and the

@@ -78,8 +78,19 @@ export type DiffMethRequest = {
 	/** Parameters for the server-side `da` Rust renderer. Always required — the
 	 * server always returns a rendered PNG plus the threshold-passing rows. */
 	volcanoRender: VolcanoRenderRequest
+	/** Asks for some rows of the analysis, instead of the volcano, with their place in the volcano of volcanoRender */
+	lookup?: DiffMethLookup
 	__protected__?: any
 }
+
+/** genes: every row of these genes. rows: the rows with these promoter_id */
+export type DiffMethLookup = { kind: 'genes'; genes: string[] } | { kind: 'rows'; ids: string[] }
+
+/** The rows of a lookup, whether or not they are significant. Those of genes are many, and so have only what marks them:
+ * [promoter_id, pixel_x, pixel_y], with the indexes in rows[] of each gene that has any */
+export type DiffMethLookupResponse =
+	| { kind: 'genes'; rows: [string, number, number][]; genes: { [gene: string]: number[] } }
+	| { kind: 'rows'; rows: (DiffMethEntry & { pixel_x: number; pixel_y: number; significant: boolean })[] }
 
 /** Response when DiffMethRequest.preAnalysis === true. Returns per-group
  * sample counts (keyed by group name) plus an optional validation alert. */
@@ -183,7 +194,7 @@ export type DmrScanSummary = {
 	bedjFile?: string
 }
 
-export type DiffMethResponse = DiffMethPreAnalysisResponse | DiffMethFullResponse
+export type DiffMethResponse = DiffMethPreAnalysisResponse | DiffMethFullResponse | DiffMethLookupResponse
 
 /** One tested regulatory element. Despite the field names, this is NOT promoter-specific:
  * the same shape describes promoters, cCRE classes, eQTM blocks and promoter sub-window tiles.

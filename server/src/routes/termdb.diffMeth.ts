@@ -5,6 +5,7 @@ import { summarizeProfile, emptyScanMessage } from '#src/utils/dmrScanRows.ts'
 import { resolveDaContext } from '#src/utils/sampleGroups.ts'
 import { hasDnaMethylationDs } from '#src/diffMeth/elementQuery.ts'
 import { getDmCacheResult } from '#src/diffMeth/dmCache.ts'
+import { lookUpRows } from '#src/diffMeth/rowLookup.ts'
 import { resolveDmSampleGroups, dmSampleLimitAlert } from '#src/diffMeth/sampleGroups.ts'
 
 export const payload: RoutePayload = {
@@ -52,6 +53,11 @@ export function init({ genomes }) {
 			}
 
 			const { result, cacheId } = await getDmCacheResult(q, genomes)
+
+			if (q.lookup) {
+				res.send(lookUpRows(result.promoterRows, q.lookup, q.volcanoRender, genomes[q.genome]))
+				return
+			}
 
 			const rendered = await renderVolcano<DiffMethEntry>(result.promoterRows, q.volcanoRender)
 			rendered.cacheId = cacheId

@@ -185,9 +185,13 @@ class MethylationStarburst extends PlotBase implements RxComponent {
 		return {
 			isStarted: !panel || !!settings.open,
 			groups: config.tw.q.groups,
-			// in a panel, the confounding factors that the analysis sent: its samples with no value of one are left out here too
-			matchConfounders:
-				panel && sendsConfounders(volcano, this.app.vocabApi.termdbConfig) ? config.confounderTws : undefined,
+			/* the confounding factors that the analysis sent: its samples with no value of one are left out here too. In its
+			own plot, those of the volcano that it was opened from */
+			matchConfounders: !panel
+				? config.matchConfounders
+				: sendsConfounders(volcano, this.app.vocabApi.termdbConfig)
+					? config.confounderTws
+					: undefined,
 			term: config.tw.term,
 			filter: config.filter,
 			excludeSexChr: !!(panel ? volcano.excludeSexChr : config.excludeSexChr),

@@ -171,8 +171,14 @@ export class Volcano extends PlotBase implements RxComponent {
 			}
 			this.opts.showTabs?.(true)
 
+			const highlighted = await this.getHighlightedRows(config, response)
 			/** Format response into an object for rendering */
-			const viewModel = new VolcanoViewModel(config, response, settings, this.app.vocabApi.termdbConfig)
+			const viewModel = new VolcanoViewModel(
+				config,
+				{ ...response, highlightedRows: highlighted.rows },
+				settings,
+				this.app.vocabApi.termdbConfig
+			)
 			//Pass table data for downloading
 			this.interactions.pValueTableData = viewModel.viewData.pValueTableData
 			this.interactions.data = response.data.dots
@@ -197,6 +203,8 @@ export class Volcano extends PlotBase implements RxComponent {
 				return new VolcanoViewModel(config, full, settings, this.app.vocabApi.termdbConfig).viewData.pValueTableData
 			}
 
+			this.interactions.lookUpGenes = genes => this.model.lookUp(response.daRequest, { kind: 'genes', genes })
+
 			/** Render formatted data */
 			this.view.render(settings, viewModel.viewData)
 			this.host?.setRun({
@@ -215,6 +223,7 @@ export class Volcano extends PlotBase implements RxComponent {
 			const notes: string[] = []
 			// the samples that the server left out of both groups, and why: the run is of the other samples
 			if (response.sampleAlert) notes.push(response.sampleAlert)
+			if (highlighted.error) notes.push(`Some highlighted rows are not shown: ${highlighted.error}`)
 			if (!response.data.dots.length) notes.push('No points passed the significance thresholds.')
 			const smallestGroup = Math.min(response.sample_size1, response.sample_size2)
 			if (settings.method == 'wilcoxon' && smallestGroup < MIN_WILCOXON_GROUP_SIZE) {
@@ -238,6 +247,23 @@ export class Volcano extends PlotBase implements RxComponent {
 			clearTimeout(showWait)
 			stopTimer?.()
 			this.dom.wait.style('display', 'none')
+		}
+	}
+
+	/** The highlighted rows that are not among the dots of the response, such as those of the genes of a gene set. The volcano
+	 * is drawn without them when they cannot be read. */
+	async getHighlightedRows(config: any, response: any): Promise<{ rows: any[]; error?: string }> {
+		const handler = findVolcanoHandler(this.termType)
+		if (!handler?.looksUpRows || !config.highlightedData?.length) return { rows: [] }
+		const shown = new Set(response.data.dots.map(d => handler.getRowKey(d)))
+		const ids = config.highlightedData.filter((key: string) => !shown.has(key))
+		if (!ids.length) return { rows: [] }
+		try {
+			return { rows: (await this.model.lookUp(response.daRequest, { kind: 'rows', ids })).rows }
+		} catch (e: any) {
+			if (this.app.isAbortError(e)) throw e
+			console.error(e)
+			return { rows: [], error: e.message || String(e) }
 		}
 	}
 }

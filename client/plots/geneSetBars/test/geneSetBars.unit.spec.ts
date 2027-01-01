@@ -232,6 +232,9 @@ async function getPlot(opts: { getRanking?: (run: any) => GeneRanking; link?: an
 		const request = init?.body || (input instanceof Request && (await input.clone().text())) || decodeURIComponent(url)
 		test.requested.push(request)
 		await new Promise(resolve => setTimeout(resolve, test.delay))
+		// the enrichment plot of one gene set is an image
+		if (request.includes('geneset_name'))
+			return new Response(new Blob(['']), { headers: { 'Content-Type': 'image/png' } })
 		const data = Object.fromEntries(
 			[10, 20, 30].map(size => [
 				`H_SIZE${size}`,
@@ -330,7 +333,12 @@ tape('panel: a slow ranking of genes', async t => {
 		note: 'Ranked by test.'
 	})
 	const hovered: string[][] = []
-	const volcano = { hover: (genes: string[]) => hovered.push(genes), getRowKeys: (genes: string[]) => rows[genes[0]] }
+	const loaded: string[][] = []
+	const volcano: any = {
+		hover: (genes: string[]) => hovered.push(genes),
+		getRowKeys: (genes: string[]) => rows[genes[0]],
+		loadGenes: async (genes: string[]) => void loaded.push(genes)
+	}
 	const p = await getPlot({ getRanking, link: { volcano } })
 	const ranked = Math.random()
 	p.test.run.daRequest = { ranked, volcanoRender: { width: 1 } }
@@ -352,6 +360,27 @@ tape('panel: a slow ranking of genes', async t => {
 	p.config.settings = { ...p.config.settings, volcano: { width: 2 } }
 	await p.update()
 	t.equal(p.test.requested.length, 1, 'should not ask again after a change that the ranking does not depend on')
+	t.deepEqual(loaded, [['G1'], ['G1']], 'should load the DMRs of the genes of the sets, for each volcano')
+
+	p.dispatched.length = 0
+	p.config.settings = { ...p.config.settings, geneSetBars: { ...geneSetBars, geneSet: 'H_SIZE10' } }
+	await p.update()
+	const getButton = () =>
+		p.holder
+			.selectAll('button')
+			.nodes()
+			.find((b: HTMLElement) => b.textContent!.startsWith('Highlight'))
+	t.equal(getButton()?.textContent, 'Highlight the DMRs of 1 leading edge genes', 'should say what is highlighted')
+	getButton()?.click()
+	await new Promise(resolve => setTimeout(resolve, 20))
+	t.deepEqual(p.dispatched, [{ highlightedData: rows.G1 }], 'should highlight the DMRs of the genes')
+
+	volcano.loadGenes = async () => {
+		throw new Error('no rows now')
+	}
+	p.config.settings = { ...p.config.settings, volcano: { width: 3 } }
+	await p.update()
+	t.ok(p.holder.text().includes('The DMRs of the gene sets cannot be marked: no rows now'), 'should show an error')
 	p.end(t)
 	t.end()
 })

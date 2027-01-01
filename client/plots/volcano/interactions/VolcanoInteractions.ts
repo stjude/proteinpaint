@@ -6,7 +6,7 @@ import { to_svg } from '#src/client'
 import type { VolcanoDom, VolcanoPlotConfig } from '../VolcanoTypes'
 import { DNA_METHYLATION, GENE_EXPRESSION, DMR_SCAN_ELEMENT_TYPE } from '#types'
 import { findVolcanoHandler, getVolcanoHandler, type ClusterTerms } from '../handlers'
-import type { DiffSpliceIntron, DmrScanSummary } from '#types'
+import type { DiffMethLookupResponse, DiffSpliceIntron, DmrScanSummary } from '#types'
 import { CCRE_TRACK_NAME } from '#plots/dmr/viewModel/DmrViewModel.ts'
 import { getGEunit } from '#tw/geneExpression'
 import { getDNAMethUnit, getDNAMethTermName } from '#tw/dnaMethylation'
@@ -34,6 +34,9 @@ export class VolcanoInteractions {
 	 * full significance table, formatted by the same view model the on-screen table uses.
 	 * Set by Volcano.main() after each fetch; absent until the first response arrives. */
 	fetchAllRows?: () => Promise<{ rows: any[]; columns: any[] }>
+
+	/** The rows of some genes, for a data type whose rows are not genes (looksUpRows of its handler). Set as fetchAllRows() */
+	lookUpGenes?: (genes: string[]) => Promise<Extract<DiffMethLookupResponse, { kind: 'genes' }>>
 
 	constructor(app: MassAppApi, id: string, dom: VolcanoDom) {
 		this.app = app
@@ -265,7 +268,11 @@ export class VolcanoInteractions {
 				tw: { q: { groups: config.tw.q.groups }, term: config.tw.term },
 				// this volcano's own sample filter, when it has one
 				filter: config.filter,
-				excludeSexChr: !!s.excludeSexChr
+				excludeSexChr: !!s.excludeSexChr,
+				// the analysis left out the samples with no value of a confounding factor
+				...(config.confounderTws?.length && sendsConfounders(s, this.app.vocabApi.termdbConfig)
+					? { matchConfounders: config.confounderTws }
+					: {})
 			}
 		})
 	}

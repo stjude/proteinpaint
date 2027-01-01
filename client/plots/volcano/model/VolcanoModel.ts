@@ -1,6 +1,6 @@
 import type { MassAppApi } from '#mass/types/mass'
 import { dofetch3 } from '#common/dofetch'
-import type { VolcanoRenderRequest } from '#types'
+import type { DiffMethLookup, DiffMethLookupResponse, VolcanoRenderRequest } from '#types'
 import { getGroupColors, toHex } from '../colors'
 import { withOthersGroup } from '#mass/groups'
 import { drawVolcano } from '../view/drawVolcano'
@@ -50,6 +50,17 @@ export class VolcanoModel implements VolcanoRequestContext {
 			// such as a cutoff below 0; shown as an error of the server is
 			return { error: e.message || String(e) }
 		}
+	}
+
+	/** Rows of the analysis of daRequest, which may not be among the dots of its response, for a handler with looksUpRows */
+	async lookUp<K extends DiffMethLookup['kind']>(
+		daRequest: any,
+		lookup: Extract<DiffMethLookup, { kind: K }>
+	): Promise<Extract<DiffMethLookupResponse, { kind: K }>> {
+		const body = { ...daRequest, lookup }
+		const response = await dofetch3(this.handler.route, { body, signal: this.plot.api?.getAbortSignal() })
+		if (!response || response.error) throw new Error(response?.error || 'No data returned from server')
+		return response
 	}
 
 	/** How the volcano is drawn: the thresholds, size and colors. For the server, which returns the image and the most
