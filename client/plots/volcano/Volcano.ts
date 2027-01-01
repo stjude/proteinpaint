@@ -14,7 +14,7 @@ import { VolcanoControlInputs } from './VolcanoControlInputs'
 import { getCombinedTermFilter } from '#filter'
 import { DMR_SCAN_ELEMENT_TYPE } from '#types'
 import { findVolcanoHandler } from './handlers'
-import type { VolcanoHost } from './host'
+import type { SignificantGenes, VolcanoHost } from './host'
 import { uiLabel } from '#shared'
 
 /* Below this many samples in the smaller group, the wilcoxon p-values are worth a caveat.
@@ -216,6 +216,7 @@ export class Volcano extends PlotBase implements RxComponent {
 				plotArea: viewModel.viewData.plotDim.plot,
 				dmrFile: response.scan?.bedjFile,
 				caption: this.view.getCaption(),
+				significantGenes: getSignificantGenes(response.data),
 				actions: this.view.getHostedActions(),
 				download: anchor => this.interactions!.download(this.termType, anchor)
 			})
@@ -313,4 +314,15 @@ export async function getPlotConfig(opts: any, app: AppApi) {
 	validateVolcanoSettings(config, opts)
 
 	return copyMerge(config, opts)
+}
+
+/** Of a volcano that the browser drew: the dots, and the significant ones beyond the most that are dots. By the sign rule of
+ * the colors of the dots */
+function getSignificantGenes({ dots, others }: { dots: any[]; others?: any[] }): SignificantGenes | undefined {
+	if (!others) return
+	const rows = [...dots, ...others.filter(d => d.significant)]
+	const getNames = (isUp: boolean) => [
+		...new Set<string>(rows.filter(d => d.fold_change > 0 == isUp).map(d => d.gene_name))
+	]
+	return { up: getNames(true), down: getNames(false) }
 }

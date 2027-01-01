@@ -86,3 +86,16 @@ tape('rust DE wilcoxon unit test', async function (test) {
 	)
 	test.end()
 })
+
+tape('genes that are not protein-coding', async function (test) {
+	const inJson = {
+		sample_genes: 'NOT_A_CODING_GENE',
+		msigdb: serverconfig.binpath + '/test/tp/files/hg38/TermdbTest/msigdb/db',
+		gene_set_group: 'H: hallmark gene sets',
+		filter_non_coding_genes: true,
+		genedb: serverconfig.binpath + '/test/tp/anno/genes.hg38.test.db'
+	}
+	const out = JSON.parse(await run_rust('genesetORA', JSON.stringify(inJson)))
+	test.deepEqual(out, { num_pathways: 0, pathways: [] }, 'should find no gene set, without an error')
+	test.end()
+})

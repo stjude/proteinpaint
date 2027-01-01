@@ -1,1 +1,2 @@
-
+Features:
+- The precomputed differential expression of a single-cell cluster shows the gene sets that are over-represented in the significant genes of its volcano, for the genes that are up and for those that are down. A change of a cutoff of the volcano applies to both plots, and a click on a gene set highlights its genes in the volcano.

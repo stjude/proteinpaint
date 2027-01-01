@@ -1,7 +1,8 @@
 import tape from 'tape'
 import { select } from 'd3-selection'
 import { Menu } from '#dom'
-import { drawDots, getLabels, getShade, getTopSets, selectSet, type DotsOpts, type EnrichedSet } from '../view'
+import { getLabels } from '../dotRows'
+import { drawDots, getShade, getTopSets, selectSet, type DotsOpts, type EnrichedSet } from '../view'
 import { PlotPanel } from '../../plotPanel/PlotPanel'
 import { componentInit, getTsv, toSets, type GeneRanking } from '../GeneSetBars'
 

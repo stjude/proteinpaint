@@ -27,10 +27,14 @@ export type VolcanoRun = {
 	dmrFile?: string
 	/** the number of significant rows, when there is any */
 	caption?: string
+	/** every significant gene by its direction, when the browser has all rows of the analysis */
+	significantGenes?: SignificantGenes
 	actions: HostedAction[]
 	/** opens the menu of the downloads, under the anchor */
 	download: (anchor: HTMLElement) => void
 }
+
+export type SignificantGenes = { up: string[]; down: string[] }
 
 /** An action of the volcano, for the menu of its host */
 export type HostedAction = {

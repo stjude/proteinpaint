@@ -699,7 +699,7 @@ export function addNonDictionaryQueries(c, ds: Mds3, genome): void {
 		for the boolean form. */
 		q2.rnaseqGeneCount = q.rnaseqGeneCount.defaultMethod ? { defaultMethod: q.rnaseqGeneCount.defaultMethod } : true
 	}
-	if (q.rnaseqGeneCount || q.singleCell?.pseudobulk) {
+	if (q.rnaseqGeneCount || q.singleCell?.pseudobulk || q.singleCell?.DEgenes) {
 		// the gene sets that are shown beside the volcano of a differential gene expression analysis
 		const collection = getEnrichmentCollection(ds.cohort?.termdb, genome)
 		if (collection) q2.geneSetCollection = collection
