@@ -6,8 +6,6 @@ import { getExample } from '#termdb/test/vocabData'
 const vocab = getExample()
 const vocabApi = vocabInit({ state: { vocab } })
 
-const features = JSON.parse(sessionStorage.getItem('optionalFeatures') || '{}')
-
 // Minimal vocabApi stub for categorical termCollection tests
 const tcVocabApi = {
 	termdbConfig: {
