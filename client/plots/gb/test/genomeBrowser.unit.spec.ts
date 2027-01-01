@@ -1,8 +1,10 @@
 import tape from 'tape'
-import { computeBlockModeFlag, mayDefaultToSampleRows } from '../GB.ts'
+import { computeBlockModeFlag, getPlotConfig, mayDefaultToSampleRows, sanitizeLdConfig } from '../GB.ts'
 import { getBlockState, Interactions } from '../interactions/Interactions.ts'
-import { View, getGbSampleTypeQuery, getGbSampleTypes } from '../view/View.ts'
-import { TabsRenderer } from '../view/TabsRenderer.ts'
+import { View, getGbSampleTypeQuery, getGbSampleTypes, updateTrackMode } from '../view/View.ts'
+import { SectionsRenderer } from '../view/SectionsRenderer.ts'
+import { ControlPanel } from '../view/ControlPanel.ts'
+import { getColumnEdit } from '../view/FacetColumns.ts'
 import { getOtherSampleTracks, renderSampleTracksButton } from '../view/facetTrackMenu.ts'
 import { fetchFacetData } from '../trackLst.ts'
 import * as d3s from 'd3-selection'
@@ -241,21 +243,22 @@ tape('genome browser sample type query', test => {
 	test.end()
 })
 
-tape('sample type row of the genome browser', test => {
+tape('control panel: sample types', async test => {
 	const choices: any[] = []
 	const interactions = { setSampleTypes: c => choices.push(c) }
-	const draw = (
+	const draw = async (
 		sampleTypes?: number[],
 		termdbConfig: any = sampleTypeConfig,
 		tracks: any = { junction: { shown: true } }
 	) => {
-		const sampleTypeDiv: any = d3s.select('body').append('div')
-		const state = { config: { sampleTypes, ...tracks } }
-		new View(state, null, {}, { sampleTypeDiv }, { vocabApi: { termdbConfig } }, interactions).mayRenderSampleTypes()
-		return { sampleTypeDiv, boxes: sampleTypeDiv.selectAll('input[type=checkbox]').nodes() as HTMLInputElement[] }
+		const config = { sampleTypes, ...tracks }
+		const { sectionsDiv, keys, controls } = await drawSections(config, { interactions, termdbConfig })
+		const boxes = keys.includes('sampletype') ? [...controls('sampletype').querySelectorAll('input')] : []
+		return { sectionsDiv, keys, boxes }
 	}
 
-	const first = draw()
+	const first = await draw()
+	test.deepEqual(first.keys, ['sampletype', 'junction'], 'should have the sample types above the data types')
 	test.equal(first.boxes.length, 2, 'should draw a checkbox for each available sample type')
 	test.deepEqual(
 		first.boxes.map(b => b.checked),
@@ -265,7 +268,7 @@ tape('sample type row of the genome browser', test => {
 	first.boxes[1].click()
 	test.deepEqual(choices[0], [2], 'should dispatch the ids of the checked sample types')
 
-	const again = draw(choices[0])
+	const again = await draw(choices[0])
 	test.deepEqual(
 		again.boxes.map(b => b.checked),
 		[true, false],
@@ -274,23 +277,26 @@ tape('sample type row of the genome browser', test => {
 	again.boxes[1].click()
 	test.equal(choices[1], null, 'should dispatch null when every sample type is checked')
 
-	const one = draw(undefined, { ...sampleTypeConfig, queries: { cnv: { sampleTypes: [2] } } })
+	const one = await draw(undefined, { ...sampleTypeConfig, queries: { cnv: { sampleTypes: [2] } } })
 	test.deepEqual(
 		one.boxes.map(b => [b.checked, b.disabled]),
 		[[true, true]],
 		'should draw one checked and disabled checkbox when the queries have only one sample type'
 	)
 
-	const junctionOnly = draw(undefined, { ...sampleTypeConfig, queries: { junction: { sampleTypes: [2, 3] } } })
+	const junctionOnly = await draw(undefined, { ...sampleTypeConfig, queries: { junction: { sampleTypes: [2, 3] } } })
 	test.equal(junctionOnly.boxes.length, 2, 'should render sample type choices for a junction-only dataset')
 
-	const noData = draw(undefined, { ...sampleTypeConfig, queries: {} })
+	const noData = await draw(undefined, { ...sampleTypeConfig, queries: {} })
 	test.equal(noData.boxes.length, 0, 'should draw no row without query sample types')
 
-	const noAncestry = draw(undefined, { ...sampleTypeConfig, hasSampleAncestry: false })
+	const noAncestry = await draw(undefined, { ...sampleTypeConfig, hasSampleAncestry: false })
 	test.equal(noAncestry.boxes.length, 0, 'should draw no row for a dataset without sample ancestry')
 
-	if (test['_ok']) for (const d of [first, again, one, junctionOnly, noData, noAncestry]) d.sampleTypeDiv.remove()
+	const hidden = await draw(undefined, sampleTypeConfig, { junction: { shown: true }, hideSampleTypeSelect: true })
+	test.equal(hidden.boxes.length, 0, 'should draw no row when the plot hides it')
+
+	if (test['_ok']) for (const d of [first, again, one, junctionOnly, noData, noAncestry, hidden]) d.sectionsDiv.remove()
 	test.end()
 })
 
@@ -345,6 +351,7 @@ tape('the tracks of the files of the dataset name the dataset', async test => {
 		trackLst: { activeTracks: ['facet bw'] },
 		// as of a state that was saved
 		ld: {
+			shown: true,
 			tracks: [
 				{ type: 'ld', name: 'ld shown', file: 'ds/ld1.gz', shown: true },
 				{ type: 'ld', name: 'ld hidden', file: 'ds/ld2.gz', shown: false }
@@ -381,75 +388,375 @@ tape('the tracks of the files of the dataset name the dataset', async test => {
 	test.end()
 })
 
-tape('opening tab', async test => {
-	const saved: string[] = []
-	const interactions = { saveActiveTab: (label: string) => saved.push(label) }
-	const draw = async (activeTab?: string) => {
-		const tabsDiv: any = d3s.select('body').append('div')
-		const config = { snvindel: { shown: true }, junction: { shown: true }, activeTab }
-		const opts = { vocabApi: { termdbConfig: { queries: { junction: {} } } } }
-		await new TabsRenderer({ config }, { tabsDiv }, opts, interactions).main()
-		return tabsDiv
+/** draws the sections of the control panel of a plot config */
+async function drawSections(
+	config: any,
+	opts: { interactions?: any; facetData?: any[]; termdbConfig?: any; sampleTypes?: number[] } = {}
+) {
+	const { interactions = {}, facetData, termdbConfig = { queries: {} }, sampleTypes } = opts
+	const sectionsDiv: any = d3s.select('body').append('div')
+	const renderer = new SectionsRenderer(
+		{ config, sampleTypes },
+		{ sectionsDiv },
+		{ vocabApi: { termdbConfig } },
+		interactions,
+		facetData
+	)
+	const hasContent = await renderer.main()
+	const find = (testid: string) => sectionsDiv.node().querySelector(`[data-testid="${testid}"]`)
+	return {
+		sectionsDiv,
+		hasContent,
+		/** the keys of the rows, in order */
+		keys: [...sectionsDiv.node().querySelectorAll('[data-testid^="sjpp-gb-section-"]')].map((row: any) =>
+			row.getAttribute('data-testid').replace('sjpp-gb-section-', '')
+		),
+		toggle: (key: string): HTMLInputElement => find(`sjpp-gb-${key}-toggle`),
+		/** the part of a row with its controls */
+		controls: (key: string): HTMLElement => find(`sjpp-gb-section-${key}`).lastChild
 	}
-	const active = div => div.select('button.sjpp-active').datum()?.label
+}
 
-	const plain = await draw()
-	test.equal(active(plain), 'Mutation', 'should open at the first shown tab by default')
-	const junction = await draw('Splice Junction')
-	test.equal(active(junction), 'Splice Junction', 'should open at the tab named by config.activeTab')
-	saved.length = 0
-	;(junction.selectAll('button').nodes() as HTMLElement[]).find(b => b.textContent == 'Mutation')!.click()
-	await new Promise(r => setTimeout(r, 0))
-	test.deepEqual(saved, ['Mutation'], 'should keep a tab clicked as config.activeTab, for a redraw or a saved session')
+tape('control panel: button', test => {
+	const holder: any = d3s.select('body').append('div')
+	const toggled: boolean[] = []
+	const panel = new ControlPanel(holder, isOpen => toggled.push(isOpen))
+	const below = holder.append('div').text('block')
+	panel.body.append('div').style('height', '100px')
+	const button = holder.select('[data-testid="sjpp-gb-controlpanel-button"]').node() as HTMLElement
+	const isVisible = (e: HTMLElement) => e.getBoundingClientRect().height > 0
+	// in the holder, as the page may scroll
+	const top = () => below.node().getBoundingClientRect().top - holder.node().getBoundingClientRect().top
 
-	if (test['_ok']) for (const d of [plain, junction]) d.remove()
+	test.notOk(isVisible(button), 'should not show the button before there is content')
+	panel.show(true)
+	test.ok(isVisible(button) && !isVisible(panel.body.node()), 'should show the button, with the panel closed')
+	const closedTop = top()
+	button.click()
+	test.ok(isVisible(panel.body.node()), 'should open the panel on a click')
+	test.ok(top() >= closedTop + 50, 'should push down what is below')
+	const [b, p] = [button, panel.body.node()].map(e => e.getBoundingClientRect())
+	test.ok(p.left > b.right && p.top < b.bottom, 'should have the panel on the right of the button')
+	test.equal(button.getAttribute('aria-expanded'), 'true', 'should mark the button')
+	button.click()
+	test.equal(top(), closedTop, 'should close the panel on another click')
+	panel.setOpen(true)
+	test.ok(isVisible(panel.body.node()), 'should open by the state')
+	test.deepEqual(toggled, [true, false], 'should report only what the user opens and closes')
+	button.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))
+	button.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))
+	test.deepEqual(toggled, [true, false, false], 'should close once by Escape')
+	panel.show(false)
+	test.notOk(isVisible(button), 'should show no button without content')
+
+	if (test['_ok']) holder.remove()
 	test.end()
 })
 
-tape('facet table tabs', async test => {
-	const interactions = { saveActiveTab: () => {} }
-	const opts = { vocabApi: { termdbConfig: { queries: { junction: {} } } } }
-	const facets = [{ name: 'Validated' }, { name: 'Prepilot' }]
-	const track = { name: 'S1 Coverage', assay: 'ATAC', sample: 'S1' }
-	const draw = async (config, facetData) => {
-		const tabsDiv: any = d3s.select('body').append('div')
-		await new TabsRenderer({ config }, { tabsDiv }, opts, interactions, facetData).main()
-		const buttons = tabsDiv.selectAll('button').nodes() as HTMLElement[]
-		const labels = buttons.map(b => b.textContent)
-		return { tabsDiv, labels, active: tabsDiv.select('button.sjpp-active').datum()?.label }
+tape('control panel: open until the block is launched', async test => {
+	const app = { vocabApi: { termdbConfig: { queries: { snvindel: {} } }, get_variantFilter: async () => ({}) } }
+	const isOpen = async (opts: any) => (await getPlotConfig(opts, app, 0)).controlPanelOpen
+	const geneSearchResult = { chr: 'chr1', start: 1, stop: 100 }
+	test.equal(await isOpen({}), true, 'should be open in a new plot without a locus')
+	test.equal(await isOpen({ geneSearchResult }), false, 'should be closed in a new plot with a locus')
+	test.equal(
+		await isOpen({ geneSearchResult, controlPanelOpen: true }),
+		true,
+		'should be as in the state, such as of a saved session'
+	)
+
+	const actions: any[] = []
+	const searchApp: any = {
+		vocabApi: app.vocabApi,
+		getState: () => ({ plots: [{ id: 'gb' }] }),
+		dispatch: action => actions.push(action)
+	}
+	new Interactions(searchApp, {}, 'gb').onGeneSearch(geneSearchResult, false)
+	test.equal(actions[0].config.controlPanelOpen, false, 'should close with the gene search')
+	test.end()
+})
+
+tape('control panel: sections of data types', async test => {
+	const calls: any[] = []
+	const interactions = {
+		launchVariantTrack: shown => calls.push(['mutation', shown]),
+		launchJunctionTrack: shown => calls.push(['junction', shown]),
+		launchMethylationTrack: shown => calls.push(['methylation', shown]),
+		launchLd: ld => calls.push(['ld', ld])
+	}
+	const termdbConfig = { queries: { dnaMethylation: { regionAnalysis: 'cpg' } } }
+	const tracks = [
+		{ name: 'EUR', shown: true },
+		{ name: 'AFR', shown: false }
+	]
+	const config = { snvindel: { shown: true }, junction: { shown: false }, ld: { shown: true, tracks } }
+	const d = await drawSections(config, { interactions, termdbConfig })
+	test.deepEqual(d.keys, ['mutation', 'junction', 'methylation', 'ld'], 'should have a row for each data type')
+	test.deepEqual(
+		d.keys.map(k => d.toggle(k).checked),
+		[true, false, false, true],
+		'should check those that are shown'
+	)
+	test.equal(d.controls('methylation').textContent, '', 'should have no controls of a data type that is not shown')
+	const ldBoxes = [...d.controls('ld').querySelectorAll('input')]
+	test.deepEqual(
+		ldBoxes.map(i => i.checked),
+		[true, false],
+		'should have a checkbox for each LD track'
+	)
+	for (const key of d.keys) d.toggle(key).click()
+	ldBoxes[1].click()
+	test.deepEqual(
+		calls,
+		[
+			['mutation', false],
+			['junction', true],
+			['methylation', true],
+			['ld', { shown: false }],
+			[
+				'ld',
+				{
+					tracks: [
+						{ name: 'EUR', shown: true },
+						{ name: 'AFR', shown: true }
+					]
+				}
+			]
+		],
+		'should show or hide the track of a checkbox'
+	)
+
+	const hidden = await drawSections({ ld: { shown: false, tracks } })
+	test.equal(hidden.controls('ld').textContent, '', 'should hide the LD tracks with their data type')
+
+	const none = await drawSections({ snvindel: { shown: true } })
+	test.notOk(none.hasContent, 'should have no content for a dataset of only mutations, without samples')
+
+	if (test['_ok']) for (const i of [d, hidden, none]) i.sectionsDiv.remove()
+	test.end()
+})
+
+tape('control panel: groups of variants and variant filter', async test => {
+	const details = { groups: [{ type: 'info', infoKey: 'AF' }] }
+	const variantFilter = {
+		opts: { joinWith: ['and'] },
+		terms: [{ id: 'AF', name: 'Allele freq', type: 'float' }],
+		filter: { type: 'tvslst', in: true, join: '', lst: [] }
+	}
+	const shown = await drawSections({ snvindel: { shown: true, details }, variantFilter })
+	test.deepEqual(shown.keys, ['mutation', 'variantfilter'], 'should have the filter under the mutation row')
+	test.deepEqual(
+		shown.keys.map(k => shown.controls(k).parentElement!.style.borderBottomStyle),
+		['', 'solid'],
+		'should have a dividing line under both rows, and none between them'
+	)
+	test.ok(shown.controls('mutation').textContent!.includes('Allele freq'), 'should have the group in the mutation row')
+	const hidden = await drawSections({ snvindel: { shown: false, details }, variantFilter })
+	test.deepEqual(hidden.keys, ['mutation'], 'should have no filter when mutations are hidden')
+	test.equal(hidden.controls('mutation').textContent, '', 'should have no groups when mutations are hidden')
+
+	if (test['_ok']) for (const i of [shown, hidden]) i.sectionsDiv.remove()
+	test.end()
+})
+
+tape('control panel: mode of the mutation track', async test => {
+	const termdbConfig = {
+		displaySampleIds: true,
+		variant2samples: {},
+		queries: { snvindel: { methods: ['gene', 'coord'] } }
+	}
+	const modes: string[] = []
+	const draw = async (config: any, opts: any = {}) => {
+		const d = await drawSections(
+			{ snvindel: { shown: true }, junction: {}, ...config },
+			{ termdbConfig, interactions: { setTrackMode: (mode: string) => modes.push(mode) }, ...opts }
+		)
+		const radios = [...d.controls('mutation').querySelectorAll('input')]
+		return { ...d, radios, checked: radios.filter(r => r.checked).map(r => r.value) }
 	}
 
-	// as in the browser of a sample: the tracks of the dataset's default active tracks are not of the sample
-	const some = await draw({ trackLst: { facets, activeTracks: ['S2 chromHMM'] } }, [
-		{ name: 'Validated', tracks: [] },
-		{ name: 'Prepilot', tracks: [track] }
-	])
-	test.deepEqual(some.labels, ['Prepilot'], 'should leave out the tab of a facet table without tracks')
-	test.equal(some.active, 'Prepilot', 'should open at a facet table with tracks')
-	test.ok(some.tabsDiv.text().includes('ATAC'), 'should render the facet table of the tracks in its tab')
-
-	const noneAndJunction = await draw({ trackLst: { facets, activeTracks: [] }, junction: { shown: false } }, [
-		{ name: 'Validated', tracks: [] },
-		{ name: 'Prepilot', tracks: [] }
-	])
+	const unset = await draw({})
 	test.deepEqual(
-		noneAndJunction.labels,
-		['Validated', 'Prepilot', 'Splice Junction'],
-		'should keep the facet tables when none has tracks'
+		unset.radios.map(r => r.value),
+		['bySample', 'byDatatype'],
+		'should have a radio button for each mode'
 	)
-	test.equal(noneAndJunction.active, 'Splice Junction', 'should open at a tab of content rather than an empty table')
-
-	const none = await draw({ trackLst: { facets, activeTracks: [] } }, [
-		{ name: 'Validated', tracks: [] },
-		{ name: 'Prepilot', tracks: [] }
-	])
-	test.equal(none.active, 'Validated', 'should open at the first facet table when no tab has content')
+	test.deepEqual(unset.checked, ['byDatatype'], 'should check the default mode when none is chosen')
+	const cartoons = [...unset.controls('mutation').querySelectorAll('svg')]
+	test.equal(cartoons.length, 2, 'should have a cartoon for each mode')
 	test.ok(
-		none.tabsDiv.text().includes('No tracks match the current filter.'),
-		'should tell that no track matches the filter'
+		cartoons.every((c, i) => c.getBoundingClientRect().top >= unset.radios[i].getBoundingClientRect().bottom),
+		'should have each cartoon under its radio button'
+	)
+	test.ok(
+		cartoons.every(c => {
+			const text = c.parentElement!.querySelector('span')!
+			return Math.abs(c.getBoundingClientRect().left - text.getBoundingClientRect().left) < 1
+		}),
+		'should have the left of each cartoon at that of the text of its radio button'
+	)
+	cartoons[0].dispatchEvent(new MouseEvent('click', { bubbles: true }))
+	test.deepEqual(modes, ['bySample'], 'should choose a mode on a click of its cartoon')
+
+	const onlyMutations = await draw({ junction: undefined })
+	test.deepEqual(
+		[onlyMutations.keys, onlyMutations.toggle('mutation').checked, onlyMutations.radios.length],
+		[['mutation'], true, 2],
+		'should have the mutation row and the modes for a dataset of only mutations'
 	)
 
-	if (test['_ok']) for (const d of [some, noneAndJunction, none]) d.tabsDiv.remove()
+	const bySample = await draw({ mds3Mode: 'bySample' })
+	test.deepEqual(bySample.checked, ['bySample'], 'should check the mode of the state')
+
+	const someTypes = await draw({ mds3Mode: 'bySample' }, { sampleTypes: [2] })
+	test.deepEqual(
+		[someTypes.radios.map(r => r.disabled), someTypes.checked],
+		[[true, false], ['byDatatype']],
+		'should disable the rows of samples when limited to some sample types, and check what the track shows'
+	)
+
+	const none = [
+		await draw({ snvindel: { shown: false } }),
+		await draw({ snvindel: { shown: true, sampleName: 'S1' } }),
+		await draw({}, { termdbConfig: { queries: termdbConfig.queries } })
+	]
+	test.deepEqual(
+		none.map(d => d.controls('mutation').childElementCount),
+		[0, 0, 0],
+		'should have no choice when mutations are hidden, for a track of one sample, or for a dataset without samples'
+	)
+
+	if (test['_ok']) for (const d of [unset, onlyMutations, bySample, someTypes, ...none]) d.sectionsDiv.remove()
+	test.end()
+})
+
+tape('a mode chosen in the control panel is applied to the track in the block', test => {
+	const loaded: string[] = []
+	const getTk = (props: any) => {
+		const tk = { type: 'mds3', dslabel: 'ds', mode: 'byDatatype', load: () => loaded.push(tk.mode), ...props }
+		return tk
+	}
+	const tklst = [getTk({ dslabel: 'other' }), getTk({}), getTk({ subtk: true })]
+	const update = (mds3Mode?: string, block: any = { tklst }) =>
+		updateTrackMode(block, { config: { mds3Mode }, vocab: { dslabel: 'ds' } })
+	update()
+	update('byDatatype')
+	test.deepEqual(loaded, [], 'should not load a track that has the mode')
+	update('bySample')
+	test.deepEqual(loaded, ['bySample'], 'should load the track in the mode')
+	test.deepEqual(
+		tklst.map(t => t.mode),
+		['byDatatype', 'bySample', 'byDatatype'],
+		'should change neither a track of another dataset nor a subtrack'
+	)
+	const starting: any = { type: 'mds3', dslabel: 'ds' }
+	update('bySample', { tklst: [starting] })
+	test.equal(starting.mode, 'bySample', 'should set the mode of a track that is not initiated')
+	update('bySample', null)
+	test.pass('should do nothing without a block')
+	test.end()
+})
+
+tape('control panel: facet tables', async test => {
+	const facets = [{ name: 'Validated' }, { name: 'Prepilot' }]
+	const track = { name: 'S1 Coverage', assay: 'ATAC', sample: 'S1' }
+	const config = { trackLst: { facets, activeTracks: [] } }
+
+	// as in the browser of a sample
+	const some = await drawSections(config, {
+		facetData: [
+			{ name: 'Validated', tracks: [] },
+			{ name: 'Prepilot', tracks: [track] }
+		]
+	})
+	test.deepEqual(some.keys, ['facet'], 'should have one row')
+	const text = some.controls('facet').textContent!
+	test.ok(text.includes('Prepilot') && text.includes('ATAC'), 'should have the table of a facet with tracks')
+	test.notOk(text.includes('Validated'), 'should leave out a facet without tracks')
+
+	const none = await drawSections(config, { facetData: facets.map(f => ({ ...f, tracks: [] })) })
+	test.equal(
+		none.controls('facet').textContent!.split('No tracks match the current filter.').length - 1,
+		2,
+		'should tell that no track matches the filter when no facet has tracks'
+	)
+
+	if (test['_ok']) for (const i of [some, none]) i.sectionsDiv.remove()
+	test.end()
+})
+
+tape('columns of facet tables', test => {
+	const tw = { term: { id: 'sex' }, q: {} }
+	test.deepEqual(getColumnEdit('facetTw2', tw), { facetTw2: tw }, 'should set the term of a column')
+	test.deepEqual(
+		getColumnEdit('facetTw2', null),
+		{ facetTw2: null, facetTw3: null },
+		'should remove a column together with those after it'
+	)
+	test.end()
+})
+
+tape('LD tracks: shown or hidden together', async test => {
+	const saved: any = { ld: { tracks: [{ name: 'EUR', shown: true, file: 'x' }, { name: 'AFR' }] } }
+	sanitizeLdConfig(saved)
+	test.deepEqual(
+		saved.ld,
+		{
+			shown: true,
+			tracks: [
+				{ name: 'EUR', shown: true },
+				{ name: 'AFR', shown: false }
+			]
+		},
+		'should show the tracks of a state that was saved without ld.shown'
+	)
+	const off: any = { ld: { tracks: [{ name: 'EUR', shown: false }] } }
+	sanitizeLdConfig(off)
+	test.equal(off.ld.shown, false, 'should be off when no track is shown')
+
+	const block: any = {
+		tklst: [{ type: 'ld', name: 'EUR', dslabel: 'ds' }],
+		tk_remove: (i: number) => block.tklst.splice(i, 1)
+	}
+	saved.ld.shown = false
+	const view = new View(
+		{ config: saved, vocab: { dslabel: 'ds' } },
+		block,
+		null,
+		{},
+		{ vocabApi: { termdbConfig: {} } },
+		{}
+	)
+	const tklst = await view.generateTracks()
+	test.deepEqual(tklst, [], 'should make no track when they are hidden')
+	await view.launchBlockWithTracks(tklst)
+	test.deepEqual(block.tklst, [], 'should remove a track that is checked from the block when they are hidden')
+	test.end()
+})
+
+tape('precomputed variants: the track shows again after it was hidden', async test => {
+	const config: any = {
+		snvindel: { shown: true, details: { groups: [{ type: 'filter' }] } }
+	}
+	const load: any[] = []
+	const makeView = (tklst: any[]) =>
+		new View(
+			{ config, vocab: { dslabel: 'ds' } },
+			{ tklst },
+			{ mlst: [{ pos: 1 }] },
+			{},
+			{ vocabApi: { termdbConfig: {} } },
+			{}
+		)
+	const again = await makeView([{ type: 'gene' }]).generateTracks()
+	test.deepEqual(
+		again.map(t => [t.type, t.custom_variants.length]),
+		[['mds3', 1]],
+		'should make the track when the block does not have it'
+	)
+	const tk: any = { type: 'mds3', skewer: { viewModes: [{ type: 'numeric' }] }, load: () => load.push(1) }
+	test.deepEqual(await makeView([tk]).generateTracks(), [], 'should make none when the block has it')
+	test.deepEqual([tk.custom_variants.length, load.length], [1, 1], 'should update the one in the block')
 	test.end()
 })
 
@@ -612,29 +919,17 @@ tape('the junction track of one sample is apart from the junction track of the d
 
 tape('the mutation track of one sample', async test => {
 	const opts = { vocabApi: { termdbConfig: { queries: {} } } }
-	const getTabs = (config: any) => {
-		const tabs = new TabsRenderer({ config }, {}, opts, {})
-		tabs.getTabs()
-		return tabs.tabs.map(t => [t.label, !!t.active])
-	}
-	test.deepEqual(
-		getTabs({ snvindel: { shown: true } }),
-		[],
-		'should have no Mutation tab in a browser of only the mutation track of the dataset'
-	)
-	test.deepEqual(
-		getTabs({ snvindel: { shown: false, sampleName: 'S1' }, tracks: [{ type: 'j2', sampleName: 'S1' }] }),
-		[['Mutation', true]],
-		'should have the Mutation tab, to show the track of the sample, and open at it when the track is hidden'
-	)
+	const ofDataset = await drawSections({ snvindel: { shown: true } })
+	test.deepEqual(ofDataset.keys, [], 'should have no checkbox in a browser of only the mutation track of the dataset')
 
-	const tabsDiv: any = d3s.select('body').append('div')
 	const shown: boolean[] = []
-	const interactions = { saveActiveTab() {}, launchVariantTrack: (checked: boolean) => shown.push(checked) }
-	const config = { snvindel: { shown: false, sampleName: 'S1' } }
-	await new TabsRenderer({ config }, { tabsDiv }, opts, interactions).main()
-	const checkbox = tabsDiv.select('input[type=checkbox]').node() as HTMLInputElement
-	test.equal(checkbox.checked, false, 'should have the checkbox of the track unchecked when it is hidden')
+	const ofSample = await drawSections(
+		{ snvindel: { shown: false, sampleName: 'S1' }, tracks: [{ type: 'j2', sampleName: 'S1' }] },
+		{ interactions: { launchVariantTrack: (checked: boolean) => shown.push(checked) } }
+	)
+	test.deepEqual(ofSample.keys, ['mutation'], 'should have the checkbox of the track of the sample')
+	const checkbox = ofSample.toggle('mutation')
+	test.equal(checkbox.checked, false, 'should have it unchecked when the track is hidden')
 	checkbox.click()
 	test.deepEqual(shown, [true], 'should show the track when the checkbox is checked')
 
@@ -662,7 +957,7 @@ tape('the mutation track of one sample', async test => {
 		'should not name a sample on the track of the dataset'
 	)
 
-	if (test['_ok']) tabsDiv.remove()
+	if (test['_ok']) for (const d of [ofDataset, ofSample]) d.sectionsDiv.remove()
 	test.end()
 })
 
@@ -684,7 +979,7 @@ tape('sample types chosen for the genome browser', test => {
 	test.deepEqual(
 		getGbSampleTypes({ sampleTypes: [2], hideSampleTypeSelect: true }, termdbConfig),
 		undefined,
-		'should read every sample when the plot hides the sample type row'
+		'should read every sample when the plot hides the sample types'
 	)
 	test.end()
 })
@@ -809,9 +1104,15 @@ tape('show or hide a facet track', test => {
 
 tape('mode of the mds3 track and its subtracks is kept in the plot state', async test => {
 	let plot: any = { id: 'gb', snvindel: { shown: true } }
+	const calls: string[] = []
+	const edit = (method: string) => action => {
+		calls.push(method)
+		plot = { ...plot, ...action.config }
+	}
 	const app: any = {
 		getState: () => ({ plots: [plot], termfilter: {}, vocab: { dslabel: 'ds' } }),
-		save: action => (plot = { ...plot, ...action.config })
+		save: edit('save'),
+		dispatch: edit('dispatch')
 	}
 	const interactions = new Interactions(app, {}, 'gb')
 	const getModes = async () => {
@@ -826,6 +1127,8 @@ tape('mode of the mds3 track and its subtracks is kept in the plot state', async
 	interactions.maySaveTrackUpdatesToState({ tklst: [{ type: 'mds3', dslabel: 'ds', mode: 'bySample' }] })
 	test.equal(plot.mds3Mode, 'bySample', 'should save the mode of a track without a filter')
 	test.deepEqual(await getModes(), ['bySample'], 'should make the track in the saved mode')
+	interactions.maySaveTrackUpdatesToState({ tklst: [{ type: 'mds3', dslabel: 'ds', mode: 'bySample' }] })
+	test.deepEqual(calls, ['dispatch', 'save'], 'should only rerender the control panel when the mode is changed')
 
 	interactions.maySaveTrackUpdatesToState({
 		tklst: [
@@ -856,7 +1159,9 @@ tape('view mode and hidden classes of the mds3 track and its subtracks are kept 
 	let plot: any = { id: 'gb', snvindel: { shown: true } }
 	const app: any = {
 		getState: () => ({ plots: [plot], termfilter: {}, vocab: { dslabel: 'ds' } }),
-		save: action => (plot = { ...plot, ...action.config })
+		save: action => (plot = { ...plot, ...action.config }),
+		// when the mode is changed
+		dispatch: action => (plot = { ...plot, ...action.config })
 	}
 	const interactions = new Interactions(app, {}, 'gb')
 	const getChoices = async () => {

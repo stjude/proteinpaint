@@ -1,11 +1,12 @@
 import { first_genetrack_tolist } from '#common/1stGenetk'
 import { filterJoin } from '#filter'
-import { getChosenSampleTypes, getSampleTypeLabel, mayRenderSampleTypeRow, getTermSampleTypes } from '#dom'
-import { TabsRenderer } from './TabsRenderer.ts'
+import { getChosenSampleTypes, getSampleTypeLabel } from '#dom'
+import { SectionsRenderer } from './SectionsRenderer.ts'
 import { GeneSearchRenderer } from './GeneSearchRenderer.ts'
 import { renderSampleTracksButton } from './facetTrackMenu.ts'
 import { openSampleView } from '#plots/sampleView/sampleName.ts'
 import type { Mds3Choices } from '../interactions/Interactions.ts'
+import { defaultTrackMode } from '../../../mds3/trackMode.ts'
 
 export class View {
 	state: any
@@ -35,9 +36,8 @@ export class View {
 	}
 
 	async main() {
-		this.mayRenderSampleTypes()
-		const tabs = new TabsRenderer(this.state, this.dom, this.opts, this.interactions, this.facetData)
-		await tabs.main()
+		const sections = new SectionsRenderer(this.state, this.dom, this.opts, this.interactions, this.facetData)
+		this.dom.controlPanel.show(await sections.main())
 		const geneSearch = new GeneSearchRenderer(this.state, this.dom.geneSearchDiv, this.opts, this.interactions)
 		geneSearch.main()
 		if (this.state.config.geneSearchResult) {
@@ -59,11 +59,11 @@ export class View {
 			if (this.data) {
 				// variant data has been precomputed
 				// TODO move computing logic to official mds3 tk and avoid tricky workaround using custom tk
-				if (this.blockInstance) {
-					// block already launched, update variant data on tk and rerender
+				if (this.blockInstance?.tklst.some(t => t.type == 'mds3')) {
+					// track already in block, update variant data on tk and rerender
 					this.updateCustomMds3tk()
 				} else {
-					// block not present, launch custom mds3 tk to display variant data
+					// no block yet, or the track was hidden. launch custom mds3 tk to display variant data
 					const tk = await this.launchCustomMds3tk()
 					if (tk) {
 						// tricky! will not return obj when block is already shown, since it updates data for existing tk obj
@@ -190,7 +190,7 @@ export class View {
 			if (this.state.filter?.lst?.length) tk.filterObj = structuredClone(this.state.filter)
 			tklst.push(tk)
 		}
-		if (this.state.config.ld?.tracks) {
+		if (this.state.config.ld?.shown) {
 			/* an LD track of the dataset is requested by its name. Only the name is taken from the state: a state
 			that was saved earlier may have more for a track, such as its file */
 			for (const t of this.state.config.ld.tracks) {
@@ -229,33 +229,6 @@ export class View {
 			tklst.push(tk)
 		}
 		return tklst
-	}
-
-	get query() {
-		return getGbSampleTypeQuery(this.opts.vocabApi?.termdbConfig)
-	}
-
-	/* The sample type row of the genome browser, above its tabs and search: the sample types that every track of
-	sample-level data reads (mutation, splice junction, facet tracks), kept as ids in config.sampleTypes, which a
-	launcher such as the junction term picker's genome browser search may also set. A change rebuilds the block, see GB.main().
-	Not drawn with config.hideSampleTypeSelect, for a browser without a track of the samples of the dataset, e.g. of the
-	junctions of one sample */
-	mayRenderSampleTypes() {
-		if (this.state.config.hideSampleTypeSelect) {
-			this.dom.sampleTypeDiv.selectAll('*').remove()
-			return
-		}
-		const termdbConfig = this.opts.vocabApi?.termdbConfig
-		const query = this.query
-		const chosen = getChosenSampleTypes(query, this.state.config.sampleTypes)
-		const select = mayRenderSampleTypeRow(this.dom.sampleTypeDiv, query, termdbConfig, chosen)
-		if (!select) return
-		this.dom.sampleTypeDiv.on('change', () => {
-			// undefined when nothing is selectable, which getTermSampleTypes() has alerted
-			const termSampleTypes = getTermSampleTypes(select, query, termdbConfig)
-			if (termSampleTypes)
-				this.interactions.setSampleTypes(getChosenSampleTypes(query, termSampleTypes.sampleTypes) ?? null)
-		})
 	}
 
 	async launchCustomMds3tk() {
@@ -308,7 +281,7 @@ export class View {
 
 	mayRenderSampleCount(group, count) {
 		if (!Number.isInteger(count)) return
-		this.dom.tabsDiv
+		this.dom.sectionsDiv
 			.select(`.sjpp-gb-${group}`)
 			.select('.sjpp-gb-filter-count')
 			.style('display', 'inline')
@@ -317,7 +290,7 @@ export class View {
 
 	mayRenderPop2Avg(pop2average) {
 		if (!pop2average) return
-		const span = this.dom.tabsDiv.select('#sjpp-gb-pop2avg')
+		const span = this.dom.sectionsDiv.select('#sjpp-gb-pop2avg')
 		const lst: any = []
 		for (const k in pop2average) {
 			const value = pop2average[k]
@@ -392,7 +365,7 @@ export class View {
 			if (this.state.config.ld?.tracks) {
 				for (const t of this.state.config.ld.tracks) {
 					const i = this.blockInstance.tklst.findIndex(i => i.name == t.name)
-					if (!t.shown && i != -1) this.blockInstance.tk_remove(i)
+					if (!(this.state.config.ld.shown && t.shown) && i != -1) this.blockInstance.tk_remove(i)
 				}
 			}
 			if (this.state.config.junction && !this.state.config.junction.shown) {
@@ -473,6 +446,16 @@ export class View {
 		const _ = await import('#src/block')
 		this.blockInstance = new _.Block(arg)
 	}
+}
+
+/* apply a mode chosen in the control panel to the main mds3 track that is already in the block. a track added later gets it from
+applyMds3Choices() */
+export function updateTrackMode(blockInstance, { config, vocab }) {
+	const tk = blockInstance?.tklst.find(t => t.type == 'mds3' && !t.subtk && t.dslabel == vocab.dslabel)
+	if (!tk || !config.mds3Mode || (tk.mode || defaultTrackMode) == config.mds3Mode) return
+	tk.mode = config.mds3Mode
+	// missing while the track is not initiated yet, which then loads in this mode
+	tk.load?.()
 }
 
 /* give a new mds3 track what the user chose for it earlier, as saved in state by Interactions.maySaveTrackUpdatesToState() */
@@ -560,7 +543,7 @@ export function getGbSampleTypeQuery(termdbConfig: any) {
 }
 
 /** the sample types chosen for the genome browser, undefined for none or every one. A kept choice (e.g. of a saved
- * session or a launcher) is not applied when the plot hides the sample type row (config.hideSampleTypeSelect), which
+ * session or a launcher) is not applied when the plot hides the sample type section (config.hideSampleTypeSelect), which
  * would show and change it, e.g. a browser of one sample */
 export function getGbSampleTypes(config: any, termdbConfig: any): number[] | undefined {
 	if (config.hideSampleTypeSelect) return

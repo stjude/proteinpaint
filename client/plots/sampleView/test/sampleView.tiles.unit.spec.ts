@@ -10,7 +10,7 @@ import {
 } from '../sampleView.tiles.ts'
 import { getPlotConfig } from '../../gb/GB.ts'
 import { View, getGbSampleTypes } from '../../gb/view/View.ts'
-import { TabsRenderer } from '../../gb/view/TabsRenderer.ts'
+import { SectionsRenderer } from '../../gb/view/SectionsRenderer.ts'
 
 /**
  Tests:
@@ -95,7 +95,7 @@ tape(
 
 		const own = await getBrowser({ chartType: 'genomeBrowser', sampleTypes: [2] }, termdbConfig)
 		test.ok(
-			own.tklst.length > 1 && own.tabs.length > 1 && own.sampleTypes,
+			own.tklst.length > 1 && own.sections.length > 1 && own.sampleTypes,
 			'Should have, in the browser of the dataset, tracks and choices of the samples of the dataset.'
 		)
 
@@ -106,9 +106,9 @@ tape(
 			'Should have the junction track of the sample as the only track.'
 		)
 		test.deepEqual(
-			browser.tabs,
+			browser.sections,
 			['Mutation'],
-			'Should have no tab of a track of the samples of the dataset, only that of the mutations of the sample.'
+			'Should have no checkbox of a track of the samples of the dataset, only that of the mutations of the sample.'
 		)
 		test.equal(browser.sampleTypes, undefined, 'Should not choose sample types.')
 		test.end()
@@ -128,7 +128,7 @@ tape('the browser of the RNA splicing tile offers the mutation track of the samp
 	test.deepEqual(termdbConfig.queries.snvindel.sampleTypes, [2, 3], 'Should not share it with the dataset config.')
 
 	const hidden = await getBrowser(config, termdbConfig)
-	test.deepEqual(hidden.tabs, ['Mutation'], 'Should have the Mutation tab, to show the track.')
+	test.deepEqual(hidden.sections, ['Mutation'], 'Should have the Mutation checkbox, to show the track.')
 	test.deepEqual(
 		hidden.tklst.map(t => t.type),
 		['j2'],
@@ -158,7 +158,7 @@ tape('the browser of the RNA splicing tile offers the mutation track of the samp
 		const c = getSplicingGbConfig(sample, { termdbConfig: { queries: { junction: {}, snvindel } } })
 		test.equal(c.snvindel, null, `Should not offer the mutation track on a dataset ${name}.`)
 		const browser = await getBrowser(c, { queries: { junction: {}, snvindel } })
-		test.deepEqual(browser.tabs, [], `Should have no tab on a dataset ${name}.`)
+		test.deepEqual(browser.sections, [], `Should have no section on a dataset ${name}.`)
 	}
 	test.end()
 })
@@ -228,15 +228,14 @@ function getTermdbConfig() {
 	}
 }
 
-/** the tracks, tabs and sample types of the genome browser of a config, on a dataset */
+/** the tracks, sections of the control panel and sample types of the genome browser of a config, on a dataset */
 async function getBrowser(config: any, termdbConfig: any) {
 	const app = { vocabApi: { termdbConfig, get_variantFilter: async () => ({}) } }
 	const plot = await getPlotConfig(config, app, 0)
 	const state = { config: plot, vocab: { dslabel: 'ds' }, sampleTypes: getGbSampleTypes(plot, termdbConfig) }
 	const tklst = await new View(state, null, null, {}, app, {}).generateTracks()
-	const tabs = new TabsRenderer(state, {}, app, {})
-	tabs.getTabs()
-	return { tklst, tabs: tabs.tabs.map(t => t.label), sampleTypes: state.sampleTypes }
+	const sections = new SectionsRenderer(state, {}, app, {}).getSections().map(s => s.label)
+	return { tklst, sections, sampleTypes: state.sampleTypes }
 }
 
 tape('the assays of a dataset are those of its tools of a sample and of its terms', function (test) {

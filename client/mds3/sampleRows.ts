@@ -11,6 +11,7 @@ import { sortRowsByColumn, type LoadedColumn } from './sampleColumns.data'
 import { drawSampleGroups, type GroupSpan } from './sampleGroups.render'
 import { groupRows, type LoadedDivideBy } from './sampleGroups.data'
 import type { RowAssays } from './sampleGroups.mutated'
+import { hasSampleRows } from './trackMode'
 
 /*
 tk.mode='bySample': one row per sample, with all alterations of the sample in its row. snvindel are crosses,
@@ -68,9 +69,7 @@ TODO support a track limited to one sample or to some sample types, once termdb/
 export function canShowSampleRows(tk): boolean {
 	if (!tk.skewer || !tk.mds.label || !tk.mds.termdb) return false
 	if (tk.sampleName || tk.sampleTypes) return false
-	const { displaySampleIds, variant2samples, queries } = tk.mds.termdbConfig
-	if (!displaySampleIds || !variant2samples) return false
-	return [queries.snvindel, queries.cnv].every(q => !q || q.methods.includes('coord'))
+	return hasSampleRows(tk.mds.termdbConfig)
 }
 
 export function isBySample(tk): boolean {

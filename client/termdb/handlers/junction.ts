@@ -105,7 +105,7 @@ function renderNoJunctions(div, opts, query) {
 	})
 }
 
-/** the genome browser the search opens: at the found region, on its splice junction tab, with the sample
+/** the genome browser the search opens: at the found region, with the splice junction track, and the sample
  * types of the row (none, or every one, reads every sample). undefined when nothing is selectable, which
  * getTermSampleTypes() has alerted */
 export function getGenomeBrowserConfig(geneSearchResult, sampleTypeSelect, query, termdbConfig) {
@@ -116,7 +116,6 @@ export function getGenomeBrowserConfig(geneSearchResult, sampleTypeSelect, query
 		chartType: 'genomeBrowser',
 		blockIsProteinMode: false,
 		geneSearchResult,
-		activeTab: 'Splice Junction',
 		...(sampleTypes ? { sampleTypes } : {})
 	}
 }

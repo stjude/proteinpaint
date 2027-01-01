@@ -467,8 +467,9 @@ async function hasJunctions(sample: Sample, ctx: ToolContext): Promise<boolean> 
 
 /** the config of the genome browser of the junctions of a sample: its junction track (client/j2 with sampleName)
  * is the only track shown. With a locus, the browser starts there, in genomic mode; else with its gene search. On a
- * dataset with a mutation track, the Mutation tab of the browser shows that of the sample (client/mds3 with
- * sampleName), e.g. for the variant at a splice site of an event; showMutations: it is shown to start with */
+ * dataset with a mutation track, the Mutation checkbox in the control panel of the browser shows that of the sample
+ * (client/mds3 with sampleName), e.g. for the variant at a splice site of an event; showMutations: it is shown to
+ * start with */
 export function getSplicingGbConfig(
 	sample: Sample,
 	ctx: Pick<ToolContext, 'termdbConfig'>,
@@ -481,7 +482,7 @@ export function getSplicingGbConfig(
 		...(locus ? { geneSearchResult: locus, blockIsProteinMode: false } : {}),
 		tracks: [{ type: 'j2', sampleName: sample.sampleName }],
 		/* without what the browser has of the samples of the dataset: the tracks of their mutations (svfusion: that of a
-		dataset without snvindel), junctions and methylation, the track table, the LD maps, and the sample type row and
+		dataset without snvindel), junctions and methylation, the track table, the LD maps, and the sample types and
 		the local filter that choose the samples. The mutation track of the sample is hidden unless showMutations; not offered
 		on a dataset whose track is of data computed for groups of samples (snvindel.details). The query of the dataset is
 		cloned, as the browser does with its own: the config is edited in the state, and termdbConfig is frozen */
@@ -521,7 +522,7 @@ function getSingleCellTool(): SampleTool<{ item: { sID: string; eID?: string } }
 								sample_id: item.sID,
 								imageType: 'spatial'
 							}
-						})
+					  })
 					: null
 				if (spatial?.error) throw spatial.error
 				if (!(spatial?.images || []).some(i => i.type == 'spatial' && i.spatialData)) return null

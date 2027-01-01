@@ -125,7 +125,6 @@ tape('the empty picker offers sample types for the genome browser it opens', asy
 	const region = { chr: 'chr1', start: 100, stop: 200 }
 	const all: any = getGenomeBrowserConfig(region, select, query, termdbConfig)
 	test.equal(all.chartType, 'genomeBrowser', 'should open a genome browser')
-	test.equal(all.activeTab, 'Splice Junction', 'should open it on the splice junction tab')
 	test.notOk('sampleTypes' in all, 'should read every sample when every sample type is checked')
 	;(rowHolder.selectAll('input[type=checkbox]').nodes()[1] as HTMLInputElement).click()
 	test.deepEqual(

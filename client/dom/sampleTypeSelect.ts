@@ -114,7 +114,7 @@ export function renderSampleTypeSelect(holder: any, querySampleTypes?: any, term
 /** whether checkboxes are rendered for these sample types: only for a dataset with sample ancestry
  * (termdbConfig.hasSampleAncestry), and then for any number of them. A single one leaves nothing to
  * choose, and is rendered to show which of the dataset's sample types is used */
-function canRenderSampleTypes(sampleTypes: any, termdbConfig: any): boolean {
+export function canRenderSampleTypes(sampleTypes: any, termdbConfig: any): boolean {
 	if (!termdbConfig?.hasSampleAncestry) return false
 	return Array.isArray(sampleTypes) && sampleTypes.length > 0
 }

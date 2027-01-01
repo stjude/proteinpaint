@@ -9,6 +9,7 @@ import { getFilter_agedx, getFilter_Hodgkin } from '../../../test/testdata/data'
     protein mode: the name of a sample of the variant track opens sample view
     genomic mode
     add variants track
+    mode of the variant track
     facet table without facet twlst
     facet table with facet twlst
     protein mode with global filter (state.termfilter.filter)
@@ -159,18 +160,14 @@ tape('add variants track', (test: any) => {
 	async function runTests(gb) {
 		gb.on('postRender.test', null)
 		const dom = gb.Inner.dom
-		const tabsDiv = dom.tabsDiv
-		const tabs = tabsDiv.selectAll('[data-testid="sja_toggle_button"]').nodes()
-		const variantsTab = tabs[1]
-		variantsTab.click()
-		// Verify mutations tab is active after clicking
-		const activeTabBeforeCheckbox = tabsDiv.select('button.sjpp-active').datum()
-		test.ok(activeTabBeforeCheckbox, 'Should have an active tab')
-		if (activeTabBeforeCheckbox) {
-			test.equal(activeTabBeforeCheckbox.label, 'Mutation', 'mutations tab should be active after clicking')
-		}
-		const variantsCheckbox = tabsDiv.select('input[type="checkbox"]').node()
-		variantsCheckbox.click()
+		const button = dom.holder.select('[data-testid="sjpp-gb-controlpanel-button"]').node()
+		const isOpen = () => dom.sectionsDiv.node().getBoundingClientRect().height > 0
+		test.notOk(isOpen(), 'The control panel should be closed in a plot that is opened at a gene')
+		button.click()
+		test.ok(isOpen(), 'The control panel should open on a click of its button')
+		const getCheckbox = () => dom.sectionsDiv.select('[data-testid="sjpp-gb-mutation-toggle"]').node()
+		test.notOk(getCheckbox().checked, 'Mutation should be unchecked')
+		getCheckbox().click()
 		await sleep(1000) // to allow mds3 tk to show
 		const blockDiv = await detectOne({ elem: dom.blockHolder.node(), selector: '.sja_Block_div' })
 		test.ok(blockDiv, 'Should render block')
@@ -182,13 +179,60 @@ tape('add variants track', (test: any) => {
 		// Test for duplicate gene search box bug fix
 		const geneSearchDivs = dom.geneSearchDiv.selectAll(':scope > div').nodes()
 		test.equal(geneSearchDivs.length, 1, 'Should have only one gene search box (no duplicates)')
-		// Test that mutation tab remains active after checking the checkbox
-		const activeTabAfterCheckbox = tabsDiv.select('button.sjpp-active').datum()
-		test.ok(activeTabAfterCheckbox, 'Should have an active tab after checkbox toggle')
-		if (activeTabAfterCheckbox) {
-			test.equal(activeTabAfterCheckbox.label, 'Mutation', 'mutations tab should remain active after checkbox toggle')
-		}
+		test.ok(getCheckbox().checked, 'Mutation should be checked once its track shows')
+		test.ok(isOpen(), 'The control panel should stay open when a track is shown')
+		test.equal(
+			gb.Inner.app.getState().plots[0].controlPanelOpen,
+			true,
+			'The state should have that the control panel is open'
+		)
 		if (test._ok) gb.Inner.app.destroy()
+		test.end()
+	}
+})
+
+tape('mode of the variant track', (test: any) => {
+	test.timeoutAfter(10000)
+
+	runpp({
+		state: {
+			plots: [
+				{
+					chartType: 'genomeBrowser',
+					geneSearchResult: { geneSymbol: 'TP53' },
+					snvindel: { shown: true },
+					controlPanelOpen: true
+				}
+			]
+		},
+		genomeBrowser: { callbacks: { 'postRender.test': runTests } }
+	})
+
+	async function runTests(gb) {
+		gb.on('postRender.test', null)
+		const { dom, app } = gb.Inner
+		const block = dom.blockHolder.node()
+		const getRadio = mode => dom.sectionsDiv.select(`[data-testid="sjpp-gb-mode-${mode}"]`).node()
+		const getSavedMode = () => app.getState().plots[0].mds3Mode
+		const rowSelector = '[data-testid="sjpp-mds3tk-samplerow"]'
+		await detectGt({ elem: block, selector: '.sja_aa_discg' })
+		test.ok(getRadio('bydatatype').checked, 'Should have lollipops by default')
+
+		getRadio('bysample').click()
+		const rows = await detectGt({ elem: block, selector: rowSelector })
+		test.ok(rows.length > 0, 'Should have a row per sample once it is chosen in the control panel')
+		test.equal(getSavedMode(), 'bySample', 'Should have the mode in the state')
+		test.ok(getRadio('bysample').checked, 'Should have it checked')
+
+		// as the checkbox in the menu of the track does
+		const tk = gb.Inner.blockInstance.tklst.find(t => t.type == 'mds3')
+		tk.mode = 'byDatatype'
+		await tk.load()
+		await sleep(500)
+		test.equal(block.querySelectorAll(rowSelector).length, 0, 'Should have no rows once the track has lollipops')
+		test.ok(getRadio('bydatatype').checked, 'Should check the mode that is chosen in the menu of the track')
+		test.equal(getSavedMode(), 'byDatatype', 'Should have that mode in the state')
+		if (test._ok) app.destroy()
 		test.end()
 	}
 })
@@ -211,7 +255,7 @@ tape('facet table without facet twlst', (test: any) => {
 
 	async function runTests(gb) {
 		gb.on('postRender.test', null)
-		const table = await detectOne({ elem: gb.Inner.dom.tabsDiv.node(), selector: 'table' })
+		const table = await detectOne({ elem: gb.Inner.dom.sectionsDiv.node(), selector: facetTableSelector })
 		test.ok(table, 'Should render facet table')
 		test.ok(getTableHeader(table, 'sample-columnheader'), 'Facet table should show sample column')
 		test.equal(getTableHeaders(table, 'assay-columnheader').length, 2, 'Facet table should show two assay columns')
@@ -241,10 +285,16 @@ tape('facet table with facet twlst', (test: any) => {
 
 	async function runTests(gb) {
 		gb.on('postRender.test', null)
-		const table = await detectOne({ elem: gb.Inner.dom.tabsDiv.node(), selector: 'table' })
+		const table = await detectOne({ elem: gb.Inner.dom.sectionsDiv.node(), selector: facetTableSelector })
 		test.ok(table, 'Should render facet table')
 		test.ok(getTableHeader(table, 'sample-columnheader'), 'Facet table should show sample column')
 		test.equal(getTableHeaders(table, 'tw-columnheader').length, 2, 'Facet table should show two facet twlst columns')
+		const pills = [...gb.Inner.dom.sectionsDiv.node().querySelector('[data-testid="sjpp-gb-facetcolumns"]').children]
+		test.deepEqual(
+			pills.map((p: any) => p.style.display != 'none'),
+			[true, true, true],
+			'Should have a pill for each of the two columns, and one to add another'
+		)
 		test.equal(getTableHeaders(table, 'assay-columnheader').length, 2, 'Facet table should show two assay columns')
 		if (test._ok) gb.Inner.app.destroy()
 		test.end()
@@ -461,6 +511,9 @@ function getFacetTrackLst() {
 		activeTracks: ['bw 1', 'bed 1']
 	}
 }
+
+// a pill of a column has a table too
+const facetTableSelector = 'table:has([data-testid="sjpp-gb-facettable-sample-columnheader"])'
 
 function getTableHeader(table, testId) {
 	return table.querySelector(`thead th[data-testid="sjpp-gb-facettable-${testId}"]`)
