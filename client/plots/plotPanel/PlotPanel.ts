@@ -57,6 +57,7 @@ export class PlotPanel {
 	private button?: MenuButton
 	/** the label of the setting that was last used in the menu */
 	private lastUsed: string | null = null
+	private colon: any
 	private caption: any
 	/** read each time the menu is drawn, for the settings and the actions of then */
 	private getSections: () => MenuSection[] = () => []
@@ -85,14 +86,16 @@ export class PlotPanel {
 			.style('padding', '5px 0')
 		this.button = this.addButton(header, opts)
 		const title = header.append('div')
-		title.append('span').style('font-weight', 'bold').text(opts.title)
+		const name = title.append('span').style('font-weight', 'bold').text(opts.title)
+		this.colon = name.append('span')
 		this.caption = title.append('span').attr('data-testid', `${opts.testid}-caption`)
 		this.body = this.root.append('div')
 	}
 
-	/** the main result, after the title */
+	/** the main result, or what the plot is of, after the title */
 	setCaption(text = '') {
-		this.caption.text(text && `: ${text}`)
+		this.colon.text(text && ':')
+		this.caption.text(text && ` ${text}`)
 	}
 
 	setMenu(getSections: () => MenuSection[]) {

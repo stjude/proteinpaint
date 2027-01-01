@@ -1,1 +1,3 @@
-
+Features:
+- The enriched gene sets of a differential analysis are drawn as dots instead of bars, each at its normalized enrichment score with an area by the number of genes of the set and a shade by the share of them in the leading edge. The axis of the score is above the first gene set, and the collection is in the header of the plot.
+- Gene set enrichment draws dots instead of bars, with the axis on top

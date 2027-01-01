@@ -1,5 +1,6 @@
-import { scaleLinear } from 'd3-scale'
-import { axisBottom } from 'd3-axis'
+import { scaleLinear, scaleSqrt } from 'd3-scale'
+import { axisTop } from 'd3-axis'
+import { interpolateRgb } from 'd3-interpolate'
 import { axisstyle } from '#dom/axisstyle'
 import { table2col } from '#dom/table2col'
 import { roundValueAuto } from '#shared/roundValue.js'
@@ -18,8 +19,7 @@ export type EnrichedSet = {
 	genes: string[]
 }
 
-export type BarsOpts = {
-	title: string
+export type DotsOpts = {
 	/** control, case, and their colors */
 	groups: [string, string]
 	colors: [string, string]
@@ -34,11 +34,25 @@ export type BarsOpts = {
 	onClick: (set: EnrichedSet) => void
 }
 
-const BAR_AREA = 200
+/** the width of the axis */
+const AREA = 200
+/** on both sides of the axis, for a dot at its end and the mark of an infinite score */
+const EDGE = 26
 const MAX_ROW = 24
 const MAX_LABEL = 42
 const PAD = 10
 const LINE = 16
+/** the radius of the dot of the largest set, unless the rows are too low for it, and of the smallest dot */
+const MAX_RADIUS = 10
+const MIN_RADIUS = 1.5
+/** the height of the key of the dot sizes, and of that of the shades */
+const SIZE_KEY = 24
+const SHADE_KEY = 20
+/** the share of the genes of a set in its leading edge that has the full color. It is the same for all analyses, so that
+ * their shades compare */
+const MAX_SHARE = 0.75
+/** how much of the color is in the lightest shade, which is still told from gray */
+const MIN_SHADE = 0.2
 const GRAY = '#b5b5b5'
 /** of the shade over a set that is hovered, or whose enrichment plot is shown */
 const SELECTED_OPACITY = 0.08
@@ -63,50 +77,63 @@ export function getLabels(sets: EnrichedSet[], maxLength = MAX_LABEL): string[] 
 	})
 }
 
-/** A bar for the score of each set, to the side and in the color of the group in which its genes are higher */
-export function drawBars(holder: any, sets: EnrichedSet[], opts: BarsOpts) {
+/** The color of a group, lighter the fewer of the genes of a set are in its leading edge */
+export function getShade(color: string, share: number): string {
+	return interpolateRgb('#fff', color)(MIN_SHADE + (1 - MIN_SHADE) * Math.min(1, share / MAX_SHARE))
+}
+
+/** A dot at the score of each set, in a shade of the color of the group in which its genes are higher, by the share of them
+ * in the leading edge. Its area is by the number of genes of the set. Neither is by the p-value, which the score is
+ * computed from */
+export function drawDots(holder: any, sets: EnrichedSet[], opts: DotsOpts) {
 	const { top, height } = opts
 	const row = Math.min(MAX_ROW, height / sets.length)
-	const bottom = top + row * sets.length
+	const plotHeight = row * sets.length
 	const svg = holder
 		.append('svg')
 		.attr('data-testid', 'sjpp-geneSetBars-svg')
 		.attr('font-family', 'Arial')
-		.attr('height', bottom + 85)
+		.attr('height', top + plotHeight + LINE * 2 + SIZE_KEY + SHADE_KEY + PAD)
 	const labels = drawLabels(svg, sets, top, row)
-	const left = labels.width + PAD * 2
-	svg.attr('width', left + BAR_AREA + PAD * 2)
+	const left = PAD + labels.width + EDGE
+	svg.attr('width', left + AREA + EDGE)
 	flushLeft(svg, PAD)
-	svg
-		.append('text')
-		.attr('x', PAD)
-		.attr('y', top - PAD)
-		.attr('font-size', 14)
-		.text(opts.title)
 
 	const finite = sets.map(s => Math.abs(s.nes)).filter(Number.isFinite)
 	const max = Math.max(1, ...finite)
-	const x = scaleLinear().domain([-max, max]).range([0, BAR_AREA]).nice().clamp(true)
+	const x = scaleLinear().domain([-max, max]).range([0, AREA]).nice().clamp(true)
+	const radius = getRadiusScale(sets, row)
 	const g = svg.append('g').attr('transform', `translate(${left},${top})`)
-	sets.forEach((s, i) => drawBar(g, s, x, i * row, row, opts))
-	g.append('line')
-		.attr('x1', x(0))
-		.attr('x2', x(0))
-		.attr('y2', bottom - top)
-		.attr('stroke', '#000')
-	drawAxis(g, x, bottom - top, opts.groups)
+	drawAxis(g, x)
+	g.append('line').attr('x1', x(0)).attr('x2', x(0)).attr('y2', plotHeight).attr('stroke', '#000')
+	sets.forEach((s, i) => drawDot(g, s, x, radius(s.size), (i + 0.5) * row, opts))
+	drawDirections(g, plotHeight, opts.groups)
+	const keys = g.append('g').attr('transform', `translate(0,${plotHeight + LINE * 2 + 4})`)
+	drawSizeKey(keys.append('g').attr('transform', `translate(0,${SIZE_KEY / 2})`), radius)
+	drawShadeKey(keys.append('g').attr('transform', `translate(0,${SIZE_KEY + SHADE_KEY / 2})`), opts.colors)
 	drawHits(svg, sets, left, top, row, opts)
 	return svg
 }
 
+/** The radius of a dot by the number of genes, which its area is proportional to. Dots of low rows overlap slightly */
+function getRadiusScale(sets: EnrichedSet[], row: number) {
+	return scaleSqrt()
+		.domain([0, Math.max(1, ...sets.map(s => s.size))])
+		.range([0, Math.min(MAX_RADIUS, row * 0.6)])
+}
+
+/** the names of the sets, and over them that of the axis, beside its numbers */
 function drawLabels(svg: any, sets: EnrichedSet[], top: number, row: number) {
-	const g = svg.append('g')
+	const g = svg.append('g').attr('text-anchor', 'end')
+	g.append('text')
+		.attr('y', top - 9)
+		.attr('font-size', 13)
+		.text('Normalized Enrichment Score')
 	getLabels(sets).forEach((label, i) =>
 		g
 			.append('text')
 			.attr('y', top + (i + 0.5) * row)
 			.attr('dominant-baseline', 'central')
-			.attr('text-anchor', 'end')
 			.attr('font-size', Math.min(12, row * 0.75))
 			.text(label)
 	)
@@ -120,49 +147,97 @@ function drawLabels(svg: any, sets: EnrichedSet[], top: number, row: number) {
 	return { width }
 }
 
-function drawBar(g: any, s: EnrichedSet, x: any, y: number, row: number, opts: BarsOpts) {
-	const [start, end] = [x(0), x(s.nes)]
-	const gap = Math.min(3, row * 0.15)
-	g.append('rect')
-		.attr('x', Math.min(start, end))
-		.attr('y', y + gap)
-		.attr('width', Math.abs(end - start))
-		.attr('height', row - 2 * gap)
-		.attr('fill', s.fdr <= opts.maxFdr ? opts.colors[s.nes > 0 ? 1 : 0] : GRAY)
-		.attr('fill-opacity', 0.75)
+/** with a thin line from zero, by which its direction and its row are read */
+function drawDot(g: any, s: EnrichedSet, x: any, r: number, y: number, opts: DotsOpts) {
+	const cx = x(s.nes)
+	const radius = Math.max(MIN_RADIUS, r)
+	const isSignificant = s.fdr <= opts.maxFdr
+	const color = isSignificant ? opts.colors[s.nes > 0 ? 1 : 0] : GRAY
+	g.append('line').attr('x1', x(0)).attr('x2', cx).attr('y1', y).attr('y2', y).attr('stroke', color)
+	g.append('circle')
+		.attr('cx', cx)
+		.attr('cy', y)
+		.attr('r', radius)
+		.attr('fill', isSignificant ? getShade(color, getShare(s)) : GRAY)
+		// in the full color, so that the group of a light dot is seen
+		.attr('stroke', color)
 	if (Number.isFinite(s.nes)) return
-	// at the edge of the axis, without a length to read
+	// at the end of the axis, where its score cannot be read
 	g.append('text')
-		.attr('x', end + (s.nes > 0 ? -4 : 4))
-		.attr('y', y + row / 2)
+		.attr('x', cx + (s.nes > 0 ? 1 : -1) * (radius + 2))
+		.attr('y', y)
 		.attr('dominant-baseline', 'central')
-		.attr('text-anchor', s.nes > 0 ? 'end' : 'start')
+		.attr('text-anchor', s.nes > 0 ? 'start' : 'end')
 		.attr('font-size', 12)
-		.attr('fill', '#fff')
 		.text('∞')
 }
 
-function drawAxis(g: any, x: any, y: number, [control, group2]: [string, string]) {
-	axisstyle({
-		axis: g.append('g').attr('transform', `translate(0,${y})`).call(axisBottom(x).ticks(5)),
-		color: 'black',
-		showline: true
-	})
-	const lines = ['Normalized enrichment score', `→ higher in ${group2}`, `← higher in ${control}`]
+function getShare(s: EnrichedSet): number {
+	return s.size ? s.genes.length / s.size : 0
+}
+
+/** over the first set, as the highest scores are there */
+function drawAxis(g: any, x: any) {
+	axisstyle({ axis: g.append('g').call(axisTop(x).ticks(5)), color: 'black', showline: true })
+}
+
+function drawDirections(g: any, y: number, [control, group2]: [string, string]) {
+	const lines = [`→ higher in ${group2}`, `← higher in ${control}`]
 	lines.forEach((text, i) =>
 		// ends at the right edge, so that a long name of a group runs under the labels of the sets
 		g
 			.append('text')
-			.attr('x', BAR_AREA)
-			.attr('y', y + 40 + i * LINE)
+			.attr('x', AREA)
+			.attr('y', y + (i + 1) * LINE)
 			.attr('text-anchor', 'end')
 			.attr('font-size', 13)
 			.text(text)
 	)
 }
 
-/** Marks the bar of the set whose enrichment plot is shown, or none */
-export function selectBar(holder: any, name?: string) {
+/** the dots of a small and of a large set, with round numbers of genes */
+function drawSizeKey(g: any, radius: ReturnType<typeof getRadiusScale>) {
+	g.attr('data-testid', 'sjpp-geneSetBars-sizes')
+	const [, max] = radius.domain()
+	const ticks = scaleLinear()
+		.domain([0, max])
+		.ticks(3)
+		.filter(n => n >= 1 && Number.isInteger(n))
+	const sizes = ticks.length > 1 ? [ticks[0], ticks[ticks.length - 1]] : [max]
+	const text = (x: number, label: string) =>
+		g.append('text').attr('x', x).attr('font-size', 12).attr('dominant-baseline', 'central').text(label)
+	text(0, 'Genes in set:')
+	sizes.forEach((n, i) => {
+		const cx = 90 + i * 58
+		const r = Math.max(MIN_RADIUS, radius(n))
+		g.append('circle').attr('cx', cx).attr('r', r).attr('fill', '#777')
+		text(cx + r + 3, n.toLocaleString())
+	})
+}
+
+/** the shades of both groups, in steps that look continuous: a gradient needs an id that is unique in the page */
+function drawShadeKey(g: any, colors: [string, string]) {
+	g.attr('data-testid', 'sjpp-geneSetBars-shades')
+	const text = (x: number, label: string) =>
+		g.append('text').attr('x', x).attr('font-size', 12).attr('dominant-baseline', 'central').text(label)
+	text(0, 'In leading edge:')
+	text(92, '0%')
+	const [start, width, steps, barHeight] = [113, 50, 25, 6]
+	colors.forEach((color, row) => {
+		for (let i = 0; i < steps; i++)
+			g.append('rect')
+				.attr('x', start + (i * width) / steps)
+				.attr('y', (row - 1) * barHeight)
+				.attr('width', width / steps)
+				.attr('height', barHeight)
+				.attr('shape-rendering', 'crispEdges')
+				.attr('fill', getShade(color, (i / (steps - 1)) * MAX_SHARE))
+	})
+	text(start + width + 4, `≥${MAX_SHARE * 100}%`)
+}
+
+/** Marks the row of the set whose enrichment plot is shown, or none */
+export function selectSet(holder: any, name?: string) {
 	holder.selectAll('[data-testid="sjpp-geneSetBars-hit"]').each(function (this: SVGRectElement) {
 		const isSelected = this.getAttribute('aria-label') === name
 		this.setAttribute('aria-pressed', String(isSelected))
@@ -170,15 +245,15 @@ export function selectBar(holder: any, name?: string) {
 	})
 }
 
-/** over the label and the bar of each set: its tooltip, and its enrichment plot by click or keyboard */
-function drawHits(svg: any, sets: EnrichedSet[], left: number, top: number, row: number, opts: BarsOpts) {
+/** over the label and the dot of each set: its tooltip, and its enrichment plot by click or keyboard */
+function drawHits(svg: any, sets: EnrichedSet[], left: number, top: number, row: number, opts: DotsOpts) {
 	sets.forEach((s, i) => {
 		const hit = svg
 			.append('rect')
 			.attr('data-testid', 'sjpp-geneSetBars-hit')
 			.attr('x', 0)
 			.attr('y', top + i * row)
-			.attr('width', left + BAR_AREA + PAD)
+			.attr('width', left + AREA + EDGE)
 			.attr('height', row)
 			.attr('fill', '#000')
 			.attr('fill-opacity', 0)
@@ -199,7 +274,7 @@ function drawHits(svg: any, sets: EnrichedSet[], left: number, top: number, row:
 		hit
 			.on('mouseenter', () => {
 				enter()
-				// beside the plot, so that it does not cover the bars
+				// beside the plot, so that it does not cover the dots
 				const box = hit.node().getBoundingClientRect()
 				opts.tip.clear().show(box.right, box.top)
 				renderTooltip(opts.tip.d, s)
@@ -224,7 +299,7 @@ function renderTooltip(holder: any, s: EnrichedSet) {
 		['Normalized enrichment score', nes],
 		['FDR', roundValueAuto(s.fdr)],
 		['P value', roundValueAuto(s.pval)],
-		['Genes', `${s.size}, ${s.genes.length} in the leading edge`]
+		['Genes', `${s.size}, ${s.genes.length} in the leading edge (${Math.round(getShare(s) * 100)}%)`]
 	]) {
 		const [td1, td2] = table.addRow()
 		td1.text(label)

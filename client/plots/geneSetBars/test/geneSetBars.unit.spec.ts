@@ -1,7 +1,7 @@
 import tape from 'tape'
 import { select } from 'd3-selection'
 import { Menu } from '#dom'
-import { drawBars, getLabels, getTopSets, selectBar, type BarsOpts, type EnrichedSet } from '../view'
+import { drawDots, getLabels, getShade, getTopSets, selectSet, type DotsOpts, type EnrichedSet } from '../view'
 import { PlotPanel } from '../../plotPanel/PlotPanel'
 import { componentInit, getTsv, toSets, type GeneRanking } from '../GeneSetBars'
 
@@ -11,9 +11,12 @@ Tests:
 	- getTsv: every set, the lowest FDR first
 	- getTopSets: those with the lowest FDR, ordered by score
 	- getLabels: without the shared prefix, and a long name is cut
-	- drawBars: the side, color and length of the bars
-	- drawBars: the hover gives the leading edge genes and a tooltip, and a click or Enter the set
-	- selectBar: the set whose enrichment plot is shown stays shaded after a hover
+	- drawDots: the place, color and size of the dots, and the axis over them
+	- getShade: from a light tint to the full color
+	- drawDots: the shade by the share of the genes in the leading edge
+	- drawDots: smaller dots for many sets
+	- drawDots: the hover gives the leading edge genes and a tooltip, and a click or Enter the set
+	- selectSet: the set whose enrichment plot is shown stays shaded after a hover
 	- the panel: another run of the volcano without a change of the plot, and a failed one
 	- the panel: the cutoffs of the size, which may leave as many sets
 	- the panel: no download while the sets are requested
@@ -22,16 +25,14 @@ The settings of the plot are tested in ../../diffExpression/test/DiffExpression.
 ../../volcano/test/VolcanoPlotView.unit.spec.ts
 */
 
-const set = (name: string, nes: number, fdr: number, genes = ['G1']): EnrichedSet => ({
-	...{ name, nes, fdr, genes },
-	pval: fdr / 10,
-	size: 50
+const set = (name: string, nes: number, fdr: number, genes = ['G1'], size = 50): EnrichedSet => ({
+	...{ name, nes, fdr, genes, size },
+	pval: fdr / 10
 })
 
-function draw(sets: EnrichedSet[], opts: Partial<BarsOpts> = {}) {
+function draw(sets: EnrichedSet[], opts: Partial<DotsOpts> = {}) {
 	const holder: any = select(document.body).append('div')
-	const svg = drawBars(holder, sets, {
-		title: 'Sets',
+	const svg = drawDots(holder, sets, {
 		groups: ['Control', 'Case'],
 		colors: ['#ff0000', '#0000ff'],
 		maxFdr: 0.05,
@@ -43,15 +44,17 @@ function draw(sets: EnrichedSet[], opts: Partial<BarsOpts> = {}) {
 		...opts
 	})
 	const hits = svg.selectAll('[data-testid="sjpp-geneSetBars-hit"]').nodes()
-	const bars = svg
-		.selectAll('rect:not([data-testid])')
+	const dots = svg
+		.selectAll('circle')
 		.nodes()
+		.filter((n: any) => !n.closest('[data-testid="sjpp-geneSetBars-sizes"]'))
 		.map((n: any) => ({
-			x: Number(n.getAttribute('x')),
-			width: Number(n.getAttribute('width')),
-			fill: n.getAttribute('fill')
+			x: Number(n.getAttribute('cx')),
+			r: Number(n.getAttribute('r')),
+			fill: n.getAttribute('fill'),
+			stroke: n.getAttribute('stroke')
 		}))
-	return { holder, svg, hits, bars }
+	return { holder, svg, hits, dots }
 }
 
 tape('\n', test => {
@@ -120,22 +123,27 @@ tape('getLabels()', test => {
 	test.end()
 })
 
-tape('drawBars(): bars', test => {
-	const { holder, svg, bars } = draw([set('A', Infinity, 0), set('B', 2, 0.01), set('C', 1, 0.4), set('D', -2, 0.05)])
+tape('drawDots(): dots', test => {
+	const { holder, svg, dots } = draw([
+		set('A', Infinity, 0, ['G1'], 200),
+		set('B', 2, 0.01),
+		set('C', 1, 0.4),
+		set('D', -2, 0.05, ['G1'], 1)
+	])
 	test.deepEqual(
-		bars.map(b => b.fill),
+		dots.map(d => d.stroke),
 		['#0000ff', '#0000ff', '#b5b5b5', '#ff0000'],
 		'should be in the color of the group with the higher expression, and gray above the FDR cutoff'
 	)
 	test.deepEqual(
-		bars.map(b => b.x),
-		[100, 100, 100, 0],
-		'should start at zero, to the right or the left'
+		dots.map(d => d.x),
+		[200, 200, 150, 0],
+		'should be at the score, and an infinite one at the end of the axis'
 	)
 	test.deepEqual(
-		bars.map(b => b.width),
-		[100, 100, 50, 100],
-		'should be as long as the score, and an infinite one up to the edge'
+		dots.map(d => d.r),
+		[10, 5, 5, 1.5],
+		'should have an area by the number of genes, and a smallest size'
 	)
 	const texts = svg
 		.selectAll('text')
@@ -143,11 +151,62 @@ tape('drawBars(): bars', test => {
 		.map((n: any) => n.textContent)
 	test.equal(texts.filter((t: string) => t == '∞').length, 1, 'should mark the infinite score only')
 	test.ok(texts.includes('→ higher in Case') && texts.includes('← higher in Control'), 'should name both sides')
+	const y = (n: Element) => n.getBoundingClientRect().top
+	const nes = svg
+		.selectAll('text')
+		.nodes()
+		.find((n: any) => n.textContent == 'Normalized Enrichment Score')
+	test.ok(nes && y(nes) < y(svg.select('circle').node()), 'should have the axis of the score over the dots')
+	const sizes = svg.selectAll('[data-testid="sjpp-geneSetBars-sizes"] text').nodes()
+	test.deepEqual(
+		sizes.map((n: any) => n.textContent),
+		['Genes in set:', '50', '200'],
+		'should have a key of the sizes'
+	)
 	if ((test as any)._ok) holder.remove()
 	test.end()
 })
 
-tape('drawBars(): hover and click', test => {
+tape('getShade()', test => {
+	test.equal(getShade('#0000ff', 0), 'rgb(204, 204, 255)', 'should be a light tint without a leading edge')
+	test.equal(getShade('#0000ff', 0.75), 'rgb(0, 0, 255)', 'should be the full color at the largest share')
+	test.equal(getShade('#0000ff', 1), 'rgb(0, 0, 255)', 'should not go beyond the full color')
+	test.end()
+})
+
+tape('drawDots(): shades', test => {
+	const genes = (n: number) => Array.from({ length: n }, (_, i) => `G${i}`)
+	const { holder, svg, dots } = draw([
+		set('A', 3, 0.01, genes(40)),
+		set('B', 2, 0.01, genes(10)),
+		set('C', 1, 0.4, genes(40)),
+		set('D', -2, 0.01, genes(10))
+	])
+	test.deepEqual(
+		dots.map(d => d.fill),
+		[getShade('#0000ff', 0.8), getShade('#0000ff', 0.2), '#b5b5b5', getShade('#ff0000', 0.2)],
+		'should be by the share of the genes in the leading edge, and gray above the FDR cutoff'
+	)
+	const key = svg.select('[data-testid="sjpp-geneSetBars-shades"]')
+	test.equal(key.text(), 'In leading edge:0%≥75%', 'should have a key of the shades')
+	const fills = key
+		.selectAll('rect')
+		.nodes()
+		.map((n: any) => n.getAttribute('fill'))
+	test.ok(fills.includes('rgb(255, 0, 0)') && fills.includes('rgb(0, 0, 255)'), 'should have both groups in the key')
+	if ((test as any)._ok) holder.remove()
+	test.end()
+})
+
+tape('drawDots(): many sets', test => {
+	const sets = Array.from({ length: 50 }, (_, i) => set(`S${i}`, 25.5 - i, 0.01, ['G1'], 10 + i))
+	const { holder, dots } = draw(sets)
+	test.ok(Math.max(...dots.map(d => d.r)) < 5, 'should have smaller dots in low rows')
+	if ((test as any)._ok) holder.remove()
+	test.end()
+})
+
+tape('drawDots(): hover and click', test => {
 	const hovered: string[][] = []
 	const clicked: string[] = []
 	const tip = new Menu()
@@ -157,7 +216,7 @@ tape('drawBars(): hover and click', test => {
 		onClick: s => clicked.push(s.name)
 	})
 	hits[0].dispatchEvent(new MouseEvent('mouseenter'))
-	test.ok(tip.d.text().includes('50, 2 in the leading edge'), 'should show the tooltip of the set')
+	test.ok(tip.d.text().includes('50, 2 in the leading edge (4%)'), 'should show the tooltip of the set')
 	hits[0].dispatchEvent(new MouseEvent('mouseleave'))
 	test.deepEqual(hovered, [['G1', 'G2'], []], 'should give the leading edge genes, then none')
 	hits[1].dispatchEvent(new MouseEvent('click'))
@@ -169,10 +228,10 @@ tape('drawBars(): hover and click', test => {
 	test.end()
 })
 
-tape('selectBar()', test => {
+tape('selectSet()', test => {
 	const { holder, hits } = draw([set('A', 2, 0.01), set('B', 1, 0.4)])
 	const state = () => hits.map(h => [h.getAttribute('aria-pressed'), Number(h.getAttribute('fill-opacity')) > 0])
-	selectBar(holder, 'B')
+	selectSet(holder, 'B')
 	const selected = [
 		['false', false],
 		['true', true]
@@ -180,7 +239,7 @@ tape('selectBar()', test => {
 	test.deepEqual(state(), selected, 'should mark the given set only')
 	for (const hit of hits) for (const type of ['mouseenter', 'mouseleave']) hit.dispatchEvent(new MouseEvent(type))
 	test.deepEqual(state(), selected, 'should stay marked after a hover')
-	selectBar(holder)
+	selectSet(holder)
 	test.deepEqual(
 		state().map(s => s[0]),
 		['false', 'false'],
@@ -278,6 +337,13 @@ tape('panel: another run of the volcano, without a change of the plot', async t 
 	const p = await getPlot()
 	await p.update()
 	t.equal(p.bars().length, 3, 'should have the sets of the run')
+	const header = p.holder.select('[data-testid="sjpp-test-geneSets-header"]')
+	t.equal(header.text().trim(), 'Sets: Hallmark', 'should have the collection in the header')
+	const note = p.holder.select('[data-testid="sjpp-geneSetBars-note"]').text()
+	t.ok(
+		note.startsWith('3 of 3 gene sets have an FDR of at most 0.05.'),
+		'should have the number of enriched sets under the plot'
+	)
 	await p.update()
 	t.equal(p.test.requested.length, 1, 'should not ask again for the same run')
 	const run = p.getRun(`other${Math.random()}`)

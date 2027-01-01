@@ -12,7 +12,7 @@ import type { MenuItem, MenuSection } from '../plotPanel/PlotPanel'
 import { getSettingItems } from '../plotPanel/settingItems'
 import { EnrichmentPlot } from './EnrichmentPlot'
 import type { GeneSetBarsSettings as Settings } from './settings'
-import { drawBars, getLabels, getTopSets, selectBar, type EnrichedSet } from './view'
+import { drawDots, getLabels, getTopSets, selectSet, type EnrichedSet } from './view'
 
 /** How genes are ranked by an analysis whose rows are not genes, such as methylation. Without one, each row of the analysis
  * is a gene, and they are ranked by fold change */
@@ -38,7 +38,7 @@ const GSEA_LABELS = {
 const MAX_TABLE_ROWS = 1000
 
 /* The gene sets of one collection that are enriched in the analysis of the volcano that it is beside: at first those of
-the sample view of the dataset, else the hallmark ones. A click on one shows its enrichment plot under the bars. The
+the sample view of the dataset, else the hallmark ones. A click on one shows its enrichment plot under the dots. The
 requests, and so the cached results, are those of the GSEA plot.
 
 It is a panel of ../volcanoPanels, and shares its plot config. Its first run takes some
@@ -63,7 +63,7 @@ class GeneSetBars extends PlotBase implements RxComponent {
 	constructor(opts: any, api: ComponentApi) {
 		super(opts, api)
 		const root = opts.panel.body.append('div').attr('data-testid', 'sjpp-geneSetBars')
-		// as wide as the bars over it, so that the panel stays beside the others
+		// as wide as the dots over it, so that the panel stays beside the others
 		const addDetail = () => root.append('div').style('inline-size', 0).style('min-inline-size', '100%')
 		this.dom = {
 			errdiv: root.append('div').attr('class', 'sja_errorbar').style('display', 'none'),
@@ -228,13 +228,13 @@ class GeneSetBars extends PlotBase implements RxComponent {
 		div.append('button').attr('type', 'button').text('Try again').on('click', retry)
 	}
 
-	/** the bars, and the enrichment plot of the gene set that was clicked, unless this analysis has none of it */
+	/** the dots, and the enrichment plot of the gene set that was clicked, unless this analysis has none of it */
 	render(sets: EnrichedSet[], run: VolcanoRun) {
 		this.draw(sets.filter(s => this.isWithinSize(s)))
 		this.opts.panel.update()
 		const set = sets.find(s => s.name == this.state.settings.geneSet)
 		void this.loadMarks([...this.shown, ...(set ? [set] : [])])
-		selectBar(this.dom.plot, set?.name)
+		selectSet(this.dom.plot, set?.name)
 		if (set) void this.enrichment.show(set, this.getRequest(run, set.name))
 		else this.enrichment.hide()
 	}
@@ -282,7 +282,7 @@ class GeneSetBars extends PlotBase implements RxComponent {
 		this.drawKey = undefined
 		this.shown = []
 		this.svg = undefined
-		this.opts.panel.setCaption()
+		this.opts.panel.setCaption(this.getLabel())
 		this.tip.hide()
 		this.mark([])
 		for (const name of ['plot', 'table']) this.dom[name].selectAll('*').remove()
@@ -317,8 +317,7 @@ class GeneSetBars extends PlotBase implements RxComponent {
 		const shown = getTopSets(sets, settings.numSets)
 		this.shown = settings.showTable ? getTableSets(sets) : shown
 		if (shown.length) {
-			this.svg = drawBars(this.dom.plot, shown, {
-				title: this.getLabel(),
+			this.svg = drawDots(this.dom.plot, shown, {
 				groups: names,
 				colors: [controlColor, caseColor],
 				maxFdr,
@@ -328,11 +327,7 @@ class GeneSetBars extends PlotBase implements RxComponent {
 				onHover: genes => this.mark(genes),
 				onClick: set => this.toggleSet(set)
 			})
-			const n = sets.filter(s => s.fdr <= maxFdr).length
-			this.opts.panel.setCaption(
-				`${n.toLocaleString()} of ${sets.length.toLocaleString()} gene sets have an FDR of at most ${maxFdr}`
-			)
-			this.renderNote(sets.length, shown.length)
+			this.renderNote(sets, shown.length)
 			if (settings.showTable) this.renderSets(sets)
 		} else this.dom.plot.append('div').style('padding', '20px 0').text(`No gene set of ${this.getLabel()} was analyzed`)
 		this.drawKey = key
@@ -360,16 +355,19 @@ class GeneSetBars extends PlotBase implements RxComponent {
 		return run && this.opts.getRanking?.(run).rowNoun
 	}
 
-	renderNote(numSets: number, numShown: number) {
+	renderNote(sets: EnrichedSet[], numShown: number) {
+		const { fdr_cutoff: maxFdr } = this.getGseaSettings()
+		const n = sets.filter(s => s.fdr <= maxFdr).length
 		appendNote(
 			this.dom.plot,
-			(numShown < numSets ? `The ${numShown} gene sets with the lowest FDR are shown. ` : '') +
+			`${n.toLocaleString()} of ${sets.length.toLocaleString()} gene sets have an FDR of at most ${maxFdr}. ` +
+				(numShown < sets.length ? `The ${numShown} gene sets with the lowest FDR are shown. ` : '') +
 				(this.opts.getRanking?.(this.opts.getRun()!).note || 'All genes are ranked by fold change.') +
 				` Hover a gene set to mark ${this.getMarked('its leading edge genes')}, and click it for its enrichment plot.`
 		)
 	}
 
-	/** the sets, the lowest FDR first, in a table as wide as the plot. A click on one is as on its bar */
+	/** the sets, the lowest FDR first, in a table as wide as the plot. A click on one is as on its dot */
 	renderSets(sets: EnrichedSet[]) {
 		const sorted = getTableSets(sets)
 		const labels = getLabels(sorted, Infinity)
