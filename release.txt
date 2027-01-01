@@ -1,2 +1,1 @@
-Fixes:
-- Gene set enrichment analysis of a DMR scan with confounding factors: genes are ranked on the samples that the scan compared, without those that have no value of a factor
+
