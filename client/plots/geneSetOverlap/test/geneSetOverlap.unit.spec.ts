@@ -16,7 +16,7 @@ Tests:
 	- drawSets: the place, color and size of the dots, a set of both directions, and the axis
 	- the panel: a request for each direction that has genes, again when the genes change, and not when a setting does
 	- the panel: no significant gene, a failed request that is tried again, and a failed run of the volcano
-	- the panel: a click highlights the genes of a set, and a second one does not
+	- the panel: Enter or a click highlights the genes of a set, a second one does not, and the set keeps the focus
 	- the panel: sets beyond those that the server lists
 */
 
@@ -241,16 +241,24 @@ tape('panel: no genes, and errors', async test => {
 tape('panel: highlighted genes', async test => {
 	const p = await getPlot()
 	await p.update()
-	const click = async () => {
-		p.find('hit').node().dispatchEvent(new MouseEvent('click'))
+	const row = p.find('hit').node()
+	row.focus()
+	const press = async () => {
+		document.activeElement!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))
 		await p.update()
 	}
-	await click()
+	await press()
 	test.deepEqual(p.config.highlightedData, ['G1', 'G2'], 'should highlight the genes of the set')
 	test.equal(p.find('hit').node().getAttribute('aria-pressed'), 'true', 'should mark the set')
-	await click()
-	test.deepEqual(p.config.highlightedData, [], 'should highlight none after another click')
+	test.equal(document.activeElement, row, 'should keep the focus on the set')
+	await press()
+	test.deepEqual(p.config.highlightedData, [], 'should highlight none after another Enter')
 	test.equal(p.find('hit').node().getAttribute('aria-pressed'), 'false', 'should not mark the set')
+	row.dispatchEvent(new MouseEvent('click'))
+	test.deepEqual(p.config.highlightedData, ['G1', 'G2'], 'should highlight them by a click too')
+	p.config.settings.geneSetOverlap.numSets = 1
+	await p.update()
+	test.equal(p.rows().length, 1, 'should draw the sets again for another setting')
 	p.end(test)
 })
 

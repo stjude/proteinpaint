@@ -9,11 +9,13 @@ import type { SignificantGenes } from '../volcano/host'
 import { editSettings, getDownloadItem, type PanelOpts } from '../volcanoPanels/panelOpts'
 import type { MenuSection } from '../plotPanel/PlotPanel'
 import type { GeneSetOverlapSettings as Settings } from './settings'
-import { compareSets, drawSets, getTopSets, selectSet, type Direction, type OverlapSet } from './view'
+import { compareSets, drawSets, getTopSets, selectSet, type Direction, type OverlapOpts, type OverlapSet } from './view'
 
 /** the sets of one direction, and how many were tested, which may be more than the server lists */
 type Tested = { sets: OverlapSet[]; numTested: number }
 type Results = { [direction in Direction]: Tested }
+/** what the drawing depends on, other than the sets */
+type DrawOpts = Omit<OverlapOpts, 'tip' | 'onHover' | 'onClick'>
 
 const DIRECTIONS: Direction[] = ['up', 'down']
 
@@ -30,6 +32,8 @@ class GeneSetOverlap extends PlotBase implements RxComponent {
 	results?: Results
 	/** the requests that gave results, or that are pending, or that failed */
 	requestKey?: string
+	/** what the plot was drawn from */
+	drawKey?: string
 	/** the sets that are drawn */
 	shown: OverlapSet[] = []
 	svg?: any
@@ -124,31 +128,45 @@ class GeneSetOverlap extends PlotBase implements RxComponent {
 		}
 	}
 
+	/** Keeps the rows when only the highlighted genes changed, and so the keyboard focus on the one that was used */
 	render(results: Results) {
-		this.clear()
 		const { config, settings, genes } = this.state
+		const { controlColor, caseColor } = getGroupColors(config)
+		const { y: top, height } = this.opts.getRun()!.plotArea
+		const opts = {
+			colors: { up: caseColor, down: controlColor },
+			group: this.getGroup(),
+			maxQ: settings.maxQ,
+			top,
+			height
+		}
+		const key = JSON.stringify([this.requestKey, settings.numSets, opts])
+		if (key != this.drawKey) {
+			this.clear()
+			this.draw(results, genes, settings.numSets, opts)
+			this.drawKey = key
+		}
+		selectSet(
+			this.dom.plot,
+			this.shown.find(s => this.isHighlighted(s))
+		)
+		this.opts.panel.update()
+	}
+
+	draw(results: Results, genes: SignificantGenes, numSets: number, opts: DrawOpts) {
 		const sets = [...results.up.sets, ...results.down.sets]
 		if (sets.length) {
-			const { controlColor, caseColor } = getGroupColors(config)
-			const { y: top, height } = this.opts.getRun()!.plotArea
-			this.shown = getTopSets(sets, settings.numSets)
+			this.shown = getTopSets(sets, numSets)
 			this.svg = drawSets(this.dom.plot, this.shown, {
-				colors: { up: caseColor, down: controlColor },
-				group: this.getGroup(),
-				maxQ: settings.maxQ,
-				...{ top, height, tip: this.tip },
+				...opts,
+				tip: this.tip,
 				onHover: names => this.opts.link.volcano?.hover(names),
 				onClick: set => this.toggleHighlight(set)
 			})
 			this.renderNote(results)
-			selectSet(
-				this.dom.plot,
-				this.shown.find(s => this.isHighlighted(s))
-			)
 		} else if (genes.up.length + genes.down.length) {
 			this.addMessage('none', `No gene set of ${this.getLabel()} has a significant gene`)
 		} else this.addMessage('none', 'The volcano has no significant genes')
-		this.opts.panel.update()
 	}
 
 	renderNote(results: Results) {
@@ -253,6 +271,7 @@ class GeneSetOverlap extends PlotBase implements RxComponent {
 	}
 
 	clear() {
+		this.drawKey = undefined
 		this.shown = []
 		this.svg = undefined
 		this.opts.panel.setCaption(this.getLabel())

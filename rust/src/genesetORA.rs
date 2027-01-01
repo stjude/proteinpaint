@@ -124,7 +124,10 @@ fn main() -> Result<()> {
                                 }
                             }
                         }
-                        Err(_) => {}
+                        Err(e) => panic!("Cannot read the coding genes of the gene database: {}", e),
+                    }
+                    if num_coding_genes == 0 {
+                        panic!("The gene database has no coding genes");
                     }
 
                     if sample_coding_genes.len() == 0 {

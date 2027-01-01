@@ -9,7 +9,9 @@ cd ~/sjpp && node proteinpaint/rust/test/geneORA.unit.spec.js
 // Import necessary modules
 import tape from 'tape'
 import fs from 'fs'
+import os from 'os'
 import path from 'path'
+import Database from 'better-sqlite3'
 import serverconfig from '@sjcrh/proteinpaint-server/src/serverconfig.js'
 import { run_rust } from '@sjcrh/proteinpaint-rust'
 
@@ -88,14 +90,31 @@ tape('rust DE wilcoxon unit test', async function (test) {
 })
 
 tape('genes that are not protein-coding', async function (test) {
+	const msigdb = serverconfig.binpath + '/test/tp/files/hg38/TermdbTest/msigdb/db'
 	const inJson = {
 		sample_genes: 'NOT_A_CODING_GENE',
-		msigdb: serverconfig.binpath + '/test/tp/files/hg38/TermdbTest/msigdb/db',
+		msigdb,
 		gene_set_group: 'H: hallmark gene sets',
 		filter_non_coding_genes: true,
 		genedb: serverconfig.binpath + '/test/tp/anno/genes.hg38.test.db'
 	}
 	const out = JSON.parse(await run_rust('genesetORA', JSON.stringify(inJson)))
 	test.deepEqual(out, { num_pathways: 0, pathways: [] }, 'should find no gene set, without an error')
+
+	const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'geneORA-'))
+	const emptyDb = path.join(dir, 'genes.db')
+	new Database(emptyDb).exec('CREATE TABLE codingGenes (name TEXT)').close()
+	for (const [genedb, message, name] of [
+		[msigdb, 'Cannot read the coding genes', 'without the table of coding genes'],
+		[emptyDb, 'has no coding genes', 'whose table of coding genes is empty']
+	]) {
+		try {
+			await run_rust('genesetORA', JSON.stringify({ ...inJson, genedb }))
+			test.fail(`should fail for a gene database ${name}`)
+		} catch (e) {
+			test.ok(String(e.message || e).includes(message), `should fail for a gene database ${name}`)
+		}
+	}
+	fs.rmSync(dir, { recursive: true })
 	test.end()
 })
