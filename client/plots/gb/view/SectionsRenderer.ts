@@ -1,19 +1,49 @@
-import { Tabs, make_one_checkbox, renderTable } from '#dom'
+import {
+	Tabs,
+	canRenderSampleTypes,
+	getChosenSampleTypes,
+	getTermSampleTypes,
+	make_one_checkbox,
+	renderSampleTypeSelect,
+	renderTable
+} from '#dom'
 import { filterInit } from '#filter'
 import { mayUpdateGroupTestMethodsIdx } from '../interactions/Interactions.ts'
 import { appInit } from '#termdb/app'
 import { renderFacetTrackToggles } from './facetTrackMenu.ts'
+import { renderTrackModeRadios } from './trackModeRadios.ts'
+import { defaultTrackMode, hasSampleRows } from '../../../mds3/trackMode.ts'
+import { getGbSampleTypeQuery } from './View.ts'
 
-export class TabsRenderer {
+/** A row of the control panel */
+export type Section =
+	/** of a data type, with a checkbox that shows and hides its track. render: its controls, which only show with the track */
+	| {
+			kind: 'dataType'
+			key: string
+			label: string
+			shown: boolean
+			toggle: (shown: boolean) => void
+			render?: (holder: any) => void | Promise<void>
+	  }
+	/** of other controls. isNested: they are of the data type of the row above */
+	| {
+			kind: 'controls'
+			key: string
+			label: string
+			isNested?: boolean
+			render: (holder: any) => void | Promise<void>
+	  }
+
+/** Renders the contents of the control panel of the genome browser (./ControlPanel.ts) in dom.sectionsDiv: a row for the
+ * sample types, for each data type of the dataset, and for the facet tables */
+export class SectionsRenderer {
 	state: any
 	dom: any
 	opts: any
 	interactions: any
-	tabs: any
 	filterUI: any
 	facetData: any[]
-	/** the facet tables with a tab, the first tabs, see getTabFacets() */
-	tabFacets: any[] = []
 	constructor(state, dom, opts, interactions, facetData: any[] = []) {
 		this.state = state
 		this.dom = dom
@@ -23,108 +53,165 @@ export class TabsRenderer {
 		this.facetData = facetData
 	}
 
-	async main() {
-		/* Preserve the currently active tab label before clearing. Without an active tab button, e.g. on the first draw,
-		config.activeTab names the tab last shown, see mayRenderTabs(), or the tab a launcher opens at, e.g. 'Splice
-		Junction' from the junction term picker */
-		let previousActiveTabLabel: string | null = this.state.config.activeTab || null
-		const existingActiveButton = this.dom.tabsDiv.select('button.sjpp-active')
-		if (!existingActiveButton.empty()) {
-			previousActiveTabLabel = existingActiveButton.datum()?.label ?? null
+	/** returns whether there is any section */
+	async main(): Promise<boolean> {
+		// is kept across redraws
+		this.dom.facetColumns?.detach()
+		this.dom.sectionsDiv.selectAll('*').remove()
+		const sections = this.getSections()
+		if (!sections.length) return false
+		for (const [i, section] of sections.entries()) {
+			const next = sections[i + 1]
+			// a nested row is of the same section as the row above it
+			const isLastRow = !(next?.kind == 'controls' && next.isNested)
+			await this.renderSection(section, isLastRow)
 		}
-
-		this.dom.tabsDiv.selectAll('*').remove()
-		this.getTabs()
-
-		// Restore the active tab if it still exists in the new tabs array
-		if (previousActiveTabLabel) {
-			const matchingTab = this.tabs.find(tab => tab.label === previousActiveTabLabel)
-			if (matchingTab) {
-				// Clear active state from all tabs first
-				this.tabs.forEach(tab => (tab.active = false))
-				// Set the preserved tab as active
-				matchingTab.active = true
-			}
-		}
-
-		await this.mayRenderTabs()
+		return true
 	}
 
-	getTabs() {
-		const tabs: any[] = []
-		/* based on ds configuration and data/query type availability, 
-        get list of tabs corresponding to different functionalities of the genome browser
-        due to constrain of how tab works, must generate tab array first, call `new Tabs` to initiate holder for each tab
-        then render contents into each holder for each tab
-        thus has to duplicate the logic for computing tabs
-        */
-
-		this.tabFacets = []
-		if (this.state.config.trackLst?.facets) {
-			// one tab for each facet table with tracks
-			// quick fix to hardcode showing facet table as first tab. allow customization later
-			this.tabFacets = this.getTabFacets()
-			const activeTracks = this.state.config.trackLst.activeTracks
-			for (const facet of this.tabFacets) {
-				const shown = facet.tracks?.some(t => activeTracks.includes(t.name))
-				tabs.push({ label: facet.name || 'Facet Table', active: shown })
+	/** based on the dataset configuration and the plot state */
+	getSections(): Section[] {
+		const { snvindel, variantFilter, junction, ld, trackLst } = this.state.config
+		const sections: Section[] = []
+		if (this.hasSampleTypes()) {
+			sections.push({
+				kind: 'controls',
+				key: 'sampletype',
+				label: 'Sample type',
+				render: div => this.renderSampleTypes(div)
+			})
+		}
+		if (snvindel && (snvindel.details || this.hasMutationToggle())) {
+			sections.push({
+				kind: 'dataType',
+				key: 'mutation',
+				label: 'Mutation',
+				shown: !!snvindel.shown,
+				toggle: this.interactions.launchVariantTrack,
+				render: this.getMutationControls()
+			})
+			// for now, this filter only works with snvindel.details
+			if (snvindel.shown && snvindel.details && variantFilter) {
+				sections.push({
+					kind: 'controls',
+					key: 'variantfilter',
+					label: 'Variant filter',
+					isNested: true,
+					render: div => this.renderVariantFilter(div)
+				})
 			}
 		}
-
-		if (this.state.config.snvindel) {
-			const shown = this.state.config.snvindel.shown
-			// has snvindel. some logic to decide if show tab for it
-			if (this.state.config.snvindel.details) {
-				// has details for data precomputing, must show tab in order to generate contents
-				tabs.push({ label: 'Mutation', active: shown })
-
-				if (this.state.config.variantFilter) {
-					// for now, this filter only works with snvindel.details
-					tabs.push({ label: 'Variant Filter' })
-				}
-			} else {
-				// no computing detail.
-				if (this.hasMutationToggle()) {
-					// When other track types are available, show a mutation tab to toggle the mds3 track.
-					tabs.push({ label: 'Mutation', active: shown })
-				} else {
-					// do not add tab, to avoid showing a lone snvindel tab
-				}
-			}
-		}
-		if (this.state.config.junction) {
-			tabs.push({ label: 'Splice Junction', active: this.state.config.junction.shown })
+		if (junction) {
+			sections.push({
+				kind: 'dataType',
+				key: 'junction',
+				label: 'Splice junction',
+				shown: !!junction.shown,
+				toggle: this.interactions.launchJunctionTrack
+			})
 		}
 		if (this.hasCpgMethylation()) {
-			tabs.push({ label: 'Methylation', active: this.hasMethylationTrack() })
+			sections.push({
+				kind: 'dataType',
+				key: 'methylation',
+				label: 'Methylation',
+				shown: this.hasMethylationTrack(),
+				toggle: this.interactions.launchMethylationTrack,
+				render: renderMethylationNote
+			})
 		}
-		if (this.state.config.ld) {
-			const shown = this.state.config.ld.tracks.some(t => t.shown)
-			tabs.push({ label: 'LD Map', active: shown })
+		if (ld?.tracks) {
+			sections.push({
+				kind: 'dataType',
+				key: 'ld',
+				label: 'LD map',
+				shown: !!ld.shown,
+				toggle: shown => this.interactions.launchLd({ shown }),
+				render: div => this.renderLdTracks(div)
+			})
 		}
-		/* no tab of a shown track, e.g. in a browser of a sample whose tracks are not shown yet: the first tab with content,
-		a facet table with tracks, else a tab of another track type, rather than a facet table telling that it has none */
-		if (!tabs.some(t => t.active)) {
-			const tab = tabs.find((_, i) => i >= this.tabFacets.length || this.tabFacets[i].tracks?.length)
-			if (tab) tab.active = true
+		if (trackLst?.facets?.length) {
+			sections.push({
+				kind: 'controls',
+				key: 'facet',
+				label: 'Facet table',
+				render: div => this.renderFacets(div)
+			})
 		}
-		this.tabs = tabs
+		return sections
 	}
 
-	/** the facet tables with a tab: those with tracks, as the table of a facet without any is blank, e.g. one of other
-	 * samples than those of the filter; all of them when none has tracks, so that their tabs tell that no track
-	 * matches the filter */
-	getTabFacets() {
+	/** hasLine: whether to have a dividing line under the row */
+	async renderSection(section: Section, hasLine: boolean) {
+		const row = this.dom.sectionsDiv
+			.append('div')
+			.attr('data-testid', `sjpp-gb-section-${section.key}`)
+			.style('display', 'flex')
+			.style('align-items', 'flex-start')
+			.style('padding', '5px 0px')
+			.style('border-bottom', hasLine ? 'solid 1px #ccc' : null)
+		// the same width in each row, for the controls to line up
+		const labelDiv = row.append('div').style('flex', '0 0 10em')
+		// min-width: a wide table scrolls in it, rather than widening the panel
+		const controlsDiv = row.append('div').style('min-width', 0)
+		if (section.kind == 'controls') {
+			labelDiv
+				.append('div')
+				.style('padding-left', section.isNested ? '22px' : null)
+				.text(section.label)
+			await section.render(controlsDiv)
+			return
+		}
+		make_one_checkbox({
+			labeltext: section.label,
+			checked: section.shown,
+			holder: labelDiv,
+			// for a guided tour and a test to find the checkbox
+			testid: `sjpp-gb-${section.key}-toggle`,
+			callback: section.toggle
+		})
+		if (section.shown) await section.render?.(controlsDiv)
+	}
+
+	/** not with config.hideSampleTypeSelect, for a browser without a track of the samples of the dataset, e.g. of the
+	 * junctions of one sample */
+	hasSampleTypes() {
+		const termdbConfig = this.opts.vocabApi?.termdbConfig
+		if (this.state.config.hideSampleTypeSelect) return false
+		return canRenderSampleTypes(getGbSampleTypeQuery(termdbConfig).sampleTypes, termdbConfig)
+	}
+
+	/** the sample types that every track of sample-level data reads (mutation, splice junction, facet tracks), kept as ids
+	 * in config.sampleTypes, which a launcher such as the junction term picker's genome browser search may also set. A
+	 * change rebuilds the block, see GB.main() */
+	renderSampleTypes(div) {
+		const termdbConfig = this.opts.vocabApi.termdbConfig
+		const query = getGbSampleTypeQuery(termdbConfig)
+		const chosen = getChosenSampleTypes(query, this.state.config.sampleTypes)
+		const select = renderSampleTypeSelect(div, query.sampleTypes, termdbConfig, chosen?.map(String))
+		div.on('change', () => {
+			// undefined when nothing is selectable, which getTermSampleTypes() has alerted
+			const termSampleTypes = getTermSampleTypes(select, query, termdbConfig)
+			if (termSampleTypes)
+				this.interactions.setSampleTypes(getChosenSampleTypes(query, termSampleTypes.sampleTypes) ?? null)
+		})
+	}
+
+	/** the facet tables to show: those with tracks, as the table of a facet without any is blank, e.g. one of other
+	 * samples than those of the filter; all of them when none has tracks, to tell that no track matches the filter */
+	getShownFacets() {
 		const withTracks = this.facetData.filter(f => f.tracks?.length)
 		return withTracks.length ? withTracks : this.facetData
 	}
 
-	/** whether the Mutation tab shows and hides the mutation track, of a dataset without snvindel.details: with other
-	 * tracks to show, of the track table or the junctions of the dataset, or when the track is of one sample
-	 * (snvindel.sampleName), beside the tracks of that sample that the launcher brought, e.g. its junctions */
+	/** whether a dataset without snvindel.details has a checkbox that shows and hides the mutation track: with other
+	 * tracks to show, of the track table or the junctions of the dataset, when the track is of one sample
+	 * (snvindel.sampleName), beside the tracks of that sample that the launcher brought, e.g. its junctions, or when the
+	 * track has modes to choose from, see getMutationControls() */
 	hasMutationToggle() {
 		const config = this.state.config
-		return !!(config.trackLst || config.junction || config.snvindel?.sampleName)
+		if (config.trackLst || config.junction || config.snvindel?.sampleName) return true
+		return hasSampleRows(this.opts.vocabApi?.termdbConfig)
 	}
 
 	// the dataset has CpG-level methylation, which the methylation track (client/dnameth) reads
@@ -136,121 +223,73 @@ export class TabsRenderer {
 		return !!this.state.config.tracks?.some(t => t.type == 'dnameth')
 	}
 
-	async mayRenderTabs() {
-		const tabs = this.tabs
-		if (!tabs?.length) return
-		/* the tab shown, kept as config.activeTab, so that a redraw with the tabs collapsed, or a saved session, opens it
-		again rather than the tab a launcher opened at. Tabs calls this for the tab drawn active and for a click */
-		for (const tab of tabs) {
-			tab.callback = (_, t) => {
-				if (t.active && t.label != this.state.config.activeTab) this.interactions.saveActiveTab(t.label)
-			}
-		}
-		// has some tabs! initiate the tab ui, then at <div> of each tab, render contents
-		const toggles = new Tabs({
-			holder: this.dom.tabsDiv.append('div').style('border-bottom', 'solid 1px #ccc').style('padding-bottom', '20px'),
-			tabs,
-			hideOnDblClick: true
+	/** undefined for none */
+	getMutationControls(): ((holder: any) => void | Promise<void>) | undefined {
+		const { snvindel } = this.state.config
+		// has details for data precomputing
+		if (snvindel.details) return div => this.renderVariantGroups(div)
+		// one sample has no rows of samples to choose
+		if (snvindel.sampleName || !hasSampleRows(this.opts.vocabApi?.termdbConfig)) return
+		return div => this.renderTrackModes(div)
+	}
+
+	/** of the main mutation track, as its own menu also has it. A subtrack has the mode chosen in its menu */
+	renderTrackModes(div) {
+		renderTrackModeRadios(div, {
+			mode: this.state.config.mds3Mode || defaultTrackMode,
+			// see canShowSampleRows()
+			noSampleRows: this.state.sampleTypes ? 'Only available when all sample types are chosen' : undefined,
+			callback: this.interactions.setTrackMode
 		})
-		toggles.main()
+	}
 
-		////////////////////////////////////
-		//
-		// must repeat tab-computing logic in exact order above!! otherwise out of sync
-		// after filling contents for each tab, advance index value of tabsIdx
-		//
-		////////////////////////////////////
-		let tabsIdx = 0
+	async renderVariantGroups(div) {
+		// hardcode to 2 groups used by this.state.config.snvindel.details.groups[]
+		this.dom.group1div = div.append('div').attr('class', 'sjpp-gb-group1')
+		this.dom.group2div = div.append('div').attr('class', 'sjpp-gb-group2')
+		this.dom.testMethodDiv = div.append('div').style('margin-top', '3px')
+		await this.mayRenderGroups()
+	}
 
-		if (this.state.config.trackLst?.facets) {
-			// (above) quick fix to hardcode showing facet table as first tab. allow customization later
-			for (const facet of this.tabFacets) {
-				const div = tabs[tabsIdx++].contentHolder.append('div')
-				this.renderFacetTable(facet, div)
-			}
-		}
+	renderVariantFilter(div) {
+		const { opts, terms, filter } = this.state.config.variantFilter
+		filterInit({
+			joinWith: opts.joinWith,
+			emptyLabel: '+Add Filter',
+			// the whole holder has white-space=nowrap (likely from sjpp-output-sandbox-content)
+			// must set white-space=normal to let INFO filter wrap and not to extend beyond holder
+			holder: div.append('div').style('white-space', 'normal'),
+			vocab: { terms },
+			callback: filter => this.interactions.launchVariantFilter(filter)
+		}).main(filter)
+	}
 
-		if (this.state.config.snvindel) {
-			if (this.state.config.snvindel.details) {
-				const div = tabs[tabsIdx++].contentHolder.append('div')
-				// hardcode to 2 groups used by this.state.config.snvindel.details.groups[]
-				this.dom.group1div = div.append('div').attr('class', 'sjpp-gb-group1')
-				this.dom.group2div = div.append('div').attr('class', 'sjpp-gb-group2')
-				this.dom.testMethodDiv = div.append('div').style('margin-top', '3px')
-				await this.mayRenderGroups()
-
-				if (this.state.config.variantFilter) {
-					// the whole holder has white-space=nowrap (likely from sjpp-output-sandbox-content)
-					// must set white-space=normal to let INFO filter wrap and not to extend beyond holder
-					this.dom.variantFilterHolder = tabs[tabsIdx++].contentHolder.append('div').style('white-space', 'normal')
-					this.mayRenderVariantFilter()
-				}
-			} else {
-				if (this.hasMutationToggle()) {
-					// snvindel show/hide toggling
-					const div = tabs[tabsIdx++].contentHolder.append('div')
-					make_one_checkbox({
-						labeltext: 'Show mutation track',
-						checked: this.state.config.snvindel.shown,
-						holder: div,
-						// for a guided tour and a test to find the checkbox
-						testid: 'sjpp-gb-mutation-toggle',
-						callback: this.interactions.launchVariantTrack
-					})
-				}
-			}
-		}
-		if (this.state.config.junction) {
-			const div = tabs[tabsIdx++].contentHolder.append('div')
+	/** a checkbox for each LD track. Those that are checked are kept when the data type is hidden, for when it shows again */
+	renderLdTracks(div) {
+		const { tracks } = this.state.config.ld
+		for (const [i, t] of tracks.entries()) {
 			make_one_checkbox({
-				labeltext: 'Show splice junction track',
-				checked: this.state.config.junction.shown,
+				labeltext: t.name,
+				checked: t.shown,
 				holder: div,
-				callback: this.interactions.launchJunctionTrack
+				divstyle: { display: 'inline-block', 'margin-right': '15px' },
+				callback: shown => {
+					// the whole array, as an edit of the plot config replaces an array
+					const edited = structuredClone(tracks)
+					edited[i].shown = shown
+					this.interactions.launchLd({ tracks: edited })
+				}
 			})
 		}
-		if (this.hasCpgMethylation()) {
-			const div = tabs[tabsIdx++].contentHolder.append('div')
-			make_one_checkbox({
-				labeltext: 'Show methylation track',
-				checked: this.hasMethylationTrack(),
-				holder: div,
-				callback: this.interactions.launchMethylationTrack
-			})
-			div
-				.append('div')
-				.style('opacity', 0.5)
-				.style('margin-top', '5px')
-				.text(
-					"Per-sample DNA methylation over the view range. After a gene search, it is shown next to that gene's expression; the gene can be changed in the track's CONFIG menu."
-				)
-		}
-		if (this.state.config.ld) {
-			/* tricky: duplicate ld.tracks[] and scope it here, to pass to dispatch
-            somehow, this doesn't work for dispatch
-            config: {
-                ld: {
-                    tracks: {
-                        [i]: {shown}
-                    }
-                }
-            }
-            */
-			const tracks = structuredClone(this.state.config.ld.tracks)
+	}
 
-			const div = tabs[tabsIdx++].contentHolder.append('div')
-			div.append('div').text('Show/hide linkage disequilibrium map from an ancestry:').style('opacity', 0.5)
-			for (const [i, t] of tracks.entries()) {
-				make_one_checkbox({
-					labeltext: t.name,
-					checked: t.shown,
-					holder: div,
-					callback: checked => {
-						tracks[i].shown = checked
-						this.interactions.launchLdTrack(tracks)
-					}
-				})
-			}
+	async renderFacets(div) {
+		// not in a unit test of the tables only
+		await this.dom.facetColumns?.render(div, this.state)
+		for (const facet of this.getShownFacets()) {
+			const facetDiv = div.append('div').style('margin-bottom', '10px')
+			if (facet.name) facetDiv.append('div').style('opacity', 0.7).style('padding', '3px 0px').text(facet.name)
+			this.renderFacetTable(facet, facetDiv)
 		}
 	}
 
@@ -351,19 +390,6 @@ export class TabsRenderer {
 		if (this.state.config.snvindel.details.groupTestMethods) {
 			// render the test method
 			this.renderTestMethod()
-		}
-	}
-
-	mayRenderVariantFilter() {
-		if (this.state.config.variantFilter) {
-			this.dom.variantFilterHolder.selectAll('*').remove()
-			filterInit({
-				joinWith: this.state.config.variantFilter.opts.joinWith,
-				emptyLabel: '+Add Filter',
-				holder: this.dom.variantFilterHolder,
-				vocab: { terms: this.state.config.variantFilter.terms },
-				callback: filter => this.interactions.launchVariantFilter(filter)
-			}).main(this.state.config.variantFilter.filter)
 		}
 	}
 
@@ -765,4 +791,15 @@ export class TabsRenderer {
 		}
 		select.property('selectedIndex', this.state.config.snvindel.details.groupTestMethodsIdx)
 	}
+}
+
+function renderMethylationNote(div) {
+	div
+		.append('div')
+		.style('opacity', 0.5)
+		.style('white-space', 'normal')
+		.style('max-width', '50em')
+		.text(
+			"Per-sample DNA methylation over the view range. After a gene search, it is shown next to that gene's expression; the gene can be changed in the track's CONFIG menu."
+		)
 }

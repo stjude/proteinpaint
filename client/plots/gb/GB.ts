@@ -3,9 +3,10 @@ import { getCompInit, type ComponentApi, type RxComponent } from '#rx'
 import { Menu, sayerror } from '#dom'
 import { getCombinedTermFilter, getNormalRoot, filterJoin } from '#filter'
 import { fillTermWrapper } from '#termsetting'
-import { controlsInit } from '#plots/controls.js'
 import { Model } from './model/Model.ts'
-import { View, getGbSampleTypes, locusOf } from './view/View.ts'
+import { View, getGbSampleTypes, locusOf, updateTrackMode } from './view/View.ts'
+import { ControlPanel } from './view/ControlPanel.ts'
+import { FacetColumns } from './view/FacetColumns.ts'
 import { Interactions, mayUpdateGroupTestMethodsIdx } from './interactions/Interactions.ts'
 import { sanitizeTrackLstConfig, fetchFacetData } from './trackLst.ts'
 
@@ -43,22 +44,18 @@ class TdbGenomeBrowser extends PlotBase implements RxComponent {
 				.style('font-size', '0.75em')
 				.text('GENOME BROWSER')
 		}
-		const body = holder.append('div').style('display', 'flex').style('align-items', 'flex-start').style('gap', '12px')
-		const controlsDiv = body.append('div').style('flex', '0 0 auto')
-		const mainDiv = body
-			.append('div')
-			.style('flex', '1 1 auto')
-			.style('min-width', 0)
-			.style('margin', '15px 0px 0px 25px')
+		const mainDiv = holder.append('div').style('margin', '15px 0px 0px 25px')
 		const errDiv = mainDiv.append('div').style('display', 'none').style('margin', '10px')
+		const controlPanel = new ControlPanel(mainDiv.append('div'), isOpen =>
+			this.interactions.saveControlPanelOpen(isOpen)
+		)
 		const dom = {
 			tip: new Menu(),
 			holder,
 			errDiv,
-			controls: controlsDiv.append('div'),
-			// the sample type row, for every track, see View.mayRenderSampleTypes()
-			sampleTypeDiv: mainDiv.append('div'),
-			tabsDiv: mainDiv.append('div'),
+			controlPanel,
+			// the contents of the control panel, see SectionsRenderer.ts
+			sectionsDiv: controlPanel.body,
 			// the testid is for a guided tour and a test to find the gene search
 			geneSearchDiv: mainDiv.append('div').attr('data-testid', 'sjpp-gb-genesearch').style('margin', '20px 0px'),
 			blockHolder: mainDiv.append('div')
@@ -68,61 +65,7 @@ class TdbGenomeBrowser extends PlotBase implements RxComponent {
 
 	async init() {
 		this.interactions = new Interactions(this.app, this.dom, this.id)
-		await this.setControls()
-	}
-
-	async setControls() {
-		const state = this.getState(this.app.getState())
-		if (!state.config.trackLst) return
-		this.dom.holder.attr('class', 'pp-termdb-plot-viz').style('display', 'inline-block').style('min-width', '300px')
-		this.components = {
-			controls: await controlsInit({
-				app: this.app,
-				id: this.id,
-				holder: this.dom.controls.style('display', 'inline-block'),
-				title: 'Genome Browser',
-				inputs: [
-					{
-						type: 'term',
-						configKey: 'facetTw1',
-						chartType: 'genomeBrowser',
-						usecase: { target: 'genomeBrowser', detail: 'facetTw1' },
-						title: 'Add column',
-						label: 'Add column',
-						vocabApi: this.app.vocabApi,
-						processConfig: config => {
-							if (!config.facetTw1) {
-								config.facetTw2 = null
-								config.facetTw3 = null
-							}
-						}
-					},
-					{
-						type: 'term',
-						configKey: 'facetTw2',
-						chartType: 'genomeBrowser',
-						usecase: { target: 'genomeBrowser', detail: 'facetTw2' },
-						title: 'Add column',
-						label: 'Add column',
-						vocabApi: this.app.vocabApi,
-						getDisplayStyle: plot => (getGbConfig(plot).facetTw1 ? 'table-row' : 'none'),
-						processConfig: config => {
-							if (!config.facetTw2) config.facetTw3 = null
-						}
-					},
-					{
-						type: 'term',
-						configKey: 'facetTw3',
-						chartType: 'genomeBrowser',
-						usecase: { target: 'genomeBrowser', detail: 'facetTw3' },
-						title: 'Add column',
-						label: 'Add column',
-						vocabApi: this.app.vocabApi,
-						getDisplayStyle: plot => (getGbConfig(plot).facetTw2 ? 'table-row' : 'none')
-					}
-				]
-			})
-		}
+		this.dom.facetColumns = new FacetColumns(this.app.vocabApi, this.interactions.launchFacet)
 	}
 
 	getState(appState) {
@@ -135,7 +78,8 @@ class TdbGenomeBrowser extends PlotBase implements RxComponent {
 			filter: getNormalRoot(termfilter.filter),
 			filter0: termfilter.filter0,
 			vocab: appState.vocab,
-			// the sample types every track reads, chosen in the sample type row, see View.mayRenderSampleTypes()
+			activeCohort: appState.activeCohort,
+			// the sample types every track reads, chosen in the control panel, see SectionsRenderer.renderSampleTypes()
 			sampleTypes: getGbSampleTypes(config, this.app.vocabApi.termdbConfig)
 		}
 	}
@@ -146,6 +90,7 @@ class TdbGenomeBrowser extends PlotBase implements RxComponent {
 		const state = this.getState(this.app.getState())
 		if (state.config.chartType != this.type) return
 		const opts = this.getOpts()
+		this.dom.controlPanel.setOpen(!!state.config.controlPanelOpen)
 
 		// ---- force UI/track refresh when effective filters changed ----
 		// include:
@@ -171,6 +116,8 @@ class TdbGenomeBrowser extends PlotBase implements RxComponent {
 			this.blockInstance = null
 		}
 		this._prevFilterSig = filterSig
+		// before any wait below, in which a track that renders would save its old mode, see maySaveTrackUpdatesToState()
+		updateTrackMode(this.blockInstance, state)
 
 		try {
 			const model = new Model(state, this.app)
@@ -208,6 +155,11 @@ class TdbGenomeBrowser extends PlotBase implements RxComponent {
 			allow2selectSamples: this.opts.allow2selectSamples
 		}
 		return opts
+	}
+
+	/** rx removes the dom, but not the menus of these pills, which live on <body> */
+	destroy() {
+		this.dom.facetColumns?.destroy()
 	}
 }
 
@@ -310,14 +262,11 @@ async function getDefaultConfig(vocabApi, override, activeCohort) {
 			config[key] = await fillTermWrapper(tw, vocabApi)
 		}
 		delete config.trackLst.facetTwLst
-		config.settings = config.settings || {}
-		config.settings.controls = config.settings.controls || {}
 	}
+	/* open while there is no locus, as from the button in the charts tray, to choose the options before the gene search, which
+	closes it as it launches the block, see Interactions.onGeneSearch() */
+	if (typeof config.controlPanelOpen != 'boolean') config.controlPanelOpen = !config.geneSearchResult
 	return config
-}
-
-function getGbConfig(plotOrState) {
-	return plotOrState?.config || plotOrState || {}
 }
 
 export function getFacetTwLst(config) {
@@ -387,8 +336,10 @@ export function makeChartBtnMenu(_holder, chartsInstance) {
 }
 
 /* An LD track of the state has its name and whether it is shown. A state that was saved earlier may have more
-for a track, such as its file, which is not kept: the track is requested by its name. */
-function sanitizeLdConfig(config) {
+for a track, such as its file, which is not kept: the track is requested by its name. ld.shown is the checkbox of the data
+type: without it no track shows, and which ones are checked is kept. A state that was saved earlier does not have it. */
+export function sanitizeLdConfig(config) {
 	if (!Array.isArray(config.ld?.tracks)) return
-	config.ld.tracks = config.ld.tracks.map(t => ({ name: t.name, shown: t.shown }))
+	config.ld.tracks = config.ld.tracks.map(t => ({ name: t.name, shown: !!t.shown }))
+	if (typeof config.ld.shown != 'boolean') config.ld.shown = config.ld.tracks.some(t => t.shown)
 }

@@ -1,5 +1,6 @@
 import { rgb } from 'd3-color'
 import { Menu, icons, make_one_checkbox, make_radios } from '#dom'
+import { MenuButton } from './MenuButton'
 
 /** One entry of the menu of a panel */
 export type MenuItem =
@@ -41,12 +42,6 @@ export type MenuSection = { heading?: string; items: MenuItem[] }
 type SettingItem = Exclude<MenuItem, { kind: 'action' }>
 
 const MAX_RADIOS = 4
-/** the background of the menu button: when hovered, and while its menu is open */
-const HOVER_COLOR = '#f0f0f0'
-const OPEN_COLOR = 'darkgray'
-/** of the menu button, in px: its padding, and the blank side of its icon */
-const BUTTON_PADDING = 3
-const ICON_BLANK = 3
 
 /* A plot under a header row, which has a button and the title of the plot. The button opens a menu with every option of the
 plot: its settings, what can be done with its result, and its downloads. So plots that are side by side have their options
@@ -59,7 +54,7 @@ export class PlotPanel {
 	/** for the plot */
 	body: any
 	menu: Menu
-	private button: any
+	private button?: MenuButton
 	/** the label of the setting that was last used in the menu */
 	private lastUsed: string | null = null
 	private caption: any
@@ -75,7 +70,7 @@ export class PlotPanel {
 			.style('inline-size', 'min-content')
 			.style('min-inline-size', '24em')
 			.style('white-space', 'normal')
-		this.menu = new Menu({ padding: '10px', testid: `${opts.testid}-menu`, onHide: () => this.markButton(false) })
+		this.menu = new Menu({ padding: '10px', testid: `${opts.testid}-menu`, onHide: () => this.button?.mark(false) })
 		this.menu.d.on('focusin', (event: FocusEvent) => {
 			this.lastUsed = (event.target as HTMLElement).getAttribute('aria-label')
 		})
@@ -135,52 +130,24 @@ export class PlotPanel {
 	}
 
 	private addButton(header: any, { title, testid }: { title: string; testid: string }) {
-		const button = header
-			.append('div')
-			.attr('role', 'button')
-			.attr('tabindex', 0)
-			.attr('data-testid', `${testid}-button`)
-			// not aria-label, whose tooltip (src/style.css) would stay over the open menu
-			.attr('title', `Options of ${title}`)
-			.attr('aria-haspopup', 'dialog')
-			.style('flex', 'none')
-			.style('padding', `${BUTTON_PADDING}px`)
-			// the lines of the icon start at the left edge of the panel, as the plot does
-			.style('margin-inline-start', `${-BUTTON_PADDING - ICON_BLANK}px`)
-			.style('border-radius', '3px')
-			.style('cursor', 'pointer')
-			.style('line-height', 0)
-			.on('click', () => this.toggleMenu())
-			.on('mouseenter', () => !this.isOpen() && this.button.style('background-color', HOVER_COLOR))
-			.on('mouseleave', () => !this.isOpen() && this.button.style('background-color', null))
-			.on('keydown', (event: KeyboardEvent) => {
-				if (event.key == 'Escape') this.menu.hide()
-				// does not scroll the page
-				else if (event.key == ' ') event.preventDefault()
-			})
-			// not on keydown: the menu takes the focus, and would get the keyup
-			.on('keyup', (event: KeyboardEvent) => {
-				if (event.key == 'Enter' || event.key == ' ') this.button.node().click()
-			})
-		icons.burguer(button.append('span').style('pointer-events', 'none'), { title: '' })
+		const button = new MenuButton(header, {
+			title: `Options of ${title}`,
+			testid: `${testid}-button`,
+			onClick: () => this.toggleMenu(),
+			onEscape: () => this.menu.hide()
+		})
+		button.div.attr('aria-haspopup', 'dialog')
 		// a mousedown on it does not close the menu, which the click then would open again
-		button.node().parent_menu = this.menu.dnode
+		button.div.node().parent_menu = this.menu.dnode
 		return button
-	}
-
-	private markButton(isOpen: boolean) {
-		// the menu may call this before there is a button
-		if (!this.button) return
-		const color = isOpen ? OPEN_COLOR : this.button.node().matches(':hover') ? HOVER_COLOR : null
-		this.button.attr('aria-expanded', String(isOpen)).style('background-color', color)
 	}
 
 	private toggleMenu() {
 		if (this.isOpen()) return this.menu.hide()
 		this.lastUsed = null
 		this.renderMenu()
-		this.menu.showunder(this.button.node())
-		this.markButton(true)
+		this.menu.showunder(this.button!.div.node())
+		this.button!.mark(true)
 	}
 
 	private renderMenu() {
@@ -216,7 +183,7 @@ export class PlotPanel {
 			.style('cursor', 'pointer')
 			.on('click', () => {
 				this.menu.hide()
-				void item.onClick(this.button.node())
+				void item.onClick(this.button!.div.node())
 			})
 			.on('keydown', (event: KeyboardEvent) => {
 				// does not scroll the page

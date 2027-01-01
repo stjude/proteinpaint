@@ -31,7 +31,7 @@ export class Model {
 			filter: this.state.filter,
 			filter0: this.state.filter0,
 			variantFilter: this.state.config.variantFilter?.filter,
-			// chosen in the sample type row; absent when every sample type is shown
+			// chosen in the control panel; absent when every sample type is shown
 			sampleTypes: this.state.sampleTypes
 		}
 

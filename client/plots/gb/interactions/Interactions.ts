@@ -5,9 +5,10 @@ import { locusOf } from '../view/View.ts'
 import { getViewModeId, getAxisRanges, type AxisRange } from '../../../mds3/viewMode.ts'
 import { copySampleColumns, type SampleColumn } from '../../../mds3/sampleColumns.ts'
 import { copyDivideBy, type DivideBy } from '../../../mds3/sampleGroups.ts'
+import { defaultTrackMode, type TrackMode } from '../../../mds3/trackMode.ts'
 
 export type Mds3Choices = {
-	mode?: string
+	mode?: TrackMode
 	viewMode?: string
 	axisRanges?: AxisRange[]
 	mclassHiddenValues?: (string | number)[]
@@ -77,14 +78,16 @@ export class Interactions {
 		const config: any = {
 			geneSearchResult: result,
 			blockIsProteinMode,
-			block: { rglst: [] }
+			block: { rglst: [] },
+			// the block is launched, and gets the space
+			controlPanelOpen: false
 		}
 		const plot = this.app.getState().plots.find(p => p.id === this.id)
 		// a new locus to test the junctions over; navigation (onCoordinateChange) leaves it
 		const groupRegion = locusOf(result)
 		if (groupRegion && plot?.junction) config.junction = { groupRegion }
 		/* a methylation track that is on takes the gene searched, for its expression, and keeps its other settings. A
-		search does not turn the track on: that is done from the Methylation tab, see launchMethylationTrack() */
+		search does not turn the track on: that is done from the control panel, see launchMethylationTrack() */
 		if (plot?.tracks?.some(t => t.type == 'dnameth')) {
 			const gene = this.expressionGene(result)
 			config.tracks = plot.tracks.map(t => (t.type == 'dnameth' ? { ...t, gene } : t))
@@ -159,7 +162,8 @@ export class Interactions {
 			t => t.type == 'j2' && t.dslabel == state.vocab?.dslabel && !t.diffSplice && !t.sampleName
 		)
 		if (j2 && config.junction) config.junction.sampleHeatmap = !!j2.sampleHeatmap
-		let facetActiveTracksChanged = false
+		// whether the control panel shows a choice that was changed in the block
+		let isPanelStale = (config.mds3Mode || defaultTrackMode) != (state.config.mds3Mode || defaultTrackMode)
 		if (config.trackLst?.activeTracks && this.facetTrackNames.size) {
 			/* active facet tracks are inuse; if user deletes such tracks from block ui, remove from activeTracks. One the
 			facet data leaves out, e.g. of a sample type that is not chosen or of a sample the filter leaves out, is not in
@@ -177,13 +181,13 @@ export class Interactions {
 				newLst.length != config.trackLst.activeTracks.length ||
 				newLst.some(n => !config.trackLst.activeTracks.includes(n))
 			) {
-				facetActiveTracksChanged = true
+				isPanelStale = true
 			}
 			config.trackLst.activeTracks = newLst
 		}
-		if (facetActiveTracksChanged) {
-			// a facet track was added or removed via block ui (e.g. block.tk.menu);
-			// must dispatch so the facet table ui re-renders to reflect the change
+		if (isPanelStale) {
+			// a facet track was added or removed via block ui (e.g. block.tk.menu), or the mode was changed in the menu of the
+			// mutation track; must dispatch so the control panel re-renders to reflect the change
 			this.app.dispatch({
 				type: 'plot_edit',
 				id: this.id,
@@ -214,11 +218,21 @@ export class Interactions {
 		})
 	}
 
-	launchLdTrack = tracks => {
+	/** the mode of the main mds3 track, see updateTrackMode() */
+	setTrackMode = (mds3Mode: TrackMode) => {
 		this.app.dispatch({
 			type: 'plot_edit',
 			id: this.id,
-			config: { ld: { tracks } }
+			config: { mds3Mode }
+		})
+	}
+
+	/** ld: what to change. shown: whether to show any LD track; tracks: each with whether to show it then */
+	launchLd = (ld: { shown?: boolean; tracks?: { name: string; shown: boolean }[] }) => {
+		this.app.dispatch({
+			type: 'plot_edit',
+			id: this.id,
+			config: { ld }
 		})
 	}
 
@@ -236,7 +250,7 @@ export class Interactions {
 	}
 
 	/* The methylation track is one of config.tracks[], where a launcher also puts it, e.g. with the groups of a
-	volcano. Shown from the tab, it takes the gene of the gene search, for that gene's expression. */
+	volcano. Shown from the control panel, it takes the gene of the gene search, for that gene's expression. */
 	launchMethylationTrack = shown => {
 		const config = this.app.getState().plots.find(p => p.id === this.id)
 		const tracks = (config.tracks || []).filter(t => t.type != 'dnameth')
@@ -248,16 +262,16 @@ export class Interactions {
 		})
 	}
 
-	/** the tab shown, kept in the config without a rerender, see TabsRenderer.mayRenderTabs() */
-	saveActiveTab = (activeTab: string) => {
+	/** kept in the config without a rerender, as the control panel opens and closes by itself */
+	saveControlPanelOpen = (controlPanelOpen: boolean) => {
 		this.app.save({
 			type: 'plot_edit',
 			id: this.id,
-			config: { activeTab }
+			config: { controlPanelOpen }
 		})
 	}
 
-	/** null when every sample type is chosen, see View.mayRenderSampleTypes() */
+	/** null when every sample type is chosen, see SectionsRenderer.renderSampleTypes() */
 	setSampleTypes = (sampleTypes: number[] | null) => {
 		this.app.dispatch({
 			type: 'plot_edit',
