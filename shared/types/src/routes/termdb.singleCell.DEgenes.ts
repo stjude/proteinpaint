@@ -23,9 +23,9 @@ export type TermdbSingleCellDEgenesRequest = {
 	/** User selected cell group/cluster, corresponds to termId,
 	 * for which DE genes will be returned to client */
 	categoryName: string
-	/** Parameters for the server-side `volcano` Rust renderer. Always required — the
-	 * server always returns a rendered PNG plus the threshold-passing rows. */
-	volcanoRender: VolcanoRenderRequest
+	/** Draws the volcano on the server, which then returns the image with the significant rows. Left out, every row is
+	 * returned */
+	volcanoRender?: VolcanoRenderRequest
 }
 
 export type SingleCellDEEntry = DataEntry & {
@@ -34,9 +34,8 @@ export type SingleCellDEEntry = DataEntry & {
 }
 
 export type HasDataDEGenesResponse = {
-	/** The volcano payload — per-gene interactive dots + PNG + extents + totals.
-	 * See VolcanoData for details. */
-	data: VolcanoData<SingleCellDEEntry>
+	/** every precomputed row of the cell group, or the volcano of them when the request has volcanoRender{} */
+	data: SingleCellDEEntry[] | VolcanoData<SingleCellDEEntry>
 }
 
 export type TermdbSingleCellDEgenesResponse = ErrorResponse | HasDataDEGenesResponse

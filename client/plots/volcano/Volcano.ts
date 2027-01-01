@@ -145,7 +145,7 @@ export class Volcano extends PlotBase implements RxComponent {
 			const waitText = !isScan
 				? 'Loading...'
 				: `Scanning the genome for DMRs${settings.scanChromosome ? ` to show ${settings.scanChromosome}` : ''}... ` +
-					'the first scan of a comparison can take up to a minute, and is cached after that.'
+				  'the first scan of a comparison can take up to a minute, and is cached after that.'
 			this.dom.wait.text(waitText)
 			//Only show Loading for data requests that take longer than 500ms
 			showWait = setTimeout(() => {
@@ -210,7 +210,9 @@ export class Volcano extends PlotBase implements RxComponent {
 			this.host?.setRun({
 				cacheId: response.data.cacheId,
 				daRequest: response.daRequest,
-				sampleSizes: [response.sample_size1, response.sample_size2],
+				sampleSizes: findVolcanoHandler(this.termType)?.comparesGroups
+					? [response.sample_size1, response.sample_size2]
+					: undefined,
 				plotArea: viewModel.viewData.plotDim.plot,
 				dmrFile: response.scan?.bedjFile,
 				caption: this.view.getCaption(),

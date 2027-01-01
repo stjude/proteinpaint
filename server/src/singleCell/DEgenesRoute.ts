@@ -61,8 +61,8 @@ function init({ genomes }) {
 			if (!ds.queries?.singleCell?.DEgenes || !ds.queries.singleCell.DEgenes.get)
 				throw new Error('Single cell DE genes not supported on this dataset.')
 			result = await ds.queries.singleCell.DEgenes.get(q)
-			// data can be either a plain gene array (non-volcano callers) or a
-			// VolcanoData object (volcano callers). Both count as empty only if
+			// data is the array of all genes, or a VolcanoData object when the
+			// request has volcanoRender{}. Both count as empty only if
 			// there are truly no rows — for the array shape that's length===0,
 			// for the volcano shape that's totalRows===0.
 			const isEmpty =

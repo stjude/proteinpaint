@@ -90,9 +90,9 @@ export type VolcanoHandler = {
 	chartType?: string
 	/** server route of the analysis */
 	route: string
-	/** The route returns every tested row (DETable), and the client applies the thresholds and draws the volcano, so that
-	 * every dot can be hovered. Left out, the request carries volcanoRender{}, and the route returns the image of all
-	 * rows with the significant ones. */
+	/** The route returns every row (DETable, or a list of rows), and the client applies the thresholds and draws the
+	 * volcano, so that every dot can be hovered. Left out, the request carries volcanoRender{}, and the route returns the
+	 * image of all rows with the significant ones. */
 	returnsAllRows?: boolean
 	/** The analysis compares config.samplelst.groups[]. Its response then keeps the request as
 	 * response.daRequest, which GSEA snapshots to ask the server to recompute a missing cache, and

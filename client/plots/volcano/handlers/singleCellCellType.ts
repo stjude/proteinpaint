@@ -9,7 +9,10 @@ import { geneIdColumns, geneTooltipRows } from './shared'
 /** Differential gene expression of a cell category in one single-cell sample */
 export const singleCellCellTypeHandler: VolcanoHandler = {
 	termType: tt.SINGLECELL_CELLTYPE,
+	getLabel: () => 'Gene Expression',
+	chartType: 'singleCellDiffExpression',
 	route: 'termdb/singleCell/DEgenes',
+	returnsAllRows: true,
 	comparesGroups: false,
 
 	getRequestBody(ctx): TermdbSingleCellDEgenesRequest {
@@ -19,8 +22,7 @@ export const singleCellCellTypeHandler: VolcanoHandler = {
 			dslabel: app.vocabApi.vocab.dslabel,
 			sample: config.sample,
 			termId: config.termId,
-			categoryName: config.categoryName,
-			volcanoRender: ctx.getVolcanoRender()
+			categoryName: config.categoryName
 		}
 	},
 

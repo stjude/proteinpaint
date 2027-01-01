@@ -6,6 +6,7 @@ import { TermTypeGroups } from '#shared/terms.js'
 import { SINGLECELL_CELLTYPE, SINGLECELL_GENE_EXPRESSION, SINGLECELL_LR_PLOT_NAME } from '#types'
 import type { SCSample } from '../SCTypes'
 import type { Settings } from '../settings/Settings'
+import { getAnalysisChartType } from '../../volcano/handlers'
 import { makeLRPathwayTW } from '../../scatter/view/lrPathwayControls.ts'
 
 /** Rendering for the plot buttons that appear below the item
@@ -202,7 +203,7 @@ export class PlotButtons {
 				getPlotConfig: value => {
 					const isMeta = this.item?.isMetaResult || false
 					return {
-						chartType: 'differentialAnalysis',
+						chartType: getAnalysisChartType(SINGLECELL_CELLTYPE),
 						termType: SINGLECELL_CELLTYPE,
 						categoryName: `${value}`,
 						headerText: `${isMeta ? '' : 'Sample: '}${this.item!.sID}, ${this.scTermdbConfig.DEgenes.termId} ${value}`,
