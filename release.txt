@@ -1,1 +1,2 @@
-
+Features:
+- The precomputed differential expression of a single-cell cluster has the options of its volcano in a menu of the header, as the differential expression of sample groups does. Every gene can be hovered, and a change of a cutoff applies at once. It no longer has gene set enrichment, as the list only has the genes that passed the cutoffs of the precomputed analysis.

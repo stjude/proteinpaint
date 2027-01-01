@@ -89,6 +89,9 @@ export async function importPlot(chartType, notFoundMessage = '') {
 		case 'imagePlot':
 			return await import('./imagePlot.ts')
 
+		case 'singleCellDiffExpression':
+			return await import('./singleCellDiffExpression/SingleCellDiffExpression.ts')
+
 		case 'lrChord':
 			return await import('./lrChord/LRChord.ts')
 

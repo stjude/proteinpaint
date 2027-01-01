@@ -15,12 +15,12 @@ export type VolcanoHost = {
 
 /** The analysis that a volcano shows */
 export type VolcanoRun = {
-	/** names it for the server, which reads its rows from the cache */
-	cacheId: string
+	/** names it for the server, which reads its rows from the cache. A precomputed analysis has none, nor the next two */
+	cacheId?: string
 	/** the request, to run it again when it is no longer cached */
-	daRequest: any
+	daRequest?: any
 	/** control, case */
-	sampleSizes: [number, number]
+	sampleSizes?: [number, number]
 	/** in the svg of the volcano, to draw another plot at the same height */
 	plotArea: { y: number; height: number }
 	/** the track file of the DMRs of a scan */

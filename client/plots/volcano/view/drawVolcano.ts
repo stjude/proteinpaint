@@ -16,8 +16,8 @@ const MAX_DEVICE_PIXEL_RATIO = 6
 
 /** Applies the thresholds of the volcano to all rows of a DE run, and draws the image. A change of a threshold needs no
  * other request, as the request of the run does not have them. */
-export function drawVolcano(table: DETable, req: VolcanoRenderRequest): DrawnVolcano {
-	const rows = getRows(table)
+export function drawVolcano(table: DETable | GeneDEEntry[], req: VolcanoRenderRequest): DrawnVolcano {
+	const rows = Array.isArray(table) ? table : getRows(table)
 	const radiusPx = getDotRadiusPx(req.dotRadius ?? 2)
 	const layout = layoutVolcano(rows, { ...req, radiusPx })
 	const { points, significant, plotExtent } = layout
@@ -42,7 +42,8 @@ export function drawVolcano(table: DETable, req: VolcanoRenderRequest): DrawnVol
 		totalSignificantDown: layout.totalSignificantDown,
 		xOffset: layout.xOffset,
 		centered: !!req.centerX,
-		cacheId: table.cacheId
+		// a precomputed analysis, whose rows are a list, has none
+		cacheId: Array.isArray(table) ? undefined : table.cacheId
 	}
 }
 

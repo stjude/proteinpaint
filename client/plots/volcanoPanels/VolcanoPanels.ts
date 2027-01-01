@@ -9,7 +9,7 @@ import { volcanoInit, getPlotConfig as getVolcanoConfig } from '../volcano/Volca
 import { VolcanoControlInputs } from '../volcano/VolcanoControlInputs'
 import type { GeneLink } from '../volcano/geneLink'
 import type { VolcanoHost, VolcanoRun } from '../volcano/host'
-import { getAnalysisLabel, type VolcanoAction } from '../volcano/handlers'
+import { getAnalysisLabel, getVolcanoHandler, type VolcanoAction } from '../volcano/handlers'
 import { editSettings, getDownloadItem, type PanelOpts } from './panelOpts'
 
 /** A plot beside the volcano. Its panel is hidden until the plot shows it, at its first update after the volcano */
@@ -23,9 +23,9 @@ export type Follower = {
 /** Settings of the volcano under a heading of their own in its menu, by settingsKey, with the actions that go with them */
 export type SettingGroup = { heading: string; keys: string[]; actions?: VolcanoAction[] }
 
-/* The analysis of two groups as a volcano and the plots that go with it. Each is in a panel, whose menu has all of its
-options (../plotPanel/PlotPanel.ts). A data type with such an analysis extends this class: ../diffExpression and
-../diffMethylation. The analysis of any other data type is ../diffAnalysis.
+/* The analysis of two groups, or a precomputed one, as a volcano and the plots that go with it. Each is in a panel, whose
+menu has all of its options (../plotPanel/PlotPanel.ts). A data type with such an analysis extends this class: ../diffExpression,
+../diffMethylation and ../singleCellDiffExpression. The analysis of any other data type is ../diffAnalysis.
 
 The plots are of one analysis, that of the volcano, and share the plot config, where each has its own settings{} entry. rx
 updates components of the same parent at once, so the other plots are children of the volcano (../volcano/host.ts), which
@@ -181,7 +181,8 @@ export async function getPanelsConfig(
 	app: AppApi,
 	followerSettings: { [key: string]: object }
 ) {
-	if (opts.samplelst?.groups?.length != 2) throw new Error('two sample groups are required for a differential analysis')
+	if (getVolcanoHandler(termType).comparesGroups && opts.samplelst?.groups?.length != 2)
+		throw new Error('two sample groups are required for a differential analysis')
 	const { settings } = (await getVolcanoConfig(
 		{ termType, samplelst: opts.samplelst, tw: opts.tw, confounderTws: opts.confounderTws, overrides: opts.overrides },
 		app

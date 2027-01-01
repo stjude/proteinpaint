@@ -13,6 +13,7 @@ import { getMockSCState } from './getMockSCApp.ts'
  *   - getChartBtnOpts() Gene expression button should be visible when geneExpression is configured and an available plot
  *   - getChartBtnOpts() Gene expression button should not be visible when geneExpression is not configured
  *   - getChartBtnOpts() Differential expression button should be visible when DEgenes is configured
+ *   - getChartBtnOpts() Differential expression button should launch the plot of its cell category
  *   - getChartBtnOpts() should include only plots found in availablePlots
  *   - getChartBtnOpts() Spatial button visibility should follow data.hasSpatial
  *   - getChartBtnOpts() Spatial button should spawn the wsi plot in fixed-sample mode
@@ -236,6 +237,20 @@ tape('getChartBtnOpts() Differential expression button should be visible when DE
 	const de = btns.find(b => b.label === 'Differential expression')
 
 	test.ok(de!.isVisible(), 'Differential expression should be visible when DEgenes is configured')
+	test.end()
+})
+
+tape('getChartBtnOpts() Differential expression button should launch the plot of its cell category', test => {
+	const pb = getPlotButtons({ DEgenes: { termId: 'Cluster' } })
+	pb.item = { sID: 'S1', eID: 'EXP1' } as any
+	pb.availablePlots = new Set()
+	const btn = pb.getChartBtnOpts().find(b => b.label === 'Differential expression')
+	const config = btn!.getPlotConfig!('3')
+	test.deepEqual(
+		[config.chartType, config.sample, config.termId, config.categoryName, config.headerText],
+		['singleCellDiffExpression', { sID: 'S1', eID: 'EXP1' }, 'Cluster', '3', 'Sample: S1, Cluster 3'],
+		'should be of the sample and the category'
+	)
 	test.end()
 })
 

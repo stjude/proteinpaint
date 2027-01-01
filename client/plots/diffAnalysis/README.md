@@ -6,6 +6,7 @@ The differential analysis plot is heavily dependent on the volcano plot data.
 ## Supported Term Types
 - **Gene Expression**: Only of a session saved before the analysis had a plot of its own, which is launched now (#plots/diffExpression). Uses edgeR, limma, or Wilcoxon for differential gene expression. Launches volcano plot and gene set enrichment analysis. Clicking a data point in the volcano plot opens a box plot for that gene.
 - **DNA Methylation**: Only of a session saved before the analysis had a plot of its own, which is launched now (#plots/diffMethylation). Launches volcano plot and gene set enrichment analysis. The isoform starburst opens as a plot of its own.
+- **Single-cell cell type**: Only of a session saved before the analysis had a plot of its own, which is launched now (#plots/singleCellDiffExpression). Launches volcano plot and gene set enrichment analysis.
 
 ## Adding a term type
 Ensure the following are completed. This is not a comprehensive list. Modify as needed.

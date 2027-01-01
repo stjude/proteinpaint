@@ -3,6 +3,7 @@ import type { DETable, VolcanoRenderRequest } from '#types'
 import { drawVolcano } from '../view/drawVolcano'
 
 /* Tests
+	- drawVolcano(): a list of rows
 	- drawVolcano(): rows
 	- drawVolcano(): maxInteractiveDots
 	- drawVolcano(): image
@@ -49,6 +50,22 @@ async function getColors(volcanoPng: string) {
 
 tape('\n', test => {
 	test.comment('-***- plots/volcano/view/drawVolcano -***-')
+	test.end()
+})
+
+tape('drawVolcano(): a list of rows', test => {
+	const rows = table.gene_name.map((gene_name, i) => ({
+		gene_name,
+		fold_change: table.fold_change[i],
+		original_p_value: table.original_p_value[i],
+		adjusted_p_value: table.adjusted_p_value[i]!
+	}))
+	const ofTable = drawVolcano({ ...table, unknownGenes: [] }, getRequest())
+	test.deepEqual(
+		drawVolcano(rows, getRequest()),
+		{ ...ofTable, cacheId: undefined },
+		'should be as of a table, without a cache id'
+	)
 	test.end()
 })
 

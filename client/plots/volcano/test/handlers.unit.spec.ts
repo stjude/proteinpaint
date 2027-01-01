@@ -856,10 +856,9 @@ tape('single-cell cell type request body', async test => {
 			dslabel: 'TermdbTest',
 			sample: 's1',
 			termId: 'cluster',
-			categoryName: '3',
-			volcanoRender: getExpectedRender()
+			categoryName: '3'
 		},
-		'should send the sample and the cell category'
+		'should send the sample and the cell category, and ask for every row'
 	)
 	test.end()
 })
