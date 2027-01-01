@@ -1057,6 +1057,11 @@ tape('addNonDictionaryQueries() - the gene sets beside a gene volcano', test => 
 		return c.queries.geneSetCollection
 	}
 	test.equal(collection({ rnaseqGeneCount: { file: 'a.h5' } }), hallmark, 'should be sent with gene counts')
+	test.equal(
+		collection({ singleCell: { samples: {}, data: { plots: [] }, DEgenes: { termId: 'Cluster' } } }),
+		hallmark,
+		'should be sent with precomputed genes of a cell cluster'
+	)
 	test.equal(collection({}), undefined, 'should not be sent without gene counts')
 	test.equal(
 		collection({ rnaseqGeneCount: { file: 'a.h5' } }, {}),

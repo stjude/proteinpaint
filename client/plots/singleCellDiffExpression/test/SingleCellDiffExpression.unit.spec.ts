@@ -30,7 +30,13 @@ tape('getPlotConfig()', async test => {
 	)
 	test.equal(config.settings.volcano.pValue, 3, 'should keep a saved cutoff')
 	test.equal(config.settings.volcano.foldChangeCutoff, 0.3, 'should add the other defaults')
-	test.notOk(config.settings.geneSetBars, 'should have no gene sets, also when the dataset has a collection')
+	test.deepEqual(
+		config.settings.geneSetOverlap,
+		{ collection: '', numSets: 20, maxQ: 0.05 },
+		'should have the gene sets of a dataset with a collection'
+	)
+	const other: any = { vocabApi: { termdbConfig: { queries: { singleCell: termdbConfig.queries.singleCell } } } }
+	test.notOk((await getPlotConfig(opts, other)).settings.geneSetOverlap, 'and none without one')
 	for (const key of ['sample', 'categoryName']) {
 		try {
 			await getPlotConfig({ ...opts, [key]: undefined }, app)
@@ -59,17 +65,26 @@ tape('the volcano of a list of genes', async (test: any) => {
 	})
 	const data = [gene('UP', 2, 1e-5), gene('UP2', 0.5, 1e-4), gene('DOWN', -3, 1e-6), gene('FLAT', 0.26, 1)]
 	const requests: string[] = []
+	const tested: string[] = []
 	const originalFetch = window.fetch
 	window.fetch = async (input: any, init?: any) => {
 		const url = typeof input == 'string' ? input : input.url
+		const getBody = async () =>
+			init?.body || (input instanceof Request && (await input.clone().text())) || decodeURIComponent(url)
+		if (url.includes('genesetOverrepresentation')) {
+			tested.push(await getBody())
+			return new Response(JSON.stringify({ num_pathways: 0, pathways: [] }), {
+				headers: { 'Content-Type': 'application/json' }
+			})
+		}
 		if (!url.includes('singleCell/DEgenes')) return originalFetch(input, init)
-		requests.push(init?.body || (input instanceof Request && (await input.clone().text())) || decodeURIComponent(url))
+		requests.push(await getBody())
 		return new Response(JSON.stringify({ data }), { headers: { 'Content-Type': 'application/json' } })
 	}
 	const vocabApi: any = { vocab: { genome: 'g', dslabel: `d${Math.random()}` }, termdbConfig, create: () => vocabApi }
 	const app: any = {
 		vocabApi,
-		opts: { genome: {} },
+		opts: { genome: { termdbs: { msigdb: { release: '1', analysisGenesetGroups: [{ label: 'H', value: 'H' }] } } } },
 		getState: () => appState,
 		isAbortError: () => false,
 		deregister: () => undefined,
@@ -79,7 +94,11 @@ tape('the volcano of a list of genes', async (test: any) => {
 	let appState: any = { plots: [config], termfilter: {} }
 	const api = await componentInit({ app, id: config.id, holder: holder.append('div'), header })
 	let sequenceId = 0
-	const update = () => api.update({ action: { type: 'filter_replace', sequenceId: ++sequenceId }, appState })
+	const update = async () => {
+		await api.update({ action: { type: 'filter_replace', sequenceId: ++sequenceId }, appState })
+		// the gene sets are not waited for
+		await new Promise(resolve => setTimeout(resolve, 50))
+	}
 	const caption = () => holder.select('[data-testid="sjpp-singleCellDiffExpression-volcano-header"]').text()
 
 	await update()
@@ -94,6 +113,12 @@ tape('the volcano of a list of genes', async (test: any) => {
 	await update()
 	test.ok(caption().includes('2 significant genes (1 up / 1 down)'), 'should apply another cutoff')
 	test.equal(requests.length, 1, 'should not ask for the genes again')
+	test.deepEqual(
+		['UP,UP2', 'DOWN', 'UP'].map(genes => tested.some(body => new RegExp(`${genes}("|&|$)`).test(body))),
+		[true, true, true],
+		'should find the gene sets of the significant genes, and again after the cutoff'
+	)
+	test.equal(tested.length, 3, 'should not ask again for the direction whose genes are the same')
 
 	window.fetch = originalFetch
 	if (test._ok) {

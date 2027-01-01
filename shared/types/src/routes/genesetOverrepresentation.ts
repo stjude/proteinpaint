@@ -15,12 +15,21 @@ export type GenesetOverrepresentationRequest = {
 }
 
 export type GenesetOverrepresentationResponse = {
-	/** Name of pathway */
-	pathway_name: string
-	/** Original p-value */
-	p_value_original: number
-	/** Adjusted p-value */
-	p_value_adjusted: number
+	/** the number of gene sets that have a sample gene, which are those that are tested */
+	num_pathways: number
+	/** those with the lowest p-values, at most 100 */
+	pathways: {
+		/** Name of pathway */
+		pathway_name: string
+		/** Original p-value */
+		p_value_original: number
+		/** Adjusted p-value */
+		p_value_adjusted: number
+		/** the sample genes in the gene set, separated by commas */
+		gene_set_hits: string
+		/** the number of genes in the gene set */
+		gene_set_size: number
+	}[]
 }
 
 export type gene_overrepresentation_input = {

@@ -12,7 +12,8 @@ import type { MenuItem, MenuSection } from '../plotPanel/PlotPanel'
 import { getSettingItems } from '../plotPanel/settingItems'
 import { EnrichmentPlot } from './EnrichmentPlot'
 import type { GeneSetBarsSettings as Settings } from './settings'
-import { drawDots, getLabels, getTopSets, selectSet, type EnrichedSet } from './view'
+import { getLabels } from './dotRows'
+import { drawDots, getTopSets, selectSet, type EnrichedSet } from './view'
 
 /** How genes are ranked by an analysis whose rows are not genes, such as methylation. Without one, each row of the analysis
  * is a gene, and they are ranked by fold change */
