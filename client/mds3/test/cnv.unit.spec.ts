@@ -6,6 +6,7 @@ import { mayInitCnv } from '../makeTk'
 test sections:
 
 prepData()
+prepData() - row order of samples
 mayInitCnv()
 */
 
@@ -108,6 +109,40 @@ tape('prepData()', test => {
 		test.equal(absoluteMax, 0, 'absoluteMax=0')
 	}
 
+	test.end()
+})
+
+tape('prepData() - row order of samples', test => {
+	const cnv = (sample_id, start, value) => ({
+		chr: 'chr1',
+		start,
+		stop: 90,
+		value,
+		class: value > 0 ? 'CNV_amp' : 'CNV_loss',
+		samples: [{ sample_id }]
+	})
+	const cnvs = [
+		cnv('inView', 20, 1),
+		cnv('loss', -30, -1),
+		cnv('low', -20, 0.5),
+		cnv('b', -5, 1),
+		cnv('a', 0, 1),
+		cnv('strongLoss', -10, -2)
+	]
+	const block = { seekcoord: (_, pos) => [{ x: pos }] }
+	const [samples] = prepData({ cnv: { cnvs } }, mockTk, block)
+	test.deepEqual(
+		(samples as any[]).map(s => [s.sample_id, s.y]),
+		[
+			['a', 0],
+			['b', 1],
+			['low', 2],
+			['loss', 3],
+			['strongLoss', 4],
+			['inView', 5]
+		],
+		'by start, and by class, from high to low value, then by name, for cnv that start at or before the view range'
+	)
 	test.end()
 })
 

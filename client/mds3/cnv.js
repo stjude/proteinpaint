@@ -4,6 +4,7 @@ import { table_cnv, itemtable_oneItem } from './itemtable'
 import { axisRight } from 'd3-axis'
 import { table2col, axisstyle } from '#dom'
 import { testIdPrefix } from './skewer.render.shapes'
+import { sortRowsByStart } from './rowOrder'
 
 /* (important param for cnv tk rendering thus is put at top)
 arg is an array. each element is a row of either:
@@ -244,7 +245,10 @@ export function prepData(data, tk, block) {
 				x2: Math.max(...cnvs.map(i => i.x2))
 			})
 		}
-		samples.sort((a, b) => a.x1 - b.x1)
+		sortRowsByStart(samples, ({ sample_id, cnvs }) => {
+			const { x1, class: cls, value } = cnvs[0] // leftmost
+			return { x: x1, class: cls, value, sampleName: String(sample_id) }
+		})
 		// each sample will be rendered into one row. no samples will share rows. do not perform stacking
 		for (let i = 0; i < samples.length; i++) samples[i].y = i
 	} else {

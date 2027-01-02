@@ -3,6 +3,7 @@ import { skewerLstMaxSize } from '#shared/mds3tk.js'
 import { rangequery_rglst, getFormatFilterArg, getSkewerRimArg } from './tk'
 import { getSegmentX, stackRows } from './cnv'
 import { isOutOfCds } from './datagroup'
+import { sortRowsByStart } from './rowOrder'
 import { getDivideBy } from './sampleGroups'
 import type { AssayedSamples } from '#types'
 
@@ -224,20 +225,9 @@ function getStart(item: RowItem) {
 	return item.shape == 'bar' ? item.x1 : item.x
 }
 
-/* by the leftmost item in view. those at the same position, e.g. of a mutation hotspot, or of cnv that cover the entire
-view range, are sorted by class and then from high to low cnv value */
 function sortRows(rows: SampleRow[]) {
-	const row2first = new Map(
-		rows.map(row => {
-			const item = row.items.reduce((a, b) => (getStart(b) < getStart(a) ? b : a))
-			return [row, { x: Math.max(0, getStart(item)), class: item.m.class, value: item.m.value || 0 }]
-		})
-	)
-	rows.sort((rowA, rowB) => {
-		const a = row2first.get(rowA)!,
-			b = row2first.get(rowB)!
-		return (
-			a.x - b.x || a.class.localeCompare(b.class) || b.value - a.value || rowA.sampleName.localeCompare(rowB.sampleName)
-		)
+	sortRowsByStart(rows, ({ items, sampleName }) => {
+		const item = items.reduce((a, b) => (getStart(b) < getStart(a) ? b : a))
+		return { x: getStart(item), class: item.m.class, value: item.m.value, sampleName }
 	})
 }
