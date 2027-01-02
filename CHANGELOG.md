@@ -55,6 +55,7 @@ Fixes:
 - mds3 track: in Safari, clicking a collapsed lollipop always expands it, and no longer opens the variants of a neighbor lollipop
 - mds3 track, clicking a collapsed lollipop expands it in Safari
 - Gene set enrichment analysis of a DMR scan with confounding factors: genes are ranked on the samples that the scan compared, without those that have no value of a factor
+- The hover tooltip of the survival and cumulative incidence plots is a table, with aligned columns for the estimate and its 95% confidence interval. The interval is N/A where the survival is 0%.
 
 DevOps:
 - The route termdb/getSamplesByName is renamed to termdb/listSamples. Update a serverconfig or a dataset that uses the former names: features.disableFeature_getSamplesByName is now features.disableFeature_listSamples, and termdb.canGetSamplesByName() is now termdb.canListSamples()
