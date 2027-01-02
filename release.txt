@@ -1,1 +1,2 @@
-
+Fixes:
+- mds3 track: the rows of the CNV subtrack are sorted in the same way as when showing one row per sample. CNV that start at or before the view range are sorted by gain and loss, then by value.
