@@ -1702,11 +1702,8 @@ export async function validate_query_cnv(ds, genome) {
 		const allowed = ['log2ratio', 'segmean', 'category', 'copyNumber'] // FIXME export it from #shared
 		if (!allowed.includes(q.type)) throw `cnv.type must be one of ${allowed.join('/')}`
 	}
-	if (!q.densityViewCutoff) q.densityViewCutoff = 1000
-	if (!Number.isInteger(q.densityViewCutoff)) throw 'cnv.densityViewCutoff not integer'
 	if (!q.maxReturnCutoff) q.maxReturnCutoff = 10000
 	if (!Number.isInteger(q.maxReturnCutoff)) throw 'cnv.maxReturnCutoff not integer'
-	if (q.densityViewCutoff >= q.maxReturnCutoff) throw 'cnv.densityViewCutoff > cnv.maxReturnCutoff' // not allowed by rendering code; must be in density mode when reaching max cutoff
 
 	if (typeof q.get == 'function') return // ds-supplied
 	// add getter

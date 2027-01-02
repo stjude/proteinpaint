@@ -1,1 +1,6 @@
+Features:
+- mds3 track: a region with many CNV shows the CNV of each sample, in an image when there are more than 2000, rather than a pileup of gain and loss. These CNV can be listed and downloaded, and a message tells when the server has omitted some.
+- mds3 track: the tooltip on hovering over a CNV is the same as when showing one row per sample
 
+DevOps:
+- termdb/mds3 always returns CNV segments. The cnvDensity request parameter and response, and ds.queries.cnv.densityViewCutoff, are removed

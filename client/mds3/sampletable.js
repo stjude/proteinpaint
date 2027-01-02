@@ -1,7 +1,6 @@
 import { rgb } from 'd3-color'
 import { fillbar, renderTable, newSandboxDiv, table2col } from '#dom'
 import { mclass, dtsnvindel, dtsv, dtfusionrna, dtcnv, dtitd } from '#shared/common.js'
-import { guessSsmid } from '#shared/mds3tk.js'
 import { print_snv, printSvPair, cnv2str } from './itemtable'
 import { convertUnits } from '#shared/helpers.js'
 import { testIdPrefix } from './skewer.render.shapes'
@@ -623,27 +622,8 @@ export function findMbyId(str, tk) {
 		const m = lst.find(i => i.ssm_id == str)
 		if (m) return m
 	}
-	if (tk.cnv) {
-		if (tk.cnv.cnvLst) {
-			// not in density mode. if str is id for cnv, then it should match from cnvLst[]
-			const m = tk.cnv.cnvLst.find(i => i.ssm_id == str)
-			if (m) return m
-		} else {
-			// cnvLst missing, cnv is in density mode. if the str is cnv id, it won't match. to avoid showing a dry string, try to guess if it is cnv
-			const m = guessSsmid(str)
-			if (m.dt == dtcnv) {
-				return {
-					dt: dtcnv,
-					chr: m.l[0],
-					start: m.l[1],
-					stop: m.l[2],
-					class: m.l[3],
-					value: m.l[4]
-				}
-			}
-		}
-	}
-	return null
+	// cnvLst is missing when the track failed to load
+	return tk.cnv?.cnvLst?.find(i => i.ssm_id == str) || null
 }
 
 function printFormat(fobj, value) {

@@ -80,6 +80,8 @@ async function loadByDatatype(tk, block) {
 	may_render_skewer(data, tk, block)
 
 	may_render_cnv(data, tk, block)
+	// e.g. the server reached the max number of segments to return
+	if (data.cnv?.cnvMsg) data.variantAlerts = [...(data.variantAlerts || []), data.cnv.cnvMsg]
 	return data
 }
 
@@ -227,12 +229,6 @@ function getParameter(tk, block) {
 		if (tk.cnv.cnvMaxLength) par.cnvMaxLength = tk.cnv.cnvMaxLength
 		if (tk.cnv.cnvGainCutoff) par.cnvGainCutoff = tk.cnv.cnvGainCutoff
 		if (tk.cnv.cnvLossCutoff) par.cnvLossCutoff = tk.cnv.cnvLossCutoff
-		par.cnvDensity = {
-			width: block.width,
-			barheight: tk.cnv.density.barheight,
-			pcolor: tk.cnv.gainColor,
-			ncolor: tk.cnv.lossColor
-		}
 	}
 	return [par, headers]
 }

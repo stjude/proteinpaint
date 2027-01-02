@@ -1,6 +1,9 @@
 import { mclass, dtcnv } from '#shared/common.js'
 
-/* shared by the svg and canvas rows */
+/* shared by the svg and canvas rows, and by the cnv subtrack */
+
+// more items than this are drawn in canvas
+export const maxSvgItems = 2000
 
 export function getItemColor(m, tk): string {
 	if (m.dt == dtcnv && Number.isFinite(m.value)) return tk.cnv.colorScale(m.value)

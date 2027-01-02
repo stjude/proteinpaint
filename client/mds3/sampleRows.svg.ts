@@ -1,6 +1,6 @@
-import { mclass, dtsnvindel, dtsv, dtfusionrna } from '#shared/common.js'
-import { table2col } from '#dom'
-import { itemtable_oneItem, print_mname, printSvPair, table_cnv } from './itemtable'
+import { dtsnvindel } from '#shared/common.js'
+import { itemtable_oneItem } from './itemtable'
+import { setItemHover } from './itemHover'
 import { getSamples, displaySampleTable } from './sampletable'
 import { getItemColor, getBarY } from './sampleRows.shapes'
 import { testIdPrefix } from './skewer.render.shapes'
@@ -52,15 +52,8 @@ export function drawSvgRows(rows: SampleRow[], layout: RowLayout, g, tk, block) 
 			elem
 				.datum(item)
 				.attr('data-testid', testIdPrefix + 'samplerow-' + item.shape)
-				.on('mouseover', event => {
-					highlight(true)
-					showItemTip(event, item, row, tk)
-				})
-				.on('mouseout', () => {
-					highlight(false)
-					tk.hovertip.hide()
-				})
 				.on('click', event => showItemMenu(event, item, row, tk, block))
+			setItemHover(elem, item.m, row.sampleName, tk, highlight)
 		}
 	}
 }
@@ -151,26 +144,4 @@ function getCrossRadius(h: number) {
 
 function getCrossPath(r: number) {
 	return `M${-r},${-r}L${r},${r}M${-r},${r}L${r},${-r}`
-}
-
-function showItemTip(event, item: RowItem, row: SampleRow, tk) {
-	const { m } = item
-	tk.hovertip.clear().show(event.clientX, event.clientY)
-	const table = table2col({ holder: tk.hovertip.d })
-	{
-		const [c1, c2] = table.addRow()
-		c1.text(tk.mds.termdbConfig.lollipop?.sample || 'Sample')
-		c2.text(row.sampleName)
-	}
-	if (m.dt == dtsnvindel) {
-		const [c1, c2] = table.addRow()
-		c1.text('Mutation')
-		print_mname(c2, m)
-	} else if (m.dt == dtsv || m.dt == dtfusionrna) {
-		const [c1, c2] = table.addRow()
-		c1.text(mclass[m.class].label)
-		printSvPair(m.pairlst[0], c2)
-	} else {
-		table_cnv({ mlst: [m], tk }, table)
-	}
 }

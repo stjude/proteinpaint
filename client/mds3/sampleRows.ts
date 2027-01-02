@@ -5,6 +5,7 @@ import { setSkewerData } from './skewer'
 import { buildSampleRows, type SampleRow, type SampleRowsData, type SampleValues } from './sampleRows.data'
 import { drawSvgRows } from './sampleRows.svg'
 import { drawCanvasRows } from './sampleRows.canvas'
+import { maxSvgItems } from './sampleRows.shapes'
 import { testIdPrefix } from './skewer.render.shapes'
 import { drawSampleColumns } from './sampleColumns.render'
 import { sortRowsByColumn, type LoadedColumn } from './sampleColumns.data'
@@ -52,8 +53,6 @@ export type RowSize = { kind: 'svg' | 'canvas'; pitch: number; gap: number; hasN
 /** ys[]: top of each row. height: of all rows, and the space between groups */
 export type RowLayout = RowSize & { ys: number[]; height: number }
 
-// more items than this are drawn in canvas
-export const maxSvgItems = 2000
 const maxRowsHeight = 800
 const maxPitch = 10
 const minSvgPitch = 1 // rows of smaller height are too small to hover over
@@ -230,12 +229,10 @@ function clearDatatypeSubtracks(data, tk) {
 	tk.subtk2height.cnv = 0
 }
 
-/* set the same attributes of tk.cnv{} as may_render_cnv(), for legend and tables. the rows always have the segments, also when
-termdb/mds3 returned cnv density for too many segments */
+/* set the same attributes of tk.cnv{} as may_render_cnv(), for legend and tables */
 function setCnvOfRows(rows: SampleRow[], tk) {
 	if (!tk.cnv) return
-	delete tk.cnv.cnvInDensity
-	delete tk.cnv.cnvMsg
+	delete tk.cnv.isImage
 	tk.cnv.cnvLst = []
 	let max = 0
 	for (const { sampleName, items } of rows) {

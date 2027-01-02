@@ -158,22 +158,20 @@ tape('mayUpdatePairlst()', test => {
 	test.end()
 })
 
-tape('finalize_result() bounds cnv density canvas size', async function (test) {
-	const q = {
-		rglst: [{ chr: '1', start: 0, stop: 1000, width: 100 }],
-		cnvDensity: { width: 999999999, barheight: 100 },
-		devicePixelRatio: 1
-	}
-	const bigDs = { queries: { cnv: { densityViewCutoff: 0 } } }
-	const result = { cnv: { cnvs: [{ class: mclasscnvgain, start: 10, stop: 20 }] } }
-
-	try {
-		await finalize_result(q, bigDs, result)
-		test.fail('should have thrown on an oversized cnvDensity.width')
-	} catch (e) {
-		test.ok(/width out of bound/.test(e), 'rejects an oversized cnvDensity.width before rendering')
-	}
-
+tape('finalize_result() returns all cnv segments', async function (test) {
+	const count = 3000
+	const cnvs = Array.from({ length: count }, (_, i) => ({
+		class: mclasscnvgain,
+		start: i,
+		stop: i + 20,
+		samples: [{ sample_id: i % 100 }]
+	}))
+	const ds = { queries: { cnv: {} }, cohort: { termdb: { q: { id2sampleName: id => 'S' + id } } } }
+	const result = { cnv: { cnvs } }
+	await finalize_result({ rglst: [{ chr: '1', start: 0, stop: 5000, width: 100 }] }, ds, result)
+	test.equal(result.cnv.cnvs.length, count, 'no segment is dropped')
+	test.equal(result.cnv.cnvs[0].samples[0].sample_id, 'S0', 'sample id is converted to name')
+	test.equal(result.sampleTotalNumber, 100, 'unique samples are counted')
 	test.end()
 })
 

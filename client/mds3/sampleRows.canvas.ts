@@ -8,34 +8,45 @@ draw rows into one image, without interactivity. rows can be less than 1px high
 
 ********************** EXPORTED
 drawCanvasRows()
+appendCanvasImage()
 */
 
 const minMarkPitch = 4 // at smaller rows, circles and crosses are drawn as squares
 const squareWidth = 4 // extends into the rows next to it, to be visible
 
 export function drawCanvasRows(rows: SampleRow[], layout: RowLayout, g, tk, block) {
-	const { height } = layout
+	appendCanvasImage(g, block.width, layout.height, testIdPrefix + 'samplerows-image', ctx => {
+		// draw one shape in all rows before the next shape, since the marks of a small row extend into the rows next to it
+		for (const shape of ['bar', 'circle', 'cross'] as RowItem['shape'][]) {
+			for (const [i, row] of rows.entries()) {
+				for (const item of row.items) {
+					if (item.shape == shape) drawItem(ctx, item, row, layout.ys[i], layout, tk, block)
+				}
+			}
+		}
+	})
+}
+
+/* append an image with what draw() draws, at the resolution of the screen */
+export function appendCanvasImage(
+	g,
+	width: number,
+	height: number,
+	testId: string,
+	draw: (ctx: CanvasRenderingContext2D) => void
+) {
 	const ratio = Math.max(1, window.devicePixelRatio)
 	const canvas = document.createElement('canvas')
-	canvas.width = block.width * ratio
+	canvas.width = width * ratio
 	canvas.height = height * ratio
 	const ctx = canvas.getContext('2d')!
 	ctx.scale(ratio, ratio)
-
-	// draw one shape in all rows before the next shape, since the marks of a small row extend into the rows next to it
-	for (const shape of ['bar', 'circle', 'cross'] as RowItem['shape'][]) {
-		for (const [i, row] of rows.entries()) {
-			for (const item of row.items) {
-				if (item.shape == shape) drawItem(ctx, item, row, layout.ys[i], layout, tk, block)
-			}
-		}
-	}
-
+	draw(ctx)
 	g.append('image')
-		.attr('width', block.width)
+		.attr('width', width)
 		.attr('height', height)
 		.attr('xlink:href', canvas.toDataURL())
-		.attr('data-testid', testIdPrefix + 'samplerows-image')
+		.attr('data-testid', testId)
 }
 
 /* y: top of the row */

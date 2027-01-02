@@ -1,20 +1,8 @@
 import { fileurl } from './utils.js'
 import { snvindelByRangeGetter_bcf, parseFormatFilter } from './mds3.init.js'
 import { validate_variant2samples, setSampleName } from './mds3.variant2samples.js'
-import {
-	dtsnvindel,
-	dtsv,
-	dtfusionrna,
-	dtcnv,
-	dtitd,
-	mclasscnvgain,
-	mclasscnvAmp,
-	mclasscnvloss,
-	mclasscnvHomozygousDel,
-	mclassitd
-} from '#shared/common.js'
+import { dtsnvindel, dtsv, dtfusionrna, dtcnv, dtitd, mclassitd } from '#shared/common.js'
 import { summarize_mclass, skewerLstMaxSize } from '#shared/mds3tk.js'
-import { plotWiggle, validateCanvasSize } from './bw.js'
 import { resolveSampleMapping } from './termdb.matrix.js'
 import { parseJsonParam } from './routes/common.ts'
 
@@ -112,41 +100,6 @@ export async function finalize_result(q, ds, result) {
 				}
 			}
 		}
-		if (result.cnv.cnvs.length > ds.queries.cnv.densityViewCutoff) {
-			const q1 = {
-				rglst: structuredClone(q.rglst),
-				width: q.cnvDensity.width,
-				devicePixelRatio: q.devicePixelRatio,
-				barheight: q.cnvDensity.barheight,
-				name: 'gain',
-				pcolor: q.cnvDensity.pcolor
-			}
-			const q2 = {
-				rglst: structuredClone(q.rglst),
-				width: q.cnvDensity.width,
-				devicePixelRatio: q.devicePixelRatio,
-				barheight: q.cnvDensity.barheight,
-				name: 'loss',
-				ncolor: q.cnvDensity.ncolor
-			}
-			validateCanvasSize(q1)
-			validateCanvasSize(q2)
-			let bothMax = 0 // max for both gain and loss
-			for (const [i, r] of q.rglst.entries()) {
-				const [dgain, dloss] = getCnvDensity(result.cnv.cnvs, r)
-				bothMax = Math.max(bothMax, ...dgain, ...dloss)
-				q1.rglst[i].values = dgain
-				q2.rglst[i].values = dloss.map(i => i * -1)
-			}
-			result.cnvDensity = {
-				cnvMsg: result.cnv.cnvMsg,
-				gain: await plotWiggle(q1, { fixminv: 0, fixmaxv: bothMax }),
-				loss: await plotWiggle(q2, { fixminv: -bothMax, fixmaxv: 0 }),
-				max: bothMax,
-				segmentCount: result.cnv.cnvs.length
-			}
-			delete result.cnv
-		}
 	}
 
 	if (sampleSet.size) {
@@ -203,39 +156,6 @@ export function mayUpdatePairlst(m) {
 	}
 	m.pairlst = [pair]
 	delete m.eventImage
-}
-
-// todo unit test
-function getCnvDensity(lst, r) {
-	const binCount = Math.floor(r.width) // sometimes width is not integer
-	const binSize = (r.stop - r.start) / binCount
-
-	const gainDensity = new Array(binCount).fill(0)
-	const lossDensity = new Array(binCount).fill(0)
-
-	for (const c of lst) {
-		if (Number.isFinite(c.value)) {
-			pileup(c, c.value > 0 ? gainDensity : lossDensity)
-		} else if (c.class == mclasscnvgain || c.class == mclasscnvAmp) {
-			pileup(c, gainDensity)
-		} else if (c.class == mclasscnvloss || c.class == mclasscnvHomozygousDel) {
-			pileup(c, lossDensity)
-		} else {
-			throw 'cannot identify cnv'
-		}
-	}
-
-	return [gainDensity, lossDensity]
-
-	function pileup(c, density) {
-		const binStart = Math.floor((Math.max(c.start, r.start) - r.start) / binSize)
-		const binEnd = Math.floor((Math.min(c.stop, r.stop) - r.start) / binSize)
-		for (let i = binStart; i <= binEnd; i++) {
-			if (i >= 0 && i < binCount) {
-				density[i]++
-			}
-		}
-	}
 }
 
 function mayAddSkewerRimCount(m, q, ds) {
