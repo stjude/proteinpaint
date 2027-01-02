@@ -1,10 +1,12 @@
 import { scaleLinear } from 'd3-scale'
 import { mclass } from '#shared/common.js'
 import { table_cnv, itemtable_oneItem } from './itemtable'
-import { axisRight } from 'd3-axis'
-import { table2col, axisstyle } from '#dom'
+import { table2col } from '#dom'
 import { testIdPrefix } from './skewer.render.shapes'
 import { sortRowsByStart } from './rowOrder'
+import { maxSvgItems } from './sampleRows.shapes'
+import { appendCanvasImage } from './sampleRows.canvas'
+import { setItemHover } from './itemHover'
 
 /* (important param for cnv tk rendering thus is put at top)
 arg is an array. each element is a row of either:
@@ -49,6 +51,8 @@ tk.cnv = {
 	// following are optional setting when tk.cnv.cnvGainCutoff is used (cnv using numeric values)
 	presetMax: number // if set, use this to set colorscale domain
 	absoluteMax: number // if presetMax is not set, use this for colorscale domain
+
+	isImage: true // only set when there are more than maxSvgItems segments, which are drawn in an image without interactivity
 }
 
 to find out if server can return a cnv segment with >1 samples
@@ -65,87 +69,20 @@ also
 */
 export function may_render_cnv(data, tk, block) {
 	if (!tk.cnv) return
-	// reset all properties indicative of run state; other code relies on them to detect if in segment or density mode
+	// reset all properties indicative of run state
 	tk.cnv?.g.selectAll('*').remove()
 	delete tk.cnv.cnvLst
-	delete tk.cnv.cnvInDensity
-	delete tk.cnv.cnvMsg
+	delete tk.cnv.isImage
 
 	if (data.cnv) {
 		if (!Array.isArray(data.cnv.cnvs)) throw 'data.cnv.cnvs[] not array'
-		tk.cnv.cnvMsg = data.cnv.cnvMsg
-		// has moderate amounts of segments. show as lines
 		renderSegments(data, tk, block)
 		// tk.cnv.cnvLst created
-		return
-	}
-	if (data.cnvDensity) {
-		tk.cnv.cnvInDensity = true
-		tk.cnv.cnvMsg = data.cnvDensity.cnvMsg
-		renderDensity(data, tk, block)
 		return
 	}
 
 	tk.subtk2height.cnv = 0 // set to 0 in case cnv was showing before and now turned off so as to remove its space
 	if (tk.cnv) tk.cnv.cnvLst = [] // a trick to hide legend colorscale
-}
-
-function renderDensity(data, tk, block) {
-	/* render two subtracks, one for density of gain and loss
-	 */
-	tk.cnv.g
-		.append('image')
-		.attr('width', block.width)
-		.attr('height', tk.cnv.density.barheight)
-		.attr('xlink:href', data.cnvDensity.gain.src)
-		.attr('data-testid', testIdPrefix + 'cnvdensityimg')
-	tk.cnv.g
-		.append('image')
-		.attr('data-testid', testIdPrefix + 'cnvdensityimg')
-		.attr('width', block.width)
-		.attr('height', tk.cnv.density.barheight)
-		.attr('xlink:href', data.cnvDensity.loss.src)
-		.attr('y', tk.cnv.density.barheight)
-
-	// todo show axis in tk.gleft
-	axisstyle({
-		axis: tk.cnv.g
-			.append('g')
-			.attr('transform', `translate(-1,0)`)
-			.call(
-				axisRight()
-					.scale(scaleLinear().domain([0, data.cnvDensity.max]).range([tk.cnv.density.barheight, 0]))
-					.tickValues([0, data.cnvDensity.max])
-			),
-		color: 'black',
-		showline: true
-	})
-	axisstyle({
-		axis: tk.cnv.g
-			.append('g')
-			.attr('transform', `translate(-1,${tk.cnv.density.barheight})`)
-			.call(
-				axisRight()
-					.scale(scaleLinear().domain([0, data.cnvDensity.max]).range([0, tk.cnv.density.barheight]))
-					.tickValues([0, data.cnvDensity.max])
-			),
-		color: 'black',
-		showline: true
-	})
-	tk.cnv.g
-		.append('text')
-		.text('Gain')
-		.attr('font-size', block.labelfontsize * 0.9)
-		.attr('x', 5)
-		.attr('y', tk.cnv.density.barheight / 2)
-	tk.cnv.g
-		.append('text')
-		.text('Loss')
-		.attr('font-size', block.labelfontsize * 0.9)
-		.attr('x', 5)
-		.attr('y', tk.cnv.density.barheight * 1.5)
-
-	tk.subtk2height.cnv = tk.cnv.density.barheight * 2
 }
 
 function renderSegments(data, tk, block) {
@@ -154,32 +91,38 @@ function renderSegments(data, tk, block) {
 	setCnvColorScale(tk, absoluteMax)
 
 	const [rowheight, rowspace] = getRowHeight(cnvBySample || cnvLst, tk)
+	const rowc = (cnvBySample || cnvLst).length
+	tk.subtk2height.cnv = Math.max(0, rowc * rowheight + (rowc - 1) * rowspace)
 
 	/* rendering
 	when using samples:
 		each sample is a row, all cnv segments of this sample are rendered into this row; number of rows is number of unique samples
+		segments have already been sorted. do not consider overlapping segments. sample is not supposed to have that
 	when not using samples:
 		total number of rows are determined by stacking segments
 	{x1,x2} where x1<x2 no matter block is reversed or not, for onscreen rendering
 	*/
+	const segments = cnvBySample
+		? cnvBySample.flatMap(sample => sample.cnvs.map(c => ({ c, y: sample.y * (rowheight + rowspace), sample })))
+		: cnvLst.map(c => ({ c, y: c.y * (rowheight + rowspace) }))
 
-	if (cnvBySample) {
-		for (const sample of cnvBySample) {
-			// all cnv segments of same sample are rendered in same row. segments have already been sorted
-			// do not consider overlapping segments. sample is not supposed to have that
-			for (const c of sample.cnvs) {
-				plotOneSegment(c, sample.y * (rowheight + rowspace), rowheight, tk, block, sample)
-			}
-		}
-	} else {
-		// no sample
-		for (const c of cnvLst) {
-			plotOneSegment(c, c.y * (rowheight + rowspace), rowheight, tk, block)
-		}
+	if (segments.length > maxSvgItems) {
+		tk.cnv.isImage = true
+		drawSegmentsImage(segments, rowheight, tk, block)
+		return
 	}
+	for (const { c, y, sample } of segments) plotOneSegment(c, y, rowheight, tk, block, sample)
+}
 
-	const rowc = (cnvBySample || cnvLst).length
-	tk.subtk2height.cnv = rowc * rowheight + (rowc - 1) * rowspace
+/* draw all segments into one image, without interactivity. rows can be less than 1px high */
+function drawSegmentsImage(segments, rowheight, tk, block) {
+	appendCanvasImage(tk.cnv.g, block.width, tk.subtk2height.cnv, testIdPrefix + 'cnv-image', ctx => {
+		for (const { c, y } of segments) {
+			const { x, width } = clipSegment(c, block)
+			ctx.fillStyle = getSegmentColor(c, tk)
+			ctx.fillRect(x, y, Math.max(1, width), Math.max(1, rowheight))
+		}
+	})
 }
 
 export function setCnvColorScale(tk, absoluteMax) {
@@ -261,31 +204,15 @@ export function prepData(data, tk, block) {
 }
 
 function plotOneSegment(c, y, rowheight, tk, block, sample) {
-	const x1 = Math.max(0, c.x1),
-		x2 = Math.min(c.x2, block.width) // apply clip so segment box doesn't go beyond block
-	tk.cnv.g
+	const { x, width } = clipSegment(c, block)
+	const rect = tk.cnv.g
 		.append('rect')
-		.attr('x', x1)
+		.attr('x', x)
 		.attr('y', y)
 		.attr('data-testid', testIdPrefix + 'cnv-segment-' + c.class)
-		.attr('width', x2 - x1)
+		.attr('width', width)
 		.attr('height', Math.max(rowheight, 1))
-		.attr('fill', Number.isFinite(c.value) ? tk.cnv.colorScale(c.value) : mclass[c.class].color)
-		.on('mouseover', event => {
-			event.target.setAttribute('stroke', 'black')
-			tk.hovertip.clear().show(event.clientX, event.clientY)
-			const table = table2col({ holder: tk.hovertip.d })
-			table_cnv({ mlst: [c], tk }, table)
-			if (sample) {
-				const [t1, t2] = table.addRow()
-				t1.text('Sample')
-				t2.text(sample.sample_id)
-			}
-		})
-		.on('mouseout', event => {
-			event.target.setAttribute('stroke', '')
-			tk.hovertip.hide()
-		})
+		.attr('fill', getSegmentColor(c, tk))
 		.on('click', async event => {
 			// TODO show more contents in click menu
 			tk.itemtip.clear().show(event.clientX, event.clientY)
@@ -308,6 +235,17 @@ function plotOneSegment(c, y, rowheight, tk, block, sample) {
 
 			table_cnv({ mlst: [cnv], tk }, table, true)
 		})
+	setItemHover(rect, c, sample?.sample_id, tk, on => rect.attr('stroke', on ? 'black' : null))
+}
+
+/* apply clip so segment box doesn't go beyond block */
+function clipSegment(c, block) {
+	const x = Math.max(0, c.x1)
+	return { x, width: Math.min(c.x2, block.width) - x }
+}
+
+function getSegmentColor(c, tk) {
+	return Number.isFinite(c.value) ? tk.cnv.colorScale(c.value) : mclass[c.class].color
 }
 
 /* TODO sharable function.

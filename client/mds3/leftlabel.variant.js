@@ -102,9 +102,6 @@ function countByDatatype(data, tk, block) {
 		if (data.cnv) {
 			totalcount += data.cnv.cnvs.length
 			for (const m of data.cnv.cnvs) dtset.add(m.dt)
-		} else if (data.cnvDensity) {
-			totalcount += data.cnvDensity.segmentCount
-			dtset.add(dtcnv)
 		}
 	}
 
@@ -132,8 +129,6 @@ function countByDatatype(data, tk, block) {
 	if (data.cnv) {
 		// always count cnv when present, so as not to trigger "xx of yy" at variant label
 		showcount += data.cnv.cnvs.length
-	} else if (data.cnvDensity) {
-		showcount += data.cnvDensity.segmentCount
 	}
 	return { totalcount, showcount, dtset }
 }
@@ -151,18 +146,6 @@ function menu_variants(data, tk, block) {
 		}
 	}
 
-	// in case only showing cnv density but no skewer, disable all options from this menu as they do not apply to cnv density
-	if ((!tk.skewer?.rawmlst || tk.skewer.rawmlst?.length == 0) && tk.cnv?.cnvInDensity) {
-		tk.menutip.d
-			.append('div')
-			.attr('data-testid', testIdPrefix + 'variantleftlabel-cnvdensitymsg')
-			.style('margin', '10px')
-			.text('Viewing CNV segment density, no information on individual segments.')
-		if (tk.cnv.cnvMsg) {
-			tk.menutip.d.append('div').style('margin', '10px').text(tk.cnv.cnvMsg)
-		}
-		return
-	}
 	if (tk.sampleRows?.layout.kind == 'canvas') {
 		tk.menutip.d
 			.append('div')
@@ -170,6 +153,14 @@ function menu_variants(data, tk, block) {
 			.style('margin', '10px')
 			.style('font-size', '.8em')
 			.text('Too many samples or variants to show details of each on hovering. Zoom in or filter samples to enable.')
+	}
+	if (tk.cnv?.isImage) {
+		tk.menutip.d
+			.append('div')
+			.attr('data-testid', testIdPrefix + 'cnv-imagemsg')
+			.style('margin', '10px')
+			.style('font-size', '.8em')
+			.text('Too many CNVs to show details of each on hovering. Zoom in or filter samples to enable.')
 	}
 	const listDiv = tk.menutip.d
 		.append('div')

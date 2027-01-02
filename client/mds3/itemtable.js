@@ -780,7 +780,7 @@ export function cnv2str(m, tk) {
 		if (tk.cnv.colorScale) {
 			cs.value = `<span style="background:${tk.cnv.colorScale(m.value)}">&nbsp;&nbsp;</span> ${m.value}`
 		} else {
-			// color scale will be missing when cnv in density mode, and a cnv event can still be displayed in sample table!
+			// color scale is missing when no cnv has been rendered
 			cs.value = m.value
 		}
 	} else {

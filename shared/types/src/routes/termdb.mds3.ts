@@ -10,13 +10,6 @@ export type Mds3Region = {
 	reverse?: boolean
 }
 
-export type Mds3CnvDensityRequest = {
-	width: number
-	barheight: number
-	pcolor: string
-	ncolor: string
-}
-
 export type Mds3SkewerRimRequest = {
 	type: string
 	formatKey?: string
@@ -55,7 +48,6 @@ export type TermdbMds3Request = {
 	cnvMaxLength?: number
 	cnvGainCutoff?: number
 	cnvLossCutoff?: number
-	cnvDensity?: Mds3CnvDensityRequest
 	devicePixelRatio?: number
 
 	bcffile?: string
@@ -103,11 +95,6 @@ export type Mds3Cnv = {
 	[key: string]: unknown
 }
 
-export type Mds3CnvDensityPlot = {
-	src: string
-	[key: string]: unknown
-}
-
 export type Mds3TrackResponse = {
 	variantAlerts: string[]
 	skewer?: Mds3SkewerVariant[]
@@ -115,13 +102,6 @@ export type Mds3TrackResponse = {
 		cnvs: Mds3Cnv[]
 		cnvMsg?: string
 		[key: string]: unknown
-	}
-	cnvDensity?: {
-		cnvMsg?: string
-		gain: Mds3CnvDensityPlot
-		loss: Mds3CnvDensityPlot
-		max: number
-		segmentCount: number
 	}
 	mclass2variantcount?: unknown[]
 	sampleTotalNumber?: number
@@ -131,7 +111,6 @@ type Mds3NonTrackResponse = {
 	variantAlerts?: never
 	skewer?: never
 	cnv?: never
-	cnvDensity?: never
 	mclass2variantcount?: never
 	sampleTotalNumber?: never
 	error?: never

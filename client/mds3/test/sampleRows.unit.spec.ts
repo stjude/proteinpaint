@@ -9,9 +9,9 @@ import {
 	clearSampleRows,
 	placeGroups,
 	getRowIndex,
-	getShownVariants,
-	maxSvgItems
+	getShownVariants
 } from '../sampleRows'
+import { maxSvgItems } from '../sampleRows.shapes'
 
 /*
 test sections:
@@ -151,7 +151,7 @@ tape('renderSampleRows() - svg, and clear', test => {
 	test.deepEqual([tk.subtk2height.skewer, tk.subtk2height.cnv], [0, 0], 'other subtracks have no height')
 	test.equal(tk.cnv.cnvLst.length, 3, 'tk.cnv.cnvLst[] is set')
 	test.equal(tk.cnv.absoluteMax, 2, 'tk.cnv.absoluteMax is from the rows')
-	test.notOk(tk.cnv.cnvInDensity, 'cnv is not in density')
+	test.notOk(tk.cnv.isImage, 'the image of the cnv subtrack is not shown')
 	test.deepEqual(
 		tk.skewer.viewModes.map(i => i.inuse),
 		[true, false],
@@ -387,7 +387,7 @@ function getArg() {
 		gright: svg.append('g').attr('transform', 'translate(260,0)'),
 		subtk2height: { skewer: 100, cnv: 100, leftlabels: 0, sampleRows: 0 },
 		skewer: { g: glider.append('g'), viewModes: [{ type: 'skewer' }, { type: 'numeric', inuse: true }] },
-		cnv: { g: glider.append('g'), absoluteValueRenderMax: 5, gainColor: 'red', lossColor: 'blue', cnvInDensity: true },
+		cnv: { g: glider.append('g'), absoluteValueRenderMax: 5, gainColor: 'red', lossColor: 'blue', isImage: true },
 		hiddenMclassDt: new Set(),
 		legend: { mclass: { hiddenvalues: new Set() } },
 		color4disc: () => 'green',
