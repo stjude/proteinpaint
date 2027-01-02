@@ -1,1 +1,2 @@
-
+Fixes:
+- The hover tooltip of the survival and cumulative incidence plots is a table, with aligned columns for the estimate and its 95% confidence interval. The interval is N/A where the survival is 0%.
