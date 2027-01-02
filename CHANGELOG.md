@@ -38,6 +38,8 @@ Features:
 - The enriched gene sets of a differential analysis are drawn as dots instead of bars, each at its normalized enrichment score with an area by the number of genes of the set and a shade by the share of them in the leading edge. The axis of the score is above the first gene set, and the collection is in the header of the plot.
 - The precomputed differential expression of a single-cell cluster has the options of its volcano in a menu of the header, as the differential expression of sample groups does. Every gene can be hovered, and a change of a cutoff applies at once. It no longer has gene set enrichment, as the list only has the genes that passed the cutoffs of the precomputed analysis.
 - The precomputed differential expression of a single-cell cluster shows the gene sets that are over-represented in the significant genes of its volcano, for the genes that are up and for those that are down. A change of a cutoff of the volcano applies to both plots, and a click on a gene set highlights its genes in the volcano.
+- mds3 track: a region with many CNV shows the CNV of each sample, in an image when there are more than 2000, rather than a pileup of gain and loss. These CNV can be listed and downloaded, and a message tells when the server has omitted some.
+- mds3 track: the tooltip on hovering over a CNV is the same as when showing one row per sample
 
 Fixes:
 - Cox regression: the warnings of a model name the variable and category, are also shown with univariate results, and cover a hazard ratio that cannot be estimated. An outcome without events is an error
@@ -60,6 +62,7 @@ Fixes:
 
 DevOps:
 - The route termdb/getSamplesByName is renamed to termdb/listSamples. Update a serverconfig or a dataset that uses the former names: features.disableFeature_getSamplesByName is now features.disableFeature_listSamples, and termdb.canGetSamplesByName() is now termdb.canListSamples()
+- termdb/mds3 always returns CNV segments. The cnvDensity request parameter and response, and ds.queries.cnv.densityViewCutoff, are removed
 
 
 ## 2.243.1
