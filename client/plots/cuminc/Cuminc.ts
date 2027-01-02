@@ -1024,18 +1024,14 @@ function setRenderers(self: any) {
 			xScale: chart.xScale,
 			xTitleLabel: s.xTitleLabel,
 			decimals: s.seriesTipDecimals,
+			columns: ['Cumulative incidence', '95% CI'],
 			serieses: chart.visibleSerieses.map(s => {
-				const seriesLabel = s.seriesLabel ? `${s.seriesLabel}:` : 'Cumulative Incidence:'
-				const color = self.term2toColor[s.seriesId].adjusted
 				return {
+					label: s.seriesLabel,
+					color: self.term2toColor[s.seriesId].adjusted,
+					// the estimates are already in percentage
 					data: s.data.map(d => {
-						return {
-							x: d.x,
-							html:
-								`<span style='color: ${color}'>` +
-								`${seriesLabel} ${d.y.toFixed(2)} (${d.low.toFixed(2)} - ${d.high.toFixed(2)})` +
-								`</span>`
-						}
+						return { x: d.x, values: [`${d.y.toFixed(1)}%`, `${d.low.toFixed(1)} – ${d.high.toFixed(1)}`] }
 					})
 				}
 			})

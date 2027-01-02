@@ -842,20 +842,15 @@ function setRenderers(self) {
 			xScale: chart.xScale,
 			xTitleLabel: s.xTitleLabel,
 			decimals: s.seriesTipDecimals,
+			columns: ['Survival', '95% CI'],
 			serieses: chart.visibleSerieses.map(s => {
-				const seriesLabel = `${s.seriesLabel || 'Probability'}:`
-				const color = self.term2toColor[s.seriesId].adjusted || '#000'
 				return {
+					label: s.seriesLabel,
+					color: self.term2toColor[s.seriesId].adjusted,
 					data: s.data.map(d => {
-						return {
-							x: d.x,
-							html:
-								`<span style='color: ${color}'>` +
-								`${seriesLabel} ${(100 * d.y).toFixed(2)}% (${(100 * d.lower).toFixed(2)} - ${(100 * d.upper).toFixed(
-									2
-								)})` +
-								`</span>`
-						}
+						// the confidence interval is not defined when the survival is 0
+						const ci = d.y === 0 ? 'N/A' : `${(100 * d.lower).toFixed(1)} – ${(100 * d.upper).toFixed(1)}`
+						return { x: d.x, values: [`${(100 * d.y).toFixed(1)}%`, ci] }
 					})
 				}
 			})

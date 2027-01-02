@@ -42,7 +42,7 @@ export function getSeriesTip(line, rect, _tip = null) {
 
 		line.style('display', '').attr('stroke', '#aaa').attr('stroke-dasharray', 4).attr('x1', x).attr('x2', x)
 
-		const seriesHtmls = []
+		const rows = []
 		for (const series of opts.serieses) {
 			const data = series.data
 			const data_x = data.map(d => d.x)
@@ -51,16 +51,15 @@ export function getSeriesTip(line, rect, _tip = null) {
 				// determine max timepoint that is less than or
 				// equal to xVal
 				const max = Math.max(...data_x.filter(x => x <= xVal))
-				// store html of this timepoint
 				const timepoint = data.find(d => d.x == max)
-				if (timepoint) seriesHtmls.push(timepoint.html)
+				if (timepoint) rows.push({ label: series.label, color: series.color, values: timepoint.values })
 			}
 		}
 
-		if (seriesHtmls.length) {
-			tip
-				.show(event.clientX, event.clientY)
-				.d.html(`<span>${opts.xTitleLabel}: ${xVal}</span><br>` + seriesHtmls.map(d => d).join(opts.separator))
+		if (rows.length) {
+			// render before show(), which positions the tooltip by its rendered size
+			renderTipTable(tip.clear().d, `${opts.xTitleLabel}: ${xVal.toFixed(opts.decimals)}`, opts.columns, rows)
+			tip.show(event.clientX, event.clientY)
 		} else {
 			tip.hide()
 		}
@@ -75,7 +74,7 @@ export function getSeriesTip(line, rect, _tip = null) {
 		})
 
 	const opts = {
-		separator: '<br>',
+		columns: [],
 		decimals: 1
 	}
 
@@ -99,22 +98,29 @@ export function getSeriesTip(line, rect, _tip = null) {
 										title of x-axis
 										will be used as label of x-value in tooltip
 
+			.columns[]				required
+										array of strings, the headers of the value columns in the tooltip
+
 			.serieses[{data}] 		required
 										array of series objects, assumed to be visibly rendered
+
+				.label				optional, string
+										the name of the series. The tooltip has no
+										label column if none of the displayed series has a label
+
+				.color				optional, string
+										color of the swatch next to the label
 							
-				.data[{x, html}]	required
+				.data[{x, values}]	required
 										array of data objects
 										the series data that is currently rendered in the chart
 					
 					.x 				required, float
 										the datapoint's actual, unscaled x value
 					
-					.html   		required, string
-										the HTML to display in the tooltip if this datapoint's 
-										x value matched the vertical line's position
-
-			.separator				optional, string
-										the html to be used to join the series html strings when displayed in the tooltip
+					.values[]   	required
+										array of formatted strings, one for each of .columns[], to display
+										if this datapoint's x value matched the vertical line's position
 
 			.decimals				optional, number
 										number of decimal places of the datapoint's x-value
@@ -140,4 +146,46 @@ export function getSeriesTip(line, rect, _tip = null) {
 			rect.on('mouseover', null).on('mousemove', null).on('mouseout', null)
 		}
 	}
+}
+
+/*
+	holder		d3-wrapped div of the tooltip
+	title		string, the x-value of the vertical line
+	columns[]	headers of the value columns
+	rows[{label, color, values[]}]	one for each series that has a value at the vertical line
+*/
+function renderTipTable(holder, title, columns, rows) {
+	holder.append('div').style('padding', '2px 4px').text(title)
+
+	const table = holder.append('table').attr('data-testid', 'sjpp-series-tip-table').style('border-collapse', 'collapse')
+	const hasLabel = rows.some(row => row.label)
+
+	const header = table.append('tr')
+	if (hasLabel) header.append('td')
+	for (const column of columns) addValueCell(header, column).style('color', '#555').style('font-size', '.9em')
+
+	for (const row of rows) {
+		const tr = table.append('tr')
+		if (hasLabel) {
+			const td = tr.append('td').style('padding', '2px 4px').style('max-width', '300px')
+			td.append('span')
+				.style('display', 'inline-block')
+				.style('width', '10px')
+				.style('height', '10px')
+				.style('margin-right', '6px')
+				.style('background-color', row.color || '#000')
+			td.append('span').text(row.label || '')
+		}
+		for (const value of row.values) addValueCell(tr, value)
+	}
+}
+
+function addValueCell(tr, text) {
+	return tr
+		.append('td')
+		.style('padding', '2px 4px 2px 12px')
+		.style('text-align', 'right')
+		.style('white-space', 'nowrap')
+		.style('font-variant-numeric', 'tabular-nums')
+		.text(text)
 }
